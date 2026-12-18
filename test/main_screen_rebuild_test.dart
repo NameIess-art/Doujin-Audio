@@ -18,6 +18,8 @@ import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/application/playback_notification_service.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_view_models.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
@@ -178,6 +180,22 @@ void main() {
           skipOffstage: false,
         ),
       );
+      final background = find.descendant(
+        of: carousel,
+        matching: find.byType(SessionDetailBlurredCoverBackground),
+      );
+      if (platform == TargetPlatform.windows) {
+        final theme = tester.widget<SessionDetailTheme>(
+          find.descendant(of: carousel, matching: find.byType(SessionDetailTheme)),
+        );
+        final blur = tester.widget<SessionDetailBlurredCoverBackground>(background);
+        expect(blur.initialCoverPath, coverFile.path);
+        expect(blur.coverPathFuture, same(theme.coverPathFuture));
+        expect(blur.requestKey, theme.requestKey);
+        expect(tester.getSize(background), tester.getSize(carousel));
+      } else {
+        expect(background, findsNothing);
+      }
       final initialCoverSize = tester.getSize(cover.first);
       final fileImage = find.descendant(
         of: cover.first,

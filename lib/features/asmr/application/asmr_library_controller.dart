@@ -31,6 +31,7 @@ enum _InterestKind { tag, voiceActor, circle }
 typedef _AsmrSyncRequestKey = ({int authEpoch, String token});
 typedef _InterestSnapshot = ({
   List<AsmrTagInterest> interests,
+  List<AsmrTagInterest> listened,
   Map<String, double> weights,
 });
 
@@ -176,11 +177,8 @@ class AsmrLibraryController extends ChangeNotifier
     final ranked = preferences.rankedListeningInterests;
     final listened = ranked.take(preferences.limit).toList(growable: false);
     return _interestSnapshots[preferences] = (
-      interests: immutableList(
-        identical(preferences, _tagPreferences)
-            ? preferences.fillInterestSlots(ranked)
-            : listened,
-      ),
+      interests: immutableList(preferences.fillInterestSlots(ranked)),
+      listened: immutableList(listened),
       weights: immutableMap(preferences.recommendationWeightsFor(listened)),
     );
   }
@@ -189,7 +187,8 @@ class AsmrLibraryController extends ChangeNotifier
   final Map<_InterestKind, Object> _interestCatalogErrors = {};
   List<AsmrTagInterest> get voiceActorInterests =>
       _interestSnapshot(_voiceActorPreferences).interests;
-  List<AsmrTagInterest> get listenedVoiceActorInterests => voiceActorInterests;
+  List<AsmrTagInterest> get listenedVoiceActorInterests =>
+      _interestSnapshot(_voiceActorPreferences).listened;
   Set<String> get manualInterestVoiceActorKeys =>
       Set.unmodifiable(_voiceActorPreferences.manualInterests);
   Set<String> get excludedVoiceActorKeys =>
@@ -202,7 +201,8 @@ class AsmrLibraryController extends ChangeNotifier
       _interestCatalogErrors[_InterestKind.voiceActor];
   List<AsmrTagInterest> get circleInterests =>
       _interestSnapshot(_circlePreferences).interests;
-  List<AsmrTagInterest> get listenedCircleInterests => circleInterests;
+  List<AsmrTagInterest> get listenedCircleInterests =>
+      _interestSnapshot(_circlePreferences).listened;
   Set<String> get manualInterestCircleKeys =>
       Set.unmodifiable(_circlePreferences.manualInterests);
   Set<String> get excludedCircleKeys =>
@@ -334,6 +334,38 @@ class AsmrLibraryController extends ChangeNotifier
   bool get isLoadingTagCatalog =>
       _interestCatalogTasks.containsKey(_InterestKind.tag);
   Object? get tagCatalogError => _interestCatalogErrors[_InterestKind.tag];
+  Future<List<AsmrWork>> personalRecommendations(
+    String query,
+    int seed,
+    AsmrRequestCancellationToken cancellation,
+  ) async {
+    await initializeForVisiblePage();
+    cancellation.throwIfCancelled();
+    final context = _categoryRequestContext;
+    final works = await _remoteCatalogService.loadRecommendations(
+      searchQuery: query,
+      language: context.language,
+      token: context.token,
+      favoriteWorks: _favoriteWorks,
+      historyWorks: _historyWorks,
+      refreshSeed: seed,
+      cancellationToken: cancellation,
+    );
+    if (_disposed || context != _categoryRequestContext) return const [];
+    return works;
+  }
+
+  Iterable<AsmrWork> get listeningHistory => _historyWorks;
+
+  bool allowsLocalInterests(
+    List<String> tags,
+    List<String> voices,
+    String circle,
+  ) =>
+      !_tagPreferences.excludes(names: tags) &&
+      !_voiceActorPreferences.excludes(names: voices) &&
+      !_circlePreferences.excludes(names: [circle]);
+
   bool _isWorkAllowed(AsmrWork work) =>
       !_tagPreferences.excludes(names: work.tags, ids: work.tagIds) &&
       !_voiceActorPreferences.excludes(names: work.voiceActors) &&

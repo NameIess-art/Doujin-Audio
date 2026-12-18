@@ -238,8 +238,6 @@ class AsmrTagPreferences {
         .where((entry) => !excluded.contains(entry.tag.key))
         .take(limit)
         .toList();
-    if (interests.length == limit) return interests;
-
     final rankedKeys = interests.map((entry) => entry.tag.key).toSet();
     final manualTags =
         manualInterests
@@ -253,10 +251,10 @@ class AsmrTagPreferences {
             final name = a.name.compareTo(b.name);
             return name == 0 ? a.key.compareTo(b.key) : name;
           });
+    // The ranked list is capped for automatic recommendations, while manual
+    // selections remain visible so an explicit user choice is never hidden.
     interests.addAll(
-      manualTags
-          .take(limit - interests.length)
-          .map((tag) => AsmrTagInterest(tag: tag, weight: 0)),
+      manualTags.map((tag) => AsmrTagInterest(tag: tag, weight: 0)),
     );
     return interests;
   }

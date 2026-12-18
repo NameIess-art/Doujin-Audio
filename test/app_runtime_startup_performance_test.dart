@@ -225,7 +225,8 @@ class _EmptyListeningRepository extends Fake
 
   @override
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   }) async => [];
 }

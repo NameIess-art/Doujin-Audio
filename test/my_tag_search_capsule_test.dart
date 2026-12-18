@@ -254,11 +254,11 @@ void main() {
           expect(confirmSurface.height, 46);
           expect(confirmSurface.radius, 23);
           expect(tester.getSize(confirm).height, 46);
-          final confirmColorScheme = Theme.of(tester.element(confirm)).colorScheme;
+          final confirmColorScheme = Theme.of(
+            tester.element(confirm),
+          ).colorScheme;
           final confirmMaterial = tester.widget<Material>(
-            find
-                .descendant(of: confirm, matching: find.byType(Material))
-                .first,
+            find.descendant(of: confirm, matching: find.byType(Material)).first,
           );
           expect(confirmMaterial.color?.a, 1.0);
           expect(
@@ -396,7 +396,8 @@ void main() {
         );
         final inkController = Material.of(tester.element(inkWell));
         Iterable<InteractiveInkFeature> pressHighlight() =>
-            ((inkController as dynamic).debugInkFeatures as List<InkFeature>? ?? [])
+            ((inkController as dynamic).debugInkFeatures as List<InkFeature>? ??
+                    [])
                 .whereType<InteractiveInkFeature>()
                 .where((ink) => ink is! InkHighlight && ink.color.a > 0);
         final press = await tester.startGesture(tester.getCenter(chip));
@@ -478,7 +479,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('my_tags_confirm')));
     await tester.pumpAndSettle();
     expect(controller.manualInterestTagKeys, hasLength(25));
-    expect(controller.interestTags, hasLength(20));
+    expect(controller.interestTags, hasLength(25));
     await tester.tap(find.text('Open tags'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Tag 19');
@@ -486,7 +487,7 @@ void main() {
     AppElementChip chip() =>
         tester.widget<AppElementChip>(find.byType(AppElementChip));
     expect(chip().selected, isTrue);
-    expect(chip().muted, isTrue);
+    expect(chip().muted, isFalse);
 
     controller._state.recordListeningBatch('test:1', [
       (tags: ['Tag 24'], duration: const Duration(minutes: 1)),
@@ -554,7 +555,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('my_tags_confirm')));
         await tester.pumpAndSettle();
         expect(controller.manualInterestTagKeys, {'local:tag 00'});
-        expect(controller.interestTags.map((e) => e.tag.key), before);
+        expect(controller.interestTags.map((e) => e.tag.key), [
+          ...before,
+          'local:tag 00',
+        ]);
         expect(controller._state.recommendationWeights, contains('tag 00'));
       },
     );
@@ -651,7 +655,7 @@ void main() {
         expect(tester.widget<AppElementChip>(first).label, 'Tag 05');
         expect(tester.widget<AppElementChip>(first).selected, isTrue);
         if (!excluded) {
-          expect(tester.widget<AppElementChip>(first).muted, isTrue);
+          expect(tester.widget<AppElementChip>(first).muted, isFalse);
         }
         await tester.tap(first);
         await tester.pumpAndSettle();

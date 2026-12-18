@@ -46,8 +46,11 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
 
   LibraryFacade get library => _library;
 
-  Future<MusicTrack?> localTrackForListeningWork(MusicTrack track) async {
-    final key = listeningWorkKey(track);
+  Future<MusicTrack?> localTrackForListeningWork(
+    MusicTrack track, {
+    String? rjCode,
+  }) async {
+    final key = rjCode == null ? listeningWorkKey(track) : 'rj:$rjCode';
     if (!key.startsWith('rj:') && !key.startsWith('local:')) return null;
 
     final path = _playback.resolveRetargetedPath(track.path);

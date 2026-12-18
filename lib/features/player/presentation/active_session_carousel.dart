@@ -38,6 +38,8 @@ import 'playlist/playlist_subtitle_panel.dart';
 import 'playlist/session_track_switcher_sheet.dart';
 import 'playlist_tab.dart';
 import 'playlist/session_cover_transition.dart';
+import 'playlist/session_detail_background.dart';
+import 'playlist/session_detail_theme.dart';
 import 'playback_error_text.dart';
 
 part 'active_session_carousel_widgets.dart';
@@ -616,15 +618,14 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
         : null;
     final pages = singlePage ?? buildPages(canPage: true);
     if (landscapeBar) {
-      final colors = Theme.of(context).colorScheme;
-      return Material(
-        color: colors.surfaceContainerLow,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.outlineVariant)),
+      return DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
           ),
-          child: SizedBox(height: kLandscapePlaybackHeight, child: pages),
         ),
+        child: SizedBox(height: kLandscapePlaybackHeight, child: pages),
       );
     }
     final narrowPages = widget.retainDockPages

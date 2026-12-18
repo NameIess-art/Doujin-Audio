@@ -1,11 +1,23 @@
+import 'package:doujin_audio/features/library/presentation/work_detail_page.dart'
+    show WorkDetailPage;
+import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart'
+    show AsmrWorkInfo, AsmrWorkEdition;
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
+import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_request_cancellation.dart';
+import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
 import 'support/test_collection_store.dart';
-import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'dart:async';
+import 'dart:math';
+import 'package:doujin_audio/app/application/my_works.dart';
+import 'package:doujin_audio/features/work_collection/domain/collection_work.dart';
+import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
 import 'dart:collection';
 import 'dart:io';
 
@@ -14,32 +26,32 @@ import 'package:doujin_audio/app/presentation/main_destination.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
 import 'package:doujin_audio/app/presentation/my_tag_management_page.dart';
 import 'package:doujin_audio/app/state/listening_activity_provider.dart';
+import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/core/media/path_display.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
-import 'package:doujin_audio/core/ui/interaction_deferred_stream.dart';
 import 'package:doujin_audio/features/player/application/listening_activity_service.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
 import 'package:doujin_audio/features/player/domain/playback_usage.dart';
 import 'package:doujin_audio/features/settings/application/settings_state.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
-import 'package:doujin_audio/core/widgets/app_transitions.dart';
-import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
-import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +65,574 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await AppPreferences.init();
   });
+
+  test(
+    'fresh picks take precedence over history and collection membership',
+    () {
+      final works = [
+        for (final id in [123456, 234567, 345678])
+          MyWork(
+            CollectionWork.online(
+              AsmrWork.fromJson({
+                'id': id,
+                'sourceId': 'RJ$id',
+                'title': 'New $id',
+              }),
+            ),
+          ),
+      ];
+      final pick = pickPersonalWork(
+        works,
+        {works.first.listeningKey},
+        (work) => work == works[1].work,
+        null,
+        Random(1),
+        const [[], [], []],
+      );
+      expect(pick, same(works.last));
+    },
+  );
+
+  testWidgets(
+    'work counts merge local and online RJ records and omit unrated status',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final controller = _InterestController(createTestAsmrServices());
+      addTearDown(fixture.dispose);
+      addTearDown(controller.dispose);
+      final track = testMusicTrack(
+        path: '/library/RJ123456/01.mp3',
+        groupKey: '/library/RJ123456',
+        groupTitle: 'RJ123456',
+        name: '01',
+      );
+      fixture.library.addWatchedFolder(track.groupKey, notify: false);
+      fixture.library.addTracks([track], persist: false);
+      await tester.runAsync(fixture.library.ensureCardSnapshot);
+      final target = fixture.library.audioDetailTargetForTrack(track);
+      fixture.library.detailCacheService.markChanged(
+        AudioDetail.empty(target).copyWith(
+          rjCode: 'RJ123456',
+          listenStatus: WorkListenStatus.listening,
+          reviewUpdatedAt: DateTime(2026),
+        ),
+      );
+      final online = AsmrWork.fromJson(const {
+        'id': 123456,
+        'sourceId': 'RJ123456',
+        'title': 'Online',
+      });
+      controller.reviewed = [
+        online.copyWith(
+          listenStatus: WorkListenStatus.marked,
+          reviewUpdatedAt: DateTime(2025),
+        ),
+        AsmrWork.fromJson(const {
+          'id': 234567,
+          'title': 'Other',
+          'sourceId': 'RJ234567',
+        }).copyWith(listenStatus: WorkListenStatus.marked),
+        AsmrWork.fromJson(const {
+          'id': 345678,
+          'title': 'Rated',
+          'sourceId': 'RJ345678',
+        }).copyWith(userRating: 4),
+      ];
+      final grid = debugDefaultTargetPlatformOverride == TargetPlatform.windows;
+      setTestViewport(
+        tester,
+        grid ? const Size(960, 760) : const Size(360, 760),
+      );
+      await tester.pumpWidget(
+        fixture.build(
+          const MyPage(tabIndex: 3),
+          overrides: [
+            workLibraryDisplayModeProvider.overrideWithValue(
+              grid ? WorkLibraryDisplayMode.grid : WorkLibraryDisplayMode.list,
+            ),
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      await tester.tap(find.byKey(const ValueKey('my-shortcut-listening')));
+      await pumpAndSettleWithAsync(tester);
+      final all = find.byKey(const ValueKey('my-filter-all'));
+      final filters = [
+        all,
+        for (final status in WorkListenStatus.values)
+          find.byKey(ValueKey('my-filter-${status.name}')),
+      ];
+      final bounds = filters.map(tester.getRect).toList();
+      final columns = grid ? 6 : 3;
+      final card = tester.getRect(
+        find.ancestor(of: all, matching: find.byType(Card)),
+      );
+      expect(bounds.first.left - card.left, closeTo(4, .1));
+      expect(bounds.first.top - card.top, closeTo(4, .1));
+      expect(card.right - bounds.last.right, closeTo(4, .1));
+      expect(card.bottom - 16 - bounds.last.bottom, closeTo(4, .1));
+      for (final (index, rect) in bounds.indexed) {
+        expect(rect.width, closeTo(bounds.first.width, .1));
+        expect(
+          rect.top,
+          closeTo(
+            index < columns ? bounds.first.top : bounds.first.bottom + 4,
+            .1,
+          ),
+        );
+      }
+      Color? fill(Finder item) => tester
+          .widget<Material>(
+            find.ancestor(of: item, matching: find.byType(Material)).first,
+          )
+          .color;
+      final listening = find.byKey(const ValueKey('my-filter-listening'));
+      expect(fill(listening), isNot(Colors.transparent));
+      expect(fill(all), Colors.transparent);
+      expect(
+        find.descendant(of: all, matching: find.text('2')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<CollectionWorkTile>(find.byType(CollectionWorkTile))
+            .work
+            .isLocal,
+        isTrue,
+      );
+      await tester.tap(all);
+      await pumpAndSettleWithAsync(tester);
+      expect(fill(all), isNot(Colors.transparent));
+      expect(fill(listening), Colors.transparent);
+      expect(find.byType(CollectionWorkTile), findsNWidgets(2));
+      final actions = tester.widgetList<LibraryLikeCardActions>(
+        find.byType(LibraryLikeCardActions),
+      );
+      expect(actions, hasLength(2));
+      expect(actions.every((action) => action.compact == grid), isTrue);
+      final cards = find.byType(CollectionWorkTile);
+      if (grid) {
+        expect(
+          tester.getTopLeft(cards.first).dy,
+          tester.getTopLeft(cards.last).dy,
+        );
+      } else {
+        expect(
+          tester.getBottomLeft(cards.first),
+          tester.getTopLeft(cards.last),
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'My retains chart position and empty recommendation until manual refresh',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final controller = _InterestController(createTestAsmrServices());
+      final active = ValueNotifier(3);
+      addTearDown(fixture.dispose);
+      addTearDown(controller.dispose);
+      addTearDown(active.dispose);
+      for (final tags in [
+        controller.state,
+        controller.voices,
+        controller.circles,
+      ]) {
+        for (var i = 0; i < 20; i++) {
+          final key = tags.resolve('Tag $i');
+          tags.setInterested(key, true);
+          tags.learned[key] = i + 1.0;
+        }
+      }
+      setTestViewport(tester, const Size(390, 640));
+      await tester.pumpWidget(
+        fixture.build(
+          MyPage(tabIndex: 3, activeTabIndexListenable: active),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+            listeningActivityProvider.overrideWith(
+              (ref) => Stream.value(const ListeningActivityView()),
+            ),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final tr = fixture.languageProvider.tr;
+      final placeholder = find.byKey(const ValueKey('my-banner-placeholder'));
+      final refresh = find.byTooltip(tr('my_refresh'));
+      final banner = find.ancestor(of: refresh, matching: find.byType(Card));
+      expect(tester.getSize(refresh).shortestSide, greaterThanOrEqualTo(48));
+      expect(
+        find.descendant(of: placeholder, matching: find.byType(Slider)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: placeholder, matching: find.byType(IconButton)),
+        findsNothing,
+      );
+      expect(find.text(tr('my_no_works')), findsOneWidget);
+      expect(controller.recommendationReads, 1);
+      controller.picks = [
+        AsmrWork.fromJson(const {
+          'id': 123456,
+          'title': 'Pick 123456',
+          'sourceId': 'RJ123456',
+        }),
+      ];
+      final outer = tester
+          .widget<CustomScrollView>(
+            find.byKey(const PageStorageKey('my-section-0')),
+          )
+          .controller!;
+      outer.jumpTo(300);
+      await pumpAndSettleWithAsync(tester);
+      final bars = find.byKey(const ValueKey('listening-chart-bars'));
+      ScrollPosition chartPosition() => tester
+          .state<ScrollableState>(
+            find.descendant(of: bars, matching: find.byType(Scrollable)),
+          )
+          .position;
+      final before = chartPosition();
+      before.jumpTo(105);
+      await tester.pumpAndSettle();
+      outer.jumpTo(outer.position.maxScrollExtent);
+      await pumpAndSettleWithAsync(tester);
+      expect(bars.hitTestable(), findsNothing);
+      outer.jumpTo(300);
+      await tester.pump();
+      expect(chartPosition(), same(before));
+      expect(chartPosition().pixels, closeTo(105, .1));
+      outer.jumpTo(0);
+      await pumpAndSettleWithAsync(tester);
+      active.value = 2;
+      await pumpAndSettleWithAsync(tester);
+      active.value = 3;
+      await pumpAndSettleWithAsync(tester);
+      expect(controller.recommendationReads, 1);
+      expect(placeholder, findsOneWidget);
+      await tester.tap(refresh);
+      await pumpAndSettleWithAsync(tester);
+      expect(controller.recommendationReads, 2);
+      expect(find.text('Pick 123456'), findsOneWidget);
+      expect(
+        find.descendant(of: banner, matching: find.byType(Slider)),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip(tr('next_track')));
+      await tester.pumpAndSettle();
+      outer.jumpTo(outer.position.maxScrollExtent);
+      await pumpAndSettleWithAsync(tester);
+      outer.jumpTo(0);
+      await pumpAndSettleWithAsync(tester);
+      await tester.tap(find.text(tr('my_tags')));
+      await pumpAndSettleWithAsync(tester);
+      expect(banner, findsNothing);
+      await tester.tap(find.text(tr('work_status_all')));
+      await pumpAndSettleWithAsync(tester);
+      final chartState = tester.state(find.byType(ListeningTimeChart));
+      for (final width in [1100.0, 320.0, 390.0]) {
+        tester.view.physicalSize = Size(width, 640);
+        await pumpAndSettleWithAsync(tester);
+        expect(tester.state(find.byType(ListeningTimeChart)), same(chartState));
+        expect(find.text('Track B'), findsOneWidget);
+        expect(controller.recommendationReads, 2);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'recommendation uses the displayed remote cover for its palette and blur',
+    (tester) async {
+      const url = 'https://example.org/recommendation.png';
+      final cover = File('assets/icons/app_mark_light.png').absolute;
+      final catalog = LibraryService();
+      final cache = CoverArtworkCacheService(
+        libraryService: catalog,
+        remoteCoverDownloader: (source) async =>
+            source == url ? cover.path : null,
+      );
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: cache,
+      );
+      final controller = _InterestController(createTestAsmrServices())
+        ..picks = [
+          AsmrWork.fromJson(const {
+            'id': 123456,
+            'title': 'Cover palette',
+            'thumbnailUrl': url,
+          }),
+        ];
+      addTearDown(catalog.dispose);
+      addTearDown(controller.dispose);
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          const MyPage(tabIndex: 3),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final detail = find.byType(SessionDetailTheme);
+      final palette = tester.widget<SessionDetailTheme>(detail);
+      final blur = tester.widget<SessionDetailBlurredCoverBackground>(
+        find.byType(SessionDetailBlurredCoverBackground),
+      );
+      expect(blur.coverPathFuture, same(palette.coverPathFuture));
+      expect(await palette.coverPathFuture, cover.path);
+      final base = Theme.of(tester.element(detail)).colorScheme.primary;
+      final slider = find.descendant(of: detail, matching: find.byType(Slider));
+      Color primary() => Theme.of(tester.element(slider)).colorScheme.primary;
+      for (var i = 0; i < 100 && primary() == base; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(primary(), isNot(base));
+      expect(
+        SliderTheme.of(tester.element(slider)).activeTrackColor,
+        primary(),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'banner actions follow the displayed work and stay in one row',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final controller = _InterestController(createTestAsmrServices());
+      controller.picks = [
+        for (final id in [123456, 234567])
+          AsmrWork.fromJson({
+            'id': id,
+            'sourceId': 'RJ$id',
+            'title': 'Pick $id',
+          }),
+      ];
+      final store = TestCollectionStore();
+      addTearDown(fixture.dispose);
+      addTearDown(controller.dispose);
+      addTearDown(store.dispose);
+      setTestViewport(tester, const Size(360, 760));
+      await tester.pumpWidget(
+        fixture.build(
+          const MyPage(tabIndex: 3),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+            collectionStoreProvider.overrideWithValue(store),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final tr = fixture.languageProvider.tr;
+      Finder action(String key) => find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == tr(key),
+      );
+      final actions = [
+        for (final key in [
+          'previous_track',
+          'play',
+          'next_track',
+          'collection_add_playlist',
+          'collection_collect',
+        ])
+          action(key),
+      ];
+      final centers = actions.map(tester.getCenter).toList();
+      for (var i = 1; i < centers.length; i++) {
+        expect(centers[i].dx, greaterThan(centers[i - 1].dx));
+        expect(centers[i].dy, closeTo(centers.first.dy, 1));
+      }
+      expect(tester.widget<IconButton>(actions.first).onPressed, isNull);
+      await tester.tap(action('next_track'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(action('next_track')).onPressed, isNull);
+      expect(find.text('Track B'), findsOneWidget);
+      final first = tester.widget<Text>(find.textContaining('Pick ')).data!;
+      await tester.tap(action('my_refresh'));
+      await pumpAndSettleWithAsync(tester);
+      expect(find.text(first), findsNothing);
+      expect(find.text('Track A'), findsOneWidget);
+      await tester.tap(action('collection_collect'));
+      await pumpAndSettleWithAsync(tester);
+      expect(find.byIcon(Icons.create_new_folder_rounded), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'My shows all ranked interests and allows selecting additional manual interests',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final controller = _InterestController(createTestAsmrServices());
+      addTearDown(fixture.dispose);
+      addTearDown(controller.dispose);
+      for (var index = 0; index < 20; index++) {
+        final key = controller.state.resolve('Long interest name $index');
+        controller.state.setInterested(key, true);
+        controller.state.learned[key] = index + 2.0;
+      }
+      setTestViewport(tester, const Size(360, 800));
+      await tester.pumpWidget(
+        fixture.build(
+          const MyPage(tabIndex: 3),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+            listeningActivityProvider.overrideWith(
+              (ref) => Stream.value(const ListeningActivityView()),
+            ),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final tr = fixture.languageProvider.tr;
+      final all = find.byKey(const ValueKey('my-all-tags'));
+      await tester.drag(
+        find.byKey(const PageStorageKey('my-section-0')),
+        const Offset(0, -420),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(all);
+      await tester.pumpAndSettle();
+      await tester.tap(all);
+      await pumpAndSettleWithAsync(tester);
+      final chips = find.byType(AppElementChip);
+      expect(chips, findsNWidgets(21));
+      expect(find.text(tr('collapse')), findsNothing);
+      await tester.ensureVisible(chips.last);
+      await tester.pumpAndSettle();
+      final selected = tester.widget<AppElementChip>(chips.last).label;
+      await tester.tap(chips.last);
+      await pumpAndSettleWithAsync(tester);
+      expect(selected, 'Sleep');
+      expect(
+        tester
+            .widgetList<AppElementChip>(chips)
+            .singleWhere((c) => c.selected)
+            .label,
+        selected,
+      );
+      expect(find.text('${tr('my_related')} · $selected'), findsOneWidget);
+      expect(chips, findsNWidgets(21));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'My overview adapts status rows and long localized labels at larger text sizes',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      setTestViewport(tester, const Size(320, 1000));
+      await tester.pumpWidget(
+        fixture.build(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: const MyPage(tabIndex: 3),
+            ),
+          ),
+          overrides: [
+            listeningActivityProvider.overrideWith(
+              (ref) => Stream.value(const ListeningActivityView()),
+            ),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final first = find.byKey(const ValueKey('my-shortcut-marked'));
+      final last = find.byKey(const ValueKey('my_collections_button'));
+      expect(
+        find.descendant(
+          of: last,
+          matching: find.byIcon(Icons.folder_special_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Material>(
+              find.ancestor(of: last, matching: find.byType(Material)).first,
+            )
+            .color,
+        Colors.orange.shade400,
+      );
+      for (final language in [AppLanguage.en, AppLanguage.ja, AppLanguage.zh]) {
+        await fixture.languageProvider.setLanguage(language);
+        for (final width in [320.0, 760.0, 1280.0]) {
+          tester.view.physicalSize = Size(width, 1000);
+          await pumpAndSettleWithAsync(tester);
+          expect(
+            find.text(fixture.languageProvider.tr('my_folders')),
+            findsOneWidget,
+          );
+          final delta =
+              tester.getTopLeft(last).dy - tester.getTopLeft(first).dy;
+          expect(delta, width < 752 ? greaterThan(48) : closeTo(0, .1));
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'My body slides with main navigation while the header stays fixed',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final index = ValueNotifier(0);
+      addTearDown(fixture.dispose);
+      addTearDown(index.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          AppFadeThroughIndexedStack.lazy(
+            indexListenable: index,
+            separateHeader: true,
+            itemCount: 2,
+            itemBuilder: (_, i) => i == 0
+                ? MyPage(tabIndex: 0, activeTabIndexListenable: index)
+                : const AppPageContentTransition(child: SizedBox.expand()),
+          ),
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final banner = find.byKey(const ValueKey('my-banner-placeholder'));
+      final header = find.byType(TopPageHeader);
+      final origin = tester.getTopLeft(banner);
+      final headerOrigin = tester.getTopLeft(header);
+      index.value = 1;
+      await tester.pump(); // Lay out the new destination before motion starts.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.getTopLeft(banner).dx, lessThan(origin.dx));
+      expect(tester.getTopLeft(header), headerOrigin);
+      await pumpAndSettleWithAsync(tester);
+      expect(banner, findsNothing);
+      index.value = 0;
+      await pumpAndSettleWithAsync(tester);
+      expect(tester.getTopLeft(banner), origin);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets('returning to My reuses unchanged listening activity', (
     tester,
@@ -101,7 +681,7 @@ void main() {
   });
 
   testWidgets(
-    'confirmed playback updates history on the open My page',
+    'confirmed playback updates history on the history page',
     (tester) async {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -137,7 +717,7 @@ void main() {
       final playback = fixture.runtimeGraph.playbackCommands;
       await tester.pumpWidget(
         fixture.build(
-          const MyPage(tabIndex: 3),
+          const MyHistoryPage(),
           overrides: [
             listeningActivityServiceProvider.overrideWithValue(activity),
           ],
@@ -199,145 +779,106 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets(
-    'history paginates past the initial batch and stops at the last page',
-    (tester) async {
-      final playbackDate = DateTime(2026, 12, 11, 13);
-      final repository = _ListeningRepository.withHistory(
-        43,
-        newestPlayback: playbackDate,
-      );
-      final activity = ListeningActivityService(
-        repository: repository,
-        readUsage: () async => [],
-        acknowledgeUsage: (_) async {},
-        resolveTrack: (_) => null,
-        recordInterests: ({required batchId, required contributions}) async {},
-      );
-      final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
-      addTearDown(fixture.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const MyPage(tabIndex: 3),
-          overrides: [
-            listeningActivityServiceProvider.overrideWithValue(activity),
-          ],
-        ),
-      );
+  testWidgets('history links missing tracks by the stored RJ key', (
+    tester,
+  ) async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    final online = _HistoryOnline(createTestAsmrServices());
+    addTearDown(fixture.dispose);
+    addTearDown(online.dispose);
+    final track = testMusicTrack(
+      path: '/gone/file.mp3',
+      name: 'Old track',
+      groupKey: '/gone',
+      groupTitle: 'Gone',
+    );
+    await tester.pumpWidget(
+      fixture.build(
+        const MyHistoryPage(),
+        overrides: [
+          asmrLibraryControllerProvider.overrideWithValue(online),
+          listeningActivityProvider.overrideWith(
+            (ref) => Stream.value(
+              ListeningActivityView(
+                history: [
+                  ListeningHistoryEntry(workKey: 'rj:RJ123456', track: track),
+                  ListeningHistoryEntry(workKey: 'rj:RJ234567', track: track),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Online RJ123456'), findsOneWidget);
+    expect(find.text('Online RJ234567'), findsOneWidget);
+    await tester.tap(find.text('Online RJ123456'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final detail = tester
+        .widget<WorkDetailPage>(find.byType(WorkDetailPage))
+        .remoteWork!;
+    expect(detail.rjCode, 'RJ123456');
+    expect(detail.circleName, 'Circle');
+    expect(detail.voiceActors, ['Voice']);
+    expect(detail.tags, ['Tag']);
+    expect(online.codes, unorderedEquals(['RJ123456', 'RJ234567']));
+  });
+
+  testWidgets('history lazily appends and filters by latest date', (
+    tester,
+  ) async {
+    final playbackDate = DateTime(2020, 12, 11, 13);
+    final repository = _ListeningRepository.withHistory(
+      43,
+      newestPlayback: playbackDate,
+    );
+    final activity = ListeningActivityService(
+      repository: repository,
+      readUsage: () async => [],
+      acknowledgeUsage: (_) async {},
+      resolveTrack: (_) => null,
+      recordInterests: ({required batchId, required contributions}) async {},
+    );
+    final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(
+      fixture.build(
+        const MyHistoryPage(),
+        overrides: [
+          listeningActivityServiceProvider.overrideWithValue(activity),
+        ],
+      ),
+    );
+    await pumpAndSettleWithAsync(tester);
+
+    expect(find.byType(FileTreeRow).evaluate().length, lessThan(30));
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+    expect(find.text('Work 0'), findsOneWidget);
+    final position = Scrollable.of(
+      tester.element(find.byType(FileTreeRow).first),
+    ).position;
+    for (var i = 0; i < 5 && find.text('Work 42').evaluate().isEmpty; i++) {
+      position.jumpTo(position.maxScrollExtent);
       await pumpAndSettleWithAsync(tester);
-      final rows = find.byType(FileTreeRow);
-      final next = find.widgetWithIcon(IconButton, Icons.chevron_right_rounded);
-      final previous = find.widgetWithIcon(
-        IconButton,
-        Icons.chevron_left_rounded,
-      );
-
-      expect(rows, findsNWidgets(10));
-      expect(tester.widget<IconButton>(previous).onPressed, isNull);
-      for (var i = 1; i <= 4; i++) {
-        expect(tester.widget<IconButton>(next).onPressed, isNotNull);
-        await tester.ensureVisible(next);
-        await tester.pump();
-        await tester.tap(next);
-        await pumpAndSettleWithAsync(tester);
-        expect(find.text('Work ${i * 10}'), findsOneWidget);
-        expect(find.text('Work ${i * 10 - 1}'), findsNothing);
-        final firstMarker = find.byKey(
-          ValueKey('my-history-time-history-${i * 10}'),
-        );
-        final localizations = MaterialLocalizations.of(
-          tester.element(firstMarker),
-        );
-        expect(
-          find.text(localizations.formatShortDate(playbackDate)),
-          findsOneWidget,
-        );
-        final lastMarker = find.byKey(
-          ValueKey('my-history-time-history-${i == 4 ? 42 : i * 10 + 9}'),
-        );
-        expect(
-          find.descendant(of: lastMarker, matching: find.byType(ColoredBox)),
-          findsNothing,
-        );
-      }
-      expect(rows, findsNWidgets(3));
-      expect(find.text('Work 42'), findsOneWidget);
-      expect(tester.widget<IconButton>(next).onPressed, isNull);
-
-      await tester.ensureVisible(previous);
-      await tester.pump();
-      await tester.tap(previous);
-      await pumpAndSettleWithAsync(tester);
-      expect(rows, findsNWidgets(10));
-      expect(find.text('Work 30'), findsOneWidget);
-      expect(find.text('Work 40'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'tapping the history page number jumps past unloaded pages',
-    (tester) async {
-      final repository = _ListeningRepository.withHistory(103);
-      final activity = ListeningActivityService(
-        repository: repository,
-        readUsage: () async => [],
-        acknowledgeUsage: (_) async {},
-        resolveTrack: (_) => null,
-        recordInterests: ({required batchId, required contributions}) async {},
-      );
-      final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
-      addTearDown(fixture.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const MyPage(tabIndex: 3),
-          overrides: [
-            listeningActivityServiceProvider.overrideWithValue(activity),
-          ],
-        ),
-      );
-      await pumpAndSettleWithAsync(tester);
-
-      final pageNumber = find.widgetWithText(TextButton, '1');
-      await tester.ensureVisible(pageNumber);
-      await tester.pump();
-      await tester.tap(pageNumber);
-      await pumpAndSettleWithAsync(tester);
-
-      final i18n = fixture.languageProvider;
-      final field = find.byType(TextFormField);
-      final panel = find.byType(AppEditPanelForm);
-      expect(panel, findsOneWidget);
-      final editor = tester.widget<EditableText>(find.byType(EditableText));
-      expect(editor.focusNode.hasFocus, isTrue);
-      expect(editor.controller.text, isEmpty);
-      expect(
-        find.text(i18n.tr('my_history_page_number', {'max': 11})),
-        findsOneWidget,
-      );
-      await tester.enterText(field, '12');
-      await tester.tap(
-        find.descendant(
-          of: panel,
-          matching: find.widgetWithText(FilledButton, i18n.tr('confirm')),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text(i18n.tr('my_history_invalid_page')), findsOneWidget);
-      expect(pageNumber, findsOneWidget);
-
-      await tester.enterText(field, '11');
-      await tester.testTextInput.receiveAction(TextInputAction.go);
-      await pumpAndSettleWithAsync(tester);
-      expect(field, findsNothing);
-      expect(find.widgetWithText(TextButton, '11'), findsOneWidget);
-      expect(find.byType(FileTreeRow), findsNWidgets(3));
-      expect(find.text('Work 100'), findsOneWidget);
-      expect(find.text('Work 102'), findsOneWidget);
-      expect(find.text('Work 99'), findsNothing);
-    },
-    variant: kBothPlatforms,
-  );
-
+    }
+    expect(find.text('Work 42'), findsOneWidget);
+    final snapshot = ProviderScope.containerOf(
+      tester.element(find.byType(MyHistoryPage)),
+      listen: false,
+    ).read(listeningActivityProvider).requireValue;
+    expect(snapshot.history.map((e) => e.workKey).toSet(), hasLength(43));
+    expect(snapshot.hasMoreHistory, isFalse);
+    final label = fixture.languageProvider.tr;
+    await tester.tap(find.text(label('my_today')));
+    await pumpAndSettleWithAsync(tester);
+    expect(position.pixels, 0);
+    expect(find.text(label('my_no_history')), findsOneWidget);
+    await tester.tap(find.text(label('work_status_all')));
+    await pumpAndSettleWithAsync(tester);
+    expect(find.text('Work 0'), findsOneWidget);
+  });
   testWidgets(
     'history offers local work actions and deletes only the history entry',
     (tester) async {
@@ -361,15 +902,20 @@ void main() {
       );
       final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
       addTearDown(fixture.dispose);
-      fixture.runtimeGraph.library.addWatchedFolder(track.groupKey, notify: false);
+      fixture.runtimeGraph.library.addWatchedFolder(
+        track.groupKey,
+        notify: false,
+      );
       fixture.runtimeGraph.library.addTracks([track], persist: false);
-      await tester.pumpWidget(fixture.build(
-        const MyPage(tabIndex: 3),
-        overrides: [
-          collectionStoreProvider.overrideWithValue(store),
-          listeningActivityServiceProvider.overrideWithValue(activity),
-        ],
-      ));
+      await tester.pumpWidget(
+        fixture.build(
+          const MyHistoryPage(),
+          overrides: [
+            collectionStoreProvider.overrideWithValue(store),
+            listeningActivityServiceProvider.overrideWithValue(activity),
+          ],
+        ),
+      );
       await pumpAndSettleWithAsync(tester);
       final card = find.byKey(const ValueKey('my-history-card-album'));
       await tester.ensureVisible(card);
@@ -388,9 +934,14 @@ void main() {
 
       await openHistoryMenu();
       for (final key in [
-        'play', 'collection_add_playlist', 'append_playback_queue',
-        'collection_choose', 'work_review_action',
-        'open_containing_folder', 'audio_detail_edit_info', 'batch_metadata',
+        'play',
+        'collection_add_playlist',
+        'append_playback_queue',
+        'collection_choose',
+        'work_review_action',
+        'open_containing_folder',
+        'audio_detail_edit_info',
+        'batch_metadata',
         'my_history_delete',
       ]) {
         expect(find.text(tr(key)), findsOneWidget, reason: key);
@@ -399,7 +950,9 @@ void main() {
       expect(find.text(tr('remove')), findsNothing);
       await tester.tapAt(const Offset(4, 4));
       await pumpAndSettleWithAsync(tester);
-      await fixture.settingsRepository.toggleLibraryPathsPinned([track.groupKey]);
+      await fixture.settingsRepository.toggleLibraryPathsPinned([
+        track.groupKey,
+      ]);
       await pumpAndSettleWithAsync(tester);
       await openHistoryMenu();
       await tester.tap(find.text(tr('my_history_delete')));
@@ -430,28 +983,31 @@ void main() {
       addTearDown(fixture.dispose);
       await tester.pumpWidget(
         fixture.build(
-          const MyPage(tabIndex: 3),
+          const MyHistoryPage(),
           overrides: [
             listeningActivityServiceProvider.overrideWithValue(activity),
             asmrLibraryControllerProvider.overrideWithValue(online),
             asmrPlaybackCoordinatorProvider.overrideWithValue(
-              AsmrPlaybackCoordinator(source: online, launcher: fixture.playback),
+              AsmrPlaybackCoordinator(
+                source: online,
+                launcher: fixture.playback,
+              ),
             ),
           ],
         ),
       );
       await pumpAndSettleWithAsync(tester);
 
-      final next = find.widgetWithIcon(IconButton, Icons.chevron_right_rounded);
-      await tester.ensureVisible(next);
-      await tester.pump();
-      await tester.tap(next);
-      await pumpAndSettleWithAsync(tester);
       final entry = find.byKey(const ValueKey('my-history-card-history-10'));
       final marker = find.byKey(const ValueKey('my-history-time-history-10'));
+      final scroll = Scrollable.of(
+        tester.element(find.byType(FileTreeRow).first),
+      ).position;
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(entry);
       await tester.pump();
-      expect(find.byType(FileTreeRow), findsOneWidget);
+      expect(find.byType(FileTreeRow), findsWidgets);
 
       final i18n = fixture.languageProvider;
       final delete = i18n.tr('my_history_delete');
@@ -498,17 +1054,9 @@ void main() {
         repository.history.map((entry) => entry.workKey),
         isNot(contains('history-10')),
       );
-      expect(find.text('Work 0'), findsOneWidget);
-      expect(find.byType(FileTreeRow), findsNWidgets(10));
-      expect(next, findsNothing);
-
       await tester.tap(find.textContaining(i18n.tr('undo')));
       await pumpAndSettleWithAsync(tester);
       expect(repository.history.last.workKey, 'history-10');
-      await tester.ensureVisible(next);
-      await tester.pump();
-      await tester.tap(next);
-      await pumpAndSettleWithAsync(tester);
       expect(entry, findsOneWidget);
       expect(marker, findsOneWidget);
     },
@@ -740,13 +1288,14 @@ void main() {
           fixture.build(
             Theme(
               data: ThemeData(platform: platform),
-              child: const MyPage(tabIndex: 3),
+              child: const MyHistoryPage(),
             ),
             overrides: [
               listeningActivityProvider.overrideWith(
                 (ref) => Stream.value(
                   ListeningActivityView(
                     history: [
+                      ..._ListeningRepository.withHistory(6).history,
                       ListeningHistoryEntry(
                         workKey: 'rj:RJ123456',
                         track: track,
@@ -760,24 +1309,11 @@ void main() {
         );
         await pumpAndSettleWithAsync(tester);
         final card = find.byKey(const ValueKey('my-history-card-rj:RJ123456'));
-        expect(card, findsOneWidget);
-        expect(tester.getTopLeft(card).dy, greaterThan(400));
-        final artwork = find.descendant(
-          of: card,
-          matching: find.byType(LocalCoverImage),
-        );
-        expect(artwork, findsOneWidget);
-        final image = tester.widget<LocalCoverImage>(artwork);
-        expect(image.path, cover.path);
-        final provider = resizeFileImageIfNeeded(
-          path: cover.path,
-          cacheWidth: image.cacheWidth,
-        );
-        final key = await provider.obtainKey(ImageConfiguration.empty);
-        addTearDown(provider.evict);
-        final images = PaintingBinding.instance.imageCache;
-        expect(images.statusForKey(key).untracked, isTrue);
-        final position = Scrollable.of(tester.element(card)).position;
+        final position = Scrollable.of(
+          tester.element(find.byType(FileTreeRow).first),
+        ).position;
+        expect(card.hitTestable(), findsNothing);
+        expect(cache.cachedFutureForPlaybackTrack(track), isNull);
         unawaited(
           position.animateTo(
             position.maxScrollExtent,
@@ -788,13 +1324,23 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 550));
         await tester.pump();
-        expect(tester.getBottomLeft(card).dy, lessThan(400));
+        expect(tester.getTopLeft(card).dy, lessThan(400));
         expect(position.isScrollingNotifier.value, isTrue);
-        expect(images.statusForKey(key).untracked, isTrue);
         expect(cache.cachedFutureForPlaybackTrack(track), isNull);
         await tester.pumpAndSettle();
         await pumpUntilUiIdle(tester);
         await pumpAndSettleWithAsync(tester);
+        final artwork = find.descendant(
+          of: card,
+          matching: find.byType(LocalCoverImage),
+        );
+        final image = tester.widget<LocalCoverImage>(artwork);
+        expect(image.path, cover.path);
+        final provider = resizeFileImageIfNeeded(
+          path: cover.path,
+          cacheWidth: image.cacheWidth,
+        );
+        addTearDown(provider.evict);
         await pumpUntilFound(
           tester,
           find.descendant(
@@ -812,341 +1358,6 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(cache.dispose);
         await tester.pump();
-      },
-    );
-
-    for (final reducedMotion in [false, true]) {
-      testWidgets(
-        'interest tabs crossfade for 300ms with reduced motion $reducedMotion on $platform',
-        (tester) async {
-          final fixture = AppRuntimeWidgetTestFixture();
-          final controller = _InterestController(createTestAsmrServices());
-          controller.voices.learned[controller.voices.resolve('Voice')] = 10;
-          controller.circles.learned[controller.circles.resolve('Circle')] = 10;
-          addTearDown(fixture.dispose);
-          addTearDown(controller.dispose);
-          setTestViewport(tester, const Size(960, 1400));
-          await tester.pumpWidget(
-            fixture.build(
-              MediaQuery(
-                data: MediaQueryData.fromView(
-                  tester.view,
-                ).copyWith(disableAnimations: reducedMotion),
-                child: Theme(
-                  data: ThemeData(platform: platform),
-                  child: const MyPage(tabIndex: 3),
-                ),
-              ),
-              overrides: [
-                asmrLibraryControllerProvider.overrideWithValue(controller),
-                listeningActivityProvider.overrideWith(
-                  (ref) => Stream.value(const ListeningActivityView()),
-                ),
-              ],
-            ),
-          );
-          await pumpAndSettleWithAsync(tester);
-          final voicesTab = find.byKey(
-            const ValueKey('my-interest-tab-voices'),
-          );
-          await tester.ensureVisible(voicesTab);
-          await pumpUntilUiIdle(tester);
-          await pumpAndSettleWithAsync(tester);
-          final transition = find.byKey(
-            const ValueKey('my-interest-transition'),
-          );
-          Finder panel(MyInterestType type) => find.descendant(
-            of: transition,
-            matching: find.byKey(ValueKey(type)),
-          );
-          double opacity(MyInterestType type) => tester
-              .widget<FadeTransition>(
-                find
-                    .ancestor(
-                      of: panel(type),
-                      matching: find.byType(FadeTransition),
-                    )
-                    .first,
-              )
-              .opacity
-              .value;
-          await tester.tap(voicesTab);
-          await tester.pump();
-          expect(
-            tester.widget<AnimatedSwitcher>(transition).duration,
-            reducedMotion ? Duration.zero : kAppFadeDuration,
-          );
-          if (!reducedMotion) {
-            expect(opacity(MyInterestType.tags), 1);
-            expect(opacity(MyInterestType.voiceActors), 0);
-            expect(
-              find.ancestor(
-                of: panel(MyInterestType.tags),
-                matching: find.byWidgetPredicate(
-                  (widget) => widget is IgnorePointer && widget.ignoring,
-                ),
-              ),
-              findsWidgets,
-            );
-            final halfFade = kAppFadeDuration ~/ 2;
-            await tester.pump(halfFade);
-            expect(opacity(MyInterestType.tags), closeTo(.5, .05));
-            expect(opacity(MyInterestType.voiceActors), closeTo(.5, .05));
-            await tester.pump(
-              kAppFadeDuration - halfFade - const Duration(milliseconds: 1),
-            );
-            expect(panel(MyInterestType.tags), findsOneWidget);
-            await tester.pump(const Duration(milliseconds: 1));
-            expect(opacity(MyInterestType.tags), closeTo(0, .001));
-            expect(opacity(MyInterestType.voiceActors), closeTo(1, .001));
-          }
-          await tester.pump(const Duration(milliseconds: 16));
-          expect(panel(MyInterestType.tags), findsNothing);
-          expect(opacity(MyInterestType.voiceActors), 1);
-          await tester.tap(
-            find.byKey(const ValueKey('my-interest-tab-circles')),
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 75));
-          await tester.tap(find.byKey(const ValueKey('my-interest-tab-tags')));
-          await tester.pumpAndSettle();
-          expect(panel(MyInterestType.tags), findsOneWidget);
-          expect(panel(MyInterestType.voiceActors), findsNothing);
-          expect(panel(MyInterestType.circles), findsNothing);
-          expect(opacity(MyInterestType.tags), 1);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
-    testWidgets(
-      'activity updates after scrolling rebuild only dependent My sections on $platform',
-      (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        final controller = _InterestController(createTestAsmrServices());
-        final updates = StreamController<ListeningActivityView>();
-        addTearDown(fixture.dispose);
-        addTearDown(controller.dispose);
-        addTearDown(updates.close);
-        setTestViewport(tester, const Size(390, 700));
-        await tester.pumpWidget(
-          fixture.build(
-            Theme(
-              data: ThemeData(platform: platform),
-              child: const MyPage(tabIndex: 3),
-            ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-              listeningActivityProvider.overrideWith(
-                (ref) => interactionDeferredValueStream(
-                  updates.stream,
-                  structural: true,
-                ),
-              ),
-            ],
-          ),
-        );
-        updates.add(const ListeningActivityView());
-        await pumpAndSettleWithAsync(tester);
-        final view = ListeningActivityView(
-          days: [
-            ListeningDay(
-              date: DateTime.now(),
-              duration: const Duration(minutes: 10),
-            ),
-          ],
-          history: [
-            ListeningHistoryEntry(
-              workKey: 'updated',
-              track: MusicTrack(
-                path: 'https://example.com/updated.mp3',
-                displayName: 'Updated track',
-                groupKey: 'updated',
-                groupTitle: 'Updated work',
-                groupSubtitle: '',
-                isSingle: false,
-                remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne,
-                remoteMetadata: const {'title': 'Updated work'},
-              ),
-            ),
-          ],
-        );
-        final root = tester.element(find.byType(MyPage));
-        var rootBuilds = 0;
-        final previousRebuildHook = debugOnRebuildDirtyWidget;
-        debugOnRebuildDirtyWidget = (element, builtOnce) {
-          previousRebuildHook?.call(element, builtOnce);
-          if (identical(element, root)) rootBuilds++;
-        };
-        try {
-          final list = find.byWidgetPredicate(
-            (widget) =>
-                widget is ListView && widget.scrollDirection == Axis.vertical,
-          );
-          final gesture = await tester.startGesture(tester.getCenter(list));
-          await gesture.moveBy(const Offset(0, -40));
-          await tester.pump(const Duration(milliseconds: 16));
-          updates.add(view);
-          await tester.pump();
-          expect(
-            tester
-                .widget<ListeningTimeChart>(find.byType(ListeningTimeChart))
-                .days,
-            isEmpty,
-          );
-          await gesture.up();
-          await pumpUntilUiIdle(tester);
-          await pumpAndSettleWithAsync(tester);
-          expect(
-            tester
-                .widget<ListeningTimeChart>(find.byType(ListeningTimeChart))
-                .days,
-            same(view.days),
-          );
-          expect(find.text('Updated work'), findsOneWidget);
-          expect(rootBuilds, 0);
-        } finally {
-          debugOnRebuildDirtyWidget = previousRebuildHook;
-        }
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      },
-    );
-
-    testWidgets(
-      'vertical round trips retain chart and history state on $platform',
-      (tester) async {
-        final activity = ListeningActivityService(
-          repository: _ListeningRepository.withHistory(20),
-          readUsage: () async => const [],
-          acknowledgeUsage: (_) async {},
-          resolveTrack: (_) => null,
-          recordInterests:
-              ({required batchId, required contributions}) async {},
-        );
-        final fixture = AppRuntimeWidgetTestFixture(
-          listeningActivity: activity,
-        );
-        final controller = _InterestController(createTestAsmrServices());
-        for (var i = 0; i < 30; i++) {
-          controller.state.learned[controller.state.resolve('Interest $i')] =
-              i + 1;
-          controller.voices.learned[controller.voices.resolve('Voice $i')] =
-              i + 1;
-        }
-        addTearDown(fixture.dispose);
-        addTearDown(controller.dispose);
-        setTestViewport(tester, const Size(360, 400));
-        final days = _CountingListeningDays(
-          List.generate(
-            3650,
-            (i) => ListeningDay(
-              date: DateTime(2026, 10, 24 - i),
-              duration: const Duration(minutes: 5),
-            ),
-          ),
-        );
-        await tester.pumpWidget(
-          fixture.build(
-            Theme(
-              data: ThemeData(platform: platform),
-              child: const MyPage(tabIndex: 3),
-            ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-              listeningActivityServiceProvider.overrideWithValue(activity),
-              listeningActivityProvider.overrideWith(
-                (ref) => activity.states.map(
-                  (view) => ListeningActivityView(
-                    days: days,
-                    history: view.history,
-                    historyPage: view.historyPage,
-                    hasMoreHistory: view.hasMoreHistory,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-        await pumpAndSettleWithAsync(tester);
-        final chart = tester.state(find.byType(ListeningTimeChart));
-        final vertical = find.byWidgetPredicate(
-          (widget) =>
-              widget is ListView && widget.scrollDirection == Axis.vertical,
-        );
-        final scroll = tester.widget<ListView>(vertical).controller!;
-        final capsule = find.byType(HeaderTopCapsule);
-        final capsuleTop = tester.getTopLeft(capsule).dy;
-        scroll.jumpTo(24);
-        await tester.pump();
-        expect(
-          tester.getTopLeft(capsule).dy,
-          inExclusiveRange(capsuleTop - 24, capsuleTop),
-        );
-        scroll.jumpTo(0);
-        await tester.pump();
-        expect(tester.getTopLeft(capsule).dy, capsuleTop);
-        final week = find.widgetWithText(
-          ChoiceChip,
-          fixture.languageProvider.tr('my_interval_week'),
-        );
-        await tester.tap(week);
-        await tester.pumpAndSettle();
-        days.reads = 0;
-        scroll.jumpTo(240);
-        await pumpAndSettleWithAsync(tester);
-        expect(capsule.hitTestable(), findsNothing);
-        // Hold the scroll interaction while the taste sections first enter.
-        final interaction = UiInteractionCoordinator.instance;
-        final drag = Object();
-        interaction.beginInteraction(drag);
-        addTearDown(() => interaction.cancelInteraction(drag));
-        final tagReads = controller.interestReads;
-        final voiceReads = controller.voiceInterestReads;
-        scroll.jumpTo(scroll.position.maxScrollExtent);
-        for (var i = 0; i < 20; i++) {
-          controller.notifyListeners();
-        }
-        await tester.pump();
-        expect(controller.interestReads, tagReads);
-        expect(controller.voiceInterestReads, voiceReads);
-        interaction.cancelInteraction(drag);
-        await pumpUntilUiIdle(tester);
-        await pumpAndSettleWithAsync(tester);
-        final nextPage = find.byTooltip('Next page');
-        await tester.ensureVisible(nextPage);
-        await tester.tap(nextPage);
-        await pumpAndSettleWithAsync(tester);
-        final secondPage = find.byKey(
-          const ValueKey('my-history-card-history-10'),
-        );
-        expect(secondPage.hitTestable(), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('my-history-card-history-0')),
-          findsNothing,
-        );
-
-        final settledTagReads = controller.interestReads;
-        final settledVoiceReads = controller.voiceInterestReads;
-        for (var i = 0; i < 3; i++) {
-          scroll.jumpTo(scroll.position.maxScrollExtent);
-          await tester.pumpAndSettle();
-          scroll.jumpTo(0);
-          await pumpAndSettleWithAsync(tester);
-        }
-        expect(tester.state(find.byType(ListeningTimeChart)), same(chart));
-        expect(tester.widget<ChoiceChip>(week).selected, isTrue);
-        expect(secondPage, findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('my-history-card-history-0')),
-          findsNothing,
-        );
-        expect(controller.interestReads, settledTagReads);
-        expect(controller.voiceInterestReads, settledVoiceReads);
-        expect(days.reads, 0);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
       },
     );
 
@@ -1188,11 +1399,29 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(usageReads, 0);
-        expect(find.byKey(const ValueKey('my-page-skeleton')), findsOneWidget);
+        expect(find.byType(ListeningTimeChart), findsOneWidget);
+        final title = find.text(
+          fixture.languageProvider.tr('my_listening_time'),
+        );
+        final spinner = find.descendant(
+          of: find.ancestor(of: title, matching: find.byType(AppLoadingTitle)),
+          matching: find.byType(CircularProgressIndicator),
+        );
+        expect(spinner, findsOneWidget);
+        expect(
+          tester.getRect(spinner).left,
+          closeTo(tester.getRect(title).right + 6, .1),
+        );
+        expect(
+          tester.getCenter(spinner).dy,
+          closeTo(tester.getCenter(title).dy, .1),
+        );
+        expect(find.byType(LinearProgressIndicator), findsNothing);
         interaction.cancelNavigation(motion);
         await pumpUntilUiIdle(tester);
         await pumpAndSettleWithAsync(tester);
         expect(usageReads, 1);
+        expect(spinner, findsNothing);
         final chart = tester.widget<ListeningTimeChart>(
           find.byType(ListeningTimeChart),
         );
@@ -1247,223 +1476,6 @@ void main() {
       },
     );
 
-    for (final style in ListeningChartStyle.values) {
-      for (final reducedMotion in [false, true]) {
-        testWidgets(
-          'My skeleton matches sections and resolves on $platform, reduced motion $reducedMotion, style $style',
-          (tester) async {
-            final fixture = AppRuntimeWidgetTestFixture(
-              configureSettingsRepository: (settings) {
-                settings.listeningChartStyle = style;
-                settings.syncSlice();
-              },
-            );
-            final activity = StreamController<ListeningActivityView>();
-            addTearDown(fixture.dispose);
-            addTearDown(activity.close);
-            tester.view.physicalSize = Size(
-              platform == TargetPlatform.android ? 390 : 960,
-              900,
-            );
-            tester.view.devicePixelRatio = 1;
-            addTearDown(tester.view.resetPhysicalSize);
-            addTearDown(tester.view.resetDevicePixelRatio);
-            await tester.pumpWidget(
-              fixture.build(
-                Theme(
-                  data: ThemeData(platform: platform),
-                  child: Builder(
-                    builder: (context) => MediaQuery(
-                      data: MediaQuery.of(context).copyWith(
-                        disableAnimations: reducedMotion,
-                        textScaler: TextScaler.linear(reducedMotion ? 1.6 : 1),
-                      ),
-                      child: const MyPage(tabIndex: 3),
-                    ),
-                  ),
-                ),
-                overrides: [
-                  listeningActivityProvider.overrideWith(
-                    (ref) => activity.stream,
-                  ),
-                ],
-              ),
-            );
-            await tester.pump(const Duration(milliseconds: 400));
-            final skeleton = find.byKey(const ValueKey('my-page-skeleton'));
-            expect(skeleton, findsOneWidget);
-            expect(
-              find.byKey(ValueKey('listening-chart-${style.name}')),
-              findsOneWidget,
-            );
-            expect(find.byType(TopPageHeader), findsOneWidget);
-            expect(find.byType(CircularProgressIndicator), findsNothing);
-            expect(
-              find.text(fixture.languageProvider.tr('my_no_history')),
-              findsNothing,
-            );
-            final history = find.byKey(const ValueKey('my-skeleton-history'));
-            final rows = tester.widget<FileTreeSkeleton>(history);
-            expect(
-              find.descendant(
-                of: skeleton,
-                matching: find.byType(ShimmerLoader),
-              ),
-              findsNothing,
-            );
-            expect(rows.rowHeight, greaterThanOrEqualTo(52));
-            expect(
-              tester.getSize(history).height,
-              closeTo(rows.rowHeight * 3, .1),
-            );
-            final interestCard = find.ancestor(
-              of: find.byKey(
-                ValueKey(
-                  'my-section-header-${fixture.languageProvider.tr('my_interests')}',
-                ),
-              ),
-              matching: find.byType(Card),
-            );
-            final interestShimmers = tester
-                .widgetList<ShimmerContainer>(
-                  find.descendant(
-                    of: interestCard,
-                    matching: find.byType(ShimmerContainer),
-                  ),
-                )
-                .toList();
-            expect(interestShimmers, hasLength(2));
-            expect(interestShimmers.last.width, 120);
-            expect(interestShimmers.last.height, 32);
-            expect(interestShimmers.last.borderRadius, 8);
-            final timeHeader = find.byKey(
-              ValueKey(
-                'my-section-header-${fixture.languageProvider.tr('my_listening_time')}',
-              ),
-            );
-            final timeHeaderBounds = tester.getRect(timeHeader);
-            final skeletonTimeBounds = tester.getRect(
-              find.ancestor(of: timeHeader, matching: find.byType(Card)),
-            );
-            for (final card in tester.widgetList<Card>(
-              find.descendant(of: skeleton, matching: find.byType(Card)),
-            )) {
-              expect(card.shape, isNull);
-              expect(card.color, isNull);
-            }
-            final verticalScroll = find.descendant(
-              of: skeleton,
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Scrollable && widget.axis == Axis.vertical,
-              ),
-            );
-            final skeletonPosition = tester
-                .state<ScrollableState>(verticalScroll)
-                .position;
-            expect(skeletonPosition.physics.allowUserScrolling, isFalse);
-            await tester.dragFrom(
-              tester.getCenter(skeleton),
-              const Offset(0, -250),
-            );
-            await tester.pump(const Duration(milliseconds: 300));
-            expect(skeletonPosition.pixels, 0);
-            activity.add(
-              ListeningActivityView(
-                days: [
-                  ListeningDay(
-                    date: DateTime.now(),
-                    duration: const Duration(minutes: 5, seconds: 38),
-                  ),
-                ],
-              ),
-            );
-            if (!reducedMotion) {
-              final content = find.byKey(const ValueKey('deferred_content'));
-              for (
-                var frame = 0;
-                frame < 10 && content.evaluate().isEmpty;
-                frame++
-              ) {
-                await tester.pump();
-              }
-              expect(content, findsOneWidget);
-              await tester.pump();
-              final skeletonFade = find
-                  .ancestor(of: skeleton, matching: find.byType(FadeTransition))
-                  .first;
-              final contentFade = find
-                  .ancestor(of: content, matching: find.byType(FadeTransition))
-                  .first;
-              expect(
-                tester.widget<FadeTransition>(skeletonFade).opacity.value,
-                1,
-              );
-              expect(
-                tester.widget<FadeTransition>(contentFade).opacity.value,
-                0,
-              );
-              final halfTransition = kPlaceholderContentTransitionDuration ~/ 2;
-              await tester.pump(halfTransition);
-              expect(
-                tester.widget<FadeTransition>(skeletonFade).opacity.value,
-                closeTo(1 - kAppSpringCurve.transform(0.5), 0.001),
-              );
-              expect(
-                tester.widget<FadeTransition>(contentFade).opacity.value,
-                closeTo(kAppSpringCurve.transform(0.5), 0.001),
-              );
-              await tester.pump(
-                kPlaceholderContentTransitionDuration -
-                    halfTransition -
-                    const Duration(milliseconds: 1),
-              );
-              expect(skeleton, findsOneWidget);
-              expect(
-                tester.widget<FadeTransition>(skeletonFade).opacity.value,
-                greaterThan(0),
-              );
-              await tester.pump(const Duration(milliseconds: 1));
-              expect(
-                tester.widget<FadeTransition>(skeletonFade).opacity.value,
-                closeTo(0, 0.000001),
-              );
-              // Give the ticker's floating-point endpoint its final microsecond.
-              await tester.pump(const Duration(microseconds: 1));
-              expect(skeleton, findsNothing);
-            }
-            await pumpAndSettleWithAsync(tester);
-            expect(skeleton, findsNothing);
-            expect(find.byType(ListeningTimeChart), findsOneWidget);
-            expect(
-              tester
-                  .widget<ListeningTimeChart>(find.byType(ListeningTimeChart))
-                  .style,
-              style,
-            );
-            expect(
-              find.text(fixture.languageProvider.tr('my_no_history')),
-              findsOneWidget,
-            );
-            expect(
-              tester.getRect(timeHeader).topLeft,
-              timeHeaderBounds.topLeft,
-            );
-            expect(tester.getRect(timeHeader).width, timeHeaderBounds.width);
-            expect(
-              tester.getRect(
-                find.ancestor(of: timeHeader, matching: find.byType(Card)),
-              ),
-              skeletonTimeBounds,
-            );
-            expect(tester.takeException(), isNull);
-            await tester.pumpWidget(const SizedBox.shrink());
-            await tester.pumpAndSettle();
-          },
-        );
-      }
-    }
-
     testWidgets(
       'My initial load error leaves the skeleton and can recover on $platform',
       (tester) async {
@@ -1492,7 +1504,6 @@ void main() {
         );
         final feedback = find.byType(AppFeedbackSurface);
         expect(feedback, findsOneWidget);
-        expect(tester.getTopLeft(feedback).dy, lessThan(100));
         activity.add(const ListeningActivityView());
         await pumpAndSettleWithAsync(tester);
         expect(find.byType(ListeningTimeChart), findsOneWidget);
@@ -1507,10 +1518,13 @@ void main() {
     );
 
     testWidgets(
-      'My shows only the twenty most listened interests on $platform',
+      'My previews five interests and opens the selected category on $platform',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
-        final controller = _InterestController(createTestAsmrServices());
+        final controller = _InterestController(
+          createTestAsmrServices(),
+          seedSleep: false,
+        );
         for (var index = 0; index < 25; index++) {
           final key = controller.state.resolve('Tag $index');
           controller.state.setInterested(key, true);
@@ -1538,324 +1552,56 @@ void main() {
           find.text(fixture.languageProvider.tr('my_interests')),
         );
         await pumpUntilUiIdle(tester);
-        await pumpAndSettleWithAsync(tester);
-        final chips = tester
-            .widgetList<AppElementChip>(find.byType(AppElementChip))
-            .toList();
-        expect(chips, hasLength(20));
-        expect(chips.first.label, 'Tag 24');
-        expect(chips.last.label, 'Tag 5');
-        expect(chips.every((chip) => chip.onPressed != null), isTrue);
-        final chip = find.byKey(const ValueKey('my-interest-local:tag 24'));
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('interest-loaded')),
-            matching: find.byType(RawChip),
-          ),
-          findsNothing,
-        );
-        final wrap = tester.widget<Wrap>(
-          find.ancestor(of: chip, matching: find.byType(Wrap)).first,
-        );
-        expect(wrap.spacing, 8);
-        expect(wrap.runSpacing, 8);
-        String? copied;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-              if (call.method == 'Clipboard.setData') {
-                copied = (call.arguments as Map)['text'] as String;
-              }
-              return null;
-            });
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(SystemChannels.platform, null),
-        );
-        await tester.tap(chip);
-        await tester.pump();
-        expect(copied, 'Tag 24');
-        expect(
-          find.text(
-            fixture.languageProvider.tr('copied_to_clipboard', {
-              'value': 'Tag 24',
-            }),
-          ),
-          findsOneWidget,
-        );
-        final header = find.byKey(
-          ValueKey(
-            'my-section-header-${fixture.languageProvider.tr('my_interests')}',
-          ),
-        );
-        expect(
-          find.descendant(of: header, matching: find.byType(TextButton)),
-          findsNWidgets(3),
-        );
-        expect(controller.interestTags, hasLength(20));
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      },
-    );
-    testWidgets(
-      'interest tabs share one card, show twenty voices and copy on $platform',
-      (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        final controller = _InterestController(createTestAsmrServices());
-        for (var index = 0; index < 25; index++) {
-          final key = controller.voices.resolve('Voice $index');
-          controller.voices.learned[key] = index.toDouble();
-          controller.circles.learned[controller.circles.resolve(
-            'Circle $index',
-          )] = index
-              .toDouble();
-        }
-        addTearDown(fixture.dispose);
-        addTearDown(controller.dispose);
-        tester.view.physicalSize = Size(
-          platform == TargetPlatform.android ? 320 : 960,
-          1400,
-        );
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        await tester.pumpWidget(
-          fixture.build(
-            Theme(
-              data: ThemeData(platform: platform),
-              child: const MyPage(tabIndex: 3),
-            ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-              listeningActivityProvider.overrideWith(
-                (ref) => Stream.value(const ListeningActivityView()),
-              ),
-            ],
-          ),
-        );
-        await pumpAndSettleWithAsync(tester);
-        await tester.ensureVisible(
-          find.text(fixture.languageProvider.tr('my_voice_interests')),
-        );
-        await pumpUntilUiIdle(tester);
-        await pumpAndSettleWithAsync(tester);
-        expect(
-          find.byKey(const ValueKey('my-interest-local:sleep')),
-          findsOneWidget,
-        );
-        final addInterest = find.widgetWithText(
-          OutlinedButton,
-          fixture.languageProvider.tr('my_add_interest_action'),
-          skipOffstage: false,
-        );
-        final addExclusion = find.widgetWithText(
-          OutlinedButton,
-          fixture.languageProvider.tr('my_add_exclusion_action'),
-          skipOffstage: false,
-        );
-        void expectActionsSideBySide() {
-          expect(addInterest, findsOneWidget);
-          expect(addExclusion, findsOneWidget);
-          final interestBounds = tester.getRect(addInterest);
-          final exclusionBounds = tester.getRect(addExclusion);
-          expect(
-            interestBounds.center.dy,
-            closeTo(exclusionBounds.center.dy, .1),
-          );
-          expect(interestBounds.right, lessThan(exclusionBounds.left));
-        }
 
-        expectActionsSideBySide();
-        final tagsTab = find.byKey(const ValueKey('my-interest-tab-tags'));
-        final voicesTab = find.byKey(const ValueKey('my-interest-tab-voices'));
-        expect(
-          tester.element(
-            find.ancestor(of: tagsTab, matching: find.byType(Card)).first,
-          ),
-          same(
-            tester.element(
-              find.ancestor(of: voicesTab, matching: find.byType(Card)).first,
-            ),
+        expect(find.text('Tag 24'), findsOneWidget);
+        expect(find.text('Tag 20'), findsOneWidget);
+        expect(find.text('Tag 19'), findsNothing);
+        await tester.ensureVisible(find.text('Tag 21'));
+        await tester.pumpAndSettle();
+        final entry = tester.widget<AppEntryInkWell>(
+          find.ancestor(
+            of: find.text('Tag 21'),
+            matching: find.byType(AppEntryInkWell),
           ),
         );
-        await tester.tap(voicesTab);
+        expect(entry.borderRadius!.topLeft.x, greaterThan(0));
+        await tester.tap(find.text('Tag 21'));
+        await tester.pump(); // Prepare the previously unvisited category.
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 140));
+        final outgoing = find.byKey(const PageStorageKey('my-section-0'));
+        final incoming = find.byKey(const PageStorageKey('my-section-1'));
+        expect(tester.getTopLeft(outgoing).dx, lessThan(0));
+        expect(tester.getTopLeft(incoming).dx, greaterThan(0));
         expect(
-          find.byKey(const ValueKey('my-voice-interest-local:voice 24')),
-          findsOneWidget,
+          tester.getTopRight(outgoing).dx,
+          closeTo(tester.getTopLeft(incoming).dx, .1),
         );
-        expect(
-          find.text(fixture.languageProvider.tr('my_no_voice_interests')),
-          findsNothing,
-        );
-        await pumpUntilUiIdle(tester);
         await pumpAndSettleWithAsync(tester);
-        final chips = find.byWidgetPredicate(
-          (widget) =>
-              widget is AppElementChip &&
-              (widget.key as ValueKey?)?.value.toString().startsWith(
-                    'my-voice-interest-',
-                  ) ==
-                  true,
+        final chips = tester.widgetList<AppElementChip>(
+          find.byType(AppElementChip),
         );
-        expect(chips, findsNWidgets(20));
-        final first = find.byKey(
-          const ValueKey('my-voice-interest-local:voice 24'),
-        );
+        expect(chips, hasLength(25));
+        expect(chips.singleWhere((c) => c.selected).label, 'Tag 21');
         expect(
-          find.byKey(const ValueKey('my-voice-interest-local:voice 4')),
-          findsNothing,
-        );
-        expectActionsSideBySide();
-        for (final excluded in [false, true]) {
-          final entry = excluded ? addExclusion : addInterest;
-          await Scrollable.ensureVisible(tester.element(entry), alignment: 0.5);
-          await tester.pumpAndSettle();
-          final ink = find.descendant(
-            of: entry,
-            matching: find.bySubtype<InkWell>(skipOffstage: false),
-            skipOffstage: false,
-          );
-          final dynamic inkController = Material.of(tester.element(ink));
-          Iterable<InteractiveInkFeature> visibleInk() =>
-              (inkController.debugInkFeatures as List<InkFeature>? ?? [])
-                  .whereType<InteractiveInkFeature>()
-                  .where((ink) => ink.color.a > 0);
-          Iterable<InteractiveInkFeature> pressedRipple() =>
-              visibleInk().where((ink) => ink is! InkHighlight);
-          double buttonScale() => tester
-              .widgetList<Transform>(
-                find.ancestor(
-                  of: entry,
-                  matching: find.byType(Transform, skipOffstage: false),
+          tester
+              .getTopLeft(
+                find.text(
+                  '${fixture.languageProvider.tr('my_related')} · Tag 21',
                 ),
               )
-              .where((t) => !t.transformHitTests)
-              .fold<double>(1.0, (scale, t) => scale * t.transform.entry(0, 0));
-          final material = find
-              .ancestor(
-                of: ink,
-                matching: find.byType(Material, skipOffstage: false),
-              )
-              .first;
-          Color? background() => tester.widget<Material>(material).color;
-          final restingBackground = background();
-          final gesture = await tester.startGesture(tester.getCenter(entry));
-          await tester.pumpAndSettle();
-          expect(
-            pressedRipple(),
-            platform == TargetPlatform.android ? hasLength(1) : isEmpty,
-          );
-          expect(buttonScale(), platform == TargetPlatform.android ? 0.98 : 1);
-          if (platform == TargetPlatform.windows) {
-            expect(background(), isNot(restingBackground));
-          }
-          await gesture.up();
-          expect(pressedRipple(), isEmpty);
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 32));
-          final editor = tester.widget<MyTagManagementPage>(
-            find.byType(MyTagManagementPage),
-          );
-          expect(editor.type, MyInterestType.voiceActors);
-          expect(editor.excluded, excluded);
-          expect(visibleInk(), isEmpty);
-          expect(buttonScale(), 1.0);
-          expect(background(), restingBackground);
-          await pumpAndSettleWithAsync(tester);
-          await tester.pageBack();
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 32));
-          expect(visibleInk(), isEmpty);
-          expect(buttonScale(), 1.0);
-          expect(background(), restingBackground);
-          await pumpAndSettleWithAsync(tester);
-        }
-        expect(chips, findsNWidgets(20));
-        final chip = tester.widget<AppElementChip>(first);
-        expect(chip.label, 'Voice 24');
-        expect(chip.selected, isFalse);
-        final wrap = tester.widget<Wrap>(
-          find.ancestor(of: first, matching: find.byType(Wrap)).first,
+              .dx,
+          closeTo(tester.getTopLeft(incoming).dx + 16, .1),
         );
-        expect(wrap.spacing, 8);
-        expect(wrap.runSpacing, 8);
-        String? copied;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-              if (call.method == 'Clipboard.setData') {
-                copied = (call.arguments as Map)['text'] as String;
-              }
-              return null;
-            });
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(SystemChannels.platform, null),
+        await tester.tap(
+          find.byTooltip(fixture.languageProvider.tr('my_manage_interests')),
         );
-        await tester.ensureVisible(first);
-        await tester.tap(first);
-        await tester.pump();
-        expect(copied, 'Voice 24');
-        expect(find.textContaining('（前'), findsNothing);
-        await tester.ensureVisible(tagsTab);
-        await tester.tap(tagsTab);
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('my-interest-local:sleep')),
-          findsOneWidget,
-        );
-        expect(
-          find.text(fixture.languageProvider.tr('my_no_interests')),
-          findsNothing,
-        );
-        await pumpUntilUiIdle(tester);
-        await pumpAndSettleWithAsync(tester);
-        expect(chips, findsNothing);
-        expect(
-          find.byKey(const ValueKey('my-interest-local:sleep')),
-          findsOneWidget,
-        );
-        expectActionsSideBySide();
-        final circlesTab = find.byKey(
-          const ValueKey('my-interest-tab-circles'),
-        );
-        await tester.tap(circlesTab);
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('my-circle-interest-local:circle 24')),
-          findsOneWidget,
-        );
-        expect(
-          find.text(fixture.languageProvider.tr('my_no_circle_interests')),
-          findsNothing,
-        );
-        await pumpUntilUiIdle(tester);
-        await pumpAndSettleWithAsync(tester);
-        expect(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is AppElementChip &&
-                (widget.key as ValueKey?)?.value.toString().startsWith(
-                      'my-circle-interest-',
-                    ) ==
-                    true,
-          ),
-          findsNWidgets(20),
-        );
-        expect(
-          find.byKey(const ValueKey('my-circle-interest-local:circle 24')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('my-circle-interest-local:circle 4')),
-          findsNothing,
-        );
-        expectActionsSideBySide();
-        await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
+        expect(
+          find.text(fixture.languageProvider.tr('my_add_interest_action')),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
       },
     );
     for (final type in [MyInterestType.voiceActors, MyInterestType.circles]) {
@@ -1952,9 +1698,10 @@ void main() {
           await pumpAndSettleWithAsync(tester);
           await pumpUntilUiIdle(tester);
           await pumpAndSettleWithAsync(tester);
-          final tab = find.byKey(
-            ValueKey(
-              'my-interest-tab-${type == MyInterestType.voiceActors ? 'voices' : 'circles'}',
+
+          final tab = find.text(
+            fixture.languageProvider.tr(
+              type == MyInterestType.voiceActors ? 'my_voices' : 'my_circles',
             ),
           );
           await tester.ensureVisible(tab);
@@ -1963,6 +1710,12 @@ void main() {
           await pumpUntilUiIdle(tester);
           await pumpAndSettleWithAsync(tester);
           Future<void> openExcluded() async {
+            await tester.tap(
+              find.byTooltip(
+                fixture.languageProvider.tr('my_manage_interests'),
+              ),
+            );
+            await tester.pumpAndSettle();
             final button = find.text(
               fixture.languageProvider.tr('my_add_exclusion_action'),
             );
@@ -2095,11 +1848,11 @@ void main() {
               expect(chip(automatic).selected, isTrue);
               expect(chip(automatic).onPressed, isNull);
               expect(chip(automatic).muted, isTrue);
-              expect(chip(manual).muted, type == MyInterestType.tags);
+              expect(chip(manual).muted, isFalse);
               expect(chip(secondAutomatic).onPressed, isNull);
               expect(
                 find.byTooltip(fixture.languageProvider.tr(type.listenedKey)),
-                findsNWidgets(type == MyInterestType.tags ? 3 : 2),
+                findsNWidgets(2),
               );
               expect(chip(manual).selected, isTrue);
               expect(chip(manual).onPressed, isNotNull);
@@ -2239,7 +1992,7 @@ void main() {
           fixture.build(
             Theme(
               data: ThemeData(platform: platform),
-              child: const MyPage(tabIndex: 3),
+              child: const MyHistoryPage(),
             ),
             overrides: [
               listeningActivityProvider.overrideWith(
@@ -2357,20 +2110,6 @@ void main() {
           find.byKey(const ValueKey('my-history-time-remote-2')),
           findsNothing,
         );
-        final interests = find.byKey(
-          ValueKey(
-            'my-section-header-${fixture.languageProvider.tr('my_interests')}',
-          ),
-        );
-        final history = find.byKey(
-          ValueKey(
-            'my-section-header-${fixture.languageProvider.tr('my_history')}',
-          ),
-        );
-        expect(
-          tester.getTopLeft(history).dy,
-          greaterThan(tester.getBottomLeft(interests).dy),
-        );
         expect(find.text('Remote metadata work title'), findsWidgets);
         if (platform == TargetPlatform.windows) {
           List<InteractiveInkFeature> visibleInk(Finder cover) {
@@ -2405,14 +2144,6 @@ void main() {
           await tester.pumpAndSettle();
           expect(visibleInk(card).single.color, appHoverTint(colors));
           expect(tester.getRect(card), bounds);
-          final position = Scrollable.of(tester.element(card)).position;
-          final start = position.pixels;
-          position.jumpTo(start + bounds.height);
-          await tester.pump();
-          expect(tester.getRect(nextCard).contains(bounds.center), isTrue);
-          expect(visibleInk(nextCard), isEmpty);
-          position.jumpTo(start);
-          await pumpUntilUiIdle(tester);
           await mouse.moveTo(tester.getCenter(nextCard));
           await tester.pumpAndSettle();
           expect(visibleInk(card), isEmpty);
@@ -2474,151 +2205,46 @@ void main() {
       await pumpAndSettleWithAsync(tester);
       final i18n = fixture.languageProvider;
       expect(find.text(i18n.tr('my_listening_time')), findsOneWidget);
-      expect(find.text(i18n.tr('my_no_history')), findsOneWidget);
-      final listeningCard = find
-          .ancestor(
-            of: find.byKey(
-              ValueKey('my-section-header-${i18n.tr('my_listening_time')}'),
-            ),
-            matching: find.byType(Card),
-          )
-          .first;
-      final collectionsButton = find.byKey(
-        const ValueKey('my_collections_button'),
-      );
-      final interestsCard = find
-          .ancestor(
-            of: find.byKey(
-              ValueKey('my-section-header-${i18n.tr('my_interests')}'),
-            ),
-            matching: find.byType(Card),
-          )
-          .first;
-      final collectionsCard = tester.widget<Card>(
-        find
-            .ancestor(of: collectionsButton, matching: find.byType(Card))
-            .first,
-      );
-      final collectionsInk = tester.widget<AppEntryInkWell>(
-        find.descendant(
-          of: collectionsButton,
-          matching: find.byType(AppEntryInkWell),
-        ),
-      );
-      final expectedCardRadius = BorderRadius.circular(
-        AppDesignTokens.of(tester.element(collectionsButton)).radiusCard,
-      );
-      expect(collectionsCard.clipBehavior, Clip.antiAlias);
-      expect(collectionsInk.borderRadius, expectedCardRadius);
+
+      expect(find.text(i18n.tr('my_no_history')), findsNothing);
       expect(
-        tester.getTopLeft(collectionsButton).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(listeningCard).dy),
+        find.byKey(const ValueKey('my-banner-placeholder')),
+        findsOneWidget,
       );
+      final shortcut = find.byKey(const ValueKey('my_collections_button'));
+      final chart = find.text(i18n.tr('my_listening_time'));
       expect(
-        tester.getTopLeft(interestsCard).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(collectionsButton).dy),
+        tester.getCenter(shortcut).dy,
+        greaterThan(tester.getCenter(find.text(i18n.tr('my_random'))).dy),
       );
-      final headerHeights = <double>[];
-      for (final label in ['my_listening_time', 'my_history', 'my_interests']) {
-        final header = find.byKey(
-          ValueKey('my-section-header-${i18n.tr(label)}'),
-        );
-        await tester.ensureVisible(header);
-        final bounds = tester.getRect(header);
-        final card = find
-            .ancestor(of: header, matching: find.byType(Card))
-            .first;
-        final cardWidget = tester.widget<Card>(card);
-        expect(cardWidget.shape, isNull);
-        expect(cardWidget.color, isNull);
-        expect(bounds.top - tester.getRect(card).top, closeTo(12, .1));
-        headerHeights.add(bounds.height);
-      }
-      expect(headerHeights.toSet().length, 1);
-      expect(find.textContaining('（前'), findsNothing);
-      TextStyle labelStyle(String key) => tester
-          .widget<RichText>(
-            find.descendant(
-              of: find.text(i18n.tr(key)),
-              matching: find.byType(RichText),
-            ),
-          )
-          .text
-          .style!;
-      final titleStyle = labelStyle('my_listening_time');
-      expect(labelStyle('my_history'), titleStyle);
-      expect(labelStyle('my_interests'), titleStyle);
-      final tags = find.byKey(const ValueKey('my-interest-tab-tags'));
-      final voices = find.byKey(const ValueKey('my-interest-tab-voices'));
-      final circles = find.byKey(const ValueKey('my-interest-tab-circles'));
-      final mutedTitle = titleStyle.copyWith(
-        color: Theme.of(
-          tester.element(tags),
-        ).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-      );
-      expect(labelStyle('my_voice_interests'), mutedTitle);
-      expect(labelStyle('my_circle_interests'), mutedTitle);
-      for (final tab in [tags, voices, circles]) {
-        final style = tester.widget<TextButton>(tab).style!;
-        expect(style.backgroundColor!.resolve({}), Colors.transparent);
-        expect(
-          style.overlayColor!.resolve({WidgetState.hovered}),
-          Colors.transparent,
-        );
-      }
+      final random = find.text(i18n.tr('my_random'));
       expect(
-        tester.getTopLeft(find.text(i18n.tr('my_interests'))).dx,
-        tester.getTopLeft(find.text(i18n.tr('my_history'))).dx,
+        tester.getCenter(chart).dx,
+        greaterThan(tester.getCenter(random).dx),
       );
-      await tester.ensureVisible(voices);
-      final voiceBounds = tester.getRect(voices);
-      final voiceLabel = find.text(i18n.tr('my_voice_interests'));
-      final restingWidth = tester.getRect(voiceLabel).width;
-      final isWindows = platform == TargetPlatform.windows;
-      final pointer = await tester.createGesture(
-        kind: isWindows ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      final left = tester.getRect(
+        find.ancestor(of: random, matching: find.byType(Card)),
       );
-      final accent = Theme.of(tester.element(voices)).colorScheme.primary;
-      if (isWindows) {
-        await pointer.addPointer(location: Offset.zero);
-        await pointer.moveTo(voiceBounds.center);
-        await tester.pumpAndSettle();
-        expect(labelStyle('my_voice_interests').color, accent);
-      }
-      await pointer.down(voiceBounds.center);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
-      expect(labelStyle('my_voice_interests').color, accent);
-      expect(tester.getRect(voices), voiceBounds);
-      expect(tester.getRect(voiceLabel).width, closeTo(restingWidth, .01));
-      await pointer.up();
-      if (isWindows) await pointer.removePointer();
-      await pumpUntilUiIdle(tester);
-      await pumpAndSettleWithAsync(tester);
-      expect(find.text(i18n.tr('my_no_voice_interests')), findsOneWidget);
-      expect(labelStyle('my_voice_interests'), titleStyle);
-      expect(labelStyle('my_interests'), mutedTitle);
+      final right = tester.getRect(
+        find.ancestor(of: chart, matching: find.byType(Card)),
+      );
+      expect(left.top, closeTo(right.top, .1));
+      expect(left.bottom, closeTo(right.bottom, .1));
+      expect(tester.getCenter(shortcut).dy, greaterThan(right.bottom));
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(find.text(i18n.tr('my_interests'))).dy,
+        greaterThan(tester.getCenter(chart).dy),
+      );
       final heading = find.text(i18n.tr('my_listening_time'));
       await tester.ensureVisible(heading);
       final headingBounds = tester.getRect(heading);
       final durationBounds = tester.getRect(
         find.byKey(const ValueKey('listening-duration')),
       );
-      expect(headingBounds.center.dy, closeTo(durationBounds.center.dy, .1));
-      expect(headingBounds.right, lessThan(durationBounds.left));
-      expect(
-        durationBounds.right,
-        closeTo(
-          tester
-              .getRect(
-                find.byKey(
-                  ValueKey('my-section-header-${i18n.tr('my_listening_time')}'),
-                ),
-              )
-              .right,
-          .1,
-        ),
-      );
+      expect(durationBounds.top, greaterThan(headingBounds.bottom));
+      expect(durationBounds.left, closeTo(headingBounds.left, .1));
       expect(
         tester
             .getTopLeft(find.byKey(const ValueKey('listening-chart-intervals')))
@@ -2643,31 +2269,91 @@ void main() {
             .selected,
         isTrue,
       );
+
+      await tester.tap(find.byTooltip(i18n.tr('my_history')));
+      await pumpAndSettleWithAsync(tester);
+      expect(find.byType(MyHistoryPage), findsOneWidget);
+      expect(find.byType(HeaderSegmentedCategoryBar<int>), findsOneWidget);
+      expect(
+        tester.widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule)).title,
+        i18n.tr('my_history'),
+      );
+      await tester.tap(find.byType(AppHeaderBackButton));
+      await pumpAndSettleWithAsync(tester);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('my-shortcut-marked')),
+      );
+      await tester.tap(find.byKey(const ValueKey('my-shortcut-marked')));
+      await pumpAndSettleWithAsync(tester);
+      expect(find.byKey(const ValueKey('my-filter-marked')), findsOneWidget);
+      expect(find.byKey(const ValueKey('my-filter-all')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
 }
 
-class _CountingListeningDays extends ListBase<ListeningDay> {
-  _CountingListeningDays(this.values);
-  final List<ListeningDay> values;
-  int reads = 0;
-  @override
-  int get length => values.length;
-  @override
-  set length(int value) => throw UnsupportedError('immutable');
-  @override
-  ListeningDay operator [](int index) {
-    reads++;
-    return values[index];
-  }
+class _HistoryOnline extends _InterestController {
+  _HistoryOnline(super.services);
+
+  final codes = <String>[];
 
   @override
-  void operator []=(int index, ListeningDay value) =>
-      throw UnsupportedError('immutable');
+  Future<List<AsmrTrackFile>> ensureTrackTree(
+    AsmrWork work, {
+    bool forceRefresh = false,
+  }) async => const [];
+
+  @override
+  Future<AsmrWorkInfo> fetchWorkInfo(int workId) async => (
+    work: AsmrWork.fromJson({'id': workId}),
+    editions: const <AsmrWorkEdition>[],
+  );
+
+  @override
+  Future<void> initializeForVisiblePage({
+    AsmrContentLanguage? defaultLanguage,
+  }) async {}
+
+  @override
+  Future<AsmrWork?> findWorkByRjCode(String rjCode) async {
+    codes.add(rjCode);
+    return AsmrWork.fromJson({
+      'id': int.parse(rjCode.substring(2)),
+      'sourceId': rjCode,
+      'title': 'Online $rjCode',
+      'circleName': 'Circle',
+      'voiceActors': const ['Voice'],
+      'tags': const ['Tag'],
+    });
+  }
 }
 
 class _InterestController extends AsmrLibraryController {
+  @override
+  Future<List<AsmrWork>> personalRecommendations(
+    String query,
+    int seed,
+    AsmrRequestCancellationToken cancellation,
+  ) async {
+    if (query.isEmpty) recommendationReads++;
+    return picks;
+  }
+
+  int recommendationReads = 0;
+  List<AsmrWork> picks = const [];
+  List<AsmrWork> reviewed = const [];
+  @override
+  List<AsmrWork> get reviewedWorks => reviewed;
+  @override
+  Future<List<MusicTrack>> loadPlayableTracks(AsmrWork work) async => [
+    for (final name in ['A', 'B'])
+      testMusicTrack(
+        name: 'Track $name',
+        path: 'https://example.com/${work.id}/$name.mp3',
+        groupKey: work.workKey,
+        groupTitle: work.title,
+      ),
+  ];
   _InterestController(TestAsmrServices services, {bool seedSleep = true})
     : super(
         preferencesStore: services.preferencesStore,
@@ -2688,7 +2374,7 @@ class _InterestController extends AsmrLibraryController {
   @override
   List<AsmrTagInterest> get voiceActorInterests {
     voiceInterestReads++;
-    return voices.listenedInterests;
+    return voices.fillInterestSlots(voices.rankedListeningInterests);
   }
 
   @override
@@ -2699,7 +2385,8 @@ class _InterestController extends AsmrLibraryController {
   @override
   Set<String> get excludedVoiceActorKeys => voices.excluded;
   @override
-  List<AsmrTagInterest> get circleInterests => circles.listenedInterests;
+  List<AsmrTagInterest> get circleInterests =>
+      circles.fillInterestSlots(circles.rankedListeningInterests);
   @override
   List<AsmrTagInterest> get listenedCircleInterests =>
       circles.listenedInterests;
@@ -2828,15 +2515,23 @@ class _ListeningRepository implements ListeningActivityRepository {
   ) async => const <String, int>{};
 
   @override
-  Future<int> countHistory() async => history.length;
-
-  @override
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   }) async {
     historyReads++;
-    return history.skip(offset).take(limit).toList();
+    return history
+        .where(
+          (e) =>
+              range == null ||
+              (e.lastPlayedAt != null &&
+                  !e.lastPlayedAt!.isBefore(range.start) &&
+                  e.lastPlayedAt!.isBefore(range.endExclusive)),
+        )
+        .skip(after == null ? 0 : history.indexOf(after) + 1)
+        .take(limit)
+        .toList();
   }
 
   @override

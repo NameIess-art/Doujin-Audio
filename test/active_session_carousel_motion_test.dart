@@ -104,7 +104,10 @@ void main() {
           of: find.text('First cue'),
           matching: find.byType(AppEntryInkWell),
         );
-        expect(tester.widget<AppEntryInkWell>(info).hoverColor, Colors.transparent);
+        final textEntry = tester.widget<AppEntryInkWell>(info);
+        expect(textEntry.hoverColor, Colors.transparent);
+        expect(textEntry.splashColor, Colors.transparent);
+        expect(textEntry.onTap, isNotNull);
         expect(
           tester.getCenter(find.text('First')).dy,
           lessThan(tester.getCenter(find.text('First cue')).dy),

@@ -1179,6 +1179,7 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
     required this.onSelected,
     required this.labelBuilder,
     this.accentColor,
+    this.itemKeyBuilder,
     this.alignment = Alignment.centerLeft,
   });
 
@@ -1187,6 +1188,7 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final String Function(T item) labelBuilder;
   final Color? accentColor;
+  final Key Function(T item)? itemKeyBuilder;
   final AlignmentGeometry alignment;
 
   @override
@@ -1200,6 +1202,7 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
           onSelected: onSelected,
           labelBuilder: labelBuilder,
           accentColor: accentColor,
+          itemKeyBuilder: itemKeyBuilder,
           indicatorKey: const ValueKey<String>('header_category_indicator'),
         ),
       ),
@@ -1470,11 +1473,39 @@ class _HeaderCategorySegmentItemState
   }
 }
 
+class AppLoadingTitle extends StatelessWidget {
+  const AppLoadingTitle({
+    super.key,
+    required this.loading,
+    required this.child,
+  });
+
+  final bool loading;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loading) return child;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: child),
+        const SizedBox(width: 6),
+        const SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(strokeWidth: 2.2),
+        ),
+      ],
+    );
+  }
+}
+
 class HeaderTopCapsule extends StatelessWidget {
   const HeaderTopCapsule({
     super.key,
     required this.title,
     this.data,
+    this.loading = false,
     this.compactData,
     this.dataCount,
     this.leading,
@@ -1483,6 +1514,7 @@ class HeaderTopCapsule extends StatelessWidget {
   });
 
   final String title;
+  final bool loading;
   final String? data;
 
   /// Shown when the title and full [data] exceed the available width.
@@ -1573,7 +1605,7 @@ class HeaderTopCapsule extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        titleText,
+                        AppLoadingTitle(loading: loading, child: titleText),
                         if (visibleData != null) ...[
                           const SizedBox(width: AppSpacing.xs),
                           visibleData,

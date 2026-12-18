@@ -15,9 +15,5 @@ final listeningActivityProvider = StreamProvider<ListeningActivityView>(
   (ref) => interactionDeferredValueStream(
     ref.watch(listeningActivityServiceProvider)?.states ??
         Stream.value(const ListeningActivityView()),
-    // Explicit paging only replaces the visible history slice and should
-    // settle before the user can tap another page button.
-    isStructuralUpdate: (previous, next) =>
-        previous.historyPage == next.historyPage,
   ),
 );

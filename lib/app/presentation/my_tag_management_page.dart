@@ -306,7 +306,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
         ? <String, double>{}
         : {
             for (final interest in inputs.automatic)
-              interest.tag.key: interest.weight,
+              if (interest.weight > 0) interest.tag.key: interest.weight,
           };
     final tags = inputs.tags
         .where((tag) => widget.excluded || !inputs.excluded.contains(tag.key))
@@ -348,10 +348,13 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
         ? _matchingItems!
         : view.items;
     _matchedQuery = query;
-    _matchingItems = query.isEmpty ? view.items : [
-      for (final key in candidates)
-        if (view.lowerAliases[key]!.any((alias) => alias.contains(query))) key,
-    ];
+    _matchingItems = query.isEmpty
+        ? view.items
+        : [
+            for (final key in candidates)
+              if (view.lowerAliases[key]!.any((alias) => alias.contains(query)))
+                key,
+          ];
     return _matchingItems!;
   }
 
@@ -364,8 +367,8 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
         },
         automatic: switch (widget.type) {
           MyInterestType.tags => controller.interestTags,
-          MyInterestType.voiceActors => controller.listenedVoiceActorInterests,
-          MyInterestType.circles => controller.listenedCircleInterests,
+          MyInterestType.voiceActors => controller.voiceActorInterests,
+          MyInterestType.circles => controller.circleInterests,
         },
         excluded: Set.of(switch (widget.type) {
           MyInterestType.tags => controller.excludedTagKeys,
@@ -414,13 +417,11 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
             builder: (context, _) {
               final view = _catalogView ??= _buildCatalogView(controller);
               final items = _visibleItems(view);
-              final (loading, complete, error) =
-                  _catalogStatus ??= _readCatalogStatus(controller);
+              final (loading, complete, error) = _catalogStatus ??=
+                  _readCatalogStatus(controller);
               return CustomScrollView(
                 slivers: [
                   SliverToBoxAdapter(child: SizedBox(height: headerTopInset)),
-                  if (loading)
-                    const SliverToBoxAdapter(child: LinearProgressIndicator()),
                   if (!complete)
                     SliverToBoxAdapter(
                       child: Padding(
@@ -482,9 +483,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                               (view.automatic[key] ?? 0) > 0 ||
                               (_changes[key] ?? view.selected.contains(key)),
                           isEnabled: (key) => (view.automatic[key] ?? 0) <= 0,
-                          isMuted: (key) =>
-                              view.automatic.containsKey(key) &&
-                              _changes[key] != false,
+                          isMuted: view.automatic.containsKey,
                           mutedHint: i18n.tr(widget.type.listenedKey),
                           readOnly: _saving,
                           onToggle: (key) {
@@ -576,7 +575,6 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                           pillKey: const ValueKey('my_tags_confirm'),
                           icon: Icons.check_rounded,
                           label: label,
-                          loading: _saving,
                           onTap: canConfirm ? _confirm : null,
                         );
                       },
@@ -588,19 +586,32 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                   left: 0,
                   right: 0,
                   child: TopPageHeader(
-                    title: i18n.tr(
-                      widget.excluded
-                          ? widget.type.excludedKey
-                          : widget.type.addKey,
+                    titleWidget: ListenableBuilder(
+                      listenable: _catalogRevision,
+                      builder: (context, _) => HeaderTopCapsule(
+                        loading:
+                            _saving ||
+                            (controller != null &&
+                                _readCatalogStatus(controller).$1),
+                        title: i18n.tr(
+                          widget.excluded
+                              ? widget.type.excludedKey
+                              : widget.type.addKey,
+                        ),
+                        leading: Icon(
+                          widget.excluded
+                              ? Icons.block_rounded
+                              : switch (widget.type) {
+                                  MyInterestType.tags =>
+                                    Icons.local_offer_rounded,
+                                  MyInterestType.voiceActors =>
+                                    Icons.record_voice_over_rounded,
+                                  MyInterestType.circles =>
+                                    Icons.storefront_outlined,
+                                },
+                        ),
+                      ),
                     ),
-                    icon: widget.excluded
-                        ? Icons.block_rounded
-                        : switch (widget.type) {
-                            MyInterestType.tags => Icons.local_offer_rounded,
-                            MyInterestType.voiceActors =>
-                              Icons.record_voice_over_rounded,
-                            MyInterestType.circles => Icons.storefront_outlined,
-                          },
                     leading: AppHeaderBackButton(
                       onPressed: () {
                         if (_saving) return;
@@ -651,22 +662,24 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                   width: searchHeight,
                                   height: searchHeight,
                                 ),
-                            suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                              valueListenable: _search,
-                              builder: (context, value, _) => value.text.isEmpty
-                                  ? const SizedBox.shrink()
-                                  : IconButton(
-                                      onPressed: _search.clear,
-                                      padding: EdgeInsets.zero,
-                                      tooltip: MaterialLocalizations.of(
-                                        context,
-                                      ).deleteButtonTooltip,
-                                      icon: const Icon(
-                                        Icons.clear_rounded,
-                                        size: 20,
-                                      ),
-                                    ),
-                            ),
+                            suffixIcon:
+                                ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: _search,
+                                  builder: (context, value, _) =>
+                                      value.text.isEmpty
+                                      ? const SizedBox.shrink()
+                                      : IconButton(
+                                          onPressed: _search.clear,
+                                          padding: EdgeInsets.zero,
+                                          tooltip: MaterialLocalizations.of(
+                                            context,
+                                          ).deleteButtonTooltip,
+                                          icon: const Icon(
+                                            Icons.clear_rounded,
+                                            size: 20,
+                                          ),
+                                        ),
+                                ),
                           ),
                         ),
                       ),

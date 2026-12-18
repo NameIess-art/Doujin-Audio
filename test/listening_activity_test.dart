@@ -776,7 +776,7 @@ void main() {
   );
 
   test(
-    'history paging reads only the requested rows and preserves chart data',
+    'history appends only the next batch and preserves chart data',
     () async {
       final counted = _CountingRepository(repository);
       final service = ListeningActivityService(
@@ -793,15 +793,17 @@ void main() {
           ListeningHistoryEntry(workKey: 'seed:$i', track: _track()),
       ]);
       final first = await service.states.first;
-      expect(first.history, hasLength(10));
+      expect(first.history, hasLength(30));
       expect(first.hasMoreHistory, isTrue);
-      expect(await service.countHistory(), 41);
-      await service.loadHistoryPage(4);
+      await service.loadMoreHistory();
       final expanded = await service.states.first;
-      expect(expanded.historyPage, 4);
-      expect(expanded.history, hasLength(1));
+      expect(expanded.history.map((e) => e.workKey).toSet(), hasLength(41));
+      expect(expanded.history, hasLength(41));
       expect(expanded.days, same(first.days));
-      expect(counted.historyRequests.last, (offset: 40, limit: 11));
+      expect(counted.historyRequests.last, (
+        after: first.history.last.workKey,
+        limit: 31,
+      ));
       expect(expanded.hasMoreHistory, isFalse);
       await service.refresh(forceReload: false);
       expect(await service.states.first, same(expanded));
@@ -1039,32 +1041,52 @@ void main() {
     },
   );
 
-  test('history paging is deterministic for identical timestamps', () async {
-    for (var i = 0; i < 45; i++) {
-      await repository.importBatch('batch:$i', [
-        ListeningDayContribution(
-          date: '2026-10-23',
-          totalMs: 1,
-          works: [
-            ListeningWorkContribution(
-              workKey: 'work-${i.toString().padLeft(2, '0')}',
-              track: _track(),
-              milliseconds: 1,
-              lastPlayedAtMs: 1000,
-            ),
-          ],
+  test(
+    'history cursor and half-open date filters handle identical timestamps',
+    () async {
+      for (var i = 0; i < 45; i++) {
+        await repository.importBatch('batch:$i', [
+          ListeningDayContribution(
+            date: '2026-10-23',
+            totalMs: 1,
+            works: [
+              ListeningWorkContribution(
+                workKey: 'work-${i.toString().padLeft(2, '0')}',
+                track: _track(),
+                milliseconds: 1,
+                lastPlayedAtMs: 1000,
+              ),
+            ],
+          ),
+        ]);
+      }
+      final first = await repository.loadHistory();
+      final second = await repository.loadHistory(after: first.last);
+      DateTime ms(int value) => DateTime.fromMillisecondsSinceEpoch(value);
+      expect(
+        await repository.loadHistory(
+          range: (start: ms(0), endExclusive: ms(1000)),
         ),
-      ]);
-    }
-    final first = await repository.loadHistory();
-    final second = await repository.loadHistory(offset: 40);
-    expect(first.length, 40);
-    expect(second.length, 5);
-    expect(
-      {...first.map((e) => e.workKey), ...second.map((e) => e.workKey)}.length,
-      45,
-    );
-  });
+        isEmpty,
+      );
+      expect(
+        await repository.loadHistory(
+          range: (start: ms(1000), endExclusive: ms(1001)),
+          limit: 50,
+        ),
+        hasLength(45),
+      );
+      expect(first.length, 40);
+      expect(second.length, 5);
+      expect(
+        {
+          ...first.map((e) => e.workKey),
+          ...second.map((e) => e.workKey),
+        }.length,
+        45,
+      );
+    },
+  );
 
   test(
     'failed interest import retries batch without duplicating duration or early acknowledgement',
@@ -1211,7 +1233,7 @@ final class _CountingRepository implements ListeningActivityRepository {
   final ListeningActivityRepository delegate;
   int dayReads = 0;
   int historyReads = 0;
-  final historyRequests = <({int offset, int limit})>[];
+  final historyRequests = <({String? after, int limit})>[];
   bool failHistoryRead = false;
 
   @override
@@ -1232,17 +1254,15 @@ final class _CountingRepository implements ListeningActivityRepository {
   ) => delegate.loadWorkTotalMilliseconds(workKeys);
 
   @override
-  Future<int> countHistory() => delegate.countHistory();
-
-  @override
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   }) async {
     historyReads++;
-    historyRequests.add((offset: offset, limit: limit));
+    historyRequests.add((after: after?.workKey, limit: limit));
     if (failHistoryRead) throw StateError('history read failed');
-    return delegate.loadHistory(offset: offset, limit: limit);
+    return delegate.loadHistory(limit: limit, range: range, after: after);
   }
 
   @override

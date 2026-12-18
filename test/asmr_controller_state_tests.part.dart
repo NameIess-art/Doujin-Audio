@@ -242,7 +242,8 @@ void registerAsmrControllerStateTests({
       expect(controller.circleInterests.first.weight, 25);
       expect(controller.listenedVoiceActorInterests.single.weight, 5);
       await controller.reloadPersistedState();
-      expect(controller.circleInterests, hasLength(20));
+      expect(controller.circleInterests, hasLength(21));
+      expect(controller.circleInterests.last.tag.name, 'Local circle');
       expect(controller.circleInterests.first.weight, 25);
       expect(controller.manualInterestCircleKeys, {'local:local circle'});
       expect((await preferences.loadAllInterestPreferences()).circles.limit, 20);
@@ -508,7 +509,8 @@ void registerAsmrControllerStateTests({
         changes: {for (var i = 0; i < 25; i++) 'local:voice $i': true},
       );
       expect(controller.manualInterestVoiceActorKeys, hasLength(25));
-      expect(controller.voiceActorInterests, isEmpty);
+      expect(controller.voiceActorInterests, hasLength(25));
+      expect(controller.listenedVoiceActorInterests, isEmpty);
       final contributions = [
         for (var i = 0; i < 25; i++)
           (tags: ['Voice $i'], duration: Duration(minutes: i + 1)),
@@ -528,6 +530,7 @@ void registerAsmrControllerStateTests({
         ],
       );
       expect(controller.listenedVoiceActorInterests, hasLength(20));
+      expect(controller.voiceActorInterests, hasLength(25));
       expect(controller.voiceActorInterests.first.tag.name, 'Voice 24');
       expect(controller.voiceActorInterests.first.weight, 25);
       expect(controller.interestTags.single.weight, 5);
@@ -926,7 +929,7 @@ void registerAsmrControllerStateTests({
   }
 
   test(
-    'listening displaces a tag from the list but preserves its manual selection',
+    'manual tags remain visible after the listening ranking fills up',
     () async {
       await resetPrefs();
       final state = AsmrTagPreferences(limit: 2);
@@ -958,6 +961,7 @@ void registerAsmrControllerStateTests({
       expect(controller.interestTags.map((entry) => entry.tag.name), [
         'Frequent',
         'New tag',
+        'Manual',
       ]);
       expect(controller.manualInterestTagKeys, {manual});
       final saved = (await preferences.loadAllInterestPreferences()).tags;

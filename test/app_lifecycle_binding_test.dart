@@ -591,11 +591,12 @@ class _CountingListeningRepository extends _EmptyListeningRepository {
 
   @override
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   }) {
     historyReads++;
-    return super.loadHistory(offset: offset, limit: limit);
+    return super.loadHistory(limit: limit, range: range, after: after);
   }
 }
 
@@ -606,7 +607,8 @@ class _EmptyListeningRepository extends Fake
 
   @override
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   }) async => [];
 }

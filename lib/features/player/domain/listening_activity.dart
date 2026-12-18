@@ -43,14 +43,12 @@ final class ListeningActivityView {
   const ListeningActivityView({
     this.days = const [],
     this.history = const [],
-    this.historyPage = 0,
     this.hasMoreHistory = false,
   });
   final List<ListeningDay> days;
-  static const historyPageSize = 10;
+  static const historyBatchSize = 30;
 
   final List<ListeningHistoryEntry> history;
-  final int historyPage;
   final bool hasMoreHistory;
 }
 
@@ -78,15 +76,17 @@ final class ListeningDayContribution {
   final List<ListeningWorkContribution> works;
 }
 
+typedef HistoryRange = ({DateTime start, DateTime endExclusive});
+
 abstract class ListeningActivityRepository {
   Future<bool> importBatch(String batchId, List<ListeningDayContribution> days);
   Future<List<ListeningDay>> loadDays();
   Future<Map<String, int>> loadWorkTotalMilliseconds(
     Iterable<String> workKeys,
   ) async => const <String, int>{};
-  Future<int> countHistory();
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   });
   Future<ListeningHistoryEntry?> removeHistoryEntry(String workKey);

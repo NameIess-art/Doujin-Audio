@@ -1,0 +1,584 @@
+part of 'my_page.dart';
+
+class _Recommendation extends ConsumerStatefulWidget {
+  const _Recommendation({required this.active});
+  final bool active;
+
+  @override
+  ConsumerState<_Recommendation> createState() => _RecommendationState();
+}
+
+class _RecommendationState extends ConsumerState<_Recommendation>
+    with AutomaticKeepAliveClientMixin {
+  MyWork? _pick;
+  bool _busy = false;
+  int _seed = 0;
+  AsmrRequestCancellationToken? _token;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) unawaited(_choose());
+  }
+
+  @override
+  void didUpdateWidget(_Recommendation old) {
+    super.didUpdateWidget(old);
+    if (widget.active && _seed == 0) unawaited(_choose());
+  }
+
+  @override
+  void dispose() {
+    _token?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _choose() async {
+    if (_busy) return;
+    final token = _token = AsmrRequestCancellationToken();
+    setState(() => _busy = true);
+    final online = ref.read(asmrLibraryControllerProvider);
+    final collections = ref.read(collectionControllerProvider);
+    final activity = ref.read(listeningActivityServiceProvider);
+    final seed = ++_seed;
+    final previous = _pick?.key;
+    try {
+      var remote = const <AsmrWork>[];
+      if (online != null) {
+        try {
+          remote = await online.personalRecommendations('', seed, token);
+        } catch (e, stack) {
+          if (token.isCancelled) return;
+          AppLogService.warning(
+            'my_recommendations_offline',
+            error: e,
+            stackTrace: stack,
+          );
+        }
+      }
+      if (token.isCancelled) return;
+      await collections?.settled;
+      if (token.isCancelled) return;
+      final candidates = <String, MyWork>{};
+      for (final entry in [
+        ...ref.read(_myWorksProvider),
+        for (final work in remote)
+          MyWork(CollectionWork.online(work), review: work),
+      ]) {
+        if (online?.allowsLocalInterests(
+              entry.tags,
+              entry.voices,
+              entry.circle,
+            ) ??
+            true) {
+          candidates.putIfAbsent(entry.key, () => entry);
+        }
+      }
+      final totals = await activity?.loadWorkTotalMilliseconds(
+        candidates.values.map((e) => e.listeningKey),
+      );
+      if (token.isCancelled) return;
+      final seen = {
+        if (totals != null)
+          for (final e in totals.entries)
+            if (e.value > 0) e.key,
+        if (online != null)
+          for (final w in online.listeningHistory)
+            MyWork(CollectionWork.online(w)).listeningKey,
+        for (final e
+            in ref.read(listeningActivityProvider).value?.history ??
+                const <ListeningHistoryEntry>[])
+          e.workKey,
+      };
+      final collectedCodes = {
+        if (collections != null)
+          for (final group in collections.groups)
+            for (final member in group.items)
+              if (member.work.code.isNotEmpty) member.work.code.toUpperCase(),
+      };
+      final next =
+          pickPersonalWork(
+            candidates.values,
+            seen,
+            (w) =>
+                collectedCodes.contains(w.code.toUpperCase()) ||
+                (collections?.contains(w) ?? false),
+            previous,
+            math.Random(),
+            [
+              for (final source in _interestSources)
+                ref.read(source).value ?? const <AsmrTagInterest>[],
+            ],
+          ) ??
+          candidates.values.firstOrNull;
+      _pick = next;
+    } catch (e, stack) {
+      if (!token.isCancelled) {
+        AppLogService.error('my_pick_failed', error: e, stackTrace: stack);
+      }
+    } finally {
+      if (mounted && !token.isCancelled) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final i18n = ref.watch(appLanguageProviderInstanceProvider);
+    final work = _pick?.work;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: AppLoadingTitle(
+                    loading: _busy,
+                    child: Text(
+                      i18n.tr('my_random'),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  style: appIconButtonStyle(
+                    IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                  tooltip: i18n.tr('my_refresh'),
+                  onPressed: _busy ? null : _choose,
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                ),
+              ],
+            ),
+            Flexible(
+              child: Center(
+                child: work == null
+                    ? SizedBox(
+                        key: const ValueKey('my-banner-placeholder'),
+                        height: 144,
+                        child: _MyEmptyState(
+                          i18n.tr(_busy ? 'loading_dot' : 'my_no_works'),
+                        ),
+                      )
+                    : _RecommendationBanner(key: ValueKey(work.id), work: work),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecommendationBanner extends ConsumerStatefulWidget {
+  const _RecommendationBanner({super.key, required this.work});
+
+  final CollectionWork work;
+
+  @override
+  ConsumerState<_RecommendationBanner> createState() =>
+      _RecommendationBannerState();
+}
+
+class _RecommendationBannerState extends ConsumerState<_RecommendationBanner> {
+  Object? _request;
+  late Future<String?> _cover;
+
+  Future<String?> _resolveCover(List<String> urls) async {
+    final ui = ref.read(libraryCoverUiControllerProvider);
+    for (final url in urls) {
+      if (url.isEmpty) continue;
+      final path = await ui.deferredRemoteCover(url, context: context);
+      if (!mounted) return null;
+      if (path != null && path.isNotEmpty) return path;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final work = widget.work;
+    final library = ref.watch(libraryFacadeProvider);
+    final cache = library.coverArtworkCacheService;
+    final urls = work.online?.browseCoverUrls ?? [?work.lan?.coverUrl];
+    var scope = work.target?.targetPath ?? urls.firstOrNull ?? work.id;
+    String? path = work.isLocal ? work.cover : null;
+    for (final url in urls) {
+      path = library.resolvedCoverPathForRemoteCover(url);
+      if (path != null) {
+        scope = url;
+        break;
+      }
+    }
+    final revision = ref.watch(
+      coverGenerationProvider.select((_) => cache.revisionForScope(scope)),
+    );
+    final request = (scope, revision, path, work.online?.browseCoverUrls);
+    if (_request != request) {
+      _request = request;
+      _cover = path != null || urls.isEmpty
+          ? SynchronousFuture<String?>(path)
+          : _resolveCover(urls);
+    }
+    return SessionDetailTheme(
+      requestKey: request,
+      coverPathFuture: _cover,
+      initialCoverPath: path,
+      coverRevision: (
+        scope: scope,
+        epoch: revision.epoch,
+        revision: revision.revision,
+      ),
+      queueColorValue: null,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusSmall,
+        ),
+        child: Stack(
+          children: [
+            SessionDetailBlurredCoverBackground(
+              isDark: Theme.of(context).brightness == Brightness.dark,
+              requestKey: request,
+              coverPathFuture: _cover,
+              initialCoverPath: path,
+              onImageError: cache.reportArtworkReadFailure,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: _BannerWork(work: work),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BannerWork extends ConsumerStatefulWidget {
+  const _BannerWork({required this.work});
+  final CollectionWork work;
+  @override
+  ConsumerState<_BannerWork> createState() => _BannerWorkState();
+}
+
+class _BannerWorkState extends ConsumerState<_BannerWork> {
+  List<MusicTrack> _tracks = const [];
+  int _index = 0;
+  bool _loading = false, _busy = false;
+  @override
+  void initState() {
+    super.initState();
+    _loading = true;
+    unawaited(_prepare(widget.work));
+  }
+
+  Future<void> _prepare(CollectionWork work) async {
+    try {
+      final tracks = await collectionTracks(
+        work,
+        ref.read(libraryFacadeProvider),
+        ref.read(asmrLibraryControllerProvider),
+        ref.read(undoableRemovalServiceProvider).state,
+      );
+      if (!mounted) return;
+      _tracks = tracks;
+      for (final (i, track) in tracks.indexed) {
+        if (track.lastPlayedPosition <= Duration.zero) continue;
+        final current = tracks[_index];
+        if (current.lastPlayedPosition <= Duration.zero ||
+            (track.lastPlayedAt?.millisecondsSinceEpoch ?? 0) >
+                (current.lastPlayedAt?.millisecondsSinceEpoch ?? 0)) {
+          _index = i;
+        }
+      }
+    } catch (e, stack) {
+      AppLogService.warning(
+        'my_pick_tracks_failed',
+        error: e,
+        stackTrace: stack,
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _run(Future<void> Function() command) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await command();
+    } catch (e, stack) {
+      AppLogService.warning(
+        'my_pick_action_failed',
+        error: e,
+        stackTrace: stack,
+      );
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          ref
+              .read(appLanguageProviderInstanceProvider)
+              .tr('operation_failed_retry'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = ref.watch(appLanguageProviderInstanceProvider);
+    final work = widget.work;
+    final collected = isWorkCollected(ref, work);
+    final playback = ref.read(playbackFacadeProvider);
+    final id = ref.watch(
+      playbackCatalogProvider.select(
+        (v) => (v.value ?? playback.catalogState).sessions
+            .where((s) => s.isTemporary)
+            .firstOrNull
+            ?.id,
+      ),
+    );
+    final current = id == null ? null : ref.watch(playbackSessionProvider(id));
+    final match = _tracks.indexWhere(
+      (t) => t.path == current?.currentTrackPath,
+    );
+    final session = match < 0 ? null : current;
+    final index = match < 0 ? _index : match;
+    final track = _tracks.isEmpty ? null : _tracks[index];
+    final playing = session?.playbackRequested ?? false;
+    void open() => openCollectionWork(context, ref, work);
+    Future<void> launch(int target) async {
+      final online = work.online;
+      final controller = ref.read(asmrLibraryControllerProvider);
+      if (!await playback.playDirect(_tracks, startIndex: target)) {
+        if (context.mounted) {
+          showAppSnackBar(context, i18n.tr('operation_failed_retry'));
+        }
+        return;
+      }
+      if (online != null) await controller?.recordHistory(online);
+    }
+
+    void move(int target) {
+      if (session == null) {
+        setState(() => _index = target);
+        return;
+      }
+      final queue = session.customQueueTracks;
+      final queueIndex =
+          queue?.indexWhere((t) => t.path == _tracks[target].path) ?? -1;
+      if (queueIndex >= 0) {
+        unawaited(
+          _run(() => playback.switchSessionQueueTrack(session.id, queueIndex)),
+        );
+      } else {
+        unawaited(_run(() => launch(target)));
+      }
+    }
+
+    Widget button(
+      String label,
+      IconData icon,
+      VoidCallback? action, {
+      bool primary = false,
+    }) => Expanded(
+      child: IconButton(
+        style: appIconButtonStyle(),
+        tooltip: i18n.tr(label),
+        onPressed: action,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minHeight: 48),
+        icon: icon == Icons.playlist_add_rounded
+            ? const PlaylistIcon.add(size: 22)
+            : Icon(
+                icon,
+                size: primary ? 40 : 22,
+                color: primary && action != null
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
+              ),
+      ),
+    );
+    final controls = Row(
+      children: [
+        button(
+          'previous_track',
+          Icons.skip_previous_rounded,
+          index > 0 && !_busy ? () => move(index - 1) : null,
+        ),
+        button(
+          playing ? 'pause' : 'play',
+          playing
+              ? Icons.pause_circle_filled_rounded
+              : Icons.play_circle_fill_rounded,
+          track == null || _busy
+              ? null
+              : () => _run(
+                  () => session == null
+                      ? launch(index)
+                      : playback.toggleSessionPlayPause(session.id),
+                ),
+          primary: true,
+        ),
+        button(
+          'next_track',
+          Icons.skip_next_rounded,
+          index + 1 < _tracks.length && !_busy ? () => move(index + 1) : null,
+        ),
+        const SizedBox(width: 12),
+        button(
+          'collection_add_playlist',
+          Icons.playlist_add_rounded,
+          _busy
+              ? null
+              : () => _run(
+                  () => addCollectionWorksToPlaylist(context, ref, [work]),
+                ),
+        ),
+        button(
+          collected ? 'collection_collected' : 'collection_collect',
+          collected ? Icons.star_rounded : Icons.star_border_rounded,
+          canCollectWorks(ref, watch: true)
+              ? () => chooseWorkGroups(context, ref, [work])
+              : null,
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final compact = box.maxWidth < 440;
+        final cover = math.min(220.0, box.maxWidth * (compact ? .36 : .34));
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppEntryInkWell(
+                        borderRadius: BorderRadius.circular(
+                          AppDesignTokens.of(context).radiusSmall,
+                        ),
+                        onTap: open,
+                        child: AppLoadingTitle(
+                          loading:
+                              _loading ||
+                              _busy ||
+                              session?.isPlaybackLoading == true,
+                          child: Text(
+                            work.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                      ),
+                      if (track != null || _loading)
+                        Text(
+                          track?.displayName ?? '—',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        )
+                      else
+                        TextButton(
+                          onPressed: () {
+                            setState(() => _loading = true);
+                            unawaited(_prepare(work));
+                          },
+                          child: Text(i18n.tr('my_retry')),
+                        ),
+                      StreamBuilder<Duration>(
+                        key: ValueKey((session?.id, track?.path)),
+                        stream: session?.positionStream,
+                        initialData:
+                            session?.position ??
+                            track?.lastPlayedPosition ??
+                            Duration.zero,
+                        builder: (context, snapshot) {
+                          final length =
+                              (session?.duration ??
+                                      track?.duration ??
+                                      Duration.zero)
+                                  .inMilliseconds;
+                          final position = (snapshot.data ?? Duration.zero)
+                              .inMilliseconds
+                              .clamp(0, math.max(0, length))
+                              .toInt();
+                          String time(int ms) =>
+                              formatDurationCompact(Duration(milliseconds: ms));
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SliderTheme(
+                                data: sessionDetailProgressSliderTheme(
+                                  context,
+                                  Theme.of(context).colorScheme.primary,
+                                ),
+                                child: Slider(
+                                  value: position.toDouble(),
+                                  max: math.max(1, length).toDouble(),
+                                  onChanged: session == null || length <= 0
+                                      ? null
+                                      : (value) => playback.seekSession(
+                                          session.id,
+                                          Duration(milliseconds: value.round()),
+                                        ),
+                                ),
+                              ),
+                              Text(
+                                '${time(position)} / ${time(math.max(0, length))}',
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      if (!compact) controls,
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                AppEntryInkWell(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusSmall,
+                  ),
+                  onTap: open,
+                  child: collectionCover(work, cover),
+                ),
+              ],
+            ),
+            if (compact) controls,
+          ],
+        );
+      },
+    );
+  }
+}

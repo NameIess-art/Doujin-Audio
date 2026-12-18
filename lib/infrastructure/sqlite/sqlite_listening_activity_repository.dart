@@ -47,15 +47,21 @@ final class SqliteListeningActivityRepository
   ) => _database.loadListeningWorkTotalMilliseconds(workKeys);
 
   @override
-  Future<int> countHistory() => _database.countListeningHistory();
-
-  @override
   Future<List<ListeningHistoryEntry>> loadHistory({
-    int offset = 0,
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
     int limit = 40,
   }) async {
     final rows = await _database.loadListeningHistory(
-      offset: offset,
+      start: range?.start.millisecondsSinceEpoch,
+      end: range?.endExclusive.millisecondsSinceEpoch,
+      after: after == null
+          ? null
+          : (
+              after.lastPlayedAt?.millisecondsSinceEpoch ?? 0,
+              after.legacyOrder,
+              after.workKey,
+            ),
       limit: limit,
     );
     return _decodeHistoryEntries(rows);
@@ -123,7 +129,9 @@ MusicTrack _track(Map<String, Object?> row) {
     groupSubtitle: row['group_subtitle'] as String? ?? '',
     isSingle: (row['is_single'] as num?)?.toInt() == 1,
     isVideo: (row['is_video'] as num?)?.toInt() == 1,
-    duration: Duration(milliseconds: (row['duration_ms'] as num?)?.toInt() ?? 0),
+    duration: Duration(
+      milliseconds: (row['duration_ms'] as num?)?.toInt() ?? 0,
+    ),
     remoteCoverUrl: row['remote_cover_url'] as String?,
     coverCachePath: row['cover_cache_path'] as String?,
     manualCoverPath: row['manual_cover_path'] as String?,

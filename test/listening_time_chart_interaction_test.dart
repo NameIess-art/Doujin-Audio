@@ -62,12 +62,12 @@ void main() {
                     style: selectedStyle,
                     onStyleChanged: (value) =>
                         update(() => selectedStyle = value),
-                    builder: (duration, chart) => Column(
+                    builder: (styles, chart) => Column(
                       children: [
                         Row(
                           children: [
                             Expanded(child: Text(i18n.tr('my_listening_time'))),
-                            Flexible(child: duration),
+                            styles,
                           ],
                         ),
                         chart,
@@ -91,15 +91,16 @@ void main() {
     ) async {
       await pumpChart(tester, textScale: textScale);
       final dateHeight = tester.getSize(selector).height;
-      expect(dateHeight, greaterThanOrEqualTo(28));
+      expect(dateHeight, greaterThanOrEqualTo(32));
       expect(dateHeight, lessThan(36));
       final durationBounds = tester.getRect(
         find.byKey(const ValueKey('listening-duration')),
       );
       expect(
-        tester.getRect(selector).top,
-        greaterThanOrEqualTo(durationBounds.bottom),
+        tester.getCenter(selector).dy,
+        closeTo(durationBounds.center.dy, 0.1),
       );
+      expect(tester.getTopLeft(selector).dx, greaterThan(durationBounds.left));
       final bars = tester.getRect(
         find.byKey(const ValueKey('listening-chart-bars')),
       );
@@ -159,69 +160,83 @@ void main() {
     (Brightness.dark, const Color(0xFFFF9DB5)),
     (Brightness.light, const Color(0xFF782348)),
   ]) {
-    testWidgets('hover, press and selection share a contrasting bar color on $brightness', (
-      tester,
-    ) async {
-      final yesterday = DateTime(today.year, today.month, today.day - 1);
-      await pumpChart(
-        tester,
-        theme: ThemeData(
-          platform: defaultTargetPlatform,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: accent,
-            brightness: brightness,
-          ).copyWith(primary: accent, primaryContainer: accent),
-          tooltipTheme: const TooltipThemeData(
-            waitDuration: Duration(milliseconds: 600),
+    testWidgets(
+      'hover, press and selection share a contrasting bar color on $brightness',
+      (tester) async {
+        final yesterday = DateTime(today.year, today.month, today.day - 1);
+        await pumpChart(
+          tester,
+          theme: ThemeData(
+            platform: defaultTargetPlatform,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: accent,
+              brightness: brightness,
+            ).copyWith(primary: accent, primaryContainer: accent),
+            tooltipTheme: const TooltipThemeData(
+              waitDuration: Duration(milliseconds: 600),
+            ),
           ),
-        ),
-        days: [
-          ListeningDay(date: yesterday, duration: const Duration(hours: 1)),
-          ListeningDay(date: today, duration: const Duration(hours: 2)),
-        ],
-      );
-      final period = find.byKey(ValueKey(yesterday));
-      final ink = tester.widget<InkWell>(period);
-      expect(ink.hoverColor, Colors.transparent);
-      expect(ink.highlightColor, Colors.transparent);
-      expect(ink.splashFactory, NoSplash.splashFactory);
-      final bar = tester.getRect(
-        find.descendant(of: period, matching: find.byType(AnimatedContainer)),
-      );
-      final fill = find.descendant(of: period, matching: find.byType(DecoratedBox));
-      Color barColor() {
-        expect(tester.getRect(fill), bar);
-        return (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration).color!;
-      }
+          days: [
+            ListeningDay(date: yesterday, duration: const Duration(hours: 1)),
+            ListeningDay(date: today, duration: const Duration(hours: 2)),
+          ],
+        );
+        final period = find.byKey(ValueKey(yesterday));
+        final ink = tester.widget<InkWell>(period);
+        expect(ink.hoverColor, Colors.transparent);
+        expect(ink.highlightColor, Colors.transparent);
+        expect(ink.splashFactory, NoSplash.splashFactory);
+        final bar = tester.getRect(
+          find.descendant(of: period, matching: find.byType(AnimatedContainer)),
+        );
+        final fill = find.descendant(
+          of: period,
+          matching: find.byType(DecoratedBox),
+        );
+        Color barColor() {
+          expect(tester.getRect(fill), bar);
+          return (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration)
+              .color!;
+        }
 
-      final idle = barColor();
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: bar.center);
-      await tester.pump();
-      final hovered = barColor();
-      expect(appColorContrastRatio(hovered, idle), greaterThanOrEqualTo(2.5));
-      final activeHsl = HSLColor.fromColor(hovered);
-      expect(activeHsl.saturation, lessThanOrEqualTo(0.4));
-      expect(activeHsl.hue, closeTo(HSLColor.fromColor(idle).hue, 2));
-      await mouse.down(bar.center);
-      await tester.pump();
-      expect(barColor(), hovered);
-      await mouse.up();
-      await tester.pumpAndSettle();
-      final semantics = find.ancestor(of: period, matching: find.byType(Semantics));
-      expect(tester.widget<Semantics>(semantics.first).properties.selected, isTrue);
-      await mouse.moveTo(tester.getRect(period).bottomCenter - const Offset(0, 4));
-      await tester.pump();
-      final selected = barColor();
-      expect(selected, hovered);
-      await mouse.removePointer();
-      final touch = await tester.startGesture(bar.center);
-      await tester.pump();
-      expect(barColor(), selected);
-      await touch.up();
-      await tester.pumpAndSettle();
-      expect(barColor(), selected);
-    }, variant: kBothPlatforms);
+        final idle = barColor();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: bar.center);
+        await tester.pump();
+        final hovered = barColor();
+        expect(appColorContrastRatio(hovered, idle), greaterThanOrEqualTo(2.5));
+        final activeHsl = HSLColor.fromColor(hovered);
+        expect(activeHsl.saturation, lessThanOrEqualTo(0.4));
+        expect(activeHsl.hue, closeTo(HSLColor.fromColor(idle).hue, 2));
+        await mouse.down(bar.center);
+        await tester.pump();
+        expect(barColor(), hovered);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        final semantics = find.ancestor(
+          of: period,
+          matching: find.byType(Semantics),
+        );
+        expect(
+          tester.widget<Semantics>(semantics.first).properties.selected,
+          isTrue,
+        );
+        await mouse.moveTo(
+          tester.getRect(period).bottomCenter - const Offset(0, 4),
+        );
+        await tester.pump();
+        final selected = barColor();
+        expect(selected, hovered);
+        await mouse.removePointer();
+        final touch = await tester.startGesture(bar.center);
+        await tester.pump();
+        expect(barColor(), selected);
+        await touch.up();
+        await tester.pumpAndSettle();
+        expect(barColor(), selected);
+      },
+      variant: kBothPlatforms,
+    );
   }
 
   for (final (platform, width, dayColumns) in [
@@ -526,7 +541,7 @@ void main() {
           expect(
             tester.getTopLeft(find.byKey(ValueKey(date))),
             within<Offset>(
-              from: origin + Offset(-extent * (i ~/ 7), -(size + 3) * (i % 7)),
+              from: origin + Offset(-extent * (i ~/ 7), -(size + 2) * (i % 7)),
               distance: 0.001,
             ),
           );
@@ -662,7 +677,10 @@ void main() {
       expect(legendBounds.left, greaterThan(intervalBounds.right));
       expect(legendBounds.center.dy, closeTo(intervalBounds.center.dy, 0.1));
       expect(legendBounds.right, closeTo(bounds.right, 0.1));
-      expect(latest.bottomRight, bounds.bottomRight);
+      expect(
+        latest.bottomRight,
+        within<Offset>(from: bounds.bottomRight, distance: 0.001),
+      );
       expect(latest.width, greaterThan(18));
       expect(latest.width, closeTo(latest.height, 0.001));
 
@@ -780,7 +798,8 @@ void main() {
               .border;
       final summary = tester
           .widget<Text>(find.byKey(const ValueKey('listening-duration')))
-          .data;
+          .textSpan!
+          .toPlainText();
       final originalBounds = tester.getRect(cell(1));
       expect(border(0), isNotNull);
       expect(border(1), isNull);
@@ -800,7 +819,8 @@ void main() {
       expect(
         tester
             .widget<Text>(find.byKey(const ValueKey('listening-duration')))
-            .data,
+            .textSpan!
+            .toPlainText(),
         summary,
       );
       await tester.tap(cell(2));
@@ -878,7 +898,10 @@ void main() {
           )
           .properties
           .label!;
-      expect(message, contains(listeningDurationText(i18n, const Duration(minutes: 1))));
+      expect(
+        message,
+        contains(listeningDurationText(i18n, const Duration(minutes: 1))),
+      );
       await tester.sendEventToBinding(
         const PointerAddedEvent(device: 42, kind: PointerDeviceKind.mouse),
       );
@@ -1191,7 +1214,7 @@ void main() {
       }
 
       final initialYesterdayHeight = barHeightFor(yesterday);
-      expect(initialYesterdayHeight, closeTo(132, 0.1));
+      expect(initialYesterdayHeight, closeTo(124, 0.1));
 
       // Data update: today grows to 40m -> Y-axis max and yesterday's scaled
       // bar height must update immediately without scrolling.
@@ -1206,7 +1229,7 @@ void main() {
         ],
       );
       expect(tester.widget<Text>(maxLabel).data, '40m');
-      expect(barHeightFor(yesterday), closeTo(132 * 10 / 40, 0.1));
+      expect(barHeightFor(yesterday), closeTo(124 * 10 / 40, 0.1));
 
       // Viewport update: widen to 720 (15 columns) so day -10 (2h) enters the
       // visible window -> Y-axis max must refresh immediately to 2h.
@@ -1221,7 +1244,7 @@ void main() {
         ],
       );
       expect(tester.widget<Text>(maxLabel).data, '2h');
-      expect(barHeightFor(today), closeTo(132 * 40 / 120, 0.1));
+      expect(barHeightFor(today), closeTo(124 * 40 / 120, 0.1));
       expect(tester.takeException(), isNull);
     },
   );

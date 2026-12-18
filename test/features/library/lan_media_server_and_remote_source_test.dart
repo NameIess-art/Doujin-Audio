@@ -902,6 +902,16 @@ void main() {
       }
 
       final work = (await hydration).single;
+      final missing = MusicTrack(
+        path: '/gone/01.mp3',
+        displayName: '01',
+        groupKey: '/gone',
+        groupTitle: 'Gone',
+        groupSubtitle: '',
+        isSingle: false,
+      );
+      expect(controller.resolveHistoryWork(missing, 'RJ100000'), same(work));
+      expect(controller.resolveHistoryWork(missing, 'RJ100001'), isNull);
       expect(work.title, 'Hydrated title');
       expect(work.reviewText, 'Hydrated review');
       expect(work.isPinned, isTrue);

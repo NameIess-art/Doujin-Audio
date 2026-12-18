@@ -154,17 +154,22 @@ class ListeningTimeChart extends StatefulWidget {
   final ValueChanged<ListeningChartStyle>? onStyleChanged;
   final List<ListeningDay> days;
   final AppLanguageProvider i18n;
-  final Widget Function(Widget duration, Widget chart) builder;
+  final Widget Function(Widget styles, Widget chart) builder;
 
   @override
   State<ListeningTimeChart> createState() => _ListeningTimeChartState();
 }
 
-class _ListeningTimeChartState extends State<ListeningTimeChart> {
+class _ListeningTimeChartState extends State<ListeningTimeChart>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   static const double _preferredBarExtent = 48;
   double _heatmapExtent = 0;
   int _heatmapColumnCount = 0;
   static const int _heatmapRows = 7;
+  static const double _heatmapGap = 2;
   ScrollController? _scrollController;
   ListeningInterval _interval = ListeningInterval.day;
   DateTime? _selected;
@@ -329,7 +334,11 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                 1 - _heatmapColumnCount * _heatmapRows,
               )
             : periods.first.start,
-        lastDate: DateTime(latest.end.year, latest.end.month, latest.end.day - 1),
+        lastDate: DateTime(
+          latest.end.year,
+          latest.end.month,
+          latest.end.day - 1,
+        ),
       ),
     );
     if (!mounted || date == null) return;
@@ -339,6 +348,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final i18n = widget.i18n;
     final chartStyle = widget.style;
     // The outgoing list can still lay out cells while it fades.
@@ -379,21 +389,20 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
             ],
           )
         : child;
-    String range(ListeningPeriod period) => _periodRangeCache.putIfAbsent(
-      (period.start, period.end),
-      () {
-        final start = localizations.formatMediumDate(period.start);
-        if (interval == ListeningInterval.day) return start;
-        return '$start – ${localizations.formatMediumDate(DateTime(period.end.year, period.end.month, period.end.day - 1))}';
-      },
-    );
+    String range(
+      ListeningPeriod period,
+    ) => _periodRangeCache.putIfAbsent((period.start, period.end), () {
+      final start = localizations.formatMediumDate(period.start);
+      if (interval == ListeningInterval.day) return start;
+      return '$start – ${localizations.formatMediumDate(DateTime(period.end.year, period.end.month, period.end.day - 1))}';
+    });
 
-    String descriptionFor(ListeningPeriod period) =>
-        _periodDescriptionCache.putIfAbsent(
-          (period.start, period.end, period.duration.inSeconds),
-          () =>
-              '${range(period)}: ${listeningDurationText(i18n, period.duration)}',
-        );
+    String descriptionFor(
+      ListeningPeriod period,
+    ) => _periodDescriptionCache.putIfAbsent(
+      (period.start, period.end, period.duration.inSeconds),
+      () => '${range(period)}: ${listeningDurationText(i18n, period.duration)}',
+    );
 
     String label(ListeningPeriod period) {
       final date = period.start;
@@ -641,17 +650,48 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
       ),
     );
 
-    final duration = placeholderFor(
-      Text(
-        listeningDurationText(i18n, selected.duration),
-        key: const ValueKey('listening-duration'),
-        style: Theme.of(context).textTheme.titleMedium,
-        textAlign: TextAlign.right,
-        maxLines: 2,
-      ),
-      width: 116,
-      height: 18,
-      alignment: Alignment.centerRight,
+    final theme = Theme.of(context);
+    final summary = listeningDurationText(i18n, selected.duration);
+    final styles = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final style in ListeningChartStyle.values)
+          placeholderFor(
+            Semantics(
+              selected: widget.style == style,
+              child: IconButton(
+                key: ValueKey('listening-style-${style.name}'),
+                tooltip: i18n.tr('my_chart_style_${style.name}'),
+                onPressed: widget.onStyleChanged == null
+                    ? null
+                    : () => widget.onStyleChanged!(style),
+                style: appIconButtonStyle(
+                  IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    maximumSize: const Size(44, 44),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: widget.style == style
+                        ? Theme.of(context).colorScheme.secondaryContainer
+                        : Colors.transparent,
+                    foregroundColor: Theme.of(
+                      context,
+                    ).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                icon: Icon(
+                  style == ListeningChartStyle.bar
+                      ? Icons.bar_chart_rounded
+                      : Icons.grid_view_rounded,
+                  size: 18,
+                ),
+              ),
+            ),
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+          ),
+      ],
     );
     final chart = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -659,77 +699,74 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
         Row(
           children: [
             Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: placeholderFor(
-                  AppLabelledButton(
-                    TextButton.icon,
-                    key: const ValueKey('listening-date-selector'),
-                    onPressed: () => _selectDate(periods, selected),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      minimumSize: const Size(0, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      alignment: Alignment.centerLeft,
-                      foregroundColor: Theme.of(
-                        context,
-                      ).colorScheme.onSurfaceVariant,
-                      textStyle: Theme.of(context).textTheme.bodySmall,
+              child: placeholderFor(
+                FittedBox(
+                  alignment: AlignmentDirectional.centerStart,
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        for (final token in RegExp(
+                          r'\d+|[^\d]+',
+                        ).allMatches(summary))
+                          TextSpan(
+                            text: token[0],
+                            style: int.tryParse(token[0]!) == null
+                                ? theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  )
+                                : theme.textTheme.headlineSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                          ),
+                      ],
                     ),
-                    icon: const Icon(Icons.calendar_month_outlined, size: 16),
-                    label: Text(
-                      range(selected),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    key: const ValueKey('listening-duration'),
+                    maxLines: 1,
                   ),
-                  width: 140,
                 ),
+                height: 26,
               ),
             ),
             const SizedBox(width: 8),
-            for (final style in ListeningChartStyle.values)
-              placeholderFor(
-                Semantics(
-                  selected: widget.style == style,
-                  child: IconButton(
-                    key: ValueKey('listening-style-${style.name}'),
-                    tooltip: i18n.tr('my_chart_style_${style.name}'),
-                    onPressed: widget.onStyleChanged == null
-                        ? null
-                        : () => widget.onStyleChanged!(style),
-                    style: appIconButtonStyle(
-                      IconButton.styleFrom(
-                        minimumSize: const Size(40, 40),
-                        maximumSize: const Size(40, 40),
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        backgroundColor: widget.style == style
-                            ? Theme.of(context).colorScheme.secondaryContainer
-                            : Colors.transparent,
-                        foregroundColor: Theme.of(
-                          context,
-                        ).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    icon: Icon(
-                      style == ListeningChartStyle.bar
-                          ? Icons.bar_chart_rounded
-                          : Icons.grid_view_rounded,
-                      size: 18,
-                    ),
+            placeholderFor(
+              AppLabelledButton(
+                TextButton.icon,
+                key: const ValueKey('listening-date-selector'),
+                onPressed: () => _selectDate(periods, selected),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  alignment: Alignment.centerRight,
+                  foregroundColor: Theme.of(
+                    context,
+                  ).colorScheme.onSurfaceVariant,
+                  textStyle: Theme.of(context).textTheme.bodySmall,
+                ),
+                icon: const Icon(Icons.calendar_month_outlined, size: 16),
+                label: SizedBox(
+                  width: 92,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text(range(selected), maxLines: 1),
                   ),
                 ),
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
               ),
+              width: 132,
+              height: 32,
+              alignment: Alignment.centerRight,
+            ),
           ],
         ),
         const SizedBox(height: 2),
         SizedBox(
           key: const ValueKey('listening-chart-bars'),
-          height: 152 + labelHeight.ceilToDouble(),
+          height:
+              _BarListeningChartState._barPlotHeight +
+              8 +
+              labelHeight.ceilToDouble(),
           child: AnimatedSwitcher(
             duration: disableAnimations ? Duration.zero : kAppFadeDuration,
             switchInCurve: kAppFadeCurve,
@@ -761,7 +798,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                     builder: (_, constraints) {
                       final monthHeaderHeight = labelHeight.ceilToDouble() + 2;
                       final showWeekdayAxis =
-                          heatmap && !skeleton && interval == ListeningInterval.day;
+                          heatmap &&
+                          !skeleton &&
+                          interval == ListeningInterval.day;
                       final listWidth = showWeekdayAxis
                           ? math.max(1.0, constraints.maxWidth - 20)
                           : constraints.maxWidth;
@@ -769,7 +808,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                         listWidth,
                         (constraints.maxHeight -
                                 monthHeaderHeight -
-                                3 * (_heatmapRows - 1)) /
+                                _heatmapGap * (_heatmapRows - 1)) /
                             _heatmapRows,
                       );
                       var itemExtent = _barExtent(constraints.maxWidth);
@@ -777,7 +816,8 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                       if (heatmap) {
                         final visibleColumns = math.max(
                           1,
-                          ((listWidth + 3) / (cellSize + 3)).floor(),
+                          ((listWidth + _heatmapGap) / (cellSize + _heatmapGap))
+                              .floor(),
                         );
                         itemExtent = listWidth / visibleColumns;
                         itemCount = math.max(
@@ -796,11 +836,8 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                           padding: EdgeInsets.zero,
                           itemExtent: itemExtent,
                           itemCount: itemCount,
-                          itemBuilder: (context, index) => heatmapColumn(
-                            index,
-                            cellSize,
-                            monthHeaderHeight,
-                          ),
+                          itemBuilder: (context, index) =>
+                              heatmapColumn(index, cellSize, monthHeaderHeight),
                         );
                         if (!showWeekdayAxis) return heatmapList;
                         return Row(
@@ -865,7 +902,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
                               mouseCursor: WidgetStateMouseCursor.clickable,
                               showCheckmark: false,
                               visualDensity: VisualDensity.compact,
-                              label: Text(i18n.tr('my_interval_${interval.name}')),
+                              label: Text(
+                                i18n.tr('my_interval_${interval.name}'),
+                              ),
                               selected: _interval == interval,
                               onSelected: (_) {
                                 if (_interval != interval) {
@@ -917,7 +956,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart> {
         ),
       ],
     );
-    return widget.builder(duration, chart);
+    return widget.builder(styles, chart);
   }
 }
 
@@ -988,7 +1027,7 @@ class _BarListeningChart extends StatefulWidget {
 }
 
 class _BarListeningChartState extends State<_BarListeningChart> {
-  static const double _barPlotHeight = 144.0;
+  static const double _barPlotHeight = 136.0;
   static const Duration _barHeightTransitionDuration = Duration(
     milliseconds: 140,
   );
@@ -1061,7 +1100,9 @@ class _BarListeningChartState extends State<_BarListeningChart> {
     if (widget.skeleton) return widget.fallbackMaximum;
     final periods = widget.periods;
     if (periods.isEmpty) return 0;
-    final offset = widget.controller.hasClients ? widget.controller.offset : 0.0;
+    final offset = widget.controller.hasClients
+        ? widget.controller.offset
+        : 0.0;
     final firstReversed = (offset / widget.itemExtent).floor().clamp(
       0,
       periods.length - 1,
@@ -1172,7 +1213,9 @@ class _BarListeningChartState extends State<_BarListeningChart> {
                                   width: 18,
                                   height: math.max(
                                     2,
-                                    132 * durationMs / scaleDenom,
+                                    (_barPlotHeight - 12) *
+                                        durationMs /
+                                        scaleDenom,
                                   ),
                                   child: _BarFill(
                                     selected: active,
@@ -1224,7 +1267,8 @@ class _BarFill extends StatelessWidget {
     builder: (context, states) => ValueListenableBuilder<Set<WidgetState>>(
       valueListenable: states,
       builder: (context, value, _) {
-        final active = selected ||
+        final active =
+            selected ||
             value.contains(WidgetState.pressed) ||
             value.contains(WidgetState.hovered);
         return DecoratedBox(

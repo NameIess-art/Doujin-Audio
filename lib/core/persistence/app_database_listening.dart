@@ -158,16 +158,33 @@ extension AppDatabaseListening on AppDatabase {
   );
 
   Future<List<Map<String, Object?>>> loadListeningHistory({
-    int offset = 0,
     int limit = 40,
-  }) => _runDatabaseRead(
-    (db) => db.query(
+    int? start,
+    int? end,
+    (int, int, String)? after,
+  }) => _runDatabaseRead((db) {
+    final conditions = <String>[];
+    final args = <Object>[];
+    if (start != null && end != null) {
+      conditions.add(
+        'last_played_at_ms > 0 AND last_played_at_ms >= ? AND last_played_at_ms < ?',
+      );
+      args.addAll([start, end]);
+    }
+    if (after != null) {
+      conditions.add(
+        '(last_played_at_ms < ? OR (last_played_at_ms = ? AND (legacy_order, work_key) > (?, ?)))',
+      );
+      args.addAll([after.$1, after.$1, after.$2, after.$3]);
+    }
+    return db.query(
       'listening_history',
+      where: conditions.isEmpty ? null : conditions.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
       orderBy: 'last_played_at_ms DESC, legacy_order, work_key',
-      offset: offset,
       limit: limit,
-    ),
-  );
+    );
+  });
 
   Future<Map<String, Object?>?> removeListeningHistoryEntry(String workKey) =>
       _runDatabaseWrite<Map<String, Object?>?>(

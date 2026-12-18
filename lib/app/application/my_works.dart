@@ -1,0 +1,125 @@
+import 'dart:math';
+import '../../core/media/audio_detail.dart';
+import '../../features/asmr/domain/asmr_models.dart';
+import '../../features/asmr/domain/asmr_tag_interest.dart';
+import '../../features/library/application/library_facade.dart';
+import '../../features/work_collection/application/collection_playback.dart';
+import '../../features/work_collection/domain/collection_work.dart';
+
+class MyWork {
+  MyWork(this.work, {this.local, this.review});
+  final CollectionWork work;
+  final AudioDetail? local;
+  final AsmrWork? review;
+  String get key => work.code.isEmpty ? work.id : work.code.toUpperCase();
+  String get listeningKey {
+    if (key.startsWith('RJ')) return 'rj:$key';
+    if (work.online case final online?) return 'asmr:${online.id}';
+    return 'local:${work.target!.targetPath.replaceAll('\\', '/').toLowerCase()}';
+  }
+
+  bool get _remoteNewer {
+    if (review == null) return false;
+    final localTime = local?.reviewUpdatedAt;
+    final onlineTime = review?.reviewUpdatedAt;
+    if (localTime == null) {
+      return onlineTime != null || local?.listenStatus == null;
+    }
+    return onlineTime != null && !onlineTime.isBefore(localTime);
+  }
+
+  WorkListenStatus? get status =>
+      _remoteNewer ? review?.listenStatus : local?.listenStatus;
+  int get updated =>
+      (_remoteNewer ? review?.reviewUpdatedAt : local?.reviewUpdatedAt)
+          ?.millisecondsSinceEpoch ??
+      0;
+  List<String> get tags => local?.tags ?? review?.tags ?? const [];
+  List<String> get voices =>
+      local?.voiceActors ?? review?.voiceActors ?? const [];
+  String get circle => local?.circleName ?? review?.circleName ?? '';
+  bool matches(int kind, AsmrTag tag) {
+    if (kind == 0 &&
+        tag.onlineId != null &&
+        review?.tagIds.contains(tag.onlineId) == true) {
+      return true;
+    }
+    final names = switch (kind) {
+      0 => tags,
+      1 => voices,
+      _ => [circle],
+    };
+    return names.any(
+      (n) => tag.aliases.any(
+        (alias) => normalizeAsmrTag(alias) == normalizeAsmrTag(n),
+      ),
+    );
+  }
+}
+
+List<MyWork> personalWorks(LibraryFacade library, List<AsmrWork> reviewed) {
+  final items = <String, MyWork>{};
+  for (final online in reviewed) {
+    final entry = MyWork(CollectionWork.online(online), review: online);
+    items[entry.key] = entry;
+  }
+  for (final work in localCollectionWorks(library)) {
+    final target = work.target!;
+    final detail = library.resolvedAudioDetail(target);
+    final entry = MyWork(work, local: detail);
+    final old = items[entry.key];
+    if (old?.local != null && old!.updated >= entry.updated) continue;
+    items[entry.key] = MyWork(work, local: detail, review: old?.review);
+  }
+  return items.values.toList(growable: false);
+}
+
+MyWork? pickPersonalWork(
+  Iterable<MyWork> candidates,
+  Set<String> seen,
+  bool Function(CollectionWork) collected,
+  String? previous,
+  Random random,
+  List<List<AsmrTagInterest>> interests,
+) {
+  MyWork? result;
+  var best = double.infinity;
+  var fresh = false;
+  final weights = [
+    for (final list in interests)
+      {
+        for (final (i, entry) in list.indexed)
+          for (final alias in entry.tag.aliases)
+            normalizeAsmrTag(alias): 1 - i / list.length,
+      },
+  ];
+  for (final entry in candidates) {
+    if (entry.key == previous) continue;
+    final unseen =
+        !seen.contains(entry.listeningKey) &&
+        (entry.status == null) &&
+        entry.review?.isFavorite != true &&
+        !collected(entry.work);
+    if (fresh && !unseen) continue;
+    if (!fresh && unseen) {
+      best = double.infinity;
+      fresh = true;
+    }
+    var weight = 1.0;
+    for (final (i, names) in [
+      entry.tags,
+      entry.voices,
+      [entry.circle],
+    ].indexed) {
+      for (final name in names) {
+        weight += weights[i][normalizeAsmrTag(name)] ?? 0;
+      }
+    }
+    final score = -log(1 - random.nextDouble()) / weight;
+    if (score < best) {
+      best = score;
+      result = entry;
+    }
+  }
+  return result;
+}

@@ -292,12 +292,14 @@ final class ListeningActivityService {
     }
   });
 
-  Future<int> countHistory() => _repository.countHistory();
+  HistoryRange? _range;
+  Future<void> filterHistory(HistoryRange? range) => _serialize(() async {
+    await _reloadHistory(reset: true, range: range);
+  }, reportError: false);
 
-  Future<void> loadHistoryPage(int page) {
-    RangeError.checkNotNegative(page, 'page');
-    return _serialize(() => _reloadHistory(page: page), reportError: false);
-  }
+  Future<void> loadMoreHistory() => _serialize(() async {
+    if (_view?.hasMoreHistory == true) await _reloadHistory(append: true);
+  }, reportError: false);
 
   Future<ListeningHistoryEntry?> removeHistoryEntry(String workKey) async {
     ListeningHistoryEntry? removed;
@@ -343,29 +345,26 @@ final class ListeningActivityService {
     _needsReload = false;
   }
 
-  Future<void> _reloadHistory({int? page, List<ListeningDay>? days}) async {
-    const size = ListeningActivityView.historyPageSize;
-    var index = page ?? _view?.historyPage ?? 0;
-    var history = await _repository.loadHistory(
-      offset: index * size,
-      limit: size + 1,
+  Future<void> _reloadHistory({
+    bool append = false,
+    bool reset = false,
+    HistoryRange? range,
+    List<ListeningDay>? days,
+  }) async {
+    const size = ListeningActivityView.historyBatchSize;
+    final current = _view?.history ?? const <ListeningHistoryEntry>[];
+    final take = append || reset ? size : math.max(size, current.length);
+    final filter = reset ? range : _range;
+    final rows = await _repository.loadHistory(
+      range: filter,
+      after: append ? current.last : null,
+      limit: take + 1,
     );
-    if (history.isEmpty && index > 0) {
-      // A deletion or a sync may have removed the current last page.
-      final count = await _repository.countHistory();
-      index = count == 0 ? 0 : (count - 1) ~/ size;
-      if (count > 0) {
-        history = await _repository.loadHistory(
-          offset: index * size,
-          limit: size + 1,
-        );
-      }
-    }
+    _range = filter;
     final view = ListeningActivityView(
       days: days ?? _view?.days ?? const [],
-      history: List.unmodifiable(history.take(size)),
-      historyPage: index,
-      hasMoreHistory: history.length > size,
+      history: List.unmodifiable([if (append) ...current, ...rows.take(take)]),
+      hasMoreHistory: rows.length > take,
     );
     _view = view;
     _needsHistoryReload = false;

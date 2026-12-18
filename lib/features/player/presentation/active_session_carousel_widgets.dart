@@ -143,7 +143,6 @@ class _ActiveSessionCard extends ConsumerWidget {
                 onTap: () => onOpen(context),
                 child: _ActiveSessionCover(
                   isRoutedDock: isRoutedDock,
-                  sessionId: session.id,
                   session: session,
                   track: currentTrack,
 
@@ -212,7 +211,6 @@ class _ActiveSessionCard extends ConsumerWidget {
                     alignment: Alignment.centerLeft,
                     child: _ActiveSessionCover(
                       isRoutedDock: isRoutedDock,
-                      sessionId: session.id,
                       session: session,
                       track: currentTrack,
 
@@ -226,7 +224,6 @@ class _ActiveSessionCard extends ConsumerWidget {
                     ? Center(
                         child: _ActiveSessionCover(
                           isRoutedDock: isRoutedDock,
-                          sessionId: session.id,
                           session: session,
                           track: currentTrack,
 
@@ -358,7 +355,6 @@ class _ActiveSessionCard extends ConsumerWidget {
                   if (showCover) ...[
                     _ActiveSessionCover(
                       isRoutedDock: isRoutedDock,
-                      sessionId: session.id,
                       session: session,
                       track: currentTrack,
 
@@ -488,83 +484,83 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
         final tight = constraints.maxWidth < _landscapeCompactWidth;
         final gap = cover.left;
         final controlsWidth = tight ? 140.0 : 192.0;
-        return Padding(
-          padding: EdgeInsets.symmetric(horizontal: gap),
-          child: Row(
-            children: [
-              AppEntryInkWell(
-                hoverColor: Colors.transparent,
-                onTap: () => widget.onOpen(context),
-                child: _ActiveSessionCover(
-                  sessionId: session.id,
-                  session: session,
-                  track: widget.track,
-                  isRoutedDock: widget.isRoutedDock,
-                  dimension: cover.width,
-                  showRing: false,
+        return _ActiveSessionCover(
+          session: session,
+          track: widget.track,
+          isRoutedDock: widget.isRoutedDock,
+          dimension: cover.width,
+          landscapeBuilder: (artwork) => Padding(
+            padding: EdgeInsets.symmetric(horizontal: gap),
+            child: Row(
+              children: [
+                AppEntryInkWell(
+                  hoverColor: Colors.transparent,
+                  onTap: () => widget.onOpen(context),
+                  child: artwork,
                 ),
-              ),
-              SizedBox(width: gap),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AppEntryInkWell(
-                      hoverColor: Colors.transparent,
-                      onTap: () => widget.onOpen(context),
-                      child: MediaQuery.withClampedTextScaling(
-                        maxScaleFactor: 1.2,
-                        child: _ActiveSessionTitleSubtitle(
-                          key: ValueKey(session.currentTrackPath),
-                          session: session,
-                          displayName: widget.displayName,
-                          playbackError: session.playbackError,
-                          isLoading: session.isPlaybackLoading,
-                          useAsmrOneErrorText:
-                              widget.track?.isRemoteAsmr ?? false,
-                          landscapeBar: true,
-                        ),
-                      ),
-                    ),
-                    SessionProgressBar(
-                      session: session,
-                      playback: playback,
-                      tooltipOnly: true,
-                      compactSeekTarget: true,
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: gap),
-              SizedBox(
-                width: ((constraints.maxWidth - cover.width - gap * 4) * 0.8)
-                    .clamp(0.0, controlsWidth),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                SizedBox(width: gap),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        width: tight ? 100 : 140,
-                        child: PrimaryPlaybackControls(
-                          session: session,
-                          playback: playback,
-                          isLandscape: true,
-                          dock: true,
+                      AppEntryInkWell(
+                        hoverColor: Colors.transparent,
+                        splashColor: Colors.transparent,
+                        onTap: () => widget.onOpen(context),
+                        child: MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1.2,
+                          child: _ActiveSessionTitleSubtitle(
+                            key: ValueKey(session.currentTrackPath),
+                            session: session,
+                            displayName: widget.displayName,
+                            playbackError: session.playbackError,
+                            isLoading: session.isPlaybackLoading,
+                            useAsmrOneErrorText:
+                                widget.track?.isRemoteAsmr ?? false,
+                            landscapeBar: true,
+                          ),
                         ),
                       ),
-                      IconButton(
-                        tooltip: i18n.tr('switch_audio'),
-                        icon: const Icon(Icons.queue_music_rounded),
-                        onPressed: () => showTrackSwitcher(context),
+                      SessionProgressBar(
+                        session: session,
+                        playback: playback,
+                        tooltipOnly: true,
+                        compactSeekTarget: true,
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+                SizedBox(width: gap),
+                SizedBox(
+                  width: ((constraints.maxWidth - cover.width - gap * 4) * 0.8)
+                      .clamp(0.0, controlsWidth),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: tight ? 100 : 140,
+                          child: PrimaryPlaybackControls(
+                            session: session,
+                            playback: playback,
+                            isLandscape: true,
+                            dock: true,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: i18n.tr('switch_audio'),
+                          icon: const Icon(Icons.queue_music_rounded),
+                          onPressed: () => showTrackSwitcher(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -851,18 +847,16 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
 
 class _ActiveSessionCover extends ConsumerStatefulWidget {
   const _ActiveSessionCover({
-    required this.sessionId,
-    this.session,
+    required this.session,
     required this.track,
     required this.isRoutedDock,
     this.dimension,
     this.activeColor,
-    this.showRing = true,
+    this.landscapeBuilder,
   });
 
-  final bool showRing;
-  final String sessionId;
-  final PlaybackSessionSnapshot? session;
+  final Widget Function(Widget artwork)? landscapeBuilder;
+  final PlaybackSessionSnapshot session;
   final MusicTrack? track;
   final bool isRoutedDock;
 
@@ -966,19 +960,23 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     final cs = theme.colorScheme;
     final effectiveColor = widget.activeColor ?? cs.primary;
     final d = widget.dimension ?? 48.0;
-    final radius = widget.showRing
+    final landscapeBuilder = widget.landscapeBuilder;
+    final radius = landscapeBuilder == null
         ? coverProgressInnerDimension(d) / 2
         : LibraryLikeCardMetrics.coverRadius;
     final resolution = ref.watch(coverImageResolutionProvider);
     final initialPath = library.resolvedPlaybackCoverPathForTrack(widget.track);
-    final trackPath = widget.session?.currentTrackPath ?? widget.track?.path;
+    final trackPath = widget.session.currentTrackPath;
     final coverCache = library.coverArtworkCacheService;
     final coverScope =
         coverCache.coverSearchKeyForTrack(widget.track, trackPath: trackPath) ??
         trackPath;
-    final revision = coverScope == null
-        ? null
-        : coverCache.revisionForScope(coverScope);
+    final revision = coverCache.revisionForScope(coverScope);
+    final coverRevision = (
+      scope: coverScope,
+      epoch: revision.epoch,
+      revision: revision.revision,
+    );
     final coverUi = ref.read(libraryCoverUiControllerProvider);
     final coverFuture = _resolveCoverFuture(
       loadCover: () =>
@@ -999,13 +997,7 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
       initialPath: initialPath,
       coverFuture: coverFuture,
       resolution: resolution,
-      coverRevision: coverScope == null || revision == null
-          ? null
-          : (
-              scope: coverScope,
-              epoch: revision.epoch,
-              revision: revision.revision,
-            ),
+      coverRevision: coverRevision,
       brightness: theme.brightness,
       contrast: MediaQuery.highContrastOf(context) ? 1.0 : 0.0,
     );
@@ -1016,7 +1008,7 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     );
 
     final artwork = SessionCoverAnchor(
-      sessionId: widget.sessionId,
+      sessionId: widget.session.id,
       radius: radius,
       location: widget.isRoutedDock
           ? SessionCoverLocation.routedDock
@@ -1027,7 +1019,7 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
           onImageError:
               library.coverArtworkCacheService.reportArtworkReadFailure,
           future: coverFuture,
-          requestKey: (widget.sessionId, widget.track?.path),
+          requestKey: (widget.session.id, widget.track?.path),
           initialPath: initialPath,
           retryFutureBuilder: () =>
               library.playbackCoverPathFutureForTrack(widget.track),
@@ -1038,18 +1030,44 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
         ),
       ),
     );
-    return SizedBox.square(
-      key: ValueKey<String>('active_session_cover_${widget.sessionId}'),
+    final thumbnail = SizedBox.square(
+      key: ValueKey<String>('active_session_cover_${widget.session.id}'),
       dimension: d,
-      child: !widget.showRing
+      child: landscapeBuilder != null
           ? artwork
           : SessionCoverProgressRing(
               session: widget.session,
-              sessionId: widget.sessionId,
+              sessionId: widget.session.id,
               activeColor: effectiveColor,
               size: d,
               child: artwork,
             ),
+    );
+    if (landscapeBuilder == null) return thumbnail;
+
+    final requestKey = (widget.session.id, trackPath);
+    return SessionDetailTheme(
+      coverPathFuture: coverFuture,
+      initialCoverPath: initialPath,
+      requestKey: requestKey,
+      coverRevision: coverRevision,
+      queueColorValue: widget.session.playbackQueue?.colorValue,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          SessionDetailBlurredCoverBackground(
+            isDark: theme.brightness == Brightness.dark,
+            requestKey: requestKey,
+            coverPathFuture: coverFuture,
+            initialCoverPath: initialPath,
+            onImageError: coverCache.reportArtworkReadFailure,
+          ),
+          Material(
+            type: MaterialType.transparency,
+            child: landscapeBuilder(thumbnail),
+          ),
+        ],
+      ),
     );
   }
 }

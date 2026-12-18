@@ -1554,6 +1554,30 @@ class RemoteLibraryController extends ChangeNotifier {
     return null;
   }
 
+  RemoteLibraryWork? resolveHistoryWork(MusicTrack track, String? rjCode) {
+    final original = resolveWorkForTrack(track);
+    final validOriginal = original != null &&
+        sourceById(original.sourceId) != null &&
+        (rjCode == null ||
+            CrossPlatformMediaIdentity.normalizeRjCode(original.rjCode) == rjCode);
+    if (rjCode == null) return validOriginal ? original : null;
+    if (validOriginal && workByUniqueKey(original.uniqueKey) != null) {
+      return original;
+    }
+    RemoteLibraryWork? offline;
+    for (final source in sources) {
+      for (final work in worksFor(source.id)) {
+        if (CrossPlatformMediaIdentity.normalizeRjCode(work.rjCode) != rjCode) {
+          continue;
+        }
+        if (!isSourceOffline(source.id)) return work;
+        offline ??= work;
+        break;
+      }
+    }
+    return offline ?? (validOriginal ? original : null);
+  }
+
   RemoteLibraryWork? resolveWorkForTrack(MusicTrack track) {
     if (!track.isRemoteSource) return null;
     final meta = track.remoteMetadata;

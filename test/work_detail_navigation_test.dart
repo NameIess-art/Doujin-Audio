@@ -831,12 +831,19 @@ void main() {
             rootNavigator: true,
           );
           final content = navigation.contentNavigatorKey.currentState!;
-          final sidebarCarousel = tester.widget<ActiveSessionCarousel>(
+          final barCarousel = tester.widget<ActiveSessionCarousel>(
             find.descendant(
-              of: find.byType(DesktopMainNavigation),
+              of: find.byKey(const ValueKey('main_content_region')),
               matching: find.byType(ActiveSessionCarousel),
             ),
           );
+          final region = tester.getRect(
+            find.byKey(const ValueKey('main_content_region')),
+          );
+          final bar = tester.getRect(find.byWidget(barCarousel));
+          expect(bar.bottomLeft, region.bottomLeft);
+          expect(bar.bottomRight, region.bottomRight);
+          expect(bar.height, kLandscapePlaybackHeight);
           Future<void> expectFullscreenAndClose() async {
             await _settle(tester);
             final detail = find.byType(SessionDetailPage);
@@ -866,9 +873,7 @@ void main() {
           }
 
           await tester.tap(
-            find.byKey(
-              const ValueKey('active_session_ink_pane_session_expanded'),
-            ),
+            find.byKey(const ValueKey('active_session_cover_pane_session')),
           );
           await expectFullscreenAndClose();
 
@@ -892,8 +897,8 @@ void main() {
                       width: 300,
                       height: kActiveSessionCarouselDockHeight,
                       child: ActiveSessionCarousel(
-                        sessions: sidebarCarousel.sessions,
-                        i18n: sidebarCarousel.i18n,
+                        sessions: barCarousel.sessions,
+                        i18n: barCarousel.i18n,
                         presentation:
                             ActiveSessionCarouselPresentation.embedded,
                       ),

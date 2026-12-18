@@ -170,6 +170,8 @@ const Map<String, String> appLanguageJa = {
   'open_floating_player': 'ミニプレーヤーに切り替え',
   'floating_playback_sessions': '再生セッションを切り替え',
   'floating_playback_session_count': '{count} セッション',
+  'floating_tracks': '曲目',
+  'floating_track_count': '{count} 曲',
   'floating_player_hide': 'トレイに隠す',
   'floating_player_idle': '再生中の音声はありません',
   'floating_subtitles_expand': '字幕を展開',

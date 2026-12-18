@@ -11,6 +11,7 @@ import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/marquee_text.dart';
+import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/features/player/application/audio_state_services.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
@@ -21,6 +22,7 @@ import 'package:doujin_audio/features/player/presentation/playlist/playlist_prog
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_runtime_test_fixture.dart';
@@ -80,7 +82,7 @@ void main() {
       final dragging = ValueNotifier(false);
       addTearDown(dragging.dispose);
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 148);
+      tester.view.physicalSize = const Size(320, 184);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(language.dispose);
@@ -166,16 +168,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('rain'), findsOneWidget);
       final cover = find.byType(AsyncLocalCoverImage);
-      expect(tester.getSize(cover), const Size.square(36));
+      expect(tester.getSize(cover), const Size.square(38));
       final idleProgress = find.byType(LinearProgressIndicator);
-      expect(tester.getRect(idleProgress), const Rect.fromLTWH(28, 51, 264, 2));
+      expect(tester.getRect(idleProgress), const Rect.fromLTWH(60, 49, 244, 2));
       expect(
         tester.widget<LinearProgressIndicator>(idleProgress).borderRadius,
         BorderRadius.circular(999),
       );
       expect(
-        find.ancestor(of: cover, matching: find.byType(ClipOval)),
-        findsOneWidget,
+        find.ancestor(of: cover, matching: find.byType(ClipRRect)),
+        findsWidgets,
       );
       expect(tester.getCenter(cover).dy, 28);
       expect(find.byType(SessionProgressBar), findsNothing);
@@ -206,7 +208,7 @@ void main() {
       await mouse.addPointer(location: outside);
       await mouse.moveTo(const Offset(150, 25));
       await tester.pumpAndSettle();
-      expect(resizeRequests.last, 148);
+      expect(resizeRequests.last, 184);
       final progressBar = find.byType(SessionProgressBar);
       expect(progressBar, findsOneWidget);
       await mouse.moveTo(outside);
@@ -225,10 +227,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       final rewind = find.widgetWithIcon(IconButton, Icons.replay_5_rounded);
       final forward = find.widgetWithIcon(IconButton, Icons.forward_5_rounded);
-      final collapse = find.widgetWithIcon(
-        IconButton,
-        Icons.subtitles_rounded,
-      );
+      final collapse = find.widgetWithIcon(IconButton, Icons.subtitles_rounded);
       expect(find.bySemanticsLabel(language.tr('rewind_5s')), findsOneWidget);
       await mouse.moveTo(tester.getCenter(rewind));
       await tester.pump(const Duration(seconds: 1));
@@ -323,10 +322,7 @@ void main() {
       await tester.tap(collapse);
       await tester.pumpAndSettle();
       expect(find.text('Subtitle cue'), findsNothing);
-      final expand = find.widgetWithIcon(
-        IconButton,
-        Icons.subtitles_outlined,
-      );
+      final expand = find.widgetWithIcon(IconButton, Icons.subtitles_outlined);
       await mouse.moveTo(outside);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
@@ -348,31 +344,35 @@ void main() {
       );
       await tester.tap(sessionMenu);
       await tester.pumpAndSettle();
-      expect(resizeRequests.last, inInclusiveRange(240, 300));
+      expect(resizeRequests.last, 184);
       await mouse.moveTo(outside);
       await tester.pump(const Duration(milliseconds: 600));
-      expect(progressBar, findsOneWidget);
+      expect(progressBar, findsNothing);
       await mouse.moveTo(const Offset(130, 8));
       final unnamedWork = language.tr('my_untitled_work');
       expect(menuRow('Work'), findsOneWidget);
       expect(menuRow('rain'), findsNothing);
       expect(menuRow('sea'), findsNothing);
-      expect(tester.getSize(menuRow(unnamedWork)).height, 30);
+      expect(tester.getSize(menuRow(unnamedWork)).height, 32);
       expect(tester.widget<Text>(find.text(unnamedWork)).maxLines, 1);
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
       expect(find.byIcon(Icons.pause_rounded), findsNothing);
-      await tester.tapAt(
-        Offset(308, tester.getCenter(menuRow(unnamedWork)).dy),
-        kind: ui.PointerDeviceKind.mouse,
-      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(menuRow(unnamedWork), findsNothing);
-      expect(resizeRequests.last, 148);
+      expect(resizeRequests.last, 184);
       expect(find.text('rain'), findsOneWidget);
 
       await tester.tap(sessionMenu);
       await tester.pumpAndSettle();
-      await tester.tap(menuRow(unnamedWork));
+      await tester.sendKeyEvent(
+        tester.getCenter(menuRow('Work')).dy <
+                tester.getCenter(menuRow(unnamedWork)).dy
+            ? LogicalKeyboardKey.arrowDown
+            : LogicalKeyboardKey.arrowUp,
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('sea'), findsOneWidget);
       expect(tester.widget<IconButton>(expand).onPressed, isNull);
@@ -395,10 +395,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(menuRow('Work'));
       await tester.pumpAndSettle();
-      final switchAudio = find.widgetWithIcon(
-        IconButton,
-        Icons.queue_music_rounded,
-      );
+      final switchAudio = find.byIcon(Icons.queue_music_rounded);
       expect(
         tester.getCenter(switchAudio).dx,
         lessThan(tester.getCenter(rewind).dx),
@@ -407,18 +404,27 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(switchAudio);
       await tester.pumpAndSettle();
-      expect(find.byType(Scrollbar), findsNothing);
-      expect(tester.getRect(find.byType(ListView)).bottom, lessThan(148));
+      expect(find.byType(DragOnlyScrollbar), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(ListView)).bottom,
+        lessThanOrEqualTo(184),
+      );
       final longLabel = tester.widget<Text>(find.text(longTitle));
       expect(longLabel.maxLines, 1);
       expect(longLabel.overflow, TextOverflow.ellipsis);
       final firstRow = tester.getRect(menuRow(longTitle));
-      expect(firstRow.left, 6);
-      expect(firstRow.right, 296);
-      await tester.tapAt(
-        Offset(308, firstRow.center.dy),
-        kind: ui.PointerDeviceKind.mouse,
+      expect(firstRow.left, 10);
+      expect(firstRow.right, 310);
+      final gain = rain.volume;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: firstRow.center,
+          scrollDelta: const Offset(0, 120),
+        ),
       );
+      await tester.pumpAndSettle();
+      expect(rain.volume, gain);
+      await tester.tapAt(tester.getCenter(find.text('rain').first));
       await tester.pumpAndSettle();
       expect(menuRow(longTitle), findsNothing);
       expect(find.text('rain'), findsOneWidget);
@@ -435,23 +441,29 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(tester.getSize(lastTrack).height, 30);
-      expect(tester.getRect(lastTrack).width, closeTo(290, 0.01));
+      expect(tester.getSize(lastTrack).height, 32);
+      expect(tester.getRect(lastTrack).width, closeTo(300, 0.01));
       await tester.tap(lastTrack);
       await tester.pumpAndSettle();
       await tester.pump(PlaybackSession.loadingIndicatorThreshold);
       expect(find.text(lastTitle), findsOneWidget);
       expect(find.byType(MarqueeText), findsWidgets);
-      await mouse.removePointer();
       expect(
         service.sessions['rain']?.currentTrackPath,
         PathMatcher.normalize('/audio/chapter-9.mp3'),
       );
       expect(service.sessions['rain']?.currentQueueIndex, 9);
-      expect(find.text('10 / 10'), findsNothing);
+      await tester.tap(switchAudio);
+      await tester.pumpAndSettle();
+      expect(lastTrack.hitTestable(), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+      await tester.pumpAndSettle();
+      expect(progressBar, findsOneWidget);
+      expect(resizeRequests, everyElement(lessThanOrEqualTo(184)));
       expect(service.sessions['rain']?.playbackRequested, isFalse);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
+      await mouse.removePointer();
       semantics.dispose();
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
@@ -466,7 +478,7 @@ void main() {
       final language = AppLanguageProvider();
       final dragging = ValueNotifier(false);
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 148);
+      tester.view.physicalSize = const Size(320, 184);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(dragging.dispose);
@@ -511,17 +523,19 @@ void main() {
             languageProvider: language,
             child: Theme(
               data: appTheme,
-              child: MediaQuery(
-                data: MediaQueryData(
-                  size: const Size(320, 148),
-                  highContrast: highContrast,
-                ),
-                child: FloatingPlaybackPanel(
-                  dragArea: (child) => child,
-                  restore: () {},
-                  close: () {},
-                  dragging: dragging,
-                  resize: (_) async => true,
+              child: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    size: const Size(320, 184),
+                    highContrast: highContrast,
+                  ),
+                  child: FloatingPlaybackPanel(
+                    dragArea: (child) => child,
+                    restore: () {},
+                    close: () {},
+                    dragging: dragging,
+                    resize: (_) async => true,
+                  ),
                 ),
               ),
             ),
@@ -552,13 +566,38 @@ void main() {
       await pumpWith(brightness: Brightness.dark);
       await pumpWith(brightness: Brightness.dark, pureBlack: true);
       await pumpWith(brightness: Brightness.light, highContrast: true);
+      final mouse = await tester.createGesture(
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await mouse.addPointer(location: const Offset(350, 200));
+      await mouse.moveTo(const Offset(150, 24));
+      await tester.pumpAndSettle();
+      for (final scale in [1.0, 1.25, 1.5, 2.0]) {
+        tester.view.devicePixelRatio = scale;
+        tester.view.physicalSize = const Size(320, 184) * scale;
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byType(FloatingPlaybackPanel)),
+          const Size(320, 184),
+        );
+        expect(
+          tester.getCenter(find.byIcon(Icons.play_arrow_rounded)).dx,
+          closeTo(160, 1),
+        );
+        expect(
+          tester.getBottomRight(find.byIcon(Icons.subtitles_outlined)).dy,
+          lessThan(184),
+        );
+        expect(tester.takeException(), isNull);
+      }
+      await mouse.removePointer();
       await tester.pumpWidget(const SizedBox());
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
 
   testWidgets(
-    'idle floating panel stays compact on hover, single-session title centers, and slider drag hides duplicate volume hint',
+    'idle floating panel stays compact on hover, single-session title aligns with artwork, and slider drag hides duplicate volume hint',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final service = PlaybackSessionService();
@@ -567,7 +606,7 @@ void main() {
       final dragging = ValueNotifier(false);
       final resizeRequests = <int>[];
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 148);
+      tester.view.physicalSize = const Size(320, 184);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(dragging.dispose);
@@ -580,7 +619,7 @@ void main() {
           languageProvider: language,
           child: MediaQuery(
             data: const MediaQueryData(
-              size: Size(320, 148),
+              size: Size(320, 184),
               textScaler: TextScaler.linear(1.8),
             ),
             child: FloatingPlaybackPanel(
@@ -615,7 +654,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      // Register a single session and verify centered title and non-redundant volume slider.
+      // Register a single session and verify left-aligned title and non-redundant volume slider.
       service.registerSession(
         PlaybackSession(
             id: 'solo',
@@ -631,10 +670,9 @@ void main() {
           ..setOptimisticPosition(const Duration(seconds: 5)),
       );
       await tester.pumpAndSettle();
-      expect(resizeRequests.last, 148);
+      expect(resizeRequests.last, 184);
 
-      final titleCenter = tester.getCenter(find.text('solo')).dx;
-      expect(titleCenter, closeTo(160, 1));
+      expect(tester.getTopLeft(find.text('solo')).dx, closeTo(60, 1));
 
       final volumeButton = find.widgetWithIcon(
         IconButton,

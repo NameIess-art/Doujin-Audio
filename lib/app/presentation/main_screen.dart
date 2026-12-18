@@ -186,12 +186,20 @@ class _MainScreenState extends ConsumerState<MainScreen>
           _desktopPlaybackGeometryKey.currentContext?.findRenderObject()
               as RenderBox?;
       if (box == null || !box.hasSize) return;
-      const inset = 4.0;
       final origin = box.localToGlobal(Offset.zero);
       final landscape =
           defaultTargetPlatform == TargetPlatform.windows ||
           MediaQuery.orientationOf(context) == Orientation.landscape;
-      final collapsedLeadingInset = args.dockCollapsed && !landscape
+      if (landscape) {
+        final dock = origin & box.size;
+        geometry.updateMainGeometry(
+          coverRect: landscapePlaybackCoverRect(dock),
+          dockRect: dock,
+        );
+        return;
+      }
+      const inset = 4.0;
+      final collapsedLeadingInset = args.dockCollapsed
           ? (args.dockAreaWidth - box.size.width) / 2
           : 0.0;
       final expandedOrigin = args.dockCollapsed
@@ -1211,6 +1219,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
             ],
           ),
         );
+        final mainContent = Column(
+          children: [
+            Expanded(child: navigatorContent),
+            if (isLandscape) _buildLandscapePlaybackBar(),
+          ],
+        );
         final bodyChild = Stack(
           fit: StackFit.expand,
           children: [
@@ -1289,7 +1303,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                                     clipBehavior: isLandscape
                                                         ? Clip.antiAlias
                                                         : Clip.none,
-                                                    child: navigatorContent,
+                                                    child: mainContent,
                                                   ),
                                                 ),
                                               );
@@ -1304,11 +1318,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
                           if (isDesktop)
                             Consumer(
                               builder: (context, ref, _) {
-                                final overlaySessions = ref.watch(
-                                  mainOverlayUiProvider.select(
-                                    (state) => state.overlaySessions,
-                                  ),
-                                );
+                                final overlaySessions = isLandscape
+                                    ? const <PlaybackSessionSnapshot>[]
+                                    : ref.watch(
+                                        mainOverlayUiProvider.select(
+                                          (state) => state.overlaySessions,
+                                        ),
+                                      );
                                 return _buildDesktopNavigation(
                                   context,
                                   i18n,

@@ -35,12 +35,27 @@ import '../../../core/widgets/marquee_text.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../application/playback_session_snapshot.dart';
 import 'playlist/playlist_subtitle_panel.dart';
+import 'playlist/session_track_switcher_sheet.dart';
 import 'playlist_tab.dart';
 import 'playlist/session_cover_transition.dart';
 import 'playback_error_text.dart';
 
 part 'active_session_carousel_widgets.dart';
 part 'active_session_dock_hover.dart';
+
+const double kLandscapePlaybackHeight = 68;
+const double _landscapeCompactWidth = 340;
+
+Rect landscapePlaybackCoverRect(Rect dock) {
+  final tight = dock.width < _landscapeCompactWidth;
+  final dimension = tight ? 40.0 : 52.0;
+  return Rect.fromLTWH(
+    dock.left + (tight ? 4 : 10),
+    dock.center.dy - dimension / 2,
+    dimension,
+    dimension,
+  );
+}
 
 const double kActiveSessionCarouselCapsuleHeight = 56;
 const double kActiveSessionCarouselDockHeight = 56;
@@ -52,6 +67,7 @@ enum ActiveSessionCarouselPresentation {
   compact,
   embedded,
   circularCover,
+  landscapeBar,
 }
 
 class ActiveSessionCarousel extends ConsumerStatefulWidget {
@@ -478,6 +494,8 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
       }
     }
 
+    final landscapeBar =
+        widget.presentation == ActiveSessionCarouselPresentation.landscapeBar;
     final requestsCircularCover =
         widget.presentation == ActiveSessionCarouselPresentation.circularCover;
     final compact =
@@ -493,6 +511,7 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
           session: session,
           position: sessionIndex,
           count: visibleSessions.length,
+          landscapeBar: landscapeBar,
           compact: compact,
           embedded: embedded,
           expandedDockWidth: embedded ? widget.expandedDockWidth : null,
@@ -518,7 +537,7 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
       final card = buildSessionCard(
         _sessionIndexForPage(index, visibleSessions.length),
       );
-      if (embedded) return card;
+      if (embedded || landscapeBar) return card;
       return _ActiveSessionPageTransform(
         pageListenable: _pageNotifier,
         index: index,
@@ -596,6 +615,18 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
         ? buildSessionCard(0)
         : null;
     final pages = singlePage ?? buildPages(canPage: true);
+    if (landscapeBar) {
+      final colors = Theme.of(context).colorScheme;
+      return Material(
+        color: colors.surfaceContainerLow,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: SizedBox(height: kLandscapePlaybackHeight, child: pages),
+        ),
+      );
+    }
     final narrowPages = widget.retainDockPages
         ? singlePage ?? buildPages(canPage: false)
         : null;

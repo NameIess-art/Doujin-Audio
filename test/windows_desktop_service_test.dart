@@ -51,9 +51,9 @@ void main() {
           'enabled': true,
           'width': 320,
           'collapsedHeight': 56,
-          'expandedHeight': 148,
+          'expandedHeight': 184,
           'maxHeight': 320,
-          'expandedRadius': 18,
+          'expandedRadius': 22,
         });
         expect(desktop.floatingPlayer.value, isTrue);
         throw PlatformException(code: 'desktop_error');

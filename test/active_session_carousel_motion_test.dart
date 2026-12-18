@@ -6,6 +6,7 @@ import 'package:doujin_audio/core/media/cover_image_resolution.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
+import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/marquee_text.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
@@ -32,6 +33,110 @@ void main() {
   final interaction = UiInteractionCoordinator.instance;
   setUp(interaction.resetForTest);
   tearDown(interaction.resetForTest);
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'landscape bar updates cues and seeks without paging on $platform',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(fixture.dispose);
+        final tracks = [
+          for (final name in ['First', 'Second'])
+            testMusicTrack(
+              name: name,
+              path: '/music/$name.mp3',
+              groupKey: '/music',
+              groupTitle: 'Music',
+            ),
+        ];
+        fixture.library.addTracks(tracks, persist: false);
+        final subtitles = PlaybackSubtitleService(
+          trackResolver: (_) => tracks.first,
+          subtitleLoader: (_, _) async => SubtitleTrack(
+            sourcePath: '/music/First.srt',
+            cues: const [
+              SubtitleCue(
+                start: Duration.zero,
+                end: Duration(minutes: 1),
+                text: 'First cue',
+              ),
+              SubtitleCue(
+                start: Duration(minutes: 1),
+                end: Duration(minutes: 4),
+                text: 'Second cue',
+              ),
+            ],
+          ),
+        );
+        addTearDown(subtitles.dispose);
+        await subtitles.load(tracks.first.path);
+        final sessions = tracks.map((track) {
+          final session = fixture.playback.createTrackSession(
+            track,
+            customQueueTracks: tracks,
+          )..duration = const Duration(minutes: 4);
+          fixture.playback.publishSessionState(session.id);
+          return PlaybackSessionSnapshot.fromRuntime(session);
+        }).toList();
+        await tester.pumpWidget(
+          fixture.build(
+            Center(
+              child: SizedBox(
+                width: 360,
+                child: ActiveSessionCarousel(
+                  sessions: sessions,
+                  presentation: ActiveSessionCarouselPresentation.landscapeBar,
+                  viewportFraction: 1,
+                  retainDockPages: true,
+                ),
+              ),
+            ),
+            subtitleService: subtitles,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final slider = find.byType(Slider).hitTestable();
+        final bar = find.byType(ActiveSessionCarousel);
+        expect(tester.getSize(bar).height, 68);
+        final info = find.ancestor(
+          of: find.text('First cue'),
+          matching: find.byType(AppEntryInkWell),
+        );
+        expect(tester.widget<AppEntryInkWell>(info).hoverColor, Colors.transparent);
+        expect(
+          tester.getCenter(find.text('First')).dy,
+          lessThan(tester.getCenter(find.text('First cue')).dy),
+        );
+        expect(
+          tester.getCenter(find.text('First cue')).dy,
+          lessThan(tester.getCenter(slider).dy),
+        );
+        final center = tester.getCenter(slider);
+        await tester.dragFrom(
+          center - const Offset(28, 0),
+          const Offset(28, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          fixture.playback.sessionById(sessions.first.id)!.position.inSeconds,
+          inInclusiveRange(60, 180),
+        );
+        expect(find.text('Second cue'), findsOneWidget);
+        expect(find.text('First'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.queue_music_rounded).hitTestable());
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('queue_switcher_track_${tracks.last.path}')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
 
   for (final width in [56.0, 240.0]) {
     testWidgets('Windows dock reveals seek and transport at width $width', (

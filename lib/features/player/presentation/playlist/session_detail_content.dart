@@ -13,14 +13,11 @@ import '../../../../core/media/path_display.dart';
 import '../../../../core/media/path_matcher.dart';
 import '../../../../core/media/time_segment_label.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
-import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/logging/app_log_service.dart';
-import '../../../../core/widgets/app_bottom_sheet.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../../application/playback_time_segment_service.dart';
-import '../../application/session_switcher_tree.dart';
 import '../../../asmr/domain/asmr_models.dart';
 import '../../../asmr/presentation/asmr_work_detail_sheet.dart';
 import '../../../library/presentation/audio_detail_sheet.dart';
@@ -35,19 +32,6 @@ import 'playlist_transport_controls.dart';
 
 import 'session_detail_layout.dart';
 import 'session_track_switcher_sheet.dart';
-
-typedef _TrackSwitcherKey = ({
-  String sessionId,
-  String trackPath,
-  int trackIndex,
-  int queueVersion,
-  int libraryRevision,
-});
-typedef _PreparedTrackSwitcher = ({
-  _TrackSwitcherKey key,
-  SessionSwitcherTree tree,
-  int trackCount,
-});
 
 class SessionDetailContent extends ConsumerStatefulWidget {
   const SessionDetailContent({
@@ -88,7 +72,8 @@ class SessionDetailContent extends ConsumerStatefulWidget {
       SessionDetailContentState();
 }
 
-class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
+class SessionDetailContentState extends ConsumerState<SessionDetailContent>
+    with SessionTrackSwitcher {
   // Reparent the artwork across orientations without losing fullscreen ownership.
   final _artworkKey = GlobalKey();
   late final TextEditingController _segmentNameController;
@@ -112,8 +97,6 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
   int _siblingStructureRevision = -1;
   int _siblingGeneration = 0;
   bool _hasSiblings = false;
-  bool _openingTrackSwitcher = false;
-  _PreparedTrackSwitcher? _preparedTrackSwitcher;
   VoidCallback? _pendingSegmentResult;
   bool _segmentLabelsLoaded = false;
   bool _syncingSegmentText = false;
@@ -122,6 +105,9 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
   String? _deletingSegmentId;
   int _segmentDraftGeneration = 0;
   final Set<(String, String)> _pendingNewSegmentNames = <(String, String)>{};
+
+  @override
+  String get switcherSessionId => widget.session.id;
 
   PlaybackFacade get _playback => ref.read(playbackFacadeProvider);
   AudioPathCoordinator get _paths => ref.read(audioPathCoordinatorProvider);
@@ -914,7 +900,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
         hasSubtitle: widget.hasSubtitle,
         subtitleEnabled: widget.subtitleEnabled,
         subtitleGlobalEnabled: widget.subtitleGlobalEnabled,
-        onShowTrackSwitcher: () => _showTrackSwitcher(context),
+        onShowTrackSwitcher: () => showTrackSwitcher(context),
         onOpenFeatures: toggleSegmentPanel,
         onToggleSubtitle: widget.onToggleSubtitle,
         onToggleGlobalSubtitle: widget.onToggleGlobalSubtitle,
@@ -1009,151 +995,5 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent> {
       onToggleLoop: _toggleSegmentLoop,
       onClose: collapseSegmentPanel,
     );
-  }
-
-  _TrackSwitcherKey _trackSwitcherKey(
-    PlaybackSessionSnapshot session, {
-    int? libraryRevision,
-  }) => (
-    sessionId: session.id,
-    trackPath: session.currentTrackPath,
-    trackIndex: session.currentQueueIndex,
-    queueVersion: session.queueVersion,
-    libraryRevision:
-        libraryRevision ?? ref.read(libraryFacadeProvider).structureRevision,
-  );
-
-  Future<_PreparedTrackSwitcher?> _prepareTrackSwitcher(
-    BuildContext sheetContext,
-    String sessionId,
-  ) async {
-    bool canPrepare() =>
-        mounted &&
-        sheetContext.mounted &&
-        widget.session.id == sessionId &&
-        readAppRoute(sheetContext)?.isCurrent != false;
-
-    try {
-      if (!canPrepare()) return null;
-      final current = _playback.sessionSnapshotById(sessionId);
-      if (current == null) return null;
-      final cached = _preparedTrackSwitcher;
-      if (!current.queueLoadingRequired &&
-          cached?.key == _trackSwitcherKey(current)) {
-        return cached;
-      }
-      final prepared = await _paths.prepareSessionSwitcher(sessionId);
-      if (prepared == null || !canPrepare()) return null;
-      return _preparedTrackSwitcher = (
-        key: _trackSwitcherKey(
-          prepared.session,
-          libraryRevision: prepared.libraryRevision,
-        ),
-        tree: prepared.tree,
-        trackCount: prepared.trackCount,
-      );
-    } catch (error, stackTrace) {
-      AppLogService.error(
-        'session_switcher_prepare_failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-  Future<void> _showTrackSwitcher(BuildContext context) async {
-    if (_openingTrackSwitcher || readAppRoute(context)?.isCurrent == false) {
-      return;
-    }
-    final sessionId = widget.session.id;
-    PlaybackSessionSnapshot? currentSession() =>
-        mounted && widget.session.id == sessionId
-        ? _playback.sessionSnapshotById(sessionId)
-        : null;
-
-    if (currentSession() == null) return;
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
-    Future<_PreparedTrackSwitcher?>? preparation;
-    bool selectionStarted = false;
-
-    Widget buildSwitcher(BuildContext ctx, _PreparedTrackSwitcher prepared) {
-      final current = currentSession();
-      if (current == null ||
-          current.queueVersion != prepared.key.queueVersion) {
-        return SessionTrackSwitcherSheet.placeholder(
-          messageKey: 'no_audio_files',
-        );
-      }
-      return SessionTrackSwitcherSheet(
-        session: current,
-        trackCount: prepared.trackCount,
-        tree: prepared.tree,
-        onSelected: (selectedNode) {
-          if (selectionStarted || !ctx.mounted) return;
-          final route = readAppRoute(ctx);
-          if (route == null || !route.isCurrent) return;
-          selectionStarted = true;
-          Navigator.of(ctx).pop();
-          unawaited(() async {
-            if (currentSession() == null ||
-                !await _paths.switchSessionSwitcherTrack(
-                  current,
-                  path: selectedNode.track.path,
-                  queueIndex: selectedNode.queueIndex,
-                )) {
-              return;
-            }
-            // Switch while the sheet exits, then show feedback after removal.
-            await route.completed;
-            if (mounted && widget.session.id == sessionId) {
-              showAppSnackBar(
-                this.context,
-                i18n.tr('switch_audio'),
-                tone: AppFeedbackTone.success,
-                icon: Icons.queue_music_rounded,
-              );
-            }
-          }());
-        },
-      );
-    }
-
-    _openingTrackSwitcher = true;
-    try {
-      await AppBottomSheet.show<void>(
-        context: context,
-        builder: (ctx) {
-          final session = currentSession();
-          final cached = _preparedTrackSwitcher;
-          if (preparation == null &&
-              cached != null &&
-              session != null &&
-              !session.queueLoadingRequired &&
-              cached.key == _trackSwitcherKey(session)) {
-            return buildSwitcher(ctx, cached);
-          }
-          return FutureBuilder<_PreparedTrackSwitcher?>(
-            // Let the sheet render its first frame before queue hydration.
-            future: preparation ??= WidgetsBinding.instance.endOfFrame.then(
-              (_) => ctx.mounted ? _prepareTrackSwitcher(ctx, sessionId) : null,
-            ),
-            builder: (context, snapshot) {
-              final prepared = snapshot.data;
-              if (prepared != null) return buildSwitcher(ctx, prepared);
-              return SessionTrackSwitcherSheet.placeholder(
-                messageKey: snapshot.hasError
-                    ? 'operation_failed_retry'
-                    : snapshot.connectionState == ConnectionState.done
-                    ? 'no_audio_files'
-                    : null,
-              );
-            },
-          );
-        },
-      );
-    } finally {
-      _openingTrackSwitcher = false;
-    }
   }
 }

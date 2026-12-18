@@ -7,6 +7,7 @@ class _ActiveSessionCard extends ConsumerWidget {
     required this.count,
 
     required this.onOpen,
+    required this.landscapeBar,
     this.compact = false,
     this.embedded = false,
     this.expandedDockWidth,
@@ -22,6 +23,7 @@ class _ActiveSessionCard extends ConsumerWidget {
   final int count;
 
   final ValueChanged<BuildContext> onOpen;
+  final bool landscapeBar;
   final bool compact;
   final bool embedded;
   final double? expandedDockWidth;
@@ -92,6 +94,16 @@ class _ActiveSessionCard extends ConsumerWidget {
     final displayName =
         currentTrack?.displayName ??
         path.basenameWithoutExtension(view.trackPath);
+    if (landscapeBar) {
+      return _LandscapePlaybackCard(
+        key: ValueKey<String>('active_session_card_${session.id}'),
+        session: session,
+        track: currentTrack,
+        displayName: displayName,
+        onOpen: onOpen,
+        isRoutedDock: isRoutedDock,
+      );
+    }
     var showCover = true;
     if (!embedded && !circularCover) {
       showCover = shouldShowPlaylistCoverArtwork(
@@ -437,6 +449,129 @@ class _ActiveSessionCard extends ConsumerWidget {
   }
 }
 
+class _LandscapePlaybackCard extends ConsumerStatefulWidget {
+  const _LandscapePlaybackCard({
+    super.key,
+    required this.session,
+    required this.track,
+    required this.displayName,
+    required this.onOpen,
+    required this.isRoutedDock,
+  });
+
+  final PlaybackSessionSnapshot session;
+  final MusicTrack? track;
+  final String displayName;
+  final ValueChanged<BuildContext> onOpen;
+  final bool isRoutedDock;
+
+  @override
+  ConsumerState<_LandscapePlaybackCard> createState() =>
+      _LandscapePlaybackCardState();
+}
+
+class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
+    with SessionTrackSwitcher {
+  @override
+  String get switcherSessionId => widget.session.id;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final playback = ref.read(playbackFacadeProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cover = landscapePlaybackCoverRect(
+          Offset.zero & constraints.biggest,
+        );
+        final tight = constraints.maxWidth < _landscapeCompactWidth;
+        final gap = cover.left;
+        final controlsWidth = tight ? 140.0 : 192.0;
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: gap),
+          child: Row(
+            children: [
+              AppEntryInkWell(
+                hoverColor: Colors.transparent,
+                onTap: () => widget.onOpen(context),
+                child: _ActiveSessionCover(
+                  sessionId: session.id,
+                  session: session,
+                  track: widget.track,
+                  isRoutedDock: widget.isRoutedDock,
+                  dimension: cover.width,
+                  showRing: false,
+                ),
+              ),
+              SizedBox(width: gap),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppEntryInkWell(
+                      hoverColor: Colors.transparent,
+                      onTap: () => widget.onOpen(context),
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.2,
+                        child: _ActiveSessionTitleSubtitle(
+                          key: ValueKey(session.currentTrackPath),
+                          session: session,
+                          displayName: widget.displayName,
+                          playbackError: session.playbackError,
+                          isLoading: session.isPlaybackLoading,
+                          useAsmrOneErrorText:
+                              widget.track?.isRemoteAsmr ?? false,
+                          landscapeBar: true,
+                        ),
+                      ),
+                    ),
+                    SessionProgressBar(
+                      session: session,
+                      playback: playback,
+                      tooltipOnly: true,
+                      compactSeekTarget: true,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: gap),
+              SizedBox(
+                width: ((constraints.maxWidth - cover.width - gap * 4) * 0.8)
+                    .clamp(0.0, controlsWidth),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: tight ? 100 : 140,
+                        child: PrimaryPlaybackControls(
+                          session: session,
+                          playback: playback,
+                          isLandscape: true,
+                          dock: true,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: i18n.tr('switch_audio'),
+                        icon: const Icon(Icons.queue_music_rounded),
+                        onPressed: () => showTrackSwitcher(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _ActiveSessionIndicator extends StatelessWidget {
   const _ActiveSessionIndicator({
     required this.sessions,
@@ -608,6 +743,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
     required this.playbackError,
     required this.isLoading,
     required this.useAsmrOneErrorText,
+    this.landscapeBar = false,
   });
 
   final PlaybackSessionSnapshot session;
@@ -615,6 +751,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
   final String? playbackError;
   final bool isLoading;
   final bool useAsmrOneErrorText;
+  final bool landscapeBar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -627,13 +764,17 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
     final title = displayName.replaceAll('\n', ' ');
     final titleStyle = theme.textTheme.titleSmall?.copyWith(
       fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
-      fontSize: 13.5,
+      fontSize: landscapeBar ? 14 : 13.5,
       height: isWindows ? 1.18 : 1.12,
     );
     final secondaryStyle = theme.textTheme.bodySmall?.copyWith(
       color: playbackError == null ? cs.onSurfaceVariant : cs.error,
       fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
-      fontSize: isWindows ? 11.5 : 10.5,
+      fontSize: landscapeBar
+          ? 12
+          : isWindows
+          ? 11.5
+          : 10.5,
       height: isWindows ? 1.18 : 1.15,
     );
     return PlaybackSubtitleCueBuilder(
@@ -658,7 +799,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (isAndroid)
+            if (isAndroid || landscapeBar)
               Text(
                 title,
                 style: titleStyle,
@@ -679,7 +820,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
               excluding: !showSecondary,
               child: Opacity(
                 opacity: showSecondary ? 1 : 0,
-                child: showCue && !isAndroid
+                child: showCue && !isAndroid && !landscapeBar
                     ? SizedBox(
                         width: double.infinity,
                         child: MarqueeText(
@@ -716,8 +857,10 @@ class _ActiveSessionCover extends ConsumerStatefulWidget {
     required this.isRoutedDock,
     this.dimension,
     this.activeColor,
+    this.showRing = true,
   });
 
+  final bool showRing;
   final String sessionId;
   final PlaybackSessionSnapshot? session;
   final MusicTrack? track;
@@ -823,7 +966,9 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     final cs = theme.colorScheme;
     final effectiveColor = widget.activeColor ?? cs.primary;
     final d = widget.dimension ?? 48.0;
-    final innerD = coverProgressInnerDimension(d);
+    final radius = widget.showRing
+        ? coverProgressInnerDimension(d) / 2
+        : LibraryLikeCardMetrics.coverRadius;
     final resolution = ref.watch(coverImageResolutionProvider);
     final initialPath = library.resolvedPlaybackCoverPathForTrack(widget.track);
     final trackPath = widget.session?.currentTrackPath ?? widget.track?.path;
@@ -870,38 +1015,41 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
       resolution: resolution,
     );
 
+    final artwork = SessionCoverAnchor(
+      sessionId: widget.sessionId,
+      radius: radius,
+      location: widget.isRoutedDock
+          ? SessionCoverLocation.routedDock
+          : SessionCoverLocation.dock,
+      child: CoverArtworkFrame(
+        borderRadius: BorderRadius.circular(radius),
+        child: AsyncLocalCoverImage(
+          onImageError:
+              library.coverArtworkCacheService.reportArtworkReadFailure,
+          future: coverFuture,
+          requestKey: (widget.sessionId, widget.track?.path),
+          initialPath: initialPath,
+          retryFutureBuilder: () =>
+              library.playbackCoverPathFutureForTrack(widget.track),
+          cacheWidth: coverCacheWidth,
+          useDefaultCacheWidth: false,
+          deferLoadDuringInteraction: true,
+          fit: BoxFit.cover,
+        ),
+      ),
+    );
     return SizedBox.square(
       key: ValueKey<String>('active_session_cover_${widget.sessionId}'),
       dimension: d,
-      child: SessionCoverProgressRing(
-        session: widget.session,
-        sessionId: widget.sessionId,
-        activeColor: effectiveColor,
-        size: d,
-        child: SessionCoverAnchor(
-          sessionId: widget.sessionId,
-          radius: innerD / 2,
-          location: widget.isRoutedDock
-              ? SessionCoverLocation.routedDock
-              : SessionCoverLocation.dock,
-          child: CoverArtworkFrame(
-            borderRadius: BorderRadius.circular(innerD / 2),
-            child: AsyncLocalCoverImage(
-              onImageError:
-                  library.coverArtworkCacheService.reportArtworkReadFailure,
-              future: coverFuture,
-              requestKey: (widget.sessionId, widget.track?.path),
-              initialPath: initialPath,
-              retryFutureBuilder: () =>
-                  library.playbackCoverPathFutureForTrack(widget.track),
-              cacheWidth: coverCacheWidth,
-              useDefaultCacheWidth: false,
-              deferLoadDuringInteraction: true,
-              fit: BoxFit.cover,
+      child: !widget.showRing
+          ? artwork
+          : SessionCoverProgressRing(
+              session: widget.session,
+              sessionId: widget.sessionId,
+              activeColor: effectiveColor,
+              size: d,
+              child: artwork,
             ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -210,6 +210,8 @@ const Map<String, String> appLanguageEn = {
   'open_floating_player': 'Switch to floating player',
   'floating_playback_sessions': 'Switch playback session',
   'floating_playback_session_count': '{count} sessions',
+  'floating_tracks': 'Tracks',
+  'floating_track_count': '{count}',
   'floating_player_hide': 'Hide to tray',
   'floating_player_idle': 'No audio playing',
   'floating_subtitles_expand': 'Expand subtitles',

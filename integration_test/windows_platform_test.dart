@@ -346,7 +346,7 @@ void main() {
         final original = logicalSize();
         await desktop.setFloatingPlayer(true);
         expect(desktop.floatingPlayer.value, isTrue);
-        await waitForSize(const Size(320, 148));
+        await waitForSize(const Size(320, 184));
         for (final height in [55, 321]) {
           await expectLater(
             desktop.setFloatingPlayerHeight(height),
@@ -364,9 +364,9 @@ void main() {
           halfway.clientSize.height / view.devicePixelRatio,
           closeTo(104, 1),
         );
-        await desktop.setFloatingPlayerHeight(148);
+        await desktop.setFloatingPlayerHeight(184);
         final expanded = (await tester.runAsync(
-          () => _readCaptionlessWindow(checkActivation: true, cornerRadius: 18),
+          () => _readCaptionlessWindow(checkActivation: true, cornerRadius: 22),
         ))!;
         final surfaceSize = view.physicalSize;
         expect(expanded.clientSize, surfaceSize);
@@ -380,15 +380,15 @@ void main() {
           closeTo(56, 1),
         );
         expect(view.physicalSize, surfaceSize);
-        await desktop.setFloatingPlayerHeight(148);
+        await desktop.setFloatingPlayerHeight(184);
         expect(await tester.runAsync(_readCaptionlessWindow), expanded);
         await tester.pumpAndSettle();
         expect(view.physicalSize, surfaceSize);
         if (maximized == initiallyMaximized) {
           await tester.runAsync(
-            () => _readCaptionlessWindow(crossDisplay: true, cornerRadius: 18),
+            () => _readCaptionlessWindow(crossDisplay: true, cornerRadius: 22),
           );
-          await waitForSize(const Size(320, 148));
+          await waitForSize(const Size(320, 184));
           await desktop.setFloatingPlayerHeight(56);
           await tester.runAsync(() => _readCaptionlessWindow(cornerRadius: 28));
           // Normal second-instance activation restores the main window from

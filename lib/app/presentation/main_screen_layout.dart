@@ -20,6 +20,37 @@ final _mainDestinationsProvider = Provider<List<MainDestination>>((ref) {
 });
 
 extension _MainScreenLayout on _MainScreenState {
+  Widget _buildLandscapePlaybackBar() => Consumer(
+    builder: (context, ref, _) {
+      final sessions = ref.watch(
+        mainOverlayUiProvider.select((state) => state.overlaySessions),
+      );
+      if (sessions.isEmpty) return const SizedBox.shrink();
+      return SafeArea(
+        top: false,
+        left: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            _reportDesktopPlaybackRect(
+              dockCollapsed: false,
+              dockAreaWidth: constraints.maxWidth,
+              expandedDockWidth: constraints.maxWidth,
+            );
+            return RepaintBoundary(
+              key: _desktopPlaybackGeometryKey,
+              child: ActiveSessionCarousel(
+                sessions: sessions,
+                presentation: ActiveSessionCarouselPresentation.landscapeBar,
+                viewportFraction: 1,
+                retainDockPages: true,
+              ),
+            );
+          },
+        ),
+      );
+    },
+  );
+
   Widget _buildContentNavigator(
     BuildContext context, {
     required bool isDesktop,

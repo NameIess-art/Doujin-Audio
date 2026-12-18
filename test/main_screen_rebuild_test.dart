@@ -156,12 +156,12 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tapMainDestination(tester, 'nav_settings');
       await tester.pumpAndSettle();
-      final dock = find.byType(
-        platform == TargetPlatform.windows
-            ? DesktopMainNavigation
-            : MobileDockCapsuleContent,
-        skipOffstage: false,
-      );
+      final dock = platform == TargetPlatform.windows
+          ? find.byKey(
+              const ValueKey('main_content_region'),
+              skipOffstage: false,
+            )
+          : find.byType(MobileDockCapsuleContent, skipOffstage: false);
       final carousel = find.descendant(
         of: dock,
         matching: find.byType(ActiveSessionCarousel, skipOffstage: false),

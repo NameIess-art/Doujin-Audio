@@ -301,8 +301,15 @@ class _RoutedPlaybackDockHostState
               padding.bottom,
               kMobileDockBottomMargin,
             );
+            final bar =
+                defaultTargetPlatform == TargetPlatform.windows ||
+                MediaQuery.orientationOf(context) == Orientation.landscape;
             final baseDockInset =
-                kActiveSessionCarouselDockHeight + dockBottom + 6;
+                (bar
+                    ? kLandscapePlaybackHeight
+                    : kActiveSessionCarouselDockHeight) +
+                dockBottom +
+                6;
             if (!hasInlineKeyboard) {
               return MobileOverlayInset(
                 bottomInset: baseDockInset,
@@ -703,10 +710,15 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       mainOverlayUiProvider.select((state) => state.overlaySessions),
     );
     final size = MediaQuery.sizeOf(context);
-    final isLandscapeDock =
+    final landscape =
         defaultTargetPlatform == TargetPlatform.windows ||
-        MediaQuery.orientationOf(context) == Orientation.landscape ||
-        size.width >= 980;
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final isLandscapeDock = landscape || size.width >= 980;
+    // During rotation the previous dock geometry can survive one frame.
+    final landscapeBar =
+        landscape &&
+        (widget.geometry.mainDockRect?.height ?? kLandscapePlaybackHeight) >=
+            kLandscapePlaybackHeight;
     final supported = size.width >= 300 && size.height >= 300;
     if (!widget.active || !supported || sessions.isEmpty) {
       return const SizedBox.shrink();
@@ -759,7 +771,10 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       i18n: i18n,
       expandedDockWidth: contentWidth,
       viewportFraction: 1,
-      presentation: ActiveSessionCarouselPresentation.embedded,
+      retainDockPages: landscapeBar,
+      presentation: landscapeBar
+          ? ActiveSessionCarouselPresentation.landscapeBar
+          : ActiveSessionCarouselPresentation.embedded,
       isRoutedDock: true,
       onOpenSession: (sessionId, coverOrigin) {
         if (widget.currentRoute is SessionDetailRoute) return;
@@ -777,22 +792,32 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
 
     if (isLandscapeDock) {
       final fallbackWidth = (size.width - 16).clamp(0.0, 244.0);
+      final fallbackBar = Rect.fromLTWH(
+        padding.left,
+        size.height - bottom - kLandscapePlaybackHeight,
+        size.width - padding.horizontal,
+        kLandscapePlaybackHeight,
+      );
       final sourceRect =
           widget.geometry.mainDockRect ??
-          Rect.fromLTWH(
-            8,
-            size.height - kActiveSessionCarouselDockHeight - 8,
-            kActiveSessionCarouselDockHeight,
-            kActiveSessionCarouselDockHeight,
-          );
+          (landscapeBar
+              ? fallbackBar
+              : Rect.fromLTWH(
+                  8,
+                  size.height - kActiveSessionCarouselDockHeight - 8,
+                  kActiveSessionCarouselDockHeight,
+                  kActiveSessionCarouselDockHeight,
+                ));
       final expandedRect =
           widget.geometry.mainExpandedDockRect ??
-          Rect.fromLTWH(
-            sourceRect.left,
-            sourceRect.top,
-            fallbackWidth,
-            kActiveSessionCarouselDockHeight,
-          );
+          (landscapeBar
+              ? fallbackBar
+              : Rect.fromLTWH(
+                  sourceRect.left,
+                  sourceRect.top,
+                  fallbackWidth,
+                  kActiveSessionCarouselDockHeight,
+                ));
       final Rect dockRect;
       if (openedFromPlayback) {
         dockRect = expandedRect.shift(
@@ -827,8 +852,12 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
                     behavior: HitTestBehavior.opaque,
                     child: ClipRRect(
                       key: const ValueKey('routed_playback_dock'),
-                      borderRadius: dockBorderRadius,
-                      child: !widget.geometry.mainDockCollapsed
+                      borderRadius: landscapeBar
+                          ? BorderRadius.zero
+                          : dockBorderRadius,
+                      child: landscapeBar
+                          ? carousel()
+                          : !widget.geometry.mainDockCollapsed
                           ? RepaintBoundary(child: dockContent())
                           : OverflowBox(
                               alignment: Alignment.centerLeft,

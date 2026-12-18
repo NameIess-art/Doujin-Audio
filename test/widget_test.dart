@@ -7065,12 +7065,34 @@ void main() {
     final mainCard = find.byKey(
       const ValueKey<String>('active_session_card_orientation_session'),
     );
-    expect(tester.getSize(mainCard).height, kActiveSessionCarouselDockHeight);
+    expect(tester.getSize(mainCard).height, kLandscapePlaybackHeight);
+    final region = tester.getRect(
+      find.byKey(const ValueKey('main_content_region')),
+    );
+    expect(tester.getRect(mainCard).bottomLeft, region.bottomLeft);
+    expect(tester.getRect(mainCard).bottomRight, region.bottomRight);
+    final controls = [
+      find.byKey(const ValueKey('active_session_cover_orientation_session')),
+      find.byType(SessionProgressBar),
+      find.byIcon(Icons.skip_previous_rounded),
+      find.byKey(const ValueKey('session_detail_play_pause_button')),
+      find.byIcon(Icons.skip_next_rounded),
+      find.byIcon(Icons.queue_music_rounded),
+    ];
+    var edge = region.left;
+    for (final control in controls) {
+      final rect = tester.getRect(
+        find.descendant(of: mainCard, matching: control),
+      );
+      expect(rect.left, greaterThanOrEqualTo(edge));
+      edge = rect.right;
+    }
+    expect(edge, lessThanOrEqualTo(region.right));
     expect(
       tester
           .widget<ActiveSessionCarousel>(find.byType(ActiveSessionCarousel))
           .presentation,
-      ActiveSessionCarouselPresentation.embedded,
+      ActiveSessionCarouselPresentation.landscapeBar,
     );
 
     final mainDockRect = tester.getRect(mainCard);
@@ -7098,7 +7120,7 @@ void main() {
     expect(initialDetailDockRect.left, closeTo(mainDockRect.left, 1));
     expect(initialDetailDockRect.top, closeTo(mainDockRect.top, 1));
     expect(initialDetailDockRect.size, mainDockRect.size);
-    expect(detailBottomInset, greaterThan(kActiveSessionCarouselDockHeight));
+    expect(detailBottomInset, greaterThan(kLandscapePlaybackHeight));
     await tester.pump(const Duration(milliseconds: 140));
     expect(tester.getRect(routeDock), initialDetailDockRect);
 
@@ -7115,7 +7137,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('collapsed landscape dock expands on detail routes', (
+  testWidgets('landscape bar stays full width with collapsed navigation', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -7134,7 +7156,11 @@ void main() {
       const ValueKey<String>('active_session_card_orientation_session'),
     );
     final collapsedRect = tester.getRect(mainCard);
-    expect(collapsedRect.size, const Size.square(56));
+    final region = tester.getRect(
+      find.byKey(const ValueKey('main_content_region')),
+    );
+    expect(collapsedRect.bottomLeft, region.bottomLeft);
+    expect(collapsedRect.bottomRight, region.bottomRight);
     final navigator = Navigator.of(tester.element(find.byType(MainScreen)));
     double detailBottomInset = 0;
     final routeFuture = navigator.push<void>(
@@ -7159,12 +7185,12 @@ void main() {
     expect(initialRect.left, closeTo(collapsedRect.left, 1));
     expect(initialRect.top, closeTo(collapsedRect.top, 1));
     expect(initialRect.size, collapsedRect.size);
-    expect(detailBottomInset, greaterThan(kActiveSessionCarouselDockHeight));
+    expect(detailBottomInset, greaterThan(kLandscapePlaybackHeight));
 
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 140));
     final enteringRect = tester.getRect(routeDock);
-    expect(enteringRect.width, greaterThan(collapsedRect.width));
+    expect(enteringRect, collapsedRect);
     await tester.pump(const Duration(milliseconds: 210));
     final expandedRect = tester.getRect(routeDock);
     expect(expandedRect.width, greaterThan(200));
@@ -7174,8 +7200,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 140));
     final exitingRect = tester.getRect(routeDock);
-    expect(exitingRect.width, lessThan(expandedRect.width));
-    expect(exitingRect.width, greaterThan(collapsedRect.width));
+    expect(exitingRect, collapsedRect);
     await routeFuture;
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(Duration.zero);

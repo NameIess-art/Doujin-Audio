@@ -170,6 +170,8 @@ const Map<String, String> appLanguageZh = {
   'open_floating_player': '缩小至悬浮窗',
   'floating_playback_sessions': '切换播放会话',
   'floating_playback_session_count': '{count} 个会话',
+  'floating_tracks': '曲目',
+  'floating_track_count': '{count} 首',
   'floating_player_hide': '隐藏至托盘',
   'floating_player_idle': '暂无音频播放',
   'floating_subtitles_expand': '展开字幕',

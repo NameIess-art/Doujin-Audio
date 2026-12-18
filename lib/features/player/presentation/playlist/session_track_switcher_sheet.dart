@@ -1,22 +1,201 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../core/logging/app_log_service.dart';
 import '../../../../core/media/audio_detail.dart';
 import '../../../../core/media/music_track.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
+import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/file_tree_expansion_motion.dart';
 import '../../../../core/widgets/file_tree_row.dart';
 import '../../../../core/widgets/playing_sound_wave_indicator.dart';
 import '../../../../core/widgets/scroll_activity_gate.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../library/domain/library_node.dart';
+import '../../../library/presentation/library_providers.dart';
 import '../../../settings/presentation/settings_providers.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../../application/session_switcher_tree.dart';
+import '../playback_providers.dart';
+
+typedef _TrackSwitcherKey = ({
+  String sessionId,
+  String trackPath,
+  int trackIndex,
+  int queueVersion,
+  int libraryRevision,
+});
+typedef _PreparedTrackSwitcher = ({
+  _TrackSwitcherKey key,
+  SessionSwitcherTree tree,
+  int trackCount,
+});
+
+mixin SessionTrackSwitcher<T extends ConsumerStatefulWidget>
+    on ConsumerState<T> {
+  String get switcherSessionId;
+  bool _openingTrackSwitcher = false;
+  _PreparedTrackSwitcher? _preparedTrackSwitcher;
+
+  _TrackSwitcherKey _trackSwitcherKey(
+    PlaybackSessionSnapshot session, {
+    int? libraryRevision,
+  }) => (
+    sessionId: session.id,
+    trackPath: session.currentTrackPath,
+    trackIndex: session.currentQueueIndex,
+    queueVersion: session.queueVersion,
+    libraryRevision:
+        libraryRevision ?? ref.read(libraryFacadeProvider).structureRevision,
+  );
+
+  Future<_PreparedTrackSwitcher?> _prepareTrackSwitcher(
+    BuildContext sheetContext,
+    String sessionId,
+  ) async {
+    bool canPrepare() =>
+        mounted &&
+        sheetContext.mounted &&
+        switcherSessionId == sessionId &&
+        readAppRoute(sheetContext)?.isCurrent != false;
+
+    try {
+      if (!canPrepare()) return null;
+      final current = ref
+          .read(playbackFacadeProvider)
+          .sessionSnapshotById(sessionId);
+      if (current == null) return null;
+      final cached = _preparedTrackSwitcher;
+      if (!current.queueLoadingRequired &&
+          cached?.key == _trackSwitcherKey(current)) {
+        return cached;
+      }
+      final prepared = await ref
+          .read(audioPathCoordinatorProvider)
+          .prepareSessionSwitcher(sessionId);
+      if (prepared == null || !canPrepare()) return null;
+      return _preparedTrackSwitcher = (
+        key: _trackSwitcherKey(
+          prepared.session,
+          libraryRevision: prepared.libraryRevision,
+        ),
+        tree: prepared.tree,
+        trackCount: prepared.trackCount,
+      );
+    } catch (error, stackTrace) {
+      AppLogService.error(
+        'session_switcher_prepare_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> showTrackSwitcher(BuildContext context) async {
+    if (_openingTrackSwitcher || readAppRoute(context)?.isCurrent == false) {
+      return;
+    }
+    final sessionId = switcherSessionId;
+    PlaybackSessionSnapshot? currentSession() =>
+        mounted && switcherSessionId == sessionId
+        ? ref.read(playbackFacadeProvider).sessionSnapshotById(sessionId)
+        : null;
+
+    if (currentSession() == null) return;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    Future<_PreparedTrackSwitcher?>? preparation;
+    bool selectionStarted = false;
+
+    Widget buildSwitcher(BuildContext ctx, _PreparedTrackSwitcher prepared) {
+      final current = currentSession();
+      if (current == null ||
+          current.queueVersion != prepared.key.queueVersion) {
+        return SessionTrackSwitcherSheet.placeholder(
+          messageKey: 'no_audio_files',
+        );
+      }
+      return SessionTrackSwitcherSheet(
+        session: current,
+        trackCount: prepared.trackCount,
+        tree: prepared.tree,
+        onSelected: (selectedNode) {
+          if (selectionStarted || !ctx.mounted) return;
+          final route = readAppRoute(ctx);
+          if (route == null || !route.isCurrent) return;
+          selectionStarted = true;
+          Navigator.of(ctx).pop();
+          unawaited(() async {
+            if (currentSession() == null ||
+                !await ref
+                    .read(audioPathCoordinatorProvider)
+                    .switchSessionSwitcherTrack(
+                      current,
+                      path: selectedNode.track.path,
+                      queueIndex: selectedNode.queueIndex,
+                    )) {
+              return;
+            }
+            // Switch while the sheet exits, then show feedback after removal.
+            await route.completed;
+            if (mounted && switcherSessionId == sessionId) {
+              showAppSnackBar(
+                this.context,
+                i18n.tr('switch_audio'),
+                tone: AppFeedbackTone.success,
+                icon: Icons.queue_music_rounded,
+              );
+            }
+          }());
+        },
+      );
+    }
+
+    _openingTrackSwitcher = true;
+    try {
+      await AppBottomSheet.show<void>(
+        context: context,
+        builder: (ctx) {
+          final session = currentSession();
+          final cached = _preparedTrackSwitcher;
+          if (preparation == null &&
+              cached != null &&
+              session != null &&
+              !session.queueLoadingRequired &&
+              cached.key == _trackSwitcherKey(session)) {
+            return buildSwitcher(ctx, cached);
+          }
+          return FutureBuilder<_PreparedTrackSwitcher?>(
+            // Let the sheet render its first frame before queue hydration.
+            future: preparation ??= WidgetsBinding.instance.endOfFrame.then(
+              (_) => ctx.mounted ? _prepareTrackSwitcher(ctx, sessionId) : null,
+            ),
+            builder: (context, snapshot) {
+              final prepared = snapshot.data;
+              if (prepared != null) return buildSwitcher(ctx, prepared);
+              return SessionTrackSwitcherSheet.placeholder(
+                messageKey: snapshot.hasError
+                    ? 'operation_failed_retry'
+                    : snapshot.connectionState == ConnectionState.done
+                    ? 'no_audio_files'
+                    : null,
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      _openingTrackSwitcher = false;
+    }
+  }
+}
 
 class SessionTrackSelection {
   const SessionTrackSelection({required this.track, required this.queueIndex});

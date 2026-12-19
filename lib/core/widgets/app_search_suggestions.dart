@@ -727,6 +727,46 @@ class AppElementChip extends StatelessWidget {
     return hint == null ? chip : Tooltip(message: hint, child: chip);
   }
 
+  static TextStyle _labelStyle(BuildContext context) =>
+      DefaultTextStyle.of(context).style.merge(
+        ChipTheme.of(context).labelStyle ??
+            Theme.of(context).textTheme.labelLarge,
+      );
+
+  static int visibleCount(
+    BuildContext context,
+    Iterable<String> labels, {
+    required double width,
+    required double spacing,
+    required int rows,
+  }) {
+    final style = _labelStyle(context);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: 1,
+    );
+    var count = 0;
+    var used = 0.0;
+    try {
+      for (final label in labels) {
+        painter.text = TextSpan(text: label, style: style);
+        painter.layout();
+        final size = math.min(width, painter.width + _paddingWidth);
+        if (used > 0 && used + spacing + size > width) {
+          if (--rows == 0) break;
+          used = 0;
+        }
+        used += (used > 0 ? spacing : 0) + size;
+        count++;
+      }
+      return count;
+    } finally {
+      painter.dispose();
+    }
+  }
+
   _ElementChipStyle _resolveStyle(BuildContext context) {
     final theme = Theme.of(context);
     return _ElementChipStyle.resolve(
@@ -734,9 +774,7 @@ class AppElementChip extends StatelessWidget {
       colorScheme: theme.colorScheme,
       tokens: AppDesignTokens.of(context),
       accentColor: accentColor,
-      baseLabelStyle: DefaultTextStyle.of(context).style.merge(
-        ChipTheme.of(context).labelStyle ?? theme.textTheme.labelLarge,
-      ),
+      baseLabelStyle: _labelStyle(context),
     );
   }
 }

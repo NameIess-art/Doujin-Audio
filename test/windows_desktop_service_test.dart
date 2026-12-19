@@ -118,6 +118,18 @@ void main() {
         (_) {},
       );
       expect(desktop.maximizeButtonState.value, 'normal');
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(const MethodCall('windowResizing', true)),
+        (_) {},
+      );
+      expect(desktop.windowResizing.value, isTrue);
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(const MethodCall('windowResizing', false)),
+        (_) {},
+      );
+      expect(desktop.windowResizing.value, isFalse);
     },
   );
 }

@@ -31,8 +31,11 @@ class PlaybackSubtitleCueBuilder extends ConsumerStatefulWidget {
     required this.session,
     required this.builder,
     this.positionGate,
+    this.distinguishCueGaps = false,
   });
 
+  /// Emit an empty string between cues, reserving null for absent subtitles.
+  final bool distinguishCueGaps;
   final PlaybackSessionSnapshot session;
   final PlaybackPositionUiGate? positionGate;
   final Widget Function(BuildContext context, String? subtitleText) builder;
@@ -93,6 +96,8 @@ class _PlaybackSubtitleCueBuilderState
     if (oldWidget.session.id != widget.session.id ||
         _loadedPath != widget.session.currentTrackPath) {
       _loadTrack();
+    } else if (oldWidget.distinguishCueGaps != widget.distinguishCueGaps) {
+      _updateText(notify: false);
     }
   }
 
@@ -172,7 +177,12 @@ class _PlaybackSubtitleCueBuilderState
             position: _positionGate.value.position,
             track: track,
           );
-    _setText(nextText, notify: notify);
+    final gap =
+        widget.distinguishCueGaps &&
+        nextText == null &&
+        track != null &&
+        track.cues.isNotEmpty;
+    _setText(gap ? '' : nextText, notify: notify);
   }
 
   void _setText(String? nextText, {bool notify = true}) {

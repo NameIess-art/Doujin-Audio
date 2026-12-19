@@ -306,7 +306,7 @@ class _RoutedPlaybackDockHostState
                 MediaQuery.orientationOf(context) == Orientation.landscape;
             final baseDockInset =
                 (bar
-                    ? kLandscapePlaybackHeight
+                    ? landscapePlaybackHeight
                     : kActiveSessionCarouselDockHeight) +
                 dockBottom +
                 6;
@@ -717,8 +717,8 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     // During rotation the previous dock geometry can survive one frame.
     final landscapeBar =
         landscape &&
-        (widget.geometry.mainDockRect?.height ?? kLandscapePlaybackHeight) >=
-            kLandscapePlaybackHeight;
+        (widget.geometry.mainDockRect?.height ?? landscapePlaybackHeight) >=
+            landscapePlaybackHeight;
     final supported = size.width >= 300 && size.height >= 300;
     if (!widget.active || !supported || sessions.isEmpty) {
       return const SizedBox.shrink();
@@ -794,9 +794,9 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       final fallbackWidth = (size.width - 16).clamp(0.0, 244.0);
       final fallbackBar = Rect.fromLTWH(
         padding.left,
-        size.height - bottom - kLandscapePlaybackHeight,
+        size.height - bottom - landscapePlaybackHeight,
         size.width - padding.horizontal,
-        kLandscapePlaybackHeight,
+        landscapePlaybackHeight,
       );
       final sourceRect =
           widget.geometry.mainDockRect ??

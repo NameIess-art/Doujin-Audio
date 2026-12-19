@@ -12,11 +12,11 @@
 // rendering and input handling
 class Win32Window {
  public:
-  // Win32 supplies a caption when creating an overlapped window. An unowned
-  // popup with a sizing frame lets Flutter draw the title bar in every mode.
+  // Keep the native overlapped style so DWM can provide minimize and restore
+  // transitions. DesktopIntegration removes the non-client caption area while
+  // retaining the style bits required by Windows window management.
   static constexpr DWORD kMainWindowStyle =
-      WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
-      WS_CLIPCHILDREN;
+      WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 
   // DesktopIntegration extends the client through the top resize frame.
   static void AdjustFrameRect(RECT& rect, UINT dpi) {

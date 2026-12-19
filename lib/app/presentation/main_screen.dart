@@ -150,8 +150,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       final coverHeight = box.size.height - inset * 2;
       geometry.updateMainGeometry(
         coverRect:
-            origin + const Offset(inset, inset) &
-            Size.square(coverHeight),
+            origin + const Offset(inset, inset) & Size.square(coverHeight),
         dockRect: origin & box.size,
         dockCollapsed: !_isMobilePlaybackExpanded && !_isMobilePlaybackRaised,
         dockRaised: _isMobilePlaybackRaised,
@@ -229,6 +228,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
   Timer? _metricsRecoveryTimer;
   Timer? _metricsWarmupTimer;
   Size? _lastRecoveredViewSize;
+  Size? _desktopResizeShellSize;
+  ValueListenable<bool>? _windowResizingListenable;
+  Timer? _desktopResizeReleaseTimer;
   FlutterView? _observedView;
   bool _appInForeground = true;
   Timer? _sleepModeAutoEntryTimer;
@@ -274,6 +276,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
     _activePageIndex = ValueNotifier<int>(0);
     _pageDragPosition = ValueNotifier<double?>(null);
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      final resizing = ref.read(windowsWindowControlsProvider).resizing;
+      _windowResizingListenable = resizing;
+      resizing.addListener(_handleWindowResizingChanged);
+    }
     final initialEffects = AppInteractionEffects.forPlatform(
       defaultTargetPlatform,
     );
@@ -302,7 +309,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
     ref.listenManual(_mainDestinationsProvider, (previous, next) {
       if (!_isDataReady || previous == null) return;
       final active = previous[_activePageIndex.value].type;
-      final index = next.indexWhere((destination) => destination.type == active);
+      final index = next.indexWhere(
+        (destination) => destination.type == active,
+      );
       if (index >= 0) {
         _activePageIndex.value = index;
         return;
@@ -365,7 +374,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
       fireImmediately: true,
     );
     if (AppPreferences.isInitialized) {
-      final collapsed = AppPreferences.getBoolSync('desktop_menu_collapsed') ?? false;
+      final collapsed =
+          AppPreferences.getBoolSync('desktop_menu_collapsed') ?? false;
       if (collapsed != _isMenuCollapsed) {
         _isMenuCollapsed = collapsed;
         _syncSidebarExpand(animate: false);
@@ -438,7 +448,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     }
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     final orientation = isWindows ? Orientation.landscape : _mediaOrientation;
-    final width = _layoutViewSize().width;
+    final width = (_desktopResizeShellSize ?? _layoutViewSize()).width;
     final isDesktop =
         isWindows ||
         orientation == Orientation.landscape ||
@@ -456,6 +466,35 @@ class _MainScreenState extends ConsumerState<MainScreen>
     if (layoutChanged || forcedChanged || _sidebarDisableAnimations) {
       _syncSidebarExpand(animate: false);
     }
+  }
+
+  void _handleWindowResizingChanged() {
+    if (_windowResizingListenable!.value) {
+      _desktopResizeReleaseTimer?.cancel();
+      _desktopResizeReleaseTimer = null;
+      // Freeze only shell decisions. Pane and dock constraints stay live.
+      // The native notification arrives before the first WM_SIZE, so capture
+      // the stable geometry once and rebuild immediately at that boundary.
+      final size = _layoutViewSize();
+      if (_desktopResizeShellSize != size) {
+        _desktopResizeShellSize = size;
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+    // WM_EXITSIZEMOVE can precede the final WM_SIZE delivery. Keep the shell
+    // frozen for one frame so the release rebuild consumes final metrics once.
+    _desktopResizeReleaseTimer?.cancel();
+    _desktopResizeReleaseTimer = Timer(const Duration(milliseconds: 24), () {
+      if (!mounted) return;
+      final previous = _desktopResizeShellSize;
+      _desktopResizeShellSize = null;
+      _desktopResizeReleaseTimer = null;
+      if (previous != null) {
+        _syncSidebarLayoutState();
+        setState(() {});
+      }
+    });
   }
 
   void _handleDetailPaneOpenChanged() {
@@ -719,6 +758,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _sleepModeAutoEntryTimer = null;
     _metricsRecoveryTimer?.cancel();
     _metricsWarmupTimer?.cancel();
+    _desktopResizeReleaseTimer?.cancel();
+    _windowResizingListenable?.removeListener(_handleWindowResizingChanged);
     unawaited(_subtitleOverlay.detachRuntime());
     _observedDetailOpenListenable?.removeListener(_handleDetailPaneOpenChanged);
     _observedDetailOpenListenable = null;
@@ -747,10 +788,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
   }
 
-  (bool isTiny, bool isNarrowSplit) _windowsBreakpoints(Size size) => (
-    size.width < 300 || size.height < 300,
-    size.width < 1120,
-  );
+  (bool isTiny, bool isNarrowSplit) _windowsBreakpoints(Size size) =>
+      (size.width < 300 || size.height < 300, size.width < 1120);
 
   Size _currentLogicalViewSize() {
     final view = _observedView;
@@ -780,10 +819,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       return _lastRecoveredViewSize!;
     }
     if (_isKeyboardVisible && _lastRecoveredViewSize != null) {
-      return Size(
-        current.width,
-        _lastRecoveredViewSize!.height,
-      );
+      return Size(current.width, _lastRecoveredViewSize!.height);
     }
     return current;
   }
@@ -826,7 +862,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         previousSize == null ||
         _windowsBreakpoints(previousSize) !=
             _windowsBreakpoints(_lastRecoveredViewSize!);
-    if (shouldRebuildShell) {
+    if (shouldRebuildShell && _desktopResizeShellSize == null) {
       _syncSidebarLayoutState();
       // Refresh the responsive chrome after the platform view settles. The
       // persistent page stack keeps each tab's State mounted during this rebuild.
@@ -1133,7 +1169,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
             systemStatusBarContrastEnforced: false,
             systemNavigationBarContrastEnforced: false,
           );
-    final layoutSize = _layoutViewSize();
+    final layoutSize = _desktopResizeShellSize ?? _layoutViewSize();
     final width = layoutSize.width;
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     final padding = isWindows ? EdgeInsets.zero : MediaQuery.paddingOf(context);

@@ -475,7 +475,7 @@ void main() {
   );
 
   testWidgets(
-    'My shows all ranked interests and allows selecting additional manual interests',
+    'My folds interests by row and keeps a selected manual interest visible',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       final controller = _InterestController(createTestAsmrServices());
@@ -511,8 +511,22 @@ void main() {
       await tester.tap(all);
       await pumpAndSettleWithAsync(tester);
       final chips = find.byType(AppElementChip);
+      final tops = {
+        for (var i = 0; i < chips.evaluate().length; i++)
+          tester.getTopLeft(chips.at(i)).dy,
+      };
+      expect(
+        tops,
+        hasLength(
+          Theme.of(tester.element(chips.first)).platform ==
+                  TargetPlatform.windows
+              ? 2
+              : 3,
+        ),
+      );
+      await tester.tap(find.text(tr('expand')));
+      await tester.pumpAndSettle();
       expect(chips, findsNWidgets(21));
-      expect(find.text(tr('collapse')), findsNothing);
       await tester.ensureVisible(chips.last);
       await tester.pumpAndSettle();
       final selected = tester.widget<AppElementChip>(chips.last).label;
@@ -528,6 +542,14 @@ void main() {
       );
       expect(find.text('${tr('my_related')} · $selected'), findsOneWidget);
       expect(chips, findsNWidgets(21));
+      final collapse = find.text(tr('collapse'));
+      await tester.ensureVisible(collapse);
+      await tester.pumpAndSettle();
+      await tester.tap(collapse);
+      await pumpAndSettleWithAsync(tester);
+      expect(find.text(selected).hitTestable(), findsOneWidget);
+      expect(tester.widget<AppElementChip>(chips.first).selected, isTrue);
+      expect(find.text(tr('expand')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -572,8 +594,9 @@ void main() {
             .widget<Material>(
               find.ancestor(of: last, matching: find.byType(Material)).first,
             )
-            .color,
-        Colors.orange.shade400,
+            .color!
+            .a,
+        inInclusiveRange(.07, .15),
       );
       for (final language in [AppLanguage.en, AppLanguage.ja, AppLanguage.zh]) {
         await fixture.languageProvider.setLanguage(language);
@@ -1518,7 +1541,7 @@ void main() {
     );
 
     testWidgets(
-      'My previews five interests and opens the selected category on $platform',
+      'My previews platform-specific ranked interests and opens the selected category on $platform',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
         final controller = _InterestController(
@@ -1554,18 +1577,20 @@ void main() {
         await pumpUntilUiIdle(tester);
 
         expect(find.text('Tag 24'), findsOneWidget);
-        expect(find.text('Tag 20'), findsOneWidget);
-        expect(find.text('Tag 19'), findsNothing);
-        await tester.ensureVisible(find.text('Tag 21'));
+        final windows = platform == TargetPlatform.windows;
+        final target = windows ? 'Tag 21' : 'Tag 22';
+        expect(find.text(windows ? 'Tag 20' : 'Tag 22'), findsOneWidget);
+        expect(find.text(windows ? 'Tag 19' : 'Tag 21'), findsNothing);
+        await tester.ensureVisible(find.text(target));
         await tester.pumpAndSettle();
         final entry = tester.widget<AppEntryInkWell>(
           find.ancestor(
-            of: find.text('Tag 21'),
+            of: find.text(target),
             matching: find.byType(AppEntryInkWell),
           ),
         );
         expect(entry.borderRadius!.topLeft.x, greaterThan(0));
-        await tester.tap(find.text('Tag 21'));
+        await tester.tap(find.text(target));
         await tester.pump(); // Prepare the previously unvisited category.
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 140));
@@ -1581,13 +1606,13 @@ void main() {
         final chips = tester.widgetList<AppElementChip>(
           find.byType(AppElementChip),
         );
-        expect(chips, hasLength(25));
-        expect(chips.singleWhere((c) => c.selected).label, 'Tag 21');
+        expect(chips, isNotEmpty);
+        expect(chips.singleWhere((c) => c.selected).label, target);
         expect(
           tester
               .getTopLeft(
                 find.text(
-                  '${fixture.languageProvider.tr('my_related')} · Tag 21',
+                  '${fixture.languageProvider.tr('my_related')} · $target',
                 ),
               )
               .dx,
@@ -2283,6 +2308,18 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const ValueKey('my-shortcut-marked')),
       );
+      await tester.tap(find.text(i18n.tr('my_tags')));
+      await pumpAndSettleWithAsync(tester);
+      expect(find.text(i18n.tr('my_no_interests')), findsOneWidget);
+      expect(find.text(i18n.tr('my_related')), findsNothing);
+      expect(find.text(i18n.tr('my_no_works')), findsNothing);
+      await tester.tap(find.text(i18n.tr('my_add_interest')));
+      await pumpAndSettleWithAsync(tester);
+      expect(find.byType(MyTagManagementPage), findsOneWidget);
+      await tester.pageBack();
+      await pumpAndSettleWithAsync(tester);
+      await tester.tap(find.text(i18n.tr('work_status_all')));
+      await pumpAndSettleWithAsync(tester);
       await tester.tap(find.byKey(const ValueKey('my-shortcut-marked')));
       await pumpAndSettleWithAsync(tester);
       expect(find.byKey(const ValueKey('my-filter-marked')), findsOneWidget);

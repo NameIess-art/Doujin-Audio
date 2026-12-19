@@ -43,6 +43,7 @@ class _RecordingNativePlayer extends NativePlayer {
 
 Future<({Offset origin, Size clientSize})> _readCaptionlessWindow({
   bool checkActivation = false,
+  bool checkResize = false,
   int? cornerRadius,
   bool crossDisplay = false,
 }) async {
@@ -53,6 +54,7 @@ Future<({Offset origin, Size clientSize})> _readCaptionlessWindow({
     "\$testProcessId = $pid\n"
         "\$cornerRadius = ${cornerRadius ?? 0}\n"
         "\$crossDisplay = ${crossDisplay ? r'$true' : r'$false'}\n"
+        "\$checkResize = ${checkResize ? r'$true' : r'$false'}\n"
         "\$checkActivation = ${checkActivation ? r'$true' : r'$false'}\n"
         r'''
 $ErrorActionPreference = 'Stop'
@@ -74,6 +76,8 @@ public static class CaptionTest {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll", EntryPoint="SendMessageW")] public static extern IntPtr SendSizing(IntPtr window, uint message, IntPtr wp, ref Rect lp);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint command);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wp, IntPtr lp);
 }
 '@
@@ -89,9 +93,6 @@ if (-not $name.ToString().StartsWith('DOUJIN_AUDIO_WIN32_WINDOW')) {
 }
 $style = [CaptionTest]::GetWindowLongW($window, -16)
 if ($style -eq 0) { throw 'Could not read the test window style' }
-if (($style -band 0x00C00000) -eq 0x00C00000) {
-  throw ('The runner has a native caption (style 0x{0:X8})' -f $style)
-}
 if (($style -band 0x02000000) -eq 0) {
   throw 'The parent window can draw over the Flutter child'
 }
@@ -129,6 +130,32 @@ if (-not [CaptionTest]::GetWindowRect($window, [ref]$rect)) {
 $client = New-Object CaptionTest+Rect
 if (-not [CaptionTest]::GetClientRect($window, [ref]$client)) {
   throw 'Could not read the test client area'
+}
+# WM_NCCALCSIZE can remove the entire native frame while retaining WS_CAPTION.
+if (($rect.Right - $rect.Left) -ne $client.Right -or
+    ($rect.Bottom - $rect.Top) -ne $client.Bottom) {
+  throw "Native frame occupies part of the window ($($client.Right)x$($client.Bottom) client)"
+}
+if ($checkResize) {
+  $child = [CaptionTest]::GetWindow($window, 5)
+  $surface = New-Object CaptionTest+Rect
+  [void][CaptionTest]::SendMessageW($window, 0x231, 0, 0)
+  try {
+    foreach ($delta in @(1, 17, 4, 0)) {
+      $next = $rect
+      $next.Left -= $delta
+      $next.Top -= $delta
+      [void][CaptionTest]::SendSizing($window, 0x214, 4, [ref]$next)
+      if (-not [CaptionTest]::SetWindowPos($window, 0, $next.Left, $next.Top,
+          ($next.Right - $next.Left), ($next.Bottom - $next.Top), 0x14)) {
+        throw 'Resizing the runner failed'
+      }
+      if (-not [CaptionTest]::GetWindowRect($child, [ref]$surface) -or
+          -not $surface.Equals($next)) { throw 'Flutter surface missed the new window bounds' }
+    }
+  } finally {
+    [void][CaptionTest]::SendMessageW($window, 0x232, 0, 0)
+  }
 }
 if ($cornerRadius) {
   $region = [CaptionTest]::CreateRectRgn(0,0,0,0)
@@ -269,9 +296,18 @@ void main() {
     }
 
     try {
-      await tester.runAsync(
-        () => _readCaptionlessWindow(checkActivation: true),
-      );
+      final events = <bool>[];
+      void onResize() => events.add(desktop.windowResizing.value);
+      desktop.windowResizing.addListener(onResize);
+      try {
+        await tester.runAsync(
+          () => _readCaptionlessWindow(checkActivation: true, checkResize: true),
+        );
+        await tester.pumpAndSettle();
+        expect(events, [true, false]);
+      } finally {
+        desktop.windowResizing.removeListener(onResize);
+      }
       await desktop.setCaptionVisible(true);
       expect(await tester.runAsync(_queryMaximizeButtonHitTest), 9);
       await desktop.setCaptionVisible(false);

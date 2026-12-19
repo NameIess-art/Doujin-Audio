@@ -136,6 +136,7 @@ class _MyPageState extends ConsumerState<MyPage>
   final _category = ValueNotifier(0);
   int get _page => _category.value;
   WorkListenStatus? _status;
+  final _expandedInterests = <MyInterestType>{};
   final _selected = <MyInterestType, String>{};
   final _recommendationKey = GlobalKey();
   final _chartKey = GlobalKey();
@@ -351,6 +352,7 @@ class _MyPageState extends ConsumerState<MyPage>
                       _page,
                       _status,
                       _selected[_typeForPage(_page)],
+                      _expandedInterests.contains(_typeForPage(_page)),
                       _isActive,
                       top,
                     ),
@@ -416,6 +418,8 @@ class _MyPageState extends ConsumerState<MyPage>
     final titleStyle = theme.textTheme.titleMedium?.copyWith(
       fontWeight: FontWeight.w600,
     );
+    final windows = theme.platform == TargetPlatform.windows;
+    final dark = theme.brightness == Brightness.dark;
     final colors = theme.colorScheme;
     final radius = BorderRadius.circular(
       AppDesignTokens.of(context).radiusSmall,
@@ -575,7 +579,10 @@ class _MyPageState extends ConsumerState<MyPage>
           ),
         };
         final (background, accent) = switch ((collection, selected)) {
-          (true, _) => (Colors.orange.shade400, const Color(0xFF401C00)),
+          (true, _) => (
+            Colors.orange.withValues(alpha: dark ? .14 : .08),
+            colors.onSurfaceVariant,
+          ),
           (_, true) => (colors.primary.withValues(alpha: .16), colors.primary),
           _ => (Colors.transparent, colors.onSurfaceVariant),
         };
@@ -609,7 +616,7 @@ class _MyPageState extends ConsumerState<MyPage>
                         '$count',
                         style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: selected || collection || count == 0
+                          color: selected || count == 0
                               ? accent
                               : colors.onSurface,
                         ),
@@ -625,7 +632,11 @@ class _MyPageState extends ConsumerState<MyPage>
                                 ? Icons.folder_special_rounded
                                 : statusIcon(status),
                             size: 15,
-                            color: accent,
+                            color: collection
+                                ? (dark
+                                      ? Colors.orange.shade300
+                                      : Colors.orange.shade900)
+                                : accent,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -697,7 +708,7 @@ class _MyPageState extends ConsumerState<MyPage>
                   borderRadius: radius,
                   onTap: () => _go(type.index + 1, focus: tag),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
+                    constraints: BoxConstraints(minHeight: windows ? 42 : 48),
                     child: Row(
                       children: [
                         SizedBox(
@@ -743,23 +754,83 @@ class _MyPageState extends ConsumerState<MyPage>
           );
         }
         if (list.isEmpty) {
-          return state.isLoading
-              ? const SizedBox.shrink()
-              : _MyEmptyState(i18n.tr(type.emptyKey));
+          if (state.isLoading) return const SizedBox.shrink();
+          return _MyEmptyState(
+            i18n.tr(type.emptyKey),
+            icon: switch (type) {
+              MyInterestType.tags => Icons.sell_outlined,
+              MyInterestType.voiceActors => Icons.mic_none_rounded,
+              MyInterestType.circles => Icons.groups_outlined,
+            },
+            action: overview
+                ? null
+                : TextButton.icon(
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(i18n.tr(type.addKey)),
+                    onPressed: () => _openTags(type, false),
+                  ),
+          );
         }
-        if (!overview) {
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
+        if (overview) {
+          return Column(
             children: [
-              for (final (index, e) in list.indexed) item(index, e.tag),
+              for (final (index, e) in list.take(windows ? 5 : 3).indexed)
+                item(index, e.tag),
             ],
           );
         }
-        return Column(
-          children: [
-            for (final (index, e) in list.take(5).indexed) item(index, e.tag),
-          ],
+        return LayoutBuilder(
+          builder: (context, box) {
+            const gap = 8.0;
+            int fit(Iterable<AsmrTag> tags) => AppElementChip.visibleCount(
+              context,
+              tags.map((tag) => tag.name),
+              width: box.maxWidth,
+              spacing: gap,
+              rows: windows ? 2 : 3,
+            );
+            final tags = list.map((e) => e.tag);
+            final count = fit(tags);
+            final expanded = _expandedInterests.contains(type);
+            Iterable<AsmrTag> visible = expanded ? tags : tags.take(count);
+            if (!expanded &&
+                count < list.length &&
+                active != null &&
+                !visible.any((tag) => tag.key == active.key)) {
+              final pinned = [active, ...visible];
+              visible = pinned.take(fit(pinned));
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final (index, tag) in visible.indexed)
+                      item(index, tag),
+                  ],
+                ),
+                if (count < list.length)
+                  Center(
+                    child: TextButton.icon(
+                      icon: Icon(
+                        expanded ? Icons.expand_less : Icons.expand_more,
+                      ),
+                      label: Text(i18n.tr(expanded ? 'collapse' : 'expand')),
+                      onPressed: () => setState(() {
+                        if (expanded) {
+                          _expandedInterests.remove(type);
+                          if (_scroll.hasClients) _scroll.jumpTo(0);
+                        } else {
+                          _expandedInterests.add(type);
+                        }
+                      }),
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       }
 
@@ -858,7 +929,7 @@ class _MyPageState extends ConsumerState<MyPage>
             return box.maxWidth >= 720
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 12,
+                    spacing: 16,
                     children: [for (final box in boxes) Expanded(child: box)],
                   )
                 : Column(children: boxes);
@@ -873,8 +944,8 @@ class _MyPageState extends ConsumerState<MyPage>
     } else {
       final type = MyInterestType.values[page - 1];
       children.add(interestBox(type, overview: false));
-      var loading = interests[type]!.isLoading;
       final tag = selectedTag(type);
+      showEmpty = false;
       if (tag != null) {
         final controller = ref.watch(asmrLibraryControllerProvider);
         final works = ref.watch(_myWorksProvider);
@@ -897,31 +968,28 @@ class _MyPageState extends ConsumerState<MyPage>
           }
         }
         tiles = matches.values.toList();
-        loading |= remote.isLoading;
-        showEmpty = !remote.hasError;
+        final state = interests[type]!;
+        final loading = state.isLoading || remote.isLoading;
+        showEmpty = !loading && !state.hasError && !remote.hasError;
         if (remote.hasError) {
           children.add(sectionError(onRetry: () => ref.invalidate(source)));
         }
-      }
-      showEmpty = showEmpty && !loading && !interests[type]!.hasError;
-      children.insert(
-        1,
-        Align(
-          alignment: Alignment.centerLeft,
-          child: AppLoadingTitle(
-            loading: loading,
-            child: Text(
-              [
-                i18n.tr('my_related'),
-                if (tag != null) tag.name,
-              ].join(' \u00b7 '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: titleStyle,
+        children.insert(
+          1,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppLoadingTitle(
+              loading: loading,
+              child: Text(
+                [i18n.tr('my_related'), tag.name].join(' \u00b7 '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+              ),
             ),
           ),
-        ),
-      );
+        );
+      }
     }
     if (page != 0 && tiles.isEmpty && showEmpty) {
       children.add(_MyEmptyState(i18n.tr('my_no_works')));
@@ -1042,7 +1110,13 @@ class _MyPageState extends ConsumerState<MyPage>
 }
 
 class _MyEmptyState extends StatelessWidget {
-  const _MyEmptyState(this.message);
+  const _MyEmptyState(
+    this.message, {
+    this.icon = Icons.headphones_rounded,
+    this.action,
+  });
+  final IconData icon;
+  final Widget? action;
   final String message;
 
   @override
@@ -1055,13 +1129,14 @@ class _MyEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.headphones_rounded, color: color),
+            Icon(icon, color: color),
             const SizedBox(height: 8),
             Text(
               message,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: color),
             ),
+            ?action,
           ],
         ),
       ),
@@ -1078,23 +1153,59 @@ class _PersonalWorkTile extends ConsumerWidget {
   final CollectionWork work;
   final double? gridWidth;
 
+  /// Mirrors the menu of the source library card so My shows the same actions.
+  List<ItemCommand> _sourceActions(BuildContext context, WidgetRef ref) {
+    if (work.online case final online?) {
+      return asmrWorkActions(context, ref, online);
+    }
+    if (work.lan case final lan?) return remoteItemActions(context, ref, [lan]);
+    final target = work.target;
+    if (target == null) return const [];
+    final library = ref.read(libraryFacadeProvider);
+    final folder = target.isLibraryRootFolder;
+    final commands = libraryItemActions(
+      context,
+      ref,
+      [
+        LibraryBatchSelection(
+          path: target.targetPath,
+          firstTrack: folder
+              ? library.resolvedLibraryFolderTree(target.targetPath)?.firstTrack
+              : library.trackByPath(target.targetPath),
+          target: target,
+          removalTarget: folder
+              ? LibraryRemovalTarget.folder
+              : LibraryRemovalTarget.track,
+        ),
+      ],
+      pinned: (item) => ref
+          .read(settingsRepositoryProvider)
+          .pinnedLibraryPaths
+          .contains(PathMatcher.normalize(item.path)),
+    );
+    // The folder tree may not be loaded here, so play through the collection
+    // path that resolves tracks itself instead of a possibly missing track.
+    return resolveItemActions(ref.read(appLanguageProviderInstanceProvider), {
+      for (final command in commands)
+        command.action: command.action == ItemAction.play
+            ? () => playCollection(
+                context,
+                ref,
+                [work],
+                name: work.displayTitle(ref.read(workNameDisplayProvider)),
+              )
+            : command.value,
+    });
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
-    final collected = isWorkCollected(ref, work);
     return UnifiedContextMenuRegion(
       shape: LibraryLikeCardMetrics.cardShape,
       openOnAndroidLongPress: true,
-      enabled: canCollectWorks(ref, watch: true),
-      buildEntries: () => [
-        UnifiedMenuEntry.action(
-          value: () => chooseWorkGroups(context, ref, [work]),
-          label: i18n.tr(
-            collected ? 'collection_collected' : 'collection_collect',
-          ),
-          icon: collected ? Icons.star_rounded : Icons.star_border_rounded,
-        ),
-      ],
+      enabled: !work.remoteOffline && work.available,
+      buildEntries: () => _sourceActions(context, ref),
       child: CollectionWorkTile(
         work: work,
         gridWidth: gridWidth,

@@ -451,6 +451,8 @@ void main() {
     (tester) async {
       final commands = <WindowsWindowCommand>[];
       final captionVisibility = <bool>[];
+      final resizing = ValueNotifier(false);
+      addTearDown(resizing.dispose);
       final maximized = ValueNotifier(false);
       final maximizeState = ValueNotifier('normal');
       addTearDown(maximized.dispose);
@@ -463,6 +465,7 @@ void main() {
               runCommand: (command) async => commands.add(command),
               setCaptionVisible: (visible) async =>
                   captionVisibility.add(visible),
+              resizing: resizing,
               maximized: maximized,
               maximizeButtonState: maximizeState,
             )),

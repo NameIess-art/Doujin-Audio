@@ -483,7 +483,14 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
         );
         final tight = constraints.maxWidth < _landscapeCompactWidth;
         final gap = cover.left;
-        final controlsWidth = tight ? 140.0 : 192.0;
+        final windows = Theme.of(context).platform == TargetPlatform.windows;
+        final fullWidth = windows ? _windowsControlsWidth : 192.0;
+        final controlsWidth = tight ? 140.0 : fullWidth;
+        final available = constraints.maxWidth - cover.width - gap * 4;
+        final controlSpace = (available * 0.8).clamp(0.0, controlsWidth);
+        final showTime = windows && available - controlSpace >= 300;
+        // The slider already includes its thumb inset. Align the text to the painted track.
+        final textInset = windows ? sessionDetailProgressTrackInset : 0.0;
         return _ActiveSessionCover(
           session: session,
           track: widget.track,
@@ -494,11 +501,16 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
             child: Row(
               children: [
                 AppEntryInkWell(
+                  borderRadius: windows
+                      ? BorderRadius.circular(
+                          LibraryLikeCardMetrics.coverRadius,
+                        )
+                      : null,
                   hoverColor: Colors.transparent,
                   onTap: () => widget.onOpen(context),
                   child: artwork,
                 ),
-                SizedBox(width: gap),
+                if (!windows) SizedBox(width: gap),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -509,23 +521,30 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                         splashColor: Colors.transparent,
                         onTap: () => widget.onOpen(context),
                         child: MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: 1.2,
-                          child: _ActiveSessionTitleSubtitle(
-                            key: ValueKey(session.currentTrackPath),
-                            session: session,
-                            displayName: widget.displayName,
-                            playbackError: session.playbackError,
-                            isLoading: session.isPlaybackLoading,
-                            useAsmrOneErrorText:
-                                widget.track?.isRemoteAsmr ?? false,
-                            landscapeBar: true,
+                          maxScaleFactor: windows ? 1.1 : 1.2,
+                          child: Transform.translate(
+                            offset: Offset(0, windows ? 2 : 0),
+                            child: Padding(
+                              padding: EdgeInsets.only(left: textInset),
+                              child: _ActiveSessionTitleSubtitle(
+                                key: ValueKey(session.currentTrackPath),
+                                session: session,
+                                displayName: widget.displayName,
+                                playbackError: session.playbackError,
+                                isLoading: session.isPlaybackLoading,
+                                useAsmrOneErrorText:
+                                    widget.track?.isRemoteAsmr ?? false,
+                                landscapeBar: true,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                       SessionProgressBar(
                         session: session,
                         playback: playback,
-                        tooltipOnly: true,
+                        tooltipOnly: !showTime,
+                        trailingTimecodes: showTime,
                         compactSeekTarget: true,
                       ),
                     ],
@@ -533,8 +552,7 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                 ),
                 SizedBox(width: gap),
                 SizedBox(
-                  width: ((constraints.maxWidth - cover.width - gap * 4) * 0.8)
-                      .clamp(0.0, controlsWidth),
+                  width: controlSpace,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
@@ -542,15 +560,27 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
-                          width: tight ? 100 : 140,
+                          width: tight
+                              ? 100
+                              : windows
+                              ? 128
+                              : 140,
                           child: PrimaryPlaybackControls(
                             session: session,
                             playback: playback,
                             isLandscape: true,
                             dock: true,
+                            flatPlayButton: windows,
                           ),
                         ),
+                        if (windows && !tight) const SizedBox(width: 8),
                         IconButton(
+                          constraints: windows
+                              ? const BoxConstraints.tightFor(
+                                  width: 40,
+                                  height: 40,
+                                )
+                              : null,
                           tooltip: i18n.tr('switch_audio'),
                           icon: const Icon(Icons.queue_music_rounded),
                           onPressed: () => showTrackSwitcher(context),
@@ -758,23 +788,31 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final title = displayName.replaceAll('\n', ' ');
+    final windowsBar = isWindows && landscapeBar;
     final titleStyle = theme.textTheme.titleSmall?.copyWith(
-      fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
-      fontSize: landscapeBar ? 14 : 13.5,
-      height: isWindows ? 1.18 : 1.12,
+      fontWeight: windowsBar
+          ? FontWeight.w500
+          : isWindows
+          ? FontWeight.w600
+          : FontWeight.w800,
+      fontSize: landscapeBar && !windowsBar ? 14 : 13.5,
+      height: windowsBar ? 1.1 : (isWindows ? 1.18 : 1.12),
     );
     final secondaryStyle = theme.textTheme.bodySmall?.copyWith(
       color: playbackError == null ? cs.onSurfaceVariant : cs.error,
-      fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
-      fontSize: landscapeBar
-          ? 12
+      fontWeight: windowsBar
+          ? FontWeight.w400
           : isWindows
-          ? 11.5
-          : 10.5,
-      height: isWindows ? 1.18 : 1.15,
+          ? FontWeight.w500
+          : FontWeight.w600,
+      fontSize: landscapeBar
+          ? (windowsBar ? 12.5 : 12)
+          : (isWindows ? 11.5 : 10.5),
+      height: windowsBar ? 1.1 : (isWindows ? 1.18 : 1.15),
     );
     return PlaybackSubtitleCueBuilder(
       session: session,
+      distinguishCueGaps: windowsBar,
       builder: (context, subtitleText) {
         final secondaryText = playbackError == null
             ? (isLoading
@@ -787,10 +825,8 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
                 useAsmrOneText: true,
               )
             : localizedPlaybackErrorText(i18n, playbackError);
-        final showSecondary =
-            secondaryText != null && secondaryText.isNotEmpty;
-        final showCue =
-            showSecondary && playbackError == null && !isLoading;
+        final showSecondary = secondaryText != null && secondaryText.isNotEmpty;
+        final showCue = showSecondary && playbackError == null && !isLoading;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -811,33 +847,35 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
                   scrollSpeed: 26,
                 ),
               ),
-            const SizedBox(height: 1.5),
-            ExcludeSemantics(
-              excluding: !showSecondary,
-              child: Opacity(
-                opacity: showSecondary ? 1 : 0,
-                child: showCue && !isAndroid && !landscapeBar
-                    ? SizedBox(
-                        width: double.infinity,
-                        child: MarqueeText(
-                          text: secondaryText,
-                          style: secondaryStyle,
-                          pauseDuration: const Duration(milliseconds: 450),
-                          scrollSpeed: 26,
-                          edgePadding: 0,
+            if (!windowsBar || showSecondary || subtitleText != null) ...[
+              SizedBox(height: windowsBar ? 2.5 : 1.5),
+              ExcludeSemantics(
+                excluding: !showSecondary,
+                child: Opacity(
+                  opacity: showSecondary ? 1 : 0,
+                  child: showCue && !isAndroid && !landscapeBar
+                      ? SizedBox(
+                          width: double.infinity,
+                          child: MarqueeText(
+                            text: secondaryText,
+                            style: secondaryStyle,
+                            pauseDuration: const Duration(milliseconds: 450),
+                            scrollSpeed: 26,
+                            edgePadding: 0,
+                          ),
+                        )
+                      : SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            showSecondary ? secondaryText : ' ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: secondaryStyle,
+                          ),
                         ),
-                      )
-                    : SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          showSecondary ? secondaryText : ' ',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: secondaryStyle,
-                        ),
-                      ),
+                ),
               ),
-            ),
+            ],
           ],
         );
       },
@@ -1062,6 +1100,12 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
             initialCoverPath: initialPath,
             onImageError: coverCache.reportArtworkReadFailure,
           ),
+          if (theme.platform == TargetPlatform.windows)
+            ColoredBox(
+              color: cs.surface.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.58 : 0.38,
+              ),
+            ),
           Material(
             type: MaterialType.transparency,
             child: landscapeBuilder(thumbnail),

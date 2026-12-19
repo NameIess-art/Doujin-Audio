@@ -16,6 +16,8 @@ class WindowsDesktopService {
   final MethodChannel _channel;
   final _maximized = ValueNotifier(false);
   final _maximizeButtonState = ValueNotifier('normal');
+  final _windowResizing = ValueNotifier(false);
+  ValueListenable<bool> get windowResizing => _windowResizing;
   final _dragging = ValueNotifier(false);
   ValueListenable<bool> get floatingPlayerDragging => _dragging;
   final _floatingPlayer = ValueNotifier(false);
@@ -32,6 +34,8 @@ class WindowsDesktopService {
       } else if (call.method == 'captionButtonState' &&
           call.arguments is String) {
         _maximizeButtonState.value = call.arguments as String;
+      } else if (call.method == 'windowResizing' && call.arguments is bool) {
+        _windowResizing.value = call.arguments as bool;
       } else if (call.method == 'floatingPlayer' && call.arguments is bool) {
         _floatingPlayer.value = call.arguments as bool;
         if (!_floatingPlayer.value) _dragging.value = false;

@@ -163,6 +163,7 @@ class PrimaryPlaybackControls extends ConsumerStatefulWidget {
     this.isLandscape = false,
     this.compactLandscape = false,
     this.dock = false,
+    this.flatPlayButton = false,
   });
 
   final PlaybackSessionSnapshot session;
@@ -170,6 +171,7 @@ class PrimaryPlaybackControls extends ConsumerStatefulWidget {
   final bool isLandscape;
   final bool compactLandscape;
   final bool dock;
+  final bool flatPlayButton;
 
   @override
   ConsumerState<PrimaryPlaybackControls> createState() =>
@@ -427,7 +429,7 @@ class _PrimaryPlaybackControlsState
                   primaryColor,
                   enabled: enabled,
                   compactShadow: widget.dock,
-                ),
+                ).copyWith(boxShadow: widget.flatPlayButton ? const [] : null),
                 child: AppPlaybackTooltip(
                   message: playPauseLabel,
                   shortcut: 'Space',

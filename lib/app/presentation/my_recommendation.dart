@@ -129,9 +129,8 @@ class _RecommendationState extends ConsumerState<_Recommendation>
     super.build(context);
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
     final work = _pick?.work;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
+    final content = Builder(
+      builder: (context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -174,18 +173,35 @@ class _RecommendationState extends ConsumerState<_Recommendation>
                           i18n.tr(_busy ? 'loading_dot' : 'my_no_works'),
                         ),
                       )
-                    : _RecommendationBanner(key: ValueKey(work.id), work: work),
+                    : _BannerWork(work: work),
               ),
             ),
           ],
         ),
       ),
     );
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: work == null
+          ? content
+          : _RecommendationBanner(
+              key: ValueKey(work.id),
+              work: work,
+              child: content,
+            ),
+    );
   }
 }
 
 class _RecommendationBanner extends ConsumerStatefulWidget {
-  const _RecommendationBanner({super.key, required this.work});
+  const _RecommendationBanner({
+    super.key,
+    required this.work,
+    required this.child,
+  });
+
+  final Widget child;
 
   final CollectionWork work;
 
@@ -244,25 +260,18 @@ class _RecommendationBannerState extends ConsumerState<_RecommendationBanner> {
         revision: revision.revision,
       ),
       queueColorValue: null,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          AppDesignTokens.of(context).radiusSmall,
-        ),
-        child: Stack(
-          children: [
-            SessionDetailBlurredCoverBackground(
-              isDark: Theme.of(context).brightness == Brightness.dark,
-              requestKey: request,
-              coverPathFuture: _cover,
-              initialCoverPath: path,
-              onImageError: cache.reportArtworkReadFailure,
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: _BannerWork(work: work),
-            ),
-          ],
-        ),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          SessionDetailBlurredCoverBackground(
+            isDark: Theme.of(context).brightness == Brightness.dark,
+            requestKey: request,
+            coverPathFuture: _cover,
+            initialCoverPath: path,
+            onImageError: cache.reportArtworkReadFailure,
+          ),
+          Material(type: MaterialType.transparency, child: widget.child),
+        ],
       ),
     );
   }

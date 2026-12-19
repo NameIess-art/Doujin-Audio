@@ -305,6 +305,7 @@ class WorkDetailPane extends StatelessWidget {
                               paneWidthFor: paneWidthFor,
                               coveringAnimation: navigation.coveringAnimation,
                               roundCorners: roundCorners,
+                              pixelRatio: MediaQuery.devicePixelRatioOf(context),
                               repaint: outlineAnimation,
                             ),
                           ),
@@ -572,6 +573,7 @@ class _ContentPaneOutlinePainter extends CustomPainter {
     required this.paneWidthFor,
     required this.coveringAnimation,
     required this.roundCorners,
+    required this.pixelRatio,
     super.repaint,
   });
 
@@ -582,6 +584,7 @@ class _ContentPaneOutlinePainter extends CustomPainter {
   final double Function(double currentSidebarWidth) paneWidthFor;
   final Animation<double>? coveringAnimation;
   final bool roundCorners;
+  final double pixelRatio;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -613,7 +616,9 @@ class _ContentPaneOutlinePainter extends CustomPainter {
         paint,
       );
       if (detailWidth > 0 && dividerOpacity > 0) {
-        final divider = (right - detailWidth).floorToDouble() + 0.5;
+        // Snap to physical pixel centers, including at fractional Windows DPI.
+        final center = (right - detailWidth) * pixelRatio;
+        final divider = (center.floorToDouble() + 0.5) / pixelRatio;
         final dividerPaint = Paint()
           ..color = color.withValues(alpha: color.a * dividerOpacity)
           ..style = PaintingStyle.stroke
@@ -689,5 +694,6 @@ class _ContentPaneOutlinePainter extends CustomPainter {
       sidebarWidthListenable != oldDelegate.sidebarWidthListenable ||
       isOpen != oldDelegate.isOpen ||
       coveringAnimation != oldDelegate.coveringAnimation ||
+      pixelRatio != oldDelegate.pixelRatio ||
       roundCorners != oldDelegate.roundCorners;
 }

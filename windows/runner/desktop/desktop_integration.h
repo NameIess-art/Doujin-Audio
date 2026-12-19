@@ -83,6 +83,7 @@ class DesktopIntegration {
   bool ending_session_ = false;
   bool fullscreen_ = false;
   bool floating_player_ = false;
+  bool window_resizing_ = false;
   bool floating_moving_ = false;
   struct FloatingGeometry {
     int width;

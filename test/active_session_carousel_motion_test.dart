@@ -34,9 +34,15 @@ void main() {
   setUp(interaction.resetForTest);
   tearDown(interaction.resetForTest);
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+  for (final (platform, width) in [
+    (TargetPlatform.android, 360.0),
+    (TargetPlatform.windows, 320.0),
+    (TargetPlatform.windows, 360.0),
+    (TargetPlatform.windows, 700.0),
+  ]) {
+    final wide = width == 700;
     testWidgets(
-      'landscape bar updates cues and seeks without paging on $platform',
+      'landscape bar updates cues and seeks without paging on $platform at $width',
       (tester) async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -53,22 +59,25 @@ void main() {
         ];
         fixture.library.addTracks(tracks, persist: false);
         final subtitles = PlaybackSubtitleService(
-          trackResolver: (_) => tracks.first,
-          subtitleLoader: (_, _) async => SubtitleTrack(
-            sourcePath: '/music/First.srt',
-            cues: const [
-              SubtitleCue(
-                start: Duration.zero,
-                end: Duration(minutes: 1),
-                text: 'First cue',
-              ),
-              SubtitleCue(
-                start: Duration(minutes: 1),
-                end: Duration(minutes: 4),
-                text: 'Second cue',
-              ),
-            ],
-          ),
+          trackResolver: (path) =>
+              tracks.firstWhere((track) => track.path == path),
+          subtitleLoader: (path, _) async => path == tracks.last.path
+              ? null
+              : SubtitleTrack(
+                  sourcePath: '/music/First.srt',
+                  cues: [
+                    SubtitleCue(
+                      start: wide ? const Duration(seconds: 10) : Duration.zero,
+                      end: const Duration(minutes: 1),
+                      text: 'First cue',
+                    ),
+                    const SubtitleCue(
+                      start: Duration(minutes: 1),
+                      end: Duration(minutes: 4),
+                      text: 'Second cue',
+                    ),
+                  ],
+                ),
         );
         addTearDown(subtitles.dispose);
         await subtitles.load(tracks.first.path);
@@ -84,12 +93,20 @@ void main() {
           fixture.build(
             Center(
               child: SizedBox(
-                width: 360,
-                child: ActiveSessionCarousel(
-                  sessions: sessions,
-                  presentation: ActiveSessionCarouselPresentation.landscapeBar,
-                  viewportFraction: 1,
-                  retainDockPages: true,
+                width: width,
+                child: Builder(
+                  builder: (context) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: TextScaler.linear(wide ? 1.5 : 1)),
+                    child: ActiveSessionCarousel(
+                      sessions: sessions,
+                      presentation:
+                          ActiveSessionCarouselPresentation.landscapeBar,
+                      viewportFraction: 1,
+                      retainDockPages: true,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -99,7 +116,54 @@ void main() {
         await tester.pumpAndSettle();
         final slider = find.byType(Slider).hitTestable();
         final bar = find.byType(ActiveSessionCarousel);
-        expect(tester.getSize(bar).height, 68);
+        final windows = platform == TargetPlatform.windows;
+        expect(tester.getSize(bar).height, windows ? 60 : 68);
+        final indicator = find.byKey(
+          const ValueKey('active_session_indicator'),
+        );
+        expect(indicator, windows ? findsOneWidget : findsNothing);
+        expect(
+          find.text('00:00 / 04:00'),
+          wide ? findsOneWidget : findsNothing,
+        );
+        final title = find.text('First');
+        final titleY = tester.getCenter(title).dy;
+        if (windows) {
+          final cover = find.descendant(
+            of: find.byKey(
+              ValueKey('active_session_cover_${sessions.first.id}'),
+            ),
+            matching: find.byType(CoverArtworkFrame),
+          );
+          expect(tester.getSize(cover), Size.square(width < 340 ? 40 : 48));
+          expect(tester.getCenter(cover).dy, tester.getCenter(bar).dy);
+          final entry = find.ancestor(
+            of: cover,
+            matching: find.byType(AppEntryInkWell),
+          );
+          final press = await tester.startGesture(
+            tester.getCenter(cover),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(
+            tester.widget<AppEntryInkWell>(entry).borderRadius,
+            tester.widget<CoverArtworkFrame>(cover).borderRadius,
+          );
+          await press.cancel();
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(title).dx,
+            tester.getTopLeft(slider).dx + 12,
+          );
+        }
+        if (wide) {
+          expect(find.text('First cue'), findsNothing);
+          await tester.tapAt(tester.getTopLeft(slider) + const Offset(60, 12));
+          await tester.pumpAndSettle();
+          expect(tester.getCenter(title).dy, titleY);
+          expect(find.text('00:00 / 04:00'), findsNothing);
+        }
         final info = find.ancestor(
           of: find.text('First cue'),
           matching: find.byType(AppEntryInkWell),
@@ -130,10 +194,18 @@ void main() {
         expect(find.text('First'), findsOneWidget);
         await tester.tap(find.byIcon(Icons.queue_music_rounded).hitTestable());
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(ValueKey('queue_switcher_track_${tracks.last.path}')),
-          findsOneWidget,
+        final lastTrack = find.byKey(
+          ValueKey('queue_switcher_track_${tracks.last.path}'),
         );
+        expect(lastTrack, findsOneWidget);
+        if (wide) {
+          Navigator.of(tester.element(lastTrack)).pop();
+          await tester.pumpAndSettle();
+          await tester.drag(title, const Offset(-490, 0));
+          await tester.pumpAndSettle();
+          expect(tester.getCenter(find.text('Second')).dy, greaterThan(titleY));
+          expect(tester.widget<Semantics>(indicator).properties.label, '2 / 2');
+        }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         debugDefaultTargetPlatformOverride = null;
@@ -578,17 +650,16 @@ void main() {
                   }
                 }
               }
-              progressWidths.add(
-                tester.getSize(find.byKey(geometryKey)).width,
-              );
+              progressWidths.add(tester.getSize(find.byKey(geometryKey)).width);
             }
             expect(tester.takeException(), isNull);
           }
         }
 
-        final cover = find.byKey(
-          const ValueKey('active_session_cover_subtitle-motion'),
-        ).hitTestable().first;
+        final cover = find
+            .byKey(const ValueKey('active_session_cover_subtitle-motion'))
+            .hitTestable()
+            .first;
         final expandedCoverLeft = tester.getRect(cover).left;
         if (desktop) {
           expect(
@@ -915,8 +986,14 @@ void main() {
         final geometryKey = GlobalKey();
         final index = ValueNotifier<int>(0);
         addTearDown(index.dispose);
-        final iconKeys = List.generate(MainDestinationType.values.length, (_) => GlobalKey());
-        final iconLinks = List.generate(MainDestinationType.values.length, (_) => LayerLink());
+        final iconKeys = List.generate(
+          MainDestinationType.values.length,
+          (_) => GlobalKey(),
+        );
+        final iconLinks = List.generate(
+          MainDestinationType.values.length,
+          (_) => LayerLink(),
+        );
         var expanded = false;
         var visible = true;
         var reduced = false;

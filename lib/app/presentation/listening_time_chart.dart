@@ -401,7 +401,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       ListeningPeriod period,
     ) => _periodDescriptionCache.putIfAbsent(
       (period.start, period.end, period.duration.inSeconds),
-      () => '${range(period)}: ${listeningDurationText(i18n, period.duration)}',
+      () => '${range(period)}\n${listeningDurationText(i18n, period.duration)}',
     );
 
     String label(ListeningPeriod period) {

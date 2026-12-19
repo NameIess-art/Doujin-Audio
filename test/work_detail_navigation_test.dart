@@ -19,6 +19,7 @@ import 'package:doujin_audio/app/presentation/global_shortcuts.dart';
 import 'package:doujin_audio/app/presentation/main_screen.dart';
 import 'package:doujin_audio/app/presentation/mobile_dock_capsule_content.dart';
 import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
+import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
@@ -72,6 +73,7 @@ Future<WorkDetailNavigation> _pumpApp(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
   bool withSession = false,
+  ValueListenable<bool>? resizing,
   MusicTrack? playbackTrack,
   bool withNavigationLock = false,
   bool showAsmrOne = false,
@@ -215,6 +217,10 @@ Future<WorkDetailNavigation> _pumpApp(
         ),
       ),
       overrides: [
+        if (resizing != null)
+          windowsWindowControlsProvider.overrideWithValue(
+            defaultWindowsWindowControls(resizing: resizing),
+          ),
         if (asmr != null) asmrLibraryControllerProvider.overrideWithValue(asmr),
         if (orientationController != null)
           appOrientationControllerProvider.overrideWithValue(
@@ -566,6 +572,56 @@ void main() {
     );
   }
 
+  testWidgets(
+    'Windows live resize keeps the shell mounted and both panes in sync',
+    (tester) async {
+      final resizing = ValueNotifier(false);
+      addTearDown(resizing.dispose);
+      final navigation = await _pumpApp(
+        tester,
+        withSession: true,
+        resizing: resizing,
+      );
+      await _open(tester, navigation, 'A');
+      final sidebar = find.byType(DesktopMainNavigation);
+      final rail = tester.element(sidebar);
+      final width = tester.getSize(sidebar).width;
+      final detail = tester.state(find.byType(_Detail));
+      final dock = find.descendant(
+        of: _main,
+        matching: find.byType(ActiveSessionCarousel),
+      );
+      for (final ratio in [1.25, 1.5]) {
+        tester.view.devicePixelRatio = ratio;
+        tester.view.physicalSize = const Size(1280, 800) * ratio;
+        await _settle(tester);
+        resizing.value = true;
+        for (final w in [1121, 1119, 1120, 979, 981, 960]) {
+          tester.view.physicalSize = Size(
+            (w * ratio).roundToDouble(),
+            600 * ratio + w - 960,
+          );
+          final size = tester.view.physicalSize / ratio;
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.element(sidebar), same(rail));
+          expect(tester.getSize(sidebar).width, width);
+          expect(tester.state(find.byType(_Detail)), same(detail));
+          final main = tester.getRect(_main);
+          expect(main.left, width);
+          expect(tester.getRect(_pane).left - main.right, closeTo(1, 0.01));
+          expect(tester.getRect(_pane).right, closeTo(size.width, 0.01));
+          expect(tester.getRect(dock).bottom, closeTo(size.height, 0.01));
+          expect(tester.getRect(dock).width, closeTo(main.width, 0.01));
+        }
+        resizing.value = false;
+        await _settle(tester);
+        expect(tester.getSize(sidebar).width, 80);
+        expect(tester.state(find.byType(_Detail)), same(detail));
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final withSession in [false, true]) {
       testWidgets(
@@ -843,7 +899,7 @@ void main() {
           final bar = tester.getRect(find.byWidget(barCarousel));
           expect(bar.bottomLeft, region.bottomLeft);
           expect(bar.bottomRight, region.bottomRight);
-          expect(bar.height, kLandscapePlaybackHeight);
+          expect(bar.height, platform == TargetPlatform.windows ? 60 : 68);
           Future<void> expectFullscreenAndClose() async {
             await _settle(tester);
             final detail = find.byType(SessionDetailPage);

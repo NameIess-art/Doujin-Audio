@@ -95,7 +95,9 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     WNDCLASS window_class{};
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.lpszClassName = kWindowClassName;
-    window_class.style = CS_HREDRAW | CS_VREDRAW;
+    // Flutter owns the child surface repaint. Avoid forcing a synchronous
+    // parent repaint for every live resize step.
+    window_class.style = 0;
     window_class.cbClsExtra = 0;
     window_class.cbWndExtra = 0;
     window_class.hInstance = GetModuleHandle(nullptr);
@@ -182,6 +184,11 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_ERASEBKGND:
+      // The Flutter child owns every client pixel. Erasing the parent during
+      // a live resize exposes a one-frame background between child frames.
+      return 1;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
@@ -210,9 +217,11 @@ Win32Window::MessageHandler(HWND hwnd,
       RECT rect = GetClientArea();
       if (child_content_ != nullptr && rect.right > rect.left &&
           rect.bottom > rect.top) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
+        // Flutter presents a complete frame for the new size. Copying the
+        // previous client pixels can briefly expose stale bottom/right edges.
+        SetWindowPos(child_content_, nullptr, rect.left, rect.top,
+                     rect.right - rect.left, rect.bottom - rect.top,
+                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
       }
       return 0;
     }

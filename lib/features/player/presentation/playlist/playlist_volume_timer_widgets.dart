@@ -98,12 +98,14 @@ class TimecodeLabel extends StatelessWidget {
     this.alignEnd = false,
     this.compact = false,
     this.reserveText,
+    this.fontSize,
   });
 
   final String text;
   final bool compact;
   final bool alignEnd;
   final String? reserveText;
+  final double? fontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -128,7 +130,7 @@ class TimecodeLabel extends StatelessWidget {
             ? FontWeight.w600
             : FontWeight.w800,
         letterSpacing: 0.5,
-        fontSize: compact ? 11 : 13,
+        fontSize: fontSize ?? (compact ? 11 : 13),
         height: 1.1,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),

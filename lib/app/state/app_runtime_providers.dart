@@ -299,14 +299,16 @@ final windowsHotkeyStatusProvider = FutureProvider<Map<String, bool>>((ref) {
   Future<void> Function(bool visible) setCaptionVisible,
   ValueListenable<bool> maximized,
   ValueListenable<String> maximizeButtonState,
+  ValueListenable<bool> resizing,
 })
-defaultWindowsWindowControls() {
+defaultWindowsWindowControls({ValueListenable<bool>? resizing}) {
   final desktop = WindowsDesktopService.instance;
   return (
     runCommand: desktop.runWindowCommand,
     setCaptionVisible: desktop.setCaptionVisible,
     maximized: desktop.maximized,
     maximizeButtonState: desktop.maximizeButtonState,
+    resizing: resizing ?? desktop.windowResizing,
   );
 }
 

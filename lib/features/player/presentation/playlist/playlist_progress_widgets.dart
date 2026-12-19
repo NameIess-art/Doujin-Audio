@@ -59,6 +59,7 @@ class SessionProgressBar extends StatelessWidget {
     required this.playback,
     this.inlineTimecodes = false,
     this.tooltipOnly = false,
+    this.trailingTimecodes = false,
     this.floating = false,
     this.compactSeekTarget = false,
     this.timeSegmentLabels = const <TimeSegmentLabel>[],
@@ -117,6 +118,7 @@ class SessionProgressBar extends StatelessWidget {
   final bool floating;
   final bool inlineTimecodes;
   final bool tooltipOnly;
+  final bool trailingTimecodes;
   final bool compactSeekTarget;
   final List<TimeSegmentLabel> timeSegmentLabels;
   final String? selectedSegmentId;
@@ -147,6 +149,7 @@ class SessionProgressBar extends StatelessWidget {
       floating: floating,
       inlineTimecodes: inlineTimecodes,
       tooltipOnly: tooltipOnly,
+      trailingTimecodes: trailingTimecodes,
       seekTargetHeight: compactSeekTarget
           ? _compactSeekTargetHeight
           : _defaultSeekTargetHeight,
@@ -168,6 +171,7 @@ class _ProgressSliderAndTimecodes extends ConsumerStatefulWidget {
     required this.floating,
     required this.inlineTimecodes,
     required this.tooltipOnly,
+    required this.trailingTimecodes,
     required this.seekTargetHeight,
   });
 
@@ -183,6 +187,7 @@ class _ProgressSliderAndTimecodes extends ConsumerStatefulWidget {
   final bool floating;
   final bool inlineTimecodes;
   final bool tooltipOnly;
+  final bool trailingTimecodes;
   final double seekTargetHeight;
 
   @override
@@ -333,6 +338,7 @@ class _ProgressSliderAndTimecodesState
         floating: widget.floating,
         inlineTimecodes: widget.inlineTimecodes,
         tooltipOnly: widget.tooltipOnly,
+        trailingTimecodes: widget.trailingTimecodes,
         seekTargetHeight: widget.seekTargetHeight,
         sliderKey: _sliderKey,
       ),
@@ -515,7 +521,7 @@ class _ProgressSliderAndTimecodesState
 
   void _showLabelsAtSliderValue(double valueMs, {bool isHover = false}) {
     final labels = _overlayLabels;
-    final showTime = isHover || widget.tooltipOnly;
+    final showTime = isHover || widget.tooltipOnly || widget.trailingTimecodes;
     if (labels.isEmpty && !showTime) {
       _clearTooltip();
       return;
@@ -612,6 +618,7 @@ class _ProgressSliderFrame extends StatefulWidget {
     required this.floating,
     required this.inlineTimecodes,
     required this.tooltipOnly,
+    required this.trailingTimecodes,
     required this.seekTargetHeight,
     required this.sliderKey,
   });
@@ -630,6 +637,7 @@ class _ProgressSliderFrame extends StatefulWidget {
   final bool floating;
   final bool inlineTimecodes;
   final bool tooltipOnly;
+  final bool trailingTimecodes;
   final double seekTargetHeight;
   final GlobalKey sliderKey;
 
@@ -1106,7 +1114,37 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
           },
         );
       },
-      child: widget.tooltipOnly
+      child: widget.trailingTimecodes
+          ? Row(
+              children: [
+                Expanded(child: slider),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 156,
+                    maxHeight: 22,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: ValueListenableBuilder<_ProgressTimecodeValue>(
+                      valueListenable: widget.timecodeValue,
+                      builder: (context, value, _) {
+                        final total = value.durationSeconds == null
+                            ? '--:--'
+                            : value.widthText;
+                        return TimecodeLabel(
+                          compact: true,
+                          fontSize: 12,
+                          text: '${value.elapsedText} / $total',
+                          reserveText: '${value.widthText} / $total',
+                          alignEnd: true,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : widget.tooltipOnly
           ? slider
           : widget.inlineTimecodes
           ? ValueListenableBuilder<_ProgressTimecodeValue>(

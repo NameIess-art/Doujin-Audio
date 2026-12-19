@@ -1120,6 +1120,11 @@ bool DesktopIntegration::UsesDarkTheme() const {
   return value == 0;
 }
 void DesktopIntegration::UpdateTheme() {
+  // Keep the overlapped style for native window transitions, while the
+  // Flutter surface owns the visible frame and title bar.
+  const DWMNCRENDERINGPOLICY nc_policy = DWMNCRP_DISABLED;
+  DwmSetWindowAttribute(window_, DWMWA_NCRENDERING_POLICY, &nc_policy,
+                        sizeof(nc_policy));
   const BOOL dark = UsesDarkTheme() ? TRUE : FALSE;
   if (applied_dark_mode_ != dark) {
     DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark));
@@ -1325,6 +1330,28 @@ LRESULT DesktopIntegration::CaptionHit(POINT screen) const {
       screen.x < client_screen_rect_.right &&
       screen.y >= client_screen_rect_.top &&
       screen.y < client_screen_rect_.bottom) {
+    if (!window_zoomed_) {
+      const bool left = screen.x < client_screen_rect_.left + resize_border_x_;
+      const bool right = screen.x >= client_screen_rect_.right - resize_border_x_;
+      const bool top = screen.y < client_screen_rect_.top + resize_border_y_;
+      const bool bottom = screen.y >= client_screen_rect_.bottom - resize_border_y_;
+      if (top || bottom || left || right) {
+        if (top && left) hit = HTTOPLEFT;
+        else if (top && right) hit = HTTOPRIGHT;
+        else if (bottom && left) hit = HTBOTTOMLEFT;
+        else if (bottom && right) hit = HTBOTTOMRIGHT;
+        else if (top) hit = HTTOP;
+        else if (bottom) hit = HTBOTTOM;
+        else if (left) hit = HTLEFT;
+        else hit = HTRIGHT;
+      }
+    }
+    if (hit != HTNOWHERE) {
+      last_hit_point_ = screen;
+      last_hit_result_ = hit;
+      last_hit_valid_ = true;
+      return hit;
+    }
     const bool over_caption_buttons =
         screen.x >= client_screen_rect_.right - caption_buttons_width_ &&
         screen.x < client_screen_rect_.right - resize_border_x_;
@@ -1568,9 +1595,12 @@ void DesktopIntegration::PublishWindowMaximized() {
   desktop_->InvokeMethod("windowMaximized", std::make_unique<Value>(maximized));
 }
 std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp, LPARAM lp) {
+  if (message == WM_ERASEBKGND && !floating_player_) return 1;
   if (message == WM_NCACTIVATE && !IsIconic(window_)) {
-    // Update Win32 activation state without its repaint over the Flutter bar.
-    return DefWindowProc(window_, message, wp, static_cast<LPARAM>(-1));
+    // The window has no visible native non-client area. Calling
+    // DefWindowProc here lets DWM repaint the overlapped frame during focus
+    // changes, which produces the transient white border around Flutter.
+    return TRUE;
   }
   if (message == WM_NCPAINT && !IsIconic(window_)) return 0;
   if (floating_player_ && (message == WM_ENTERSIZEMOVE || message == WM_EXITSIZEMOVE)) {
@@ -1579,6 +1609,16 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     if (ready_) {
       desktop_->InvokeMethod("floatingPlayerDragging", std::make_unique<Value>(floating_moving_));
     }
+  }
+  // Entering the system move loop precedes the first WM_SIZING/WM_SIZE pair.
+  // Publish the resize boundary here so Flutter freezes layout before the
+  // first live-size frame instead of after one frame has already reflowed.
+  if (message == WM_ENTERSIZEMOVE && !floating_player_ && ready_ && !window_resizing_) {
+    window_resizing_ = true;
+    desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(true));
+  } else if (message == WM_EXITSIZEMOVE && window_resizing_) {
+    window_resizing_ = false;
+    desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(false));
   }
   if (floating_player_ && (message == WM_DPICHANGED || message == WM_DISPLAYCHANGE ||
                            (message == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA))) {
@@ -1597,18 +1637,10 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   }
   if (floating_player_ && message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MAXIMIZE) return 0;
   if (floating_player_ && message == WM_GETMINMAXINFO) return 0;
-  if (floating_player_ && message == WM_NCCALCSIZE) return 0;
   if (message == WM_NCCALCSIZE && !fullscreen_) {
-    auto& client = wp ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lp)->rgrc[0]
-                      : *reinterpret_cast<RECT*>(lp);
-    const LONG top = client.top;
-    DefWindowProc(window_, message, wp, lp);
-    // Use the top frame for the Flutter title bar. A maximized window
-    // extends past the monitor by its resize frame on every side.
-    const UINT dpi = SafeWindowDpi(window_);
-    client.top = top + (IsZoomed(window_)
-        ? GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
-        : 0);
+    // Keep the native overlapped style for DWM transitions, but make the
+    // Flutter surface cover the complete window so the native frame cannot
+    // appear as a visible border. Resize hit testing is handled below.
     return 0;
   }
   if (message == WM_NCHITTEST) {

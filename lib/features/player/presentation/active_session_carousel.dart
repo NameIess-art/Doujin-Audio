@@ -46,13 +46,20 @@ part 'active_session_carousel_widgets.dart';
 part 'active_session_dock_hover.dart';
 
 const double kLandscapePlaybackHeight = 68;
+double get landscapePlaybackHeight =>
+    defaultTargetPlatform == TargetPlatform.windows ? 60 : kLandscapePlaybackHeight;
+
 const double _landscapeCompactWidth = 340;
+const double _windowsBarInset = 12;
+const double _windowsControlsWidth = 180;
 
 Rect landscapePlaybackCoverRect(Rect dock) {
   final tight = dock.width < _landscapeCompactWidth;
-  final dimension = tight ? 40.0 : 52.0;
+  final windows = defaultTargetPlatform == TargetPlatform.windows;
+  final dimension = tight ? 40.0 : (windows ? 48.0 : 52.0);
+  final inset = windows ? _windowsBarInset : 10.0;
   return Rect.fromLTWH(
-    dock.left + (tight ? 4 : 10),
+    dock.left + (tight ? 4 : inset),
     dock.center.dy - dimension / 2,
     dimension,
     dimension,
@@ -617,20 +624,6 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
         ? buildSessionCard(0)
         : null;
     final pages = singlePage ?? buildPages(canPage: true);
-    if (landscapeBar) {
-      return DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-          ),
-        ),
-        child: SizedBox(height: kLandscapePlaybackHeight, child: pages),
-      );
-    }
-    final narrowPages = widget.retainDockPages
-        ? singlePage ?? buildPages(canPage: false)
-        : null;
     Widget buildPositionIndicator({double opacity = 1.0}) => IgnorePointer(
       child: Center(
         child: FittedBox(
@@ -643,6 +636,45 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
         ),
       ),
     );
+    if (landscapeBar) {
+      final theme = Theme.of(context);
+      final windows = theme.platform == TargetPlatform.windows;
+      final outline = theme.colorScheme.outlineVariant;
+      final soften =
+          windows &&
+          !MediaQuery.highContrastOf(context) &&
+          !AppDesignTokens.of(context).highContrast;
+      return DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: soften ? outline.withValues(alpha: 0.42) : outline,
+            ),
+          ),
+        ),
+        child: SizedBox(
+          height: landscapePlaybackHeight,
+          child: !windows || visibleSessions.length < 2
+              ? pages
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    pages,
+                    Positioned(
+                      right: _windowsBarInset,
+                      bottom: 3,
+                      width: _windowsControlsWidth,
+                      child: buildPositionIndicator(),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+    final narrowPages = widget.retainDockPages
+        ? singlePage ?? buildPages(canPage: false)
+        : null;
     final carousel = SizedBox(
       height: dockPresentation
           ? kActiveSessionCarouselDockHeight

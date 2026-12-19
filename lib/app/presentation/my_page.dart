@@ -709,30 +709,33 @@ class _MyPageState extends ConsumerState<MyPage>
                   onTap: () => _go(type.index + 1, focus: tag),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: windows ? 42 : 48),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 32,
-                          child: Text(
-                            '${index + 1}'.padLeft(2, '0'),
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: index < 3
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
-                              fontWeight: index < 3
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 32,
+                            child: Text(
+                              '${index + 1}'.padLeft(2, '0'),
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: index < 3
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                                fontWeight: index < 3
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
                             ),
                           ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            tag.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          Expanded(
+                            child: Text(
+                              tag.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 )

@@ -259,7 +259,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     checkboxShape: const CircleBorder(),
                     visualDensity: const VisualDensity(vertical: -1),
                     activeColor: cs.primary,
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   );
                 },
               ),
@@ -278,7 +278,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                   checkboxShape: const CircleBorder(),
                   visualDensity: const VisualDensity(vertical: -1),
                   activeColor: cs.primary,
-                  contentPadding: EdgeInsets.zero,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
                   ],
                 ),

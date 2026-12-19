@@ -323,7 +323,7 @@ class _NetworkSettingsControlsState
                         isInvalid: isPortInvalid,
                       ),
                       SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                         title: Text(i18n.tr('network_proxy_authentication')),
                         value: _authentication,
                         onChanged: _saving
@@ -687,7 +687,7 @@ class _LanServerSettingsCardState
           children: [
             SwitchListTile(
               key: const ValueKey('lan-server-enable-switch'),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               title: Text(i18n.tr('lan_server_enable')),
               subtitle: Text(
                 i18n.tr('lan_server_subtitle'),
@@ -739,7 +739,7 @@ class _LanServerSettingsCardState
               child: Text(i18n.tr('confirm')),
             ),
             SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               title: Text(i18n.tr('lan_server_require_pin')),
               value: cfg.requireAccessCode,
               onChanged: _busy
@@ -803,7 +803,7 @@ class _LanServerSettingsCardState
                 ),
               ),
             SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               title: Text(i18n.tr('lan_server_allow_sync')),
               value: cfg.allowSync,
               onChanged: _busy
@@ -815,7 +815,7 @@ class _LanServerSettingsCardState
             if (defaultTargetPlatform == TargetPlatform.windows)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-edit-switch'),
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 title: Text(i18n.tr('lan_server_allow_edit')),
                 value: cfg.allowRemoteEdit,
                 onChanged: _busy
@@ -829,7 +829,7 @@ class _LanServerSettingsCardState
             else if (defaultTargetPlatform == TargetPlatform.android)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-metadata-edit-switch'),
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 title: Text(i18n.tr('lan_server_allow_metadata_edit')),
                 value: cfg.allowRemoteMetadataEdit,
                 onChanged: _busy

@@ -53,7 +53,7 @@ class AppSettingsActionTile extends StatelessWidget {
                     Icons.chevron_right_rounded,
                     color: enabled ? cs.onSurfaceVariant : disabledColor,
                   )),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       ),
     );
   }

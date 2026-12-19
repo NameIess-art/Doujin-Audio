@@ -62,7 +62,7 @@ List<Widget> _buildSettingsAppearanceSection({
                       .toList(),
                 ),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             );
           },
         ),
@@ -93,7 +93,7 @@ List<Widget> _buildSettingsAppearanceSection({
                   );
                 },
                 secondary: _settingsIcon(Icons.contrast_rounded, cs.primary),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               );
             },
           ),
@@ -122,7 +122,7 @@ List<Widget> _buildSettingsAppearanceSection({
                 );
               },
               secondary: _settingsIcon(Icons.blur_on_rounded, cs.primary),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             );
           },
         ),
@@ -216,7 +216,7 @@ List<Widget> _buildSettingsAppearanceSection({
                       .toList(),
                 ),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             );
           },
         ),
@@ -260,7 +260,7 @@ List<Widget> _buildSettingsAppearanceSection({
                   ),
             ),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         ),
         _settingsSwitchTile(
           key: const ValueKey<String>('prefer_embedded_cover_switch'),
@@ -432,7 +432,7 @@ class _ThemeColorTile extends StatelessWidget {
             ),
           ),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         onTap: onTap,
       ),
     );

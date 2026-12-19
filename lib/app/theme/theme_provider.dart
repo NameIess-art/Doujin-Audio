@@ -1477,6 +1477,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         }),
         dense: false,
         minLeadingWidth: 24,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        titleAlignment: ListTileTitleAlignment.center,
         textColor: scheme.onSurface,
         titleTextStyle: textTheme.titleMedium,
         subtitleTextStyle: textTheme.bodySmall,

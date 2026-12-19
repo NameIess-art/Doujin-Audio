@@ -465,7 +465,7 @@ class _DataSupportSettingsControlsState
                   ),
                 ),
                 title: Text(i18n.tr('cross_platform_sync_lan')),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 value: lanSyncEnabled,
                 onChanged: canChangeLanSync
                     ? (value) => _setSync(value, lan: true)
@@ -490,7 +490,7 @@ class _DataSupportSettingsControlsState
                     : webDav.hasLegacyEndpoint
                     ? Text(_syncDestination(webDav.url, webDav.username))
                     : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 value: webDavSyncEnabled,
                 onChanged: canChangeWebDavSync
                     ? (value) => _setSync(value)
@@ -627,14 +627,14 @@ class _BackupImportConfirmDialogState
                 children: [
                   RadioListTile<_BackupImportMode>(
                     key: const ValueKey('backup-import-mode-full'),
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                     dense: true,
                     value: _BackupImportMode.fullRestore,
                     title: Text(i18n.tr('backup_import_mode_full')),
                   ),
                   RadioListTile<_BackupImportMode>(
                     key: const ValueKey('backup-import-mode-merge'),
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                     dense: true,
                     value: _BackupImportMode.mergeSync,
                     title: Text(i18n.tr('backup_import_mode_merge')),
@@ -671,7 +671,7 @@ class _BackupImportConfirmDialogState
             const SizedBox(height: 8),
             CheckboxListTile(
               key: const ValueKey('backup-import-sync-portable-settings'),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,
               value: _syncAccountAndPortableSettings,

@@ -173,7 +173,7 @@ List<Widget> _buildSettingsAsmrSection({
                   Icons.chevron_right_rounded,
                   color: cs.onSurfaceVariant,
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               ),
             );
           },

@@ -72,7 +72,7 @@ List<Widget> _buildSettingsDataSection({
                         .toList(),
                   ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               );
             },
           ),
@@ -90,7 +90,7 @@ List<Widget> _buildSettingsDataSection({
                     Icons.cleaning_services_rounded,
                     cs.primary,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   trailing: AnimatedSwitcher(
                     duration: MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero

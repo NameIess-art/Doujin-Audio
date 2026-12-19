@@ -600,7 +600,7 @@ class EqualizerPage extends ConsumerWidget {
       padding: EdgeInsets.only(top: topInset + 2),
       children: [
         SwitchListTile(
-          contentPadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           title: Text(
             i18n.tr('equalizer'),
             style: const TextStyle(fontWeight: FontWeight.w900),

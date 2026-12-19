@@ -1878,7 +1878,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                     }
 
                     return ListTile(
-                      contentPadding: EdgeInsets.zero,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           AppDesignTokens.of(context).radiusCard,

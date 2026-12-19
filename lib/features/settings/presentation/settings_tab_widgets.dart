@@ -309,7 +309,7 @@ class _SettingsDropdownTileState<T>
           ],
         ),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
     );
   }
 }
@@ -481,7 +481,7 @@ class _UpdateSettingsTile extends StatelessWidget {
                   ),
           ),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       ),
     );
   }

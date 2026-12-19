@@ -400,7 +400,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                 ],
               ),
             ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           ),
           if (isCustom) ...[
             ListTile(
@@ -429,7 +429,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                   ],
                 ),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             ),
             cardBlock(
               Column(
@@ -830,7 +830,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                 ],
               ),
             ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           ),
           _LocalSubtitleModelManageTile(
             tileKey: const ValueKey('manage_asr_model_tile'),

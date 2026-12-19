@@ -39,7 +39,7 @@ List<Widget> _buildSettingsLanguageSection({
               }).toList(),
             ),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         ),
         _settingsDropdownTile<ContentLanguagePreference>(
           title: i18n.tr('dlsite_metadata_language'),
@@ -98,7 +98,7 @@ List<Widget> _buildSettingsLanguageSection({
                       .toList(),
                 ),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             );
           },
         ),
@@ -176,7 +176,7 @@ List<Widget> _buildSettingsGeneralSection({
                       .toList(),
                 ),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             );
           },
         ),
@@ -217,7 +217,7 @@ List<Widget> _buildSettingsGeneralSection({
                   }
                 },
                 secondary: _settingsIcon(Icons.vibration_rounded, cs.primary),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               );
             },
           ),
@@ -261,7 +261,7 @@ List<Widget> _buildSettingsPageDisplaySection({
                         )
                       : null,
                   secondary: _settingsIcon(Icons.cloud_rounded, cs.primary),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
                 SwitchListTile(
                   key: const ValueKey<String>(
@@ -279,7 +279,7 @@ List<Widget> _buildSettingsPageDisplaySection({
                     Icons.library_music_rounded,
                     cs.primary,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
                 SwitchListTile(
                   key: const ValueKey<String>('settings_show_my_page_switch'),
@@ -293,7 +293,7 @@ List<Widget> _buildSettingsPageDisplaySection({
                     Icons.person_rounded,
                     cs.primary,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
                 ListTile(
                   leading: _settingsIcon(Icons.title_rounded, cs.primary),
@@ -323,7 +323,7 @@ List<Widget> _buildSettingsPageDisplaySection({
                           .toList(),
                     ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
               ],
             );

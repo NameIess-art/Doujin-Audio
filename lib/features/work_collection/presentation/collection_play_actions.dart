@@ -236,7 +236,7 @@ Future<CollectionQueueOptions?> _chooseQueue(
                 onFieldSubmitted: (_) => submit(),
               ),
               CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 title: Text(language.tr('collection_autoplay')),
                 value: autoPlay,
                 onChanged: (value) => refresh(() => autoPlay = value == true),

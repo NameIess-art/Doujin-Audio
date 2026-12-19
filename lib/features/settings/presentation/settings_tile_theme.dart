@@ -55,7 +55,7 @@ class SettingsTileTheme extends StatelessWidget {
       ),
       child: ListTileTheme.merge(
         visualDensity: const VisualDensity(horizontal: -1),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         minTileHeight: minTileHeight,
         iconColor: theme.colorScheme.primary,
         minVerticalPadding: 2,

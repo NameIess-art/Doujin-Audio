@@ -99,7 +99,10 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
         _activePointer = null;
         _dragStarted = false;
         unawaited(
-          _runWindowCommand(commandRunner, WindowsWindowCommand.toggleMaximized),
+          _runWindowCommand(
+            commandRunner,
+            WindowsWindowCommand.toggleMaximized,
+          ),
         );
         return;
       }
@@ -158,8 +161,9 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
     if (!widget.allowSystemMenu) return listener;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onSecondaryTapUp: (_) =>
-          unawaited(_runWindowCommand(commandRunner, WindowsWindowCommand.systemMenu)),
+      onSecondaryTapUp: (_) => unawaited(
+        _runWindowCommand(commandRunner, WindowsWindowCommand.systemMenu),
+      ),
       child: listener,
     );
   }
@@ -283,6 +287,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
       final nativeHovered = nativeState == 'hovered';
       return IconButton(
         onPressed: () => unawaited(_runWindowCommand(runCommand, command)),
+        tooltip: translate(label),
         icon: Icon(icon, size: 16, semanticLabel: translate(label)),
         style: appIconButtonStyle(
           IconButton.styleFrom(
@@ -368,35 +373,29 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
                   ),
                 ),
               ),
-              ExcludeFocus(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    button(
-                      WindowsWindowCommand.minimize,
-                      'window_minimize',
-                      Icons.remove,
-                    ),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: maximized,
-                      builder: (context, isMaximized, _) =>
-                          ValueListenableBuilder<String>(
-                            valueListenable: maximizeButtonState,
-                            builder: (context, nativeState, _) => button(
-                              WindowsWindowCommand.toggleMaximized,
-                              isMaximized
-                                  ? 'window_restore'
-                                  : 'window_maximize',
-                              isMaximized
-                                  ? Icons.filter_none
-                                  : Icons.crop_square,
-                              nativeState: nativeState,
-                            ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  button(
+                    WindowsWindowCommand.minimize,
+                    'window_minimize',
+                    Icons.remove,
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: maximized,
+                    builder: (context, isMaximized, _) =>
+                        ValueListenableBuilder<String>(
+                          valueListenable: maximizeButtonState,
+                          builder: (context, nativeState, _) => button(
+                            WindowsWindowCommand.toggleMaximized,
+                            isMaximized ? 'window_restore' : 'window_maximize',
+                            isMaximized ? Icons.filter_none : Icons.crop_square,
+                            nativeState: nativeState,
                           ),
-                    ),
-                    button(WindowsWindowCommand.close, 'close', Icons.close),
-                  ],
-                ),
+                        ),
+                  ),
+                  button(WindowsWindowCommand.close, 'close', Icons.close),
+                ],
               ),
             ],
           ),

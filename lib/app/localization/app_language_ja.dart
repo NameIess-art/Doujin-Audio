@@ -286,6 +286,8 @@ const Map<String, String> appLanguageJa = {
   'scanning_title': 'スキャン中',
   'loading_dot': '読み込み中…',
   'playback_loading': '読み込み中',
+  'playback_unavailable': '再生を利用できません',
+  'playback_session_unavailable': 'この再生セッションは利用できなくなりました。',
   'playback_failed_retry': '再生失敗。再生ボタンで再試行',
   'playback_network_failed_retry': '接続失敗。再生ボタンで再試行',
   'asmr_playback_load_failed_retry': '読み込み失敗。タップで再試行',

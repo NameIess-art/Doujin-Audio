@@ -264,7 +264,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                                   _SettingsCategoryTile(
                                     category: category,
                                     i18n: i18n,
-                                    onTap: () => _openSettingsCategory(category),
+                                    onTap: () =>
+                                        _openSettingsCategory(category),
                                   ),
                               ],
                             ),
@@ -410,9 +411,11 @@ class _SettingsCategoryTile extends StatelessWidget {
           children: [
             Text(
               i18n.tr(category.labelKeyFor(theme.platform)),
+              maxLines: 2,
               softWrap: true,
               overflow: TextOverflow.visible,
-              style: listTileTheme.titleTextStyle ?? theme.textTheme.titleMedium,
+              style:
+                  listTileTheme.titleTextStyle ?? theme.textTheme.titleMedium,
             ),
             Text(
               i18n.tr(category.subtitleKeyFor(theme.platform)),
@@ -581,9 +584,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
                     constraints: BoxConstraints(
                       maxWidth: tokens.compactContentMaxWidth,
                     ),
-                    child: SettingsTileTheme(
-                      child: Column(children: sections),
-                    ),
+                    child: SettingsTileTheme(child: Column(children: sections)),
                   ),
                 ),
               ],

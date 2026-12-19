@@ -8,11 +8,20 @@ Future<bool> _saveSettingsSwitch(
   unawaited(
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
   );
-  return saveSettingsWithFeedback(context, save, retryOnFailure: retryOnFailure);
+  return saveSettingsWithFeedback(
+    context,
+    save,
+    retryOnFailure: retryOnFailure,
+  );
 }
 
 Widget _settingsTitle(String text) {
-  return Text(text, softWrap: true, overflow: TextOverflow.visible);
+  return Text(
+    text,
+    maxLines: 2,
+    softWrap: true,
+    overflow: TextOverflow.visible,
+  );
 }
 
 class _SettingsTitleBlock extends StatelessWidget {
@@ -38,10 +47,7 @@ class _SettingsTitleBlock extends StatelessWidget {
   }
 }
 
-Widget _settingsDropdownText(
-  String text, {
-  TextStyle? style,
-}) {
+Widget _settingsDropdownText(String text, {TextStyle? style}) {
   return Text(
     text,
     softWrap: true,
@@ -111,23 +117,88 @@ Widget _settingsSwitchTile({
   required Color iconColor,
   required bool Function(SettingsState? state) select,
   required Future<void> Function(bool value) onSave,
-  EdgeInsetsGeometry? contentPadding = const EdgeInsets.symmetric(horizontal: 8),
+  EdgeInsetsGeometry? contentPadding = const EdgeInsets.symmetric(
+    horizontal: 8,
+  ),
 }) {
-  return Consumer(
-    builder: (context, ref, _) => SwitchListTile(
-      key: key,
-      value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
-      onChanged: (value) => _saveSettingsSwitch(
-        context,
-        () => onSave(value),
-        retryOnFailure: retryOnFailure,
-      ),
-      subtitle: subtitle == null ? null : Text(subtitle),
-      title: _settingsTitle(title),
-      secondary: _settingsIcon(icon, iconColor),
-      contentPadding: contentPadding,
-    ),
+  return _SettingsSwitchTile(
+    tileKey: key,
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    iconColor: iconColor,
+    select: select,
+    onSave: onSave,
+    retryOnFailure: retryOnFailure,
+    contentPadding: contentPadding,
   );
+}
+
+class _SettingsSwitchTile extends ConsumerStatefulWidget {
+  const _SettingsSwitchTile({
+    this.tileKey,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.iconColor,
+    required this.select,
+    required this.onSave,
+    required this.retryOnFailure,
+    required this.contentPadding,
+  });
+
+  final Key? tileKey;
+  final String title;
+  final String? subtitle;
+  final IconData icon;
+  final Color iconColor;
+  final bool Function(SettingsState? state) select;
+  final Future<void> Function(bool value) onSave;
+  final bool retryOnFailure;
+  final EdgeInsetsGeometry? contentPadding;
+
+  @override
+  ConsumerState<_SettingsSwitchTile> createState() =>
+      _SettingsSwitchTileState();
+}
+
+class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
+  bool _saving = false;
+
+  Future<void> _save(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _saveSettingsSwitch(
+        context,
+        () => widget.onSave(value),
+        retryOnFailure: widget.retryOnFailure,
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = ref.watch(
+      settingsStateProvider.select((s) => widget.select(s.value)),
+    );
+    return SwitchListTile(
+      key: widget.tileKey,
+      value: value,
+      onChanged: _saving ? null : _save,
+      subtitle: widget.subtitle == null ? null : Text(widget.subtitle!),
+      title: _settingsTitle(widget.title),
+      secondary: _saving
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.2),
+            )
+          : _settingsIcon(widget.icon, widget.iconColor),
+      contentPadding: widget.contentPadding,
+    );
+  }
 }
 
 Widget _settingsDropdownTile<T>({
@@ -142,42 +213,105 @@ Widget _settingsDropdownTile<T>({
   bool Function(SettingsState?)? enabledWhen,
   bool retryOnFailure = false,
 }) {
-  return Consumer(
-    builder: (context, ref, _) => ListTile(
-      key: key,
-      leading: _settingsIcon(icon, iconColor),
+  return _SettingsDropdownTile<T>(
+    key: key,
+    title: title,
+    icon: icon,
+    iconColor: iconColor,
+    select: select,
+    values: values,
+    labelFor: labelFor,
+    onSave: onSave,
+    enabledWhen: enabledWhen,
+    retryOnFailure: retryOnFailure,
+  );
+}
+
+class _SettingsDropdownTile<T> extends ConsumerStatefulWidget {
+  const _SettingsDropdownTile({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.iconColor,
+    required this.select,
+    required this.values,
+    required this.labelFor,
+    required this.onSave,
+    required this.enabledWhen,
+    required this.retryOnFailure,
+  });
+
+  final String title;
+  final IconData icon;
+  final Color iconColor;
+  final T Function(SettingsState? state) select;
+  final List<T> values;
+  final String Function(T value) labelFor;
+  final Future<void> Function(T value) onSave;
+  final bool Function(SettingsState?)? enabledWhen;
+  final bool retryOnFailure;
+
+  @override
+  ConsumerState<_SettingsDropdownTile<T>> createState() =>
+      _SettingsDropdownTileState<T>();
+}
+
+class _SettingsDropdownTileState<T>
+    extends ConsumerState<_SettingsDropdownTile<T>> {
+  bool _saving = false;
+
+  Future<void> _save(T value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await saveSettingsWithFeedback(
+        context,
+        () => widget.onSave(value),
+        retryOnFailure: widget.retryOnFailure,
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = ref.watch(
+      settingsStateProvider.select((s) => widget.select(s.value)),
+    );
+    final enabled =
+        widget.enabledWhen == null ||
+        ref.watch(
+          settingsStateProvider.select((s) => widget.enabledWhen!(s.value)),
+        );
+    return ListTile(
+      leading: _saving
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.2),
+            )
+          : _settingsIcon(widget.icon, widget.iconColor),
       title: _settingsDropdownRow(
-        label: _settingsTitle(title),
+        label: _settingsTitle(widget.title),
         dropdown: _settingsDropdown<T>(
-          value: ref.watch(settingsStateProvider.select((s) => select(s.value))),
-          onChanged:
-              enabledWhen != null &&
-                  !ref.watch(
-                    settingsStateProvider.select((s) => enabledWhen(s.value)),
-                  )
-              ? null
-              : (value) {
-                  if (value == null) return;
-                  unawaited(
-                    saveSettingsWithFeedback(
-                      context,
-                      () => onSave(value),
-                      retryOnFailure: retryOnFailure,
-                    ),
-                  );
-                },
+          value: value,
+          onChanged: !_saving && enabled
+              ? (next) {
+                  if (next != null) unawaited(_save(next));
+                }
+              : null,
           items: [
-            for (final value in values)
+            for (final item in widget.values)
               DropdownMenuItem<T>(
-                value: value,
-                child: _settingsDropdownText(labelFor(value)),
+                value: item,
+                child: _settingsDropdownText(widget.labelFor(item)),
               ),
           ],
         ),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-    ),
-  );
+    );
+  }
 }
 
 class _SettingsSectionCard extends StatelessWidget {

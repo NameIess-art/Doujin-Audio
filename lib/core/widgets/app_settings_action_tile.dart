@@ -41,7 +41,7 @@ class AppSettingsActionTile extends StatelessWidget {
             size: AppDesignTokens.opticalIconSize(icon, 30),
           ),
         ),
-        title: Text(title, softWrap: true, overflow: TextOverflow.visible),
+        title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
         trailing:
             trailing ??
             (busy

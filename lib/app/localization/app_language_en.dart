@@ -299,6 +299,9 @@ const Map<String, String> appLanguageEn = {
   'scanning_title': 'Scanning',
   'loading_dot': 'Loading…',
   'playback_loading': 'Loading',
+  'playback_unavailable': 'Playback unavailable',
+  'playback_session_unavailable':
+      'This playback session is no longer available.',
   'playback_failed_retry': 'Playback failed. Press play to retry.',
   'playback_network_failed_retry': 'Connection failed. Press play to retry.',
   'asmr_playback_load_failed_retry': 'Load failed. Tap to retry.',

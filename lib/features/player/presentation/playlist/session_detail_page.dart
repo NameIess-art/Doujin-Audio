@@ -233,19 +233,32 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       libraryStateProvider.select((state) => state.value?.contentRevision),
     );
     if (structure == null) {
+      final i18n = ref.read(appLanguageProviderInstanceProvider);
       return Scaffold(
-        body: Align(
-          alignment: Alignment.topCenter,
-          child: TopPageHeader(
-            titleWidget: const SizedBox.shrink(),
-            showFadeMask: false,
-            leading: IconButton(
-              key: const ValueKey('session_detail_close_button'),
-              onPressed: _close,
-              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+        body: Column(
+          children: [
+            TopPageHeader(
+              title: i18n.tr('playback_unavailable'),
+              showFadeMask: false,
+              leading: IconButton(
+                key: const ValueKey('session_detail_close_button'),
+                onPressed: _close,
+                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
             ),
-          ),
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    i18n.tr('playback_session_unavailable'),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -273,7 +286,9 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       _cachedCoverScope = coverScope;
       _cachedCoverRevision = coverRevision;
       final resolveGeneration = ++_coverResolveGeneration;
-      _initialCoverPath = library.resolvedPlaybackCoverPathForTrack(detailTrack);
+      _initialCoverPath = library.resolvedPlaybackCoverPathForTrack(
+        detailTrack,
+      );
       final cachedPlaybackFuture = detailTrack == null
           ? null
           : coverCache.cachedFutureForPlaybackTrack(detailTrack);
@@ -343,10 +358,8 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       transitionActive: _transitionActive,
       child: ValueListenableBuilder<bool>(
         valueListenable: _inputLocked,
-        builder: (context, isInputLocked, child) => IgnorePointer(
-          ignoring: isInputLocked,
-          child: child,
-        ),
+        builder: (context, isInputLocked, child) =>
+            IgnorePointer(ignoring: isInputLocked, child: child),
         child: ValueListenableBuilder<bool>(
           valueListenable: _transitionActive,
           builder: (context, isTransitioning, child) => TickerMode(

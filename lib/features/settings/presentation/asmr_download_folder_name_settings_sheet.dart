@@ -235,16 +235,21 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     secondary: ReorderableDragStartListener(
                       index: index,
                       enabled: !_saving,
-                      child: MouseRegion(
-                        cursor: _saving
-                            ? SystemMouseCursors.basic
-                            : SystemMouseCursors.grab,
-                        child: SizedBox.square(
-                          dimension: kMinInteractiveDimension,
-                          child: Center(
-                            child: Icon(
-                              Icons.drag_handle_rounded,
-                              color: cs.onSurfaceVariant,
+                      child: Semantics(
+                        button: true,
+                        label: asmrDownloadFolderNameFieldLabel(i18n, field),
+                        hint: i18n.tr('asmr_download_folder_name_hint'),
+                        child: MouseRegion(
+                          cursor: _saving
+                              ? SystemMouseCursors.basic
+                              : SystemMouseCursors.grab,
+                          child: SizedBox.square(
+                            dimension: kMinInteractiveDimension,
+                            child: Center(
+                              child: Icon(
+                                Icons.drag_handle_rounded,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),

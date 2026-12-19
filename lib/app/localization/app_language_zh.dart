@@ -286,6 +286,8 @@ const Map<String, String> appLanguageZh = {
   'scanning_title': '正在扫描',
   'loading_dot': '正在加载...',
   'playback_loading': '加载中',
+  'playback_unavailable': '无法播放',
+  'playback_session_unavailable': '此播放会话已不可用。',
   'playback_failed_retry': '播放失败，点击播放按钮重试',
   'playback_network_failed_retry': '网络连接失败，点击播放按钮重试',
   'asmr_playback_load_failed_retry': '加载失败，点击重试',

@@ -106,15 +106,15 @@ class LibraryEmptyState extends StatelessWidget {
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(width: 220, child: importFolderButton),
+                  SizedBox(width: double.infinity, child: importFolderButton),
                   SizedBox(
                     height: isCompactHeight ? AppSpacing.sm : AppSpacing.md,
                   ),
-                  SizedBox(width: 220, child: importFileButton),
+                  SizedBox(width: double.infinity, child: importFileButton),
                   SizedBox(
                     height: isCompactHeight ? AppSpacing.sm : AppSpacing.md,
                   ),
-                  SizedBox(width: 220, child: importLibraryButton),
+                  SizedBox(width: double.infinity, child: importLibraryButton),
                 ],
               );
         final listView = ListView(

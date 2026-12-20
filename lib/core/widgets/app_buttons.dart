@@ -408,6 +408,10 @@ ButtonStyle appSegmentedButtonStyle({
   final base = style ?? const ButtonStyle();
   return appSurfaceButtonStyle(
     style: base.copyWith(
+      alignment: base.alignment ?? Alignment.center,
+      padding: base.padding ?? const WidgetStatePropertyAll(EdgeInsets.all(8)),
+      minimumSize:
+          base.minimumSize ?? const WidgetStatePropertyAll(Size(0, 40)),
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) =>
             base.backgroundColor?.resolve(states) ??
@@ -450,6 +454,8 @@ ChipThemeData appChipTheme({
       tokens ?? (isDark ? AppDesignTokens.dark : AppDesignTokens.light);
   return ChipThemeData(
     showCheckmark: false,
+    padding: const EdgeInsets.all(AppSpacing.xs),
+    labelPadding: EdgeInsets.zero,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(resolvedTokens.radiusSmall),
     ),

@@ -902,6 +902,12 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                               mouseCursor: WidgetStateMouseCursor.clickable,
                               showCheckmark: false,
                               visualDensity: VisualDensity.compact,
+                              // Keep the interval selector's original compact
+                              // label spacing independent of the global chip
+                              // label alignment.
+                              labelPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
                               label: Text(
                                 i18n.tr('my_interval_${interval.name}'),
                               ),

@@ -118,7 +118,7 @@ Widget _settingsSwitchTile({
   required bool Function(SettingsState? state) select,
   required Future<void> Function(bool value) onSave,
   EdgeInsetsGeometry? contentPadding = const EdgeInsets.symmetric(
-    horizontal: 8,
+    horizontal: 16,
   ),
 }) {
   return _SettingsSwitchTile(

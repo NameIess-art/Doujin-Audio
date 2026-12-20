@@ -752,7 +752,7 @@ class _LanServerSettingsCardState
             ),
             if (server.accessCode.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Row(
                   children: [
                     Expanded(

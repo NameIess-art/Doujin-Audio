@@ -672,8 +672,8 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                         androidPressHighlight: true,
                         child: InputChip(
                           mouseCursor: WidgetStateMouseCursor.clickable,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          labelPadding: const EdgeInsets.only(left: 2),
+                          padding: const EdgeInsets.all(AppSpacing.xs),
+                          labelPadding: EdgeInsets.zero,
                           deleteIcon: const MouseRegion(
                             cursor: SystemMouseCursors.click,
                             child: Icon(Icons.clear_rounded, size: 16),

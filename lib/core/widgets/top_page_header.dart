@@ -1436,10 +1436,10 @@ class _HeaderCategorySegmentItemState
             child: AppTouchFeedback(
               enabled: widget.onTap != null,
               child: SizedBox(
-                height: 32,
+                height: 40,
                 child: Center(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.all(AppSpacing.xs),
                     child: TweenAnimationBuilder<double>(
                       tween: Tween<double>(end: widget.selected ? 1.0 : 0.0),
                       duration: widget.motionDuration,

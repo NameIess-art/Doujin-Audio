@@ -846,6 +846,13 @@ class _MyPageState extends ConsumerState<MyPage>
                 iconAlignment: IconAlignment.end,
                 icon: const Icon(Icons.chevron_right_rounded, size: 18),
                 label: Text(i18n.tr('my_view_all')),
+                style: appTextButtonStyle(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
                 onPressed: () => _go(type.index + 1, scrollToStart: true),
               )
             : UnifiedPopupMenuButton<bool>(

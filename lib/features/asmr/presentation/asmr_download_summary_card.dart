@@ -275,8 +275,6 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                       materialTapTargetSize: compactChipTapTarget
                           ? MaterialTapTargetSize.shrinkWrap
                           : MaterialTapTargetSize.padded,
-                      padding: EdgeInsets.zero,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 8),
                       showCheckmark: false,
                       selected: fileGroups[group] == true,
                       onSelected:

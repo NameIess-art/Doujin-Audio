@@ -176,7 +176,7 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
             // the same viewport that already needs a backdrop filter.
             CustomPaint(
               key: widget.scrimKey,
-              painter: _ModalScrimPainter(scrim, _scrimAnimation),
+              painter: ModalScrimPainter(scrim, _scrimAnimation),
               child: const SizedBox.expand(),
             ),
         ],
@@ -185,8 +185,8 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
   }
 }
 
-class _ModalScrimPainter extends CustomPainter {
-  _ModalScrimPainter(this.color, this.animation) : super(repaint: animation);
+class ModalScrimPainter extends CustomPainter {
+  ModalScrimPainter(this.color, this.animation) : super(repaint: animation);
 
   final Color color;
   final Animation<double> animation;
@@ -194,6 +194,7 @@ class _ModalScrimPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final alpha = color.a * animation.value.clamp(0.0, 1.0);
+    if (alpha == 0) return;
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = color.withValues(alpha: alpha),
@@ -201,7 +202,7 @@ class _ModalScrimPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ModalScrimPainter oldDelegate) =>
+  bool shouldRepaint(ModalScrimPainter oldDelegate) =>
       color != oldDelegate.color || animation != oldDelegate.animation;
 }
 

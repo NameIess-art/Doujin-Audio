@@ -182,10 +182,17 @@ void main() {
           pointer.hover(wheelLocation);
 
           // 1 wheel notch down (dy = 100) advances by exactly 1 step to index 4 (1.25x)
+          final wheelBeforeScroll = tester.widget<ListWheelScrollView>(
+            wheelFinder,
+          );
           tester.binding.handlePointerEvent(
             pointer.scroll(const Offset(0, 100)),
           );
           await tester.pump();
+          expect(
+            tester.widget<ListWheelScrollView>(wheelFinder),
+            same(wheelBeforeScroll),
+          );
           await tester.pump(const Duration(milliseconds: 250));
           await tester.pumpAndSettle();
 

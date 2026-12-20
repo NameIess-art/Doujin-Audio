@@ -465,17 +465,21 @@ void main() {
     testWidgets(
       'SlidingSelectionIndicator tracks overridePosition immediately and springs to target index when cleared',
       (tester) async {
-        double? reportedPosition;
+        late Animation<double> positionAnimation;
+        final drag = ValueNotifier<double?>(null);
+        addTearDown(drag.dispose);
+        var builds = 0;
 
-        Widget buildSubject({required int index, double? overridePosition}) {
+        Widget buildSubject({required int index}) {
           return MaterialApp(
             home: Scaffold(
               body: SlidingSelectionIndicator(
                 index: index,
                 layoutKey: 'capsule',
-                overridePosition: overridePosition,
+                dragPosition: drag,
                 builder: (_, position, child) {
-                  reportedPosition = position;
+                  positionAnimation = position;
+                  builds++;
                   return child!;
                 },
                 child: const SizedBox(width: 240, height: 48),
@@ -485,21 +489,24 @@ void main() {
         }
 
         await tester.pumpWidget(buildSubject(index: 0));
-        expect(reportedPosition, closeTo(0.0, 0.001));
+        expect(positionAnimation.value, closeTo(0.0, 0.001));
 
-        await tester.pumpWidget(buildSubject(index: 0, overridePosition: 1.4));
+        drag.value = 1.4;
         await tester.pump();
-        expect(reportedPosition, closeTo(1.4, 0.001));
+        expect(positionAnimation.value, closeTo(1.4, 0.001));
 
+        expect(builds, 1);
         await tester.pumpWidget(buildSubject(index: 2));
+        drag.value = null;
         await tester.pump();
-        expect(reportedPosition, closeTo(1.4, 0.001));
+        expect(positionAnimation.value, closeTo(1.4, 0.001));
 
         await tester.pump(const Duration(milliseconds: 70));
-        expect(reportedPosition, inExclusiveRange(1.4, 2.0));
+        expect(positionAnimation.value, inExclusiveRange(1.4, 2.0));
 
         await tester.pumpAndSettle();
-        expect(reportedPosition, closeTo(2.0, 0.001));
+        expect(positionAnimation.value, closeTo(2.0, 0.001));
+        expect(builds, 2);
       },
     );
 

@@ -12,11 +12,13 @@ import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
+import '../../../../core/widgets/moving_follower.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
 import '../playback_position_ui_gate.dart';
 import '../playback_providers.dart';
 import 'playlist_volume_timer_widgets.dart';
+import 'segment_hit_index.dart';
 import 'session_detail_theme.dart';
 
 typedef _ProgressSliderValue = ({
@@ -210,6 +212,27 @@ class _ProgressSliderAndTimecodesState
   double _devicePixelRatio = 1.0;
   final _sliderKey = GlobalKey();
   RenderBox? _cachedSliderBox;
+  SegmentHitIndex? _segmentIndex;
+  int? _formattedSecond;
+  String? _formattedTime;
+
+  String _hoverTime(Duration position) {
+    if (_formattedSecond != position.inSeconds) {
+      _formattedSecond = position.inSeconds;
+      _formattedTime = formatDurationCompact(position);
+    }
+    return _formattedTime!;
+  }
+
+  double get _sliderWidth {
+    var box = _cachedSliderBox;
+    if (box == null || !box.attached) {
+      box = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
+      _cachedSliderBox = box;
+    }
+    return box != null && box.attached && box.hasSize ? box.size.width : 0;
+  }
+
   final _frameKey = GlobalKey<_ProgressSliderFrameState>();
 
   bool get _animatePosition => defaultTargetPlatform == TargetPlatform.android;
@@ -257,6 +280,12 @@ class _ProgressSliderAndTimecodesState
   @override
   void didUpdateWidget(covariant _ProgressSliderAndTimecodes oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.timeSegmentLabels, widget.timeSegmentLabels)) {
+      _segmentIndex = null;
+      _clearTooltip();
+    } else if (oldWidget.selectedSegmentId != widget.selectedSegmentId) {
+      _clearTooltip();
+    }
     if (oldWidget.session != widget.session) {
       final sessionChanged =
           oldWidget.session.id != widget.session.id ||
@@ -268,9 +297,6 @@ class _ProgressSliderAndTimecodesState
         _cancelActiveDrag();
       }
       _publishProgressValue(force: sessionChanged || shouldCancelDrag);
-    } else if (oldWidget.timeSegmentLabels != widget.timeSegmentLabels ||
-        oldWidget.selectedSegmentId != widget.selectedSegmentId) {
-      _clearTooltip();
     }
   }
 
@@ -369,14 +395,7 @@ class _ProgressSliderAndTimecodesState
     if (next.sliderValue <= 0 || next.sliderValue >= next.maxMillis) {
       return true;
     }
-    var box = _cachedSliderBox;
-    if (box == null || !box.attached) {
-      box = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
-      _cachedSliderBox = box;
-    }
-    final width = box != null && box.attached && box.hasSize
-        ? box.size.width
-        : 0.0;
+    final width = _sliderWidth;
     if (width <= 0 || next.maxMillis <= 0) return true;
     final physicalWidth = _progressTrackWidth(width) * _devicePixelRatio;
     if (_animatePosition && physicalWidth > 0) {
@@ -466,8 +485,7 @@ class _ProgressSliderAndTimecodesState
   double? _sliderValueAt(Offset localPosition) {
     final value = _sliderValue.value;
     if (!value.canSeek) return null;
-    final box = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
-    final width = box?.size.width ?? 0;
+    final width = _sliderWidth;
     if (width <= 0) return null;
     final fraction =
         (localPosition.dx - sessionDetailProgressTrackInset) /
@@ -548,8 +566,7 @@ class _ProgressSliderAndTimecodesState
     bool showHoverTime = false,
   }) {
     if (labels.isEmpty && !showHoverTime) return null;
-    final box = _sliderKey.currentContext?.findRenderObject() as RenderBox?;
-    final width = box?.size.width ?? 0;
+    final width = _sliderWidth;
     if (width <= 0) return null;
     final trackWidth = _progressTrackWidth(width);
     final ratio = (valueMs / maxMillis).clamp(0.0, 1.0);
@@ -560,7 +577,7 @@ class _ProgressSliderAndTimecodesState
       dx,
       width,
       labels,
-      hoverTimeText: showHoverTime ? formatDurationCompact(position) : null,
+      hoverTimeText: showHoverTime ? _hoverTime(position) : null,
     );
   }
 
@@ -582,15 +599,12 @@ class _ProgressSliderAndTimecodesState
   }) {
     final hits = labels.isEmpty
         ? const <TimeSegmentLabel>[]
-        : labels
-              .where((label) => label.contains(position))
-              .toList(growable: false);
+        : (_segmentIndex ??= SegmentHitIndex(labels)).at(position);
     if (hits.isEmpty && hoverTimeText == null) return null;
     final halfWidth = hits.isEmpty ? 32.0 : 96.0;
     return _ProgressTooltipState(
       labels: hits,
       hoverTimeText: hoverTimeText,
-      dx: dx,
       left: (dx - halfWidth).clamp(0.0, max(0.0, width - halfWidth * 2)),
     );
   }
@@ -652,7 +666,8 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
   final LayerLink _layerLink = LayerLink();
   late final AnimationController _tooltipAnimation;
   late final CurvedAnimation _tooltipOpacity;
-  _ProgressTooltipState? _lastTooltip;
+  final _tooltipContent = ValueNotifier<_ProgressTooltipState?>(null);
+  final _tooltipLeft = ValueNotifier<double>(0);
   bool _tooltipVisible = false;
   bool _disableAnimations = false;
   bool _sliderHovered = false;
@@ -833,6 +848,8 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
   void dispose() {
     SessionProgressBar._mountedFrames.remove(this);
     widget.tooltipValue.removeListener(_handleTooltipChanged);
+    _tooltipContent.dispose();
+    _tooltipLeft.dispose();
     _tooltipOpacity.dispose();
     _tooltipAnimation.dispose();
     super.dispose();
@@ -865,7 +882,15 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
     final shouldShow =
         state != null &&
         (state.labels.isNotEmpty || state.hoverTimeText != null);
-    if (shouldShow) _lastTooltip = state;
+    if (shouldShow) {
+      _tooltipLeft.value = state.left;
+      final content = _tooltipContent.value;
+      if (content == null ||
+          content.hoverTimeText != state.hoverTimeText ||
+          !listEquals(content.labels, state.labels)) {
+        _tooltipContent.value = state;
+      }
+    }
     if (shouldShow == _tooltipVisible) return;
     _tooltipVisible = shouldShow;
     if (shouldShow) {
@@ -906,122 +931,118 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
             clipBehavior: Clip.none,
             children: [
               Positioned.fill(child: widget.staticLayer),
-              TweenAnimationBuilder<double>(
-                tween: Tween<double>(
-                  end: (_sliderHovered || _sliderDragging || _pointerDown)
-                      ? 1.0
-                      : 0.0,
-                ),
-                duration:
-                    (_disableAnimations ||
-                        !TickerMode.valuesOf(context).enabled)
-                    ? Duration.zero
-                    : widget.floating
-                    ? const Duration(milliseconds: 200)
-                    : kAppMotionFast,
-                curve: kAppSpringCurve,
-                builder: (context, engagement, _) {
-                  final baseTheme = sessionDetailProgressSliderTheme(
-                    context,
-                    widget.primaryColor,
-                  );
-                  final sliderTheme = engagement == 0.0 && !widget.floating
-                      ? baseTheme
-                      : baseTheme.copyWith(
-                          trackHeight: 3.0 + 2.0 * engagement,
-                          thumbShape: RoundSliderThumbShape(
-                            enabledThumbRadius: widget.floating
-                                ? 6 * engagement
-                                : 6.0 + 2.0 * engagement,
-                            elevation: 2,
-                            pressedElevation: 5,
-                          ),
-                        );
-                  return SliderTheme(
-                    data: sliderTheme,
-                    child: ValueListenableBuilder<_ProgressSliderValue>(
-                      valueListenable: widget.sliderValue,
-                      builder: (context, value, child) {
-                        return Listener(
-                          behavior: HitTestBehavior.translucent,
-                          onPointerDown: (event) {
-                            _scrubPointer ??= event.pointer;
-                            if (_scrubPointer != event.pointer) return;
-                            _ignoreCancelledEnd = false;
-                            _setPointerDown(true);
-                            if (!_sliderDragging) {
-                              _resetFineScrub();
-                              _scrubScale = _scrubScaleForOffset(
-                                event.localPosition,
-                              );
-                            }
-                            _lastPointerLocalX = event.localPosition.dx;
-                          },
-                          onPointerMove: (event) {
-                            if (_scrubPointer == event.pointer) {
-                              _handlePointerMoveScrub(event);
-                            }
-                          },
-                          onPointerUp: (event) {
-                            if (_scrubPointer != event.pointer) return;
-                            _scrubPointer = null;
-                            _setPointerDown(false);
-                          },
-                          onPointerCancel: (event) {
-                            if (_scrubPointer != event.pointer) return;
-                            widget.onChangeCancel();
-                          },
-                          child: Slider(
-                            max: value.maxMillis,
-                            value: value.sliderValue,
-                            secondaryTrackValue: value.bufferedValue,
-                            onChangeStart: value.canSeek
-                                ? (v) {
-                                    _setSliderDragging(true);
-                                    _fineValueMs = v;
-                                    _usedFineScrub = _scrubScale < 1.0;
-                                    widget.onChangeStart(v);
-                                  }
-                                : null,
-                            onChanged: value.canSeek
-                                ? (v) {
-                                    if (_usedFineScrub) {
-                                      return;
-                                    }
-                                    _fineValueMs = v;
-                                    widget.onChanged(v);
-                                  }
-                                : null,
-                            onChangeEnd: value.canSeek
-                                ? (v) {
-                                    if (_ignoreCancelledEnd) {
-                                      // Slider delivers an end callback for a
-                                      // cancelled drag as well as for release.
-                                      _ignoreCancelledEnd = false;
-                                      return;
-                                    }
-                                    final resolved = _usedFineScrub
-                                        ? (_fineValueMs ?? v)
-                                        : v;
-                                    _resetFineScrub();
-                                    _pointerDown = false;
-                                    _setSliderDragging(false);
-                                    widget.onChangeEnd(resolved);
-                                  }
-                                : null,
-                            semanticFormatterCallback: (rawValue) {
-                              final position = Duration(
-                                milliseconds: rawValue.round(),
-                              );
-                              return '${formatDurationCompact(position)} / '
-                                  '${formatDurationCompact(value.duration)}';
-                            },
-                          ),
-                        );
-                      },
-                    ),
-                  );
+              Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (event) {
+                  _scrubPointer ??= event.pointer;
+                  if (_scrubPointer != event.pointer) return;
+                  _ignoreCancelledEnd = false;
+                  _setPointerDown(true);
+                  if (!_sliderDragging) {
+                    _resetFineScrub();
+                    _scrubScale = _scrubScaleForOffset(event.localPosition);
+                  }
+                  _lastPointerLocalX = event.localPosition.dx;
                 },
+                onPointerMove: (event) {
+                  if (_scrubPointer == event.pointer) {
+                    _handlePointerMoveScrub(event);
+                  }
+                },
+                onPointerUp: (event) {
+                  if (_scrubPointer != event.pointer) return;
+                  _scrubPointer = null;
+                  _setPointerDown(false);
+                },
+                onPointerCancel: (event) {
+                  if (_scrubPointer != event.pointer) return;
+                  widget.onChangeCancel();
+                },
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(
+                    end: (_sliderHovered || _sliderDragging || _pointerDown)
+                        ? 1.0
+                        : 0.0,
+                  ),
+                  duration:
+                      (_disableAnimations ||
+                          !TickerMode.valuesOf(context).enabled)
+                      ? Duration.zero
+                      : widget.floating
+                      ? const Duration(milliseconds: 200)
+                      : kAppMotionFast,
+                  curve: kAppSpringCurve,
+                  builder: (context, engagement, child) {
+                    final baseTheme = sessionDetailProgressSliderTheme(
+                      context,
+                      widget.primaryColor,
+                    );
+                    final sliderTheme = engagement == 0.0 && !widget.floating
+                        ? baseTheme
+                        : baseTheme.copyWith(
+                            trackHeight: 3.0 + 2.0 * engagement,
+                            thumbShape: RoundSliderThumbShape(
+                              enabledThumbRadius: widget.floating
+                                  ? 6 * engagement
+                                  : 6.0 + 2.0 * engagement,
+                              elevation: 2,
+                              pressedElevation: 5,
+                            ),
+                          );
+                    return SliderTheme(data: sliderTheme, child: child!);
+                  },
+                  child: ValueListenableBuilder<_ProgressSliderValue>(
+                    valueListenable: widget.sliderValue,
+                    builder: (context, value, _) {
+                      return Slider(
+                        max: value.maxMillis,
+                        value: value.sliderValue,
+                        secondaryTrackValue: value.bufferedValue,
+                        onChangeStart: value.canSeek
+                            ? (v) {
+                                _setSliderDragging(true);
+                                _fineValueMs = v;
+                                _usedFineScrub = _scrubScale < 1.0;
+                                widget.onChangeStart(v);
+                              }
+                            : null,
+                        onChanged: value.canSeek
+                            ? (v) {
+                                if (_usedFineScrub) {
+                                  return;
+                                }
+                                _fineValueMs = v;
+                                widget.onChanged(v);
+                              }
+                            : null,
+                        onChangeEnd: value.canSeek
+                            ? (v) {
+                                if (_ignoreCancelledEnd) {
+                                  // Slider delivers an end callback for a
+                                  // cancelled drag as well as for release.
+                                  _ignoreCancelledEnd = false;
+                                  return;
+                                }
+                                final resolved = _usedFineScrub
+                                    ? (_fineValueMs ?? v)
+                                    : v;
+                                _resetFineScrub();
+                                _pointerDown = false;
+                                _setSliderDragging(false);
+                                widget.onChangeEnd(resolved);
+                              }
+                            : null,
+                        semanticFormatterCallback: (rawValue) {
+                          final position = Duration(
+                            milliseconds: rawValue.round(),
+                          );
+                          return '${formatDurationCompact(position)} / '
+                              '${formatDurationCompact(value.duration)}';
+                        },
+                      );
+                    },
+                  ),
+                ),
               ),
               Positioned(
                 top: sliderHeight / 2 - 32,
@@ -1075,45 +1096,33 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
     );
     return OverlayPortal(
       controller: _tooltipPortalController,
-      overlayChildBuilder: (context) {
-        return ValueListenableBuilder<_ProgressTooltipState?>(
-          valueListenable: widget.tooltipValue,
-          builder: (context, currentValue, child) {
-            final value = currentValue ?? _lastTooltip;
-            if (value == null ||
-                (value.labels.isEmpty && value.hoverTimeText == null)) {
-              return const SizedBox.shrink();
-            }
-            return Align(
-              alignment: Alignment.topLeft,
-              child: CompositedTransformFollower(
-                link: _layerLink,
-                showWhenUnlinked: false,
-                followerAnchor: Alignment.bottomLeft,
-                offset: Offset(
-                  value.left,
-                  widget.floating ? sliderHeight / 2 - 12 : sliderHeight / 2 - 18,
-                ),
-                child: AppInteractionEffects.of(context).buildScaleTransition(
-                  scale: Tween<double>(
-                    begin: 0.92,
-                    end: 1,
-                  ).animate(_tooltipOpacity),
-                  alignment: Alignment.bottomLeft,
-                  child: FadeTransition(
-                    opacity: _tooltipOpacity,
-                    child: _TimeSegmentDragTooltip(
-                      labels: value.labels,
-                      hoverTimeText: value.hoverTimeText,
-                      compact: widget.floating,
-                    ),
-                  ),
-                ),
+      overlayChildBuilder: (context) => Align(
+        alignment: Alignment.topLeft,
+        child: MovingFollower(
+          link: _layerLink,
+          position: _tooltipLeft,
+          travel: const Offset(1, 0),
+          followerAnchor: Alignment.bottomLeft,
+          offset: Offset(0, sliderHeight / 2 - (widget.floating ? 12 : 18)),
+          child: AppInteractionEffects.of(context).buildScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1).animate(_tooltipOpacity),
+            alignment: Alignment.bottomLeft,
+            child: FadeTransition(
+              opacity: _tooltipOpacity,
+              child: ValueListenableBuilder<_ProgressTooltipState?>(
+                valueListenable: _tooltipContent,
+                builder: (context, content, _) => content == null
+                    ? const SizedBox.shrink()
+                    : _TimeSegmentDragTooltip(
+                        labels: content.labels,
+                        hoverTimeText: content.hoverTimeText,
+                        compact: widget.floating,
+                      ),
               ),
-            );
-          },
-        );
-      },
+            ),
+          ),
+        ),
+      ),
       child: widget.trailingTimecodes
           ? Row(
               children: [
@@ -1289,13 +1298,11 @@ class _ProgressTooltipState {
   const _ProgressTooltipState({
     required this.labels,
     this.hoverTimeText,
-    required this.dx,
     required this.left,
   });
 
   final List<TimeSegmentLabel> labels;
   final String? hoverTimeText;
-  final double dx;
   final double left;
 
   @override
@@ -1303,13 +1310,11 @@ class _ProgressTooltipState {
     return other is _ProgressTooltipState &&
         listEquals(other.labels, labels) &&
         other.hoverTimeText == hoverTimeText &&
-        other.dx == dx &&
         other.left == left;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(labels), hoverTimeText, dx, left);
+  int get hashCode => Object.hash(Object.hashAll(labels), hoverTimeText, left);
 }
 
 class _TimeSegmentProgressPainter extends CustomPainter {
@@ -1550,7 +1555,9 @@ class _TimeSegmentDragTooltip extends StatelessWidget {
                       label.name,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: cs.onSurface,
-                        fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
+                        fontWeight: isWindows
+                            ? FontWeight.w600
+                            : FontWeight.w800,
                       ),
                     ),
                   ),

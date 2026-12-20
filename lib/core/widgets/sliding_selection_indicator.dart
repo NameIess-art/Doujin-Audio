@@ -4,20 +4,20 @@ import 'package:flutter/material.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
-class SlidingSelectionIndicator extends StatelessWidget {
+class SlidingSelectionIndicator extends StatefulWidget {
   const SlidingSelectionIndicator({
     super.key,
     required this.index,
     required this.layoutKey,
-    this.overridePosition,
+    this.dragPosition,
     required this.builder,
     required this.child,
   });
 
   final int index;
   final Object layoutKey;
-  final double? overridePosition;
-  final ValueWidgetBuilder<double> builder;
+  final ValueListenable<double?>? dragPosition;
+  final ValueWidgetBuilder<Animation<double>> builder;
   final Widget child;
 
   static const shape = StadiumBorder();
@@ -41,24 +41,89 @@ class SlidingSelectionIndicator extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        !TickerMode.valuesOf(context).enabled;
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+  State<SlidingSelectionIndicator> createState() => _SelectionMotionState();
+}
+
+class _SelectionMotionState extends State<SlidingSelectionIndicator>
+    with SingleTickerProviderStateMixin {
+  late final _position = AnimationController.unbounded(
+    vsync: this,
+    value: _target,
+  );
+  late Duration _duration;
+  late Curve _curve;
+  double? _settlingAt;
+
+  double get _target =>
+      widget.dragPosition?.value ??
+      (widget.index < 0 ? 0.0 : widget.index.toDouble());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.dragPosition?.addListener(_sync);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final windows = Theme.of(context).platform == TargetPlatform.windows;
     final effects = AppInteractionEffects.of(context);
-    final dragging = overridePosition != null;
-    final target = overridePosition ?? (index < 0 ? 0.0 : index.toDouble());
-    return TweenAnimationBuilder<double>(
-      key: ValueKey((layoutKey, reduceMotion)),
-      tween: Tween(end: target),
-      duration: dragging || reduceMotion
-          ? Duration.zero
-          : (isWindows ? effects.tabSwitchDuration : kAppMotionFast),
-      curve: isWindows ? effects.overlayCurve : kAppSpringCurve,
-      builder: builder,
-      child: child,
-    );
+    _duration =
+        MediaQuery.disableAnimationsOf(context) ||
+            !TickerMode.valuesOf(context).enabled
+        ? Duration.zero
+        : windows
+        ? effects.tabSwitchDuration
+        : kAppMotionFast;
+    _curve = windows ? effects.overlayCurve : kAppSpringCurve;
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(SlidingSelectionIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dragPosition != widget.dragPosition) {
+      oldWidget.dragPosition?.removeListener(_sync);
+      widget.dragPosition?.addListener(_sync);
+    }
+    if (oldWidget.layoutKey != widget.layoutKey) {
+      _jump(_target);
+    } else {
+      _sync();
+    }
+  }
+
+  void _jump(double target) {
+    _settlingAt = null;
+    if (_position.isAnimating || _position.value != target) {
+      _position.value = target;
+    }
+  }
+
+  // Pointer samples and animation ticks go straight to paint/layout. Keep a
+  // single animation identity when switching between drag and settling.
+  void _sync() {
+    final target = _target;
+    if (widget.dragPosition?.value != null || _duration == Duration.zero) {
+      _jump(target);
+    } else if (_position.value == target) {
+      _jump(target);
+    } else if (_settlingAt != target || !_position.isAnimating) {
+      _settlingAt = target;
+      _position.animateTo(target, duration: _duration, curve: _curve);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _position.view, widget.child);
+
+  @override
+  void dispose() {
+    widget.dragPosition?.removeListener(_sync);
+    _position.dispose();
+    super.dispose();
   }
 }
 
@@ -71,18 +136,20 @@ class SlidingSelectionPainter extends CustomPainter {
     this.brightness,
     this.visible = true,
     this.layoutSignature,
-    this.width,
+    this.railWidth,
+    this.railInset = 0,
     this.scrollOffset,
-  }) : super(repaint: scrollOffset);
+  }) : super(repaint: Listenable.merge([position, scrollOffset, railWidth]));
 
   final GlobalKey containerKey;
   final List<GlobalKey> slots;
-  final double position;
+  final Animation<double> position;
   final Color accentColor;
   final Brightness? brightness;
   final bool visible;
   final Object? layoutSignature;
-  final double? width;
+  final ValueListenable<double>? railWidth;
+  final double railInset;
   final ValueListenable<double>? scrollOffset;
 
   @override
@@ -98,17 +165,18 @@ class SlidingSelectionPainter extends CustomPainter {
       if (index < 0 || index >= slots.length) return null;
       final box = slots[index].currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-      final rect = box.localToGlobal(Offset.zero, ancestor: container) & box.size;
+      final rect =
+          box.localToGlobal(Offset.zero, ancestor: container) & box.size;
       if (index == 0) firstSlot = rect;
       return rect;
     }
 
-    final slot = SlidingSelectionIndicator.rectAt(position, slotAt);
+    final slot = SlidingSelectionIndicator.rectAt(position.value, slotAt);
     if (slot == null) return;
     final rect = Rect.fromLTWH(
       slot.left,
       slot.top,
-      width ?? slot.width,
+      railWidth == null ? slot.width : railWidth!.value - railInset,
       slot.height,
     );
     canvas.save();
@@ -145,7 +213,8 @@ class SlidingSelectionPainter extends CustomPainter {
       oldDelegate.brightness != brightness ||
       oldDelegate.visible != visible ||
       oldDelegate.layoutSignature != layoutSignature ||
-      oldDelegate.width != width ||
+      oldDelegate.railWidth != railWidth ||
+      oldDelegate.railInset != railInset ||
       oldDelegate.scrollOffset != scrollOffset ||
       !listEquals(oldDelegate.slots, slots);
 }

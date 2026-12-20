@@ -3783,7 +3783,14 @@ void main() {
         find.descendant(of: titleButton, matching: find.byType(InkWell)),
       );
       expect(titleInk.overlayColor!.resolve({WidgetState.hovered}), Colors.white12);
-      expect(titleInk.overlayColor!.resolve({WidgetState.pressed}), Colors.white24);
+      expect(
+        titleInk.overlayColor!.resolve({WidgetState.pressed}),
+        Colors.transparent,
+      );
+      expect(
+        (titleInk.splashFactory as AppTapHighlightFactory).fixedColor,
+        Colors.white24,
+      );
       final titleSurface = tester.widget<Material>(
         find.descendant(of: titleButton, matching: find.byType(Material)),
       );
@@ -6256,7 +6263,7 @@ void main() {
     }
 
     _detailTestWidgets(
-      'WorkDetailEntryTile highlights item on Windows when more menu is opened',
+      'WorkDetailEntryTile releases the Windows highlight while more menu stays open',
       (WidgetTester tester) async {
         WorkEntryAction? performedAction;
         const item = WorkEntryItem(
@@ -6320,12 +6327,9 @@ void main() {
         await mouse.down(buttonBounds.center);
         await tester.pumpAndSettle();
         final pressedInk = tester.widget<InkWell>(ink);
-        expect(pressedInk.splashFactory, AppTapHighlightFactory.button);
+        expect(pressedInk.splashFactory, isA<AppTapHighlightFactory>());
         expect(pressedInk.customBorder, isA<StadiumBorder>());
-        expect(
-          pressedInk.overlayColor!.resolve({WidgetState.pressed})!.a,
-          greaterThan(0),
-        );
+        expect(pressedInk.overlayColor!.resolve({WidgetState.pressed})!.a, 0);
         expect(tester.getRect(moreButton), buttonBounds);
         await mouse.cancel();
         await mouse.removePointer();
@@ -6358,12 +6362,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(Focus.of(playContext).hasFocus, isTrue);
 
-        // While menu is opened, the tile is selected and highlighted
-        expect(tester.widget<ListTile>(listTileFinder).selected, isTrue);
-        expect(
-          tester.widget<ListTile>(listTileFinder).selectedTileColor,
-          Colors.deepPurple.withValues(alpha: 0.16),
-        );
+        expect(tester.widget<ListTile>(listTileFinder).selected, isFalse);
+        expect(tester.widget<ListTile>(listTileFinder).selectedTileColor!.a, 0);
 
         // Tap the menu action to close menu.
         final menuExitDuration = AppInteractionEffects.of(
@@ -6372,10 +6372,7 @@ void main() {
         await tester.tap(play);
         await tester.pump();
         await tester.pump(menuExitDuration ~/ 2);
-        expect(
-          tester.widget<ListTile>(listTileFinder).selectedTileColor!.a,
-          closeTo(0.08, 0.001),
-        );
+        expect(tester.widget<ListTile>(listTileFinder).selectedTileColor!.a, 0);
         expect(performedAction, isNull);
         await tester.pumpAndSettle();
 

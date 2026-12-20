@@ -34,7 +34,8 @@ class SpeedWheelPage extends ConsumerStatefulWidget {
 
 class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
   late FixedExtentScrollController _controller;
-  late int _selectedIndex;
+  late final ValueNotifier<int> _selection;
+  int get _selectedIndex => _selection.value;
   int? _wheelTargetIndex;
   bool _isAdjusting = false;
   int _adjustmentGeneration = 0;
@@ -47,7 +48,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
   @override
   void initState() {
     super.initState();
-    _selectedIndex = _nearestSpeedIndex(widget.session.speed);
+    _selection = ValueNotifier(_nearestSpeedIndex(widget.session.speed));
     _controller = FixedExtentScrollController(initialItem: _selectedIndex);
   }
 
@@ -84,7 +85,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
             widget.session.speed,
       );
       if (nextIndex != _selectedIndex) {
-        _selectedIndex = nextIndex;
+        _selection.value = nextIndex;
         _wheelTargetIndex = null;
         _scheduleControllerJumpToSelected();
       }
@@ -112,6 +113,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
 
   @override
   void dispose() {
+    _selection.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -136,15 +138,14 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
     _externalSyncGeneration++;
     if (_selectedIndex != nextIndex) {
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-      setState(() => _selectedIndex = nextIndex);
+      _selection.value = nextIndex;
     }
   }
 
   Future<void> _commitSpeed() async {
     final generation = _adjustmentGeneration;
     final sessionId = widget.session.id;
-    final selectedSpeed = _speeds[_selectedIndex];
-    await widget.playback.setSessionSpeed(sessionId, selectedSpeed);
+    await widget.playback.setSessionSpeed(sessionId, _speeds[_selectedIndex]);
     if (!mounted ||
         widget.session.id != sessionId ||
         generation != _adjustmentGeneration) {
@@ -209,7 +210,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
         widget.playback.sessionById(widget.session.id)?.speed ?? speed,
       );
       if (nextIndex != _selectedIndex) {
-        _selectedIndex = nextIndex;
+        _selection.value = nextIndex;
         _wheelTargetIndex = null;
         _scheduleControllerJumpToSelected();
       }
@@ -220,35 +221,43 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
-    final selectedSpeed = _speeds[_selectedIndex];
 
     final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 8),
         Center(
-          child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 140),
-            switchInCurve: kAppSpringCurve,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: AppInteractionEffects.of(context).buildScaleTransition(
-                scale: Tween<double>(begin: 0.94, end: 1.0).animate(animation),
-                child: child,
-              ),
-            ),
-            child: Text(
-              formatSpeedValue(selectedSpeed),
-              key: ValueKey<double>(selectedSpeed),
-              style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                color: cs.onSurface,
-                fontWeight: FontWeight.w900,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _selection,
+            builder: (context, index, _) {
+              final selectedSpeed = _speeds[index];
+              return AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 140),
+                switchInCurve: kAppSpringCurve,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: AppInteractionEffects.of(context).buildScaleTransition(
+                    scale: Tween<double>(
+                      begin: 0.94,
+                      end: 1.0,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: Text(
+                  formatSpeedValue(selectedSpeed),
+                  key: ValueKey<double>(selectedSpeed),
+                  style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                    color: cs.onSurface,
+                    fontWeight: FontWeight.w900,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(height: 8),
@@ -288,7 +297,6 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
                       builder: (context, index) {
                         if (index < 0 || index >= _speeds.length) return null;
                         final speed = _speeds[index];
-                        final selected = index == _selectedIndex;
                         return AppEntryInkWell(
                           borderRadius: BorderRadius.circular(
                             AppDesignTokens.of(context).radiusCard,
@@ -300,30 +308,35 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
                             );
                           },
                           child: Center(
-                            child: AnimatedDefaultTextStyle(
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 190),
-                              curve: Curves.easeOutCubic,
-                              style: selected
-                                  ? Theme.of(
-                                      context,
-                                    ).textTheme.headlineMedium!.copyWith(
-                                      color: cs.primary,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 28,
-                                      letterSpacing: -0.5,
-                                    )
-                                  : Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium!.copyWith(
-                                      color: cs.onSurfaceVariant.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 17,
-                                    ),
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: _selection,
                               child: Text(formatSpeedValue(speed)),
+                              builder: (context, active, child) =>
+                                  AnimatedDefaultTextStyle(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 190),
+                                    curve: Curves.easeOutCubic,
+                                    style: active == index
+                                        ? Theme.of(
+                                            context,
+                                          ).textTheme.headlineMedium!.copyWith(
+                                            color: cs.primary,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 28,
+                                            letterSpacing: -0.5,
+                                          )
+                                        : Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium!.copyWith(
+                                            color: cs.onSurfaceVariant
+                                                .withValues(alpha: 0.45),
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 17,
+                                          ),
+                                    child: child!,
+                                  ),
                             ),
                           ),
                         );
@@ -369,11 +382,17 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
           ),
         ),
         const SizedBox(height: 8),
-        FilledButton.tonal(
-          key: const ValueKey<String>('restore_playback_speed'),
-          style: sessionDetailResetButtonStyle(context),
-          onPressed: (selectedSpeed - 1.0).abs() < 0.001 ? null : _resetSpeed,
+        ValueListenableBuilder<int>(
+          valueListenable: _selection,
           child: Text(i18n.tr('speed_reset')),
+          builder: (context, index, child) => FilledButton.tonal(
+            key: const ValueKey<String>('restore_playback_speed'),
+            style: sessionDetailResetButtonStyle(context),
+            onPressed: (_speeds[index] - 1.0).abs() < 0.001
+                ? null
+                : _resetSpeed,
+            child: child!,
+          ),
         ),
       ],
     );

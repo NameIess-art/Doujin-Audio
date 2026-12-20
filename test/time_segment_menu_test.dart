@@ -149,12 +149,18 @@ void main() {
           } else {
             await tester.longPress(secondChip);
           }
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 48));
+          expect(tester.getRect(menuHighlight), tester.getRect(chipSurface));
           await tester.pumpAndSettle();
+          expect(
+            menuHighlight,
+            platform == TargetPlatform.windows ? findsOneWidget : findsNothing,
+          );
           expect(edit, findsOneWidget);
         }
 
         await openSecondMenu();
-        expect(tester.getRect(menuHighlight), tester.getRect(chipSurface));
         expect(panel().selectedId, first.id);
         await tester.tap(loop);
         await tester.pumpAndSettle();

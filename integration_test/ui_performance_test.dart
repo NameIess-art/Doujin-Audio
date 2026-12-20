@@ -388,6 +388,7 @@ void main() {
     for (var round = 1; round <= 3; round++) {
       final timings = <FrameTiming>[];
       final visibleFrameNumbers = <int>{};
+      final stages = <({String name, int startUs})>[];
       final slideVisible = _observeTransitionSlide(tester, 'main_page_stack');
       var sampling = true;
       void observeVisibleFrame(Duration _) {
@@ -412,7 +413,19 @@ void main() {
         if (overlap != null) {
           await overlap.run(tester, fixture, round);
         } else {
-          await _runScenario(tester, sessions, _scenario, backupFixture, routeObserver);
+          await _runScenario(
+            tester,
+            sessions,
+            _scenario,
+            backupFixture,
+            routeObserver,
+            (name) => stages.add((
+              name: name,
+              startUs: stages.isEmpty
+                  ? started
+                  : DateTime.now().microsecondsSinceEpoch,
+            )),
+          );
         }
         finished = DateTime.now().microsecondsSinceEpoch;
         sampling = false;
@@ -439,6 +452,8 @@ void main() {
               .toList(),
         ),
         'visibleFrameNumbers': visibleFrameNumbers.toList(),
+        if (stages.isNotEmpty)
+          'stages': _summarizeStages(round, timings, stages),
         if (overlap != null) 'overlapEvents': overlap.takeEvents(),
       });
     }
@@ -2346,6 +2361,7 @@ Future<void> _runScenario(
   String scenario,
   _BackupProfileFixture? backupFixture,
   _PerformanceRouteObserver routeObserver,
+  ValueChanged<String> beginStage,
 ) async {
   if (scenario == 'library-large') {
     await _switchMainPage(tester, MainDestinationType.library);
@@ -2367,13 +2383,19 @@ Future<void> _runScenario(
     await _switchMainPage(tester, MainDestinationType.library);
     return;
   }
+  beginStage('library-open');
   await _switchMainPage(tester, MainDestinationType.library);
   await _ensureLocalLibrary(tester);
+  beginStage('library-scroll');
   await _flingPageList<LibraryTab>(tester);
+  beginStage('asmr-open');
   await _switchToAsmr(tester);
+  beginStage('asmr-scroll');
   await _flingPageList<AsmrTab>(tester);
 
+  beginStage('playlist-open');
   await _switchMainPage(tester, MainDestinationType.playlist);
+  beginStage('playback-progress');
   for (var frame = 0; frame < 24; frame++) {
     sessions.first.applyNativeProgress(
       NativePlaybackProgressUpdate(
@@ -2386,9 +2408,13 @@ Future<void> _runScenario(
     );
     await tester.pump(const Duration(milliseconds: 16));
   }
+  beginStage('session-detail');
   await _openAndCloseSessionDetail(tester);
+  beginStage('playlist-scroll');
   await _flingPageList<PlaylistTab>(tester);
+  beginStage('settings-open');
   await _switchMainPage(tester, MainDestinationType.settings);
+  beginStage('library-return');
   await _switchMainPage(tester, MainDestinationType.library);
   await _ensureLocalLibrary(tester);
 }
@@ -3262,6 +3288,28 @@ void _expectFrameBudgets(List<Map<String, Object>> rounds) {
   );
 }
 
+// Classify after collection so the probe does no work on animation frames.
+// Half-open windows assign a boundary frame to exactly one interaction.
+Map<String, Object> _summarizeStages(
+  int round,
+  List<FrameTiming> timings,
+  List<({String name, int startUs})> stages,
+) {
+  final groups = [for (final _ in stages) <FrameTiming>[]];
+  for (final timing in timings) {
+    final start = _frameTimestampWallUs(timing, FramePhase.buildStart);
+    var index = stages.length - 1;
+    while (index > 0 && stages[index].startUs > start) {
+      index--;
+    }
+    groups[index].add(timing);
+  }
+  return {
+    for (var i = 0; i < stages.length; i++)
+      stages[i].name: _summarizeRound(round, groups[i]),
+  };
+}
+
 Map<String, Object> _summarizeRound(int round, List<FrameTiming> timings) {
   final ui = timings.map((timing) => timing.buildDuration).toList()..sort();
   final raster = timings.map((timing) => timing.rasterDuration).toList()
@@ -3296,6 +3344,8 @@ Map<String, Object> _summarizeRound(int round, List<FrameTiming> timings) {
     'rasterP95Us': _percentile95(raster).inMicroseconds,
     'rasterMaxUs': raster.isEmpty ? 0 : raster.last.inMicroseconds,
     'overBudgetFrames': slowCount,
+    'uiOverBudgetFrames': ui.where((duration) => duration > budget).length,
+    'rasterOverBudgetFrames': raster.where((duration) => duration > budget).length,
     'allowedOverBudgetPercent': _allowedOverBudgetPercent,
     if (slowFrames.isNotEmpty) 'firstSlowFrames': slowFrames,
     'overBudgetPercent': timings.isEmpty

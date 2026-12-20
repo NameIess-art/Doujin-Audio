@@ -118,6 +118,7 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
       onRemoved: onRemoved,
       showQuickTap: showQuickTap,
       animateRipple: animateRipple && !reduceMotion,
+      fadeFill: !animateRipple && !reduceMotion,
       dismissOnConfirm: dismissOnConfirm,
       fixedColor: fixedColor,
     );
@@ -142,6 +143,7 @@ class _EntrySplash extends InteractiveInkFeature {
     required this.radius,
     required this.showQuickTap,
     required this.animateRipple,
+    required this.fadeFill,
     required this.dismissOnConfirm,
     required this.fixedColor,
     super.customBorder,
@@ -163,6 +165,7 @@ class _EntrySplash extends InteractiveInkFeature {
   final double? radius;
   final bool showQuickTap;
   final bool animateRipple;
+  final bool fadeFill;
   final bool dismissOnConfirm;
   final Color? fixedColor;
 
@@ -251,7 +254,10 @@ class _EntrySplash extends InteractiveInkFeature {
     }
 
     if (!animateRipple) {
-      canvas.drawRect(rect, Paint()..color = color);
+      canvas.drawRect(
+        rect,
+        Paint()..color = color.withValues(alpha: color.a * fadeAlpha),
+      );
       canvas.restore();
       return;
     }
@@ -312,7 +318,7 @@ class _EntrySplash extends InteractiveInkFeature {
       dispose();
       return;
     }
-    if (!animateRipple) {
+    if (!animateRipple && !fadeFill) {
       // A quick tap can create and confirm the ink before Flutter paints a frame.
       if (showQuickTap && !_painted) {
         _release = Timer(kAppQuickTapFeedback, dispose);
@@ -325,17 +331,24 @@ class _EntrySplash extends InteractiveInkFeature {
     _confirmStartExpand = _controller?.value ?? 1.0;
     _controller?.stop();
     _quickTapConfirm = !_painted || _confirmStartExpand < 0.65;
-    final fadeDuration = Duration(
-      milliseconds: _quickTapConfirm
-          ? (showQuickTap ? 200 : 155)
-          : (showQuickTap ? 165 : 135),
-    );
+    final fadeDuration = fadeFill
+        ? kAppQuickTapFeedback
+        : Duration(
+            milliseconds: _quickTapConfirm
+                ? (showQuickTap ? 200 : 155)
+                : (showQuickTap ? 165 : 135),
+          );
+    _controller ??= AnimationController(vsync: controller.vsync)
+      ..addListener(_handleTick);
     _controller!
       ..duration = fadeDuration
       ..addStatusListener(_handleFadeStatus)
       ..forward(from: 0);
     // Covered routes mute page tickers; ensure release ink still finishes cleanly.
-    _release = Timer(fadeDuration + const Duration(milliseconds: 16), dispose);
+    _release = Timer(
+      fadeFill ? fadeDuration : fadeDuration + const Duration(milliseconds: 16),
+      dispose,
+    );
   }
 
   @override

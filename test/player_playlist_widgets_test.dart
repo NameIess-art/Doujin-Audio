@@ -2539,7 +2539,7 @@ void main() {
       await tester.pump();
 
       Finder hoverTime(String text) => find.descendant(
-        of: find.byType(CompositedTransformFollower),
+        of: find.bySubtype<CompositedTransformFollower>(),
         matching: find.text(text),
       );
       final midPreview = hoverTime('30:00');
@@ -2550,6 +2550,22 @@ void main() {
       expect(tester.getRect(sliderFinder), sliderRect);
       // Actual slider thumb value is still at 0
       expect(tester.widget<Slider>(sliderFinder).value, 0.0);
+
+      // Moving within one displayed second only updates the follower layer.
+      await tester.pumpAndSettle();
+      final previewText = tester.widget<Text>(midPreview);
+      final follower = find.bySubtype<CompositedTransformFollower>();
+      final beforeMove = tester.widget(follower);
+      final previewCenter = tester.getCenter(midPreview);
+      final delta = (trackRight - trackLeft) / 7200;
+      await gesture.moveTo(midPoint + Offset(delta, 0));
+      await tester.pump();
+      expect(tester.widget(follower), same(beforeMove));
+      expect(tester.widget<Text>(midPreview), same(previewText));
+      expect(
+        tester.getCenter(midPreview).dx,
+        closeTo(previewCenter.dx + delta, 0.001),
+      );
 
       // Move to 75% point
       final threeQuarterPoint = Offset(

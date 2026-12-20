@@ -35,6 +35,7 @@ void main() {
     WidgetTester tester, {
     TargetPlatform platform = TargetPlatform.android,
     bool reducedMotion = false,
+    bool settle = true,
     double textScale = 1,
     List<ListeningDay> days = const [],
     ListeningChartStyle style = ListeningChartStyle.bar,
@@ -81,7 +82,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
   }
 
   final selector = find.byKey(const ValueKey('listening-date-selector'));
@@ -186,13 +187,11 @@ void main() {
         expect(ink.hoverColor, Colors.transparent);
         expect(ink.highlightColor, Colors.transparent);
         expect(ink.splashFactory, NoSplash.splashFactory);
-        final bar = tester.getRect(
-          find.descendant(of: period, matching: find.byType(AnimatedContainer)),
-        );
         final fill = find.descendant(
           of: period,
           matching: find.byType(DecoratedBox),
         );
+        final bar = tester.getRect(fill);
         Color barColor() {
           expect(tester.getRect(fill), bar);
           return (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration)
@@ -1184,6 +1183,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('bar resize keeps the fill mounted and reverses without a jump', (
+    tester,
+  ) async {
+    final day = DateTime(today.year, today.month, today.day - 1);
+    Future<void> update(int minutes) => pumpChart(
+      tester,
+      settle: false,
+      days: [
+        ListeningDay(date: day, duration: const Duration(minutes: 10)),
+        ListeningDay(
+          date: today,
+          duration: Duration(minutes: minutes),
+        ),
+      ],
+    );
+    final fill = find.descendant(
+      of: find.byKey(ValueKey(day)),
+      matching: find.byType(DecoratedBox),
+    );
+    await update(10);
+    await tester.pumpAndSettle();
+    final full = tester.getRect(fill);
+    await update(40);
+    final initial = tester.widget<DecoratedBox>(fill);
+    await tester.pump(const Duration(milliseconds: 50));
+    final middle = tester.getRect(fill);
+    expect(middle.bottom, closeTo(full.bottom, 0.01));
+    expect(middle.height, inExclusiveRange(full.height / 4, full.height));
+    expect(tester.widget<DecoratedBox>(fill), same(initial));
+    await update(10);
+    expect(tester.getRect(fill).height, closeTo(middle.height, 0.01));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(fill), full);
+  });
+
   testWidgets(
     'bar chart refreshes Y-axis max and bar heights on data and viewport updates',
     (tester) async {
@@ -1208,7 +1242,7 @@ void main() {
       double barHeightFor(DateTime day) {
         final bar = find.descendant(
           of: find.byKey(ValueKey(day)),
-          matching: find.byType(AnimatedContainer),
+          matching: find.byType(DecoratedBox),
         );
         return tester.getSize(bar).height;
       }

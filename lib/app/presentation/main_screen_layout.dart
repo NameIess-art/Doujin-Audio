@@ -815,60 +815,131 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       ),
     );
     final layoutKey = Object.hashAll(destinations.map((item) => item.type));
-    final indicator = ValueListenableBuilder<double?>(
-      valueListenable: widget.pageDragPosition,
+    final indicator = SlidingSelectionIndicator(
+      index: activeIndex,
+      layoutKey: layoutKey,
+      dragPosition: widget.pageDragPosition,
       child: RepaintBoundary(child: indicatorBox),
-      builder: (context, pageDragPosition, child) => SlidingSelectionIndicator(
-        index: activeIndex,
-        layoutKey: layoutKey,
-        overridePosition: pageDragPosition,
-        child: child!,
-        builder: (context, position, child) => CustomSingleChildLayout(
-          delegate: _NavigationIndicatorLayout(
-            position,
-            _geometry,
-            _motionListenable,
-          ),
-          child: child,
+      builder: (context, position, child) => CustomSingleChildLayout(
+        delegate: _NavigationIndicatorLayout(
+          position,
+          _geometry,
+          _motionListenable,
         ),
+        child: child,
       ),
     );
-    return AnimatedBuilder(
-      animation: _motionListenable,
-      child: indicator,
-      builder: (context, child) {
-        final geometry = _geometry();
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(child: child!),
-            for (final entry in layeredEntries)
-              Positioned.fromRect(
-                key: ValueKey(entry.value.type),
-                rect: geometry.destinationRect(entry.key),
-                child: entry.key == activeIndex
-                    ? destinationChildren[entry.key]!
-                    : Offstage(
-                        offstage: geometry.fadeProgress == 1,
-                        child: destinationChildren[entry.key]!,
-                      ),
-              ),
-          ],
-        );
-      },
+    return CustomMultiChildLayout(
+      delegate: _DestinationLayout(
+        _geometry,
+        _motionListenable,
+        destinations.length,
+        widget.availableWidth,
+      ),
+      children: [
+        LayoutId(id: -1, child: indicator),
+        for (final entry in layeredEntries)
+          LayoutId(
+            key: ValueKey(entry.value.type),
+            id: entry.key,
+            child: entry.key == activeIndex
+                ? destinationChildren[entry.key]!
+                : _InactiveDestination(
+                    opacity: _inactiveOpacity,
+                    child: destinationChildren[entry.key]!,
+                  ),
+          ),
+      ],
     );
   }
 }
 
-class _NavigationIndicatorLayout extends SingleChildLayoutDelegate {
-  _NavigationIndicatorLayout(this.position, this.geometry, Listenable motion)
+class _InactiveDestination extends StatefulWidget {
+  const _InactiveDestination({required this.opacity, required this.child});
+  final Animation<double> opacity;
+  final Widget child;
+
+  @override
+  State<_InactiveDestination> createState() => _InactiveDestinationState();
+}
+
+class _InactiveDestinationState extends State<_InactiveDestination> {
+  late bool _hidden;
+
+  @override
+  void initState() {
+    super.initState();
+    _hidden = widget.opacity.value == 0;
+    widget.opacity.addListener(_sync);
+  }
+
+  @override
+  void didUpdateWidget(_InactiveDestination oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.opacity != widget.opacity) {
+      oldWidget.opacity.removeListener(_sync);
+      widget.opacity.addListener(_sync);
+    }
+    _hidden = widget.opacity.value == 0;
+  }
+
+  void _sync() {
+    final hidden = widget.opacity.value == 0;
+    if (hidden != _hidden) setState(() => _hidden = hidden);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Offstage(offstage: _hidden, child: widget.child);
+
+  @override
+  void dispose() {
+    widget.opacity.removeListener(_sync);
+    super.dispose();
+  }
+}
+
+class _DestinationLayout extends MultiChildLayoutDelegate {
+  _DestinationLayout(this.geometry, this.motion, this.count, this.width)
     : super(relayout: motion);
 
-  final double position;
+  final _MobileBottomBarGeometry Function() geometry;
+  final Listenable motion;
+  final int count;
+  final double width;
+
+  @override
+  void performLayout(Size size) {
+    final current = geometry();
+    layoutChild(-1, BoxConstraints.tight(size));
+    positionChild(-1, Offset.zero);
+    for (var index = 0; index < count; index++) {
+      final rect = current.destinationRect(index);
+      layoutChild(index, BoxConstraints.tight(rect.size));
+      positionChild(index, rect.topLeft);
+    }
+  }
+
+  @override
+  bool shouldRelayout(_DestinationLayout oldDelegate) =>
+      oldDelegate.motion != motion ||
+      oldDelegate.count != count ||
+      oldDelegate.width != width ||
+      oldDelegate.geometry != geometry;
+}
+
+class _NavigationIndicatorLayout extends SingleChildLayoutDelegate {
+  _NavigationIndicatorLayout(this.position, this.geometry, this.motion)
+    : super(relayout: Listenable.merge([position, motion]));
+
+  final Listenable motion;
+  final Animation<double> position;
   final _MobileBottomBarGeometry Function() geometry;
 
-  Rect get _rect =>
-      SlidingSelectionIndicator.rectAt(position, geometry().indicatorRect)!;
+  Rect get _rect => SlidingSelectionIndicator.rectAt(
+    position.value,
+    geometry().indicatorRect,
+  )!;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -879,7 +950,9 @@ class _NavigationIndicatorLayout extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_NavigationIndicatorLayout oldDelegate) =>
-      oldDelegate.position != position || oldDelegate.geometry != geometry;
+      oldDelegate.position != position ||
+      oldDelegate.motion != motion ||
+      oldDelegate.geometry != geometry;
 }
 
 class _DockMaskLayout extends SingleChildLayoutDelegate {

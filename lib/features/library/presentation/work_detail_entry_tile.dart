@@ -47,6 +47,8 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
   MenuHighlightedItem get _highlightedItem => (
     context: context,
     shape: _shape,
+    initialOpacity: 0,
+    retainOnOpen: false,
     onFade: (opacity) {
       if (mounted) _highlightOpacity.value = opacity;
     },
@@ -62,8 +64,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
 
   Future<void> _showMenu(BuildContext context) async {
     if (!mounted || _isMenuOpen) return;
-    setState(() => _isMenuOpen = true);
-    _highlightOpacity.value = MediaQuery.disableAnimationsOf(context) ? 1 : 0;
+    _isMenuOpen = true;
     try {
       final dismissal = _menuDismissal ??= ValueNotifier(false);
       final result = await _showAnchoredMenu(context, dismissal);
@@ -71,7 +72,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     } finally {
       if (mounted) {
         _highlightOpacity.value = 0;
-        setState(() => _isMenuOpen = false);
+        _isMenuOpen = false;
       }
     }
   }
@@ -167,7 +168,6 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       WorkEntryType.text => tokens.textFileColor,
       WorkEntryType.image => tokens.imageFileColor,
     };
-    final isHighlighted = _isMenuOpen || isActiveTrack;
 
     void onTap() {
       widget.onAction(
@@ -214,7 +214,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
         minLeadingWidth: 36 + thumbnailOutset,
         contentPadding: const EdgeInsetsDirectional.only(start: thumbnailInset),
         shape: _shape,
-        selected: isHighlighted,
+        selected: isActiveTrack || opacity > 0,
         selectedTileColor: widget.accentColor.withValues(
           alpha: isActiveTrack && opacity < 0.625 ? 0.10 : 0.16 * opacity,
         ),

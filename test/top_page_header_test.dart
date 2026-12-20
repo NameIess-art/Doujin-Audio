@@ -1046,18 +1046,28 @@ void main() {
       final ink = tester.widget<InkWell>(
         find.descendant(of: backButtonFinder, matching: find.byType(InkWell)),
       );
-      expect(ink.splashFactory, AppTapHighlightFactory.button);
+      final factory = ink.splashFactory! as AppTapHighlightFactory;
+      expect(factory.showQuickTap, isTrue);
+      expect(factory.animateRipple, isFalse);
       expect(ink.customBorder, isA<CircleBorder>());
       expect(
         ink.overlayColor!.resolve({WidgetState.hovered})!.a,
         greaterThan(0),
       );
-      expect(
-        ink.overlayColor!.resolve({WidgetState.pressed})!.a,
-        greaterThan(0),
-      );
-
       final iconBounds = tester.getRect(backIconFinder);
+      final dynamic material = Material.of(tester.element(backIconFinder));
+      Iterable<InteractiveInkFeature> visibleInk() =>
+          (material.debugInkFeatures as List<InkFeature>? ?? [])
+              .whereType<InteractiveInkFeature>()
+              .where((feature) => feature.color.a > 0);
+
+      final press = await tester.startGesture(tester.getCenter(backButtonFinder));
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(visibleInk(), isNotEmpty);
+      expect(tester.getRect(backIconFinder), iconBounds);
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(visibleInk(), isEmpty);
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: tester.getCenter(backButtonFinder));

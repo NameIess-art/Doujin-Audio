@@ -10,15 +10,34 @@ import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
-ButtonStyle appButtonStyle([ButtonStyle? style]) =>
-    (style ?? const ButtonStyle()).copyWith(
-      mouseCursor: WidgetStateProperty.resolveWith(
-        (states) =>
-            style?.mouseCursor?.resolve(states) ??
-            WidgetStateMouseCursor.clickable.resolve(states),
-      ),
-      splashFactory: style?.splashFactory ?? AppTapHighlightFactory.button,
-    );
+ButtonStyle appButtonStyle([ButtonStyle? style]) {
+  final base = (style ?? const ButtonStyle()).copyWith(
+    mouseCursor: WidgetStateProperty.resolveWith(
+      (states) =>
+          style?.mouseCursor?.resolve(states) ??
+          WidgetStateMouseCursor.clickable.resolve(states),
+    ),
+  );
+  final tint = style?.overlayColor?.resolve(const {WidgetState.pressed});
+  return tint == null || style?.splashFactory != null
+      ? base
+      : appButtonPressInk(base, tint);
+}
+
+// Material also paints a pressed InkHighlight whose ticker can be muted by
+// navigation. Keep the press in the self-expiring splash, preserving hover/focus.
+ButtonStyle appButtonPressInk(ButtonStyle style, Color tint) => style.copyWith(
+  splashFactory: AppTapHighlightFactory(
+    showQuickTap: true,
+    animateRipple: false,
+    fixedColor: tint,
+  ),
+  overlayColor: WidgetStateProperty.resolveWith(
+    (states) => states.contains(WidgetState.pressed)
+        ? Colors.transparent
+        : style.overlayColor?.resolve(states),
+  ),
+);
 
 // Used when the control already paints its own state-dependent fill.
 ButtonStyle _buttonStyleWithoutPointerInk([ButtonStyle? style]) =>
@@ -308,10 +327,9 @@ ButtonStyle appSurfaceButtonStyle({
   Color? restingBackground(Set<WidgetState> states) =>
       style?.backgroundColor?.resolve(_restingStates(states));
 
-  return base.copyWith(
+  final surface = base.copyWith(
     animationDuration: android ? Duration.zero : resolvedDuration,
     foregroundBuilder: _identityForegroundBuilder,
-    splashFactory: android ? AppTapHighlightFactory.button : null,
     side: platform == TargetPlatform.windows
         ? WidgetStateProperty.resolveWith((states) {
             final baseSide = style?.side?.resolve(states);
@@ -326,19 +344,6 @@ ButtonStyle appSurfaceButtonStyle({
             return BorderSide(color: ringColor, width: 2);
           })
         : base.side,
-    overlayColor: android
-        ? WidgetStateProperty.resolveWith(
-            (states) =>
-                states.contains(WidgetState.pressed) &&
-                    !states.contains(WidgetState.disabled)
-                ? _surfaceTint(
-                    colorScheme,
-                    restingBackground(states) ?? defaultBackgroundColor,
-                    true,
-                  )
-                : base.overlayColor?.resolve(states),
-          )
-        : null,
     backgroundColor: WidgetStateProperty.resolveWith((states) {
       final background = restingBackground(states);
       if (states.contains(WidgetState.disabled)) return background;
@@ -353,6 +358,15 @@ ButtonStyle appSurfaceButtonStyle({
         hovered: hovered,
       );
     }),
+  );
+  if (!android) return surface;
+  return appButtonPressInk(
+    surface,
+    _surfaceTint(
+      colorScheme,
+      restingBackground(const {}) ?? defaultBackgroundColor,
+      true,
+    ),
   );
 }
 
@@ -1119,14 +1133,7 @@ class AppLabelledButton extends StatelessWidget {
         onPressed: onPressed,
         autofocus: autofocus,
         style: appTextButtonStyle(
-          style: opensPage
-              ? (style ?? const ButtonStyle()).copyWith(
-                  splashFactory: const AppTapHighlightFactory(
-                    animateRipple: false,
-                    dismissOnConfirm: true,
-                  ),
-                )
-              : style,
+          style: style,
           showPointerFeedback: showFeedback,
           scaleOnPress: true,
         ),
@@ -1163,20 +1170,6 @@ class AppLabelledButton extends StatelessWidget {
       surfaceStyle = _buttonStyleWithoutPointerInk(style).copyWith(
         animationDuration: Duration.zero,
         foregroundBuilder: _identityForegroundBuilder,
-      );
-    } else if (opensPage && theme.platform == TargetPlatform.android) {
-      // Material's separate pressed fill can resume when the route reappears.
-      // Keep the tint in the splash so confirmation clears the entire effect.
-      surfaceStyle = surfaceStyle.copyWith(
-        overlayColor: _buttonStyleWithoutPointerInk(style).overlayColor,
-        splashFactory: AppTapHighlightFactory(
-          showQuickTap: true,
-          animateRipple: false,
-          dismissOnConfirm: true,
-          fixedColor: surfaceStyle.overlayColor?.resolve(const {
-            WidgetState.pressed,
-          }),
-        ),
       );
     }
     return AppSurfaceButtonShell(

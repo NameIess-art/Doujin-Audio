@@ -1292,6 +1292,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       fontWeight: FontWeight.w800,
     );
 
+    ButtonStyle buttonInk(ButtonStyle style) =>
+        appButtonPressInk(style, appPressedTint(scheme));
+
     return ThemeData(
       useMaterial3: true,
       materialTapTargetSize: MaterialTapTargetSize.padded,
@@ -1369,18 +1372,20 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         indicatorColor: scheme.primaryContainer,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: appButtonStyle(
-          isWindows
-              ? ButtonStyle(
-                  side: WidgetStateProperty.resolveWith(
-                    (states) =>
-                        states.contains(WidgetState.focused) &&
-                            !states.contains(WidgetState.disabled)
-                        ? BorderSide(color: scheme.primary, width: 2)
-                        : null,
-                  ),
-                )
-              : null,
+        style: buttonInk(
+          appButtonStyle(
+            isWindows
+                ? ButtonStyle(
+                    side: WidgetStateProperty.resolveWith(
+                      (states) =>
+                          states.contains(WidgetState.focused) &&
+                              !states.contains(WidgetState.disabled)
+                          ? BorderSide(color: scheme.primary, width: 2)
+                          : null,
+                    ),
+                  )
+                : null,
+          ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -1412,39 +1417,50 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: appTextButtonStyle(
-          style: TextButton.styleFrom(
-            minimumSize: Size(tokens.minimumTapTarget, tokens.minimumTapTarget),
-            shape: buttonShape,
-          ).copyWith(
-            side: isWindows
-                ? WidgetStateProperty.resolveWith(
-                    (states) =>
-                        states.contains(WidgetState.focused) &&
-                            !states.contains(WidgetState.disabled)
-                        ? BorderSide(color: scheme.primary, width: 2)
-                        : null,
-                  )
-                : null,
+        style: buttonInk(
+          appTextButtonStyle(
+            style:
+                TextButton.styleFrom(
+                  minimumSize: Size(
+                    tokens.minimumTapTarget,
+                    tokens.minimumTapTarget,
+                  ),
+                  shape: buttonShape,
+                ).copyWith(
+                  side: isWindows
+                      ? WidgetStateProperty.resolveWith(
+                          (states) =>
+                              states.contains(WidgetState.focused) &&
+                                  !states.contains(WidgetState.disabled)
+                              ? BorderSide(color: scheme.primary, width: 2)
+                              : null,
+                        )
+                      : null,
+                ),
           ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
-        style: appIconButtonStyle(
-          IconButton.styleFrom(
-            minimumSize: Size(tokens.minimumTapTarget, tokens.minimumTapTarget),
-            visualDensity: VisualDensity.standard,
-            shape: const CircleBorder(),
-          ).copyWith(
-            side: isWindows
-                ? WidgetStateProperty.resolveWith(
-                    (states) =>
-                        states.contains(WidgetState.focused) &&
-                            !states.contains(WidgetState.disabled)
-                        ? BorderSide(color: scheme.primary, width: 2)
-                        : null,
-                  )
-                : null,
+        style: buttonInk(
+          appIconButtonStyle(
+            IconButton.styleFrom(
+              minimumSize: Size(
+                tokens.minimumTapTarget,
+                tokens.minimumTapTarget,
+              ),
+              visualDensity: VisualDensity.standard,
+              shape: const CircleBorder(),
+            ).copyWith(
+              side: isWindows
+                  ? WidgetStateProperty.resolveWith(
+                      (states) =>
+                          states.contains(WidgetState.focused) &&
+                              !states.contains(WidgetState.disabled)
+                          ? BorderSide(color: scheme.primary, width: 2)
+                          : null,
+                    )
+                  : null,
+            ),
           ),
         ),
       ),

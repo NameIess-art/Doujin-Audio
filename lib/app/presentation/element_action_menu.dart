@@ -463,15 +463,15 @@ class _RenderWorkCardElementAction extends RenderProxyBox
         ? hoverRatio
         : 0.0;
     final reduceMotion = MediaQuery.disableAnimationsOf(_context);
-    var dismissing = false;
-    var closeStartOpacity = 1.0;
+    _clearPress();
     var closeEndOpacity = 0.0;
 
     final dismissal = ValueNotifier(false);
     _menuDismissal = dismissal;
     final releaseHoverLock = MarqueePauseScope.holdForContextMenu(_context);
     _holdingHoverHandoff = false;
-    _menuOpacity = reduceMotion ? 1.0 : openStartOpacity;
+    final settledOpacity = fromLongPress ? 0.0 : 1.0;
+    _menuOpacity = reduceMotion ? settledOpacity : openStartOpacity;
     markNeedsPaint();
 
     final VoidCallback? action;
@@ -487,25 +487,20 @@ class _RenderWorkCardElementAction extends RenderProxyBox
         dismissOn: dismissal,
         initialMousePosition: initialMousePosition,
         onHighlightDismissStart: (pointerInsideItem) {
-          dismissing = true;
-          closeStartOpacity = _menuOpacity;
           closeEndOpacity = pointerInsideItem ? hoverRatio : 0.0;
+          return closeEndOpacity;
         },
         highlightedItem: (
+          initialOpacity: openStartOpacity,
+          retainOnOpen: !fromLongPress,
           context: _context,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(_borderRadius),
           ),
-          onFade: (progress) {
-            if (!attached) return;
-            final next = dismissing
-                ? closeEndOpacity +
-                      (closeStartOpacity - closeEndOpacity) * progress
-                : openStartOpacity + (1.0 - openStartOpacity) * progress;
-            if (_menuOpacity != next) {
-              _menuOpacity = next;
-              markNeedsPaint();
-            }
+          onFade: (opacity) {
+            if (!attached || _menuOpacity == opacity) return;
+            _menuOpacity = opacity;
+            markNeedsPaint();
           },
         ),
       );

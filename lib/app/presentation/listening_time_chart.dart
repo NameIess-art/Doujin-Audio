@@ -1032,20 +1032,28 @@ class _BarListeningChart extends StatefulWidget {
   State<_BarListeningChart> createState() => _BarListeningChartState();
 }
 
-class _BarListeningChartState extends State<_BarListeningChart> {
+class _BarListeningChartState extends State<_BarListeningChart>
+    with SingleTickerProviderStateMixin {
   static const double _barPlotHeight = 136.0;
   static const Duration _barHeightTransitionDuration = Duration(
     milliseconds: 140,
   );
 
-  int _windowMaxMs = 0;
-  final ValueNotifier<int> _windowMaxNotifier = ValueNotifier<int>(0);
+  final _axisMaximum = ValueNotifier<int>(0);
+  final _bars = <_ChartBarState>{};
+  late final AnimationController _resize;
+  late final _progress = _resize.drive(CurveTween(curve: Curves.easeOutCubic));
   ValueNotifier<bool>? _scrollingNotifier;
 
   @override
   void initState() {
     super.initState();
-    _windowMaxMs = _computeWindowMax();
+    _resize = AnimationController(
+      vsync: this,
+      duration: _barHeightTransitionDuration,
+      value: 1,
+    );
+    _axisMaximum.value = _computeWindowMax();
     widget.controller.addListener(_handleScroll);
   }
 
@@ -1057,14 +1065,46 @@ class _BarListeningChartState extends State<_BarListeningChart> {
       _detachScrollingListener();
       widget.controller.addListener(_handleScroll);
     }
-    _windowMaxMs = _computeWindowMax();
+    _refreshBars();
+  }
+
+  double _heightFor(int index) {
+    final periods = widget.periods;
+    if (index >= periods.length) return 2;
+    final ms = periods[periods.length - index - 1].duration.inMilliseconds;
+    return math.max(
+      2,
+      (_barPlotHeight - 12) * ms / math.max(1, _axisMaximum.value),
+    );
+  }
+
+  void _refreshBars() {
+    _axisMaximum.value = _computeWindowMax();
+    if (widget.skeleton || widget.disableAnimations) {
+      for (final bar in _bars) {
+        bar.snap();
+      }
+      _resize.value = 1;
+      return;
+    }
+    if (!_bars.any((bar) => bar.target != _heightFor(bar.widget.index))) {
+      return;
+    }
+    // Sample all mounted columns before resetting the shared clock. A second
+    // scroll or data update can arrive partway through the previous resize.
+    final progress = _progress.value;
+    for (final bar in _bars) {
+      bar.retarget(progress);
+    }
+    _resize.forward(from: 0);
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_handleScroll);
     _detachScrollingListener();
-    _windowMaxNotifier.dispose();
+    _resize.dispose();
+    _axisMaximum.dispose();
     super.dispose();
   }
 
@@ -1086,20 +1126,14 @@ class _BarListeningChartState extends State<_BarListeningChart> {
     if (_scrollingNotifier?.value == true || !mounted || widget.skeleton) {
       return;
     }
-    final next = _computeWindowMax();
-    if (next == _windowMaxMs) return;
-    _windowMaxMs = next;
-    _windowMaxNotifier.value++;
+    _refreshBars();
   }
 
   void _handleScroll() {
     if (widget.skeleton) return;
     _ensureScrollingListener();
     if (_scrollingNotifier?.value == true) return;
-    final next = _computeWindowMax();
-    if (next == _windowMaxMs) return;
-    _windowMaxMs = next;
-    _windowMaxNotifier.value++;
+    _refreshBars();
   }
 
   int _computeWindowMax() {
@@ -1143,9 +1177,6 @@ class _BarListeningChartState extends State<_BarListeningChart> {
       colors.primaryContainer,
       minContrast: 2.5,
     );
-    final barDuration = widget.disableAnimations
-        ? Duration.zero
-        : _barHeightTransitionDuration;
     return Stack(
       children: [
         if (!widget.skeleton)
@@ -1154,10 +1185,9 @@ class _BarListeningChartState extends State<_BarListeningChart> {
             left: 0,
             right: 0,
             child: IgnorePointer(
-              child: ListenableBuilder(
-                listenable: _windowMaxNotifier,
-                builder: (context, _) {
-                  final windowMaxMs = _windowMaxMs;
+              child: ValueListenableBuilder<int>(
+                valueListenable: _axisMaximum,
+                builder: (context, windowMaxMs, _) {
                   if (windowMaxMs <= 0) return const SizedBox.shrink();
                   return Row(
                     children: [
@@ -1194,7 +1224,6 @@ class _BarListeningChartState extends State<_BarListeningChart> {
           itemBuilder: (context, index) {
             final period = periods[periods.length - index - 1];
             final active = widget.selectedStart == period.start;
-            final durationMs = period.duration.inMilliseconds;
             return widget.wrapPeriod(
               period,
               Column(
@@ -1209,27 +1238,14 @@ class _BarListeningChartState extends State<_BarListeningChart> {
                               height: 28.0 + (index % 4) * 30,
                               borderRadius: 5,
                             )
-                          : ListenableBuilder(
-                              listenable: _windowMaxNotifier,
-                              builder: (context, _) {
-                                final scaleDenom = math.max(1, _windowMaxMs);
-                                return AnimatedContainer(
-                                  duration: barDuration,
-                                  curve: Curves.easeOutCubic,
-                                  width: 18,
-                                  height: math.max(
-                                    2,
-                                    (_barPlotHeight - 12) *
-                                        durationMs /
-                                        scaleDenom,
-                                  ),
-                                  child: _BarFill(
-                                    selected: active,
-                                    color: colors.primaryContainer,
-                                    activeColor: activeColor,
-                                  ),
-                                );
-                              },
+                          : _ChartBar(
+                              chart: this,
+                              index: index,
+                              child: _BarFill(
+                                selected: active,
+                                color: colors.primaryContainer,
+                                activeColor: activeColor,
+                              ),
                             ),
                     ),
                   ),
@@ -1255,6 +1271,93 @@ class _BarListeningChartState extends State<_BarListeningChart> {
       ],
     );
   }
+}
+
+/// Only mounted bars participate. The outer slot stays fixed, while the
+/// pointer region remains exactly the size of the visible column.
+class _ChartBar extends StatefulWidget {
+  const _ChartBar({
+    required this.chart,
+    required this.index,
+    required this.child,
+  });
+  final _BarListeningChartState chart;
+  final int index;
+  final Widget child;
+
+  @override
+  State<_ChartBar> createState() => _ChartBarState();
+}
+
+class _ChartBarState extends State<_ChartBar> {
+  late double _from;
+  late double target;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.chart._bars.add(this);
+    snap();
+  }
+
+  @override
+  void didUpdateWidget(_ChartBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chart != widget.chart) {
+      oldWidget.chart._bars.remove(this);
+      widget.chart._bars.add(this);
+    }
+    if (oldWidget.index != widget.index || oldWidget.chart != widget.chart) {
+      snap();
+    }
+  }
+
+  void snap() => _from = target = widget.chart._heightFor(widget.index);
+
+  double heightAt(double t) => _from + (target - _from) * t;
+
+  void retarget(double progress) {
+    _from = heightAt(progress);
+    target = widget.chart._heightFor(widget.index);
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 18,
+    height: _BarListeningChartState._barPlotHeight,
+    child: CustomSingleChildLayout(
+      delegate: _BarHeightLayout(this, widget.chart._progress),
+      child: widget.child,
+    ),
+  );
+
+  @override
+  void dispose() {
+    widget.chart._bars.remove(this);
+    super.dispose();
+  }
+}
+
+class _BarHeightLayout extends SingleChildLayoutDelegate {
+  _BarHeightLayout(this.bar, this.progress) : super(relayout: progress);
+
+  final _ChartBarState bar;
+  final Animation<double> progress;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: constraints.maxWidth,
+        height: math.min(constraints.maxHeight, bar.heightAt(progress.value)),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      Offset(0, size.height - childSize.height);
+
+  @override
+  bool shouldRelayout(_BarHeightLayout oldDelegate) =>
+      oldDelegate.bar != bar || oldDelegate.progress != progress;
 }
 
 class _BarFill extends StatelessWidget {

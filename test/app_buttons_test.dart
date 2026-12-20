@@ -13,6 +13,74 @@ import 'support/test_helpers.dart';
 
 void main() {
   testWidgets(
+    'covered page releases button and entry ink before returning',
+    (tester) async {
+      final theme = ThemeProvider(loadPersistedState: false);
+      addTearDown(theme.dispose);
+      final navigator = GlobalKey<NavigatorState>();
+      void open() {
+        navigator.currentState!.push(
+          PageRouteBuilder<void>(
+            transitionDuration: Duration.zero,
+            pageBuilder: (_, _, _) => const Scaffold(body: Text('Next')),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          theme: theme.lightTheme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                IconButton(onPressed: open, icon: const Icon(Icons.add)),
+                TextButton(onPressed: open, child: const Text('Text')),
+                FilledButton(onPressed: open, child: const Text('Filled')),
+                AppEntryInkWell(onTap: open, child: const Text('Entry')),
+              ],
+            ),
+          ),
+        ),
+      );
+      for (final type in [
+        IconButton,
+        TextButton,
+        FilledButton,
+        AppEntryInkWell,
+      ]) {
+        final target = find.byType(type, skipOffstage: false);
+        final usesBackground =
+            type == FilledButton &&
+            Theme.of(tester.element(target)).platform == TargetPlatform.windows;
+        final resting = _surfaceColor(tester, target);
+        final glyph = type == IconButton ? find.byIcon(Icons.add) : target;
+        final restingGlyph = _glyphColor(tester, glyph);
+        final gesture = await tester.startGesture(tester.getCenter(target));
+        await tester.pumpAndSettle();
+        if (usesBackground) {
+          expect(_surfaceColor(tester, target), isNot(resting));
+        } else {
+          expect(_visibleInk(tester, target), isNotEmpty, reason: '$type down');
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Next'), findsOneWidget);
+        expect(_visibleInk(tester, target), isEmpty, reason: '$type covered');
+        navigator.currentState!.pop();
+        await tester.pump();
+        expect(_visibleInk(tester, target), isEmpty, reason: '$type return');
+        if (usesBackground) expect(_surfaceColor(tester, target), resting);
+        expect(_glyphColor(tester, glyph), restingGlyph, reason: '$type tint');
+        expect(_scale(tester, glyph), 1, reason: '$type scale');
+        await tester.pumpAndSettle();
+      }
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
     'playback buttons show delayed Windows hover tooltips with shortcuts and retain accessible actions',
     (tester) async {
       final provider = ThemeProvider(loadPersistedState: false);
@@ -1303,7 +1371,8 @@ Iterable<InteractiveInkFeature> _visibleInk(
 ) {
   final ink = find.descendant(
     of: button,
-    matching: find.bySubtype<InkResponse>(),
+    matching: find.bySubtype<InkResponse>(skipOffstage: false),
+    skipOffstage: false,
   );
   final dynamic controller = Material.of(tester.element(ink.first));
   final features = controller.debugInkFeatures as List<InkFeature>? ?? [];

@@ -12,6 +12,7 @@ import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../core/ui/cover_image_retention.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/ui/visual_settings_providers.dart';
+import '../../../../core/widgets/app_dialog.dart' show ModalScrimPainter;
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
 import '../../../library/presentation/library_providers.dart';
@@ -463,16 +464,11 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
           // Paint a pure translucent scrim outside the page fade instead of a
           // full-screen live BackdropFilter during drag-to-dismiss and exit.
           IgnorePointer(
-            child: AnimatedBuilder(
-              animation: _dismissBackdrop,
-              builder: (context, _) {
-                final progress = _dismissBackdrop.value.clamp(0.0, 1.0);
-                if (progress <= 0) return const SizedBox.shrink();
-                final scrim = kSecondaryOverlayConfig.scrimColor(context, 1.0);
-                return ColoredBox(
-                  color: scrim.withValues(alpha: scrim.a * progress),
-                );
-              },
+            child: CustomPaint(
+              painter: ModalScrimPainter(
+                kSecondaryOverlayConfig.scrimColor(context, 1.0),
+                _dismissBackdrop,
+              ),
             ),
           ),
           AppSlideTransition(

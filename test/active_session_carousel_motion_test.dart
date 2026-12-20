@@ -886,27 +886,31 @@ void main() {
         final indicatorRect = tester.getRect(indicator);
         final dots = find.descendant(
           of: indicator,
-          matching: find.byType(DecoratedBox),
+          matching: find.byType(CustomPaint),
         );
-        final highlight = find.descendant(
-          of: indicator,
-          matching: find.byType(AnimatedContainer),
-        );
+        dynamic painter() => tester.widget<CustomPaint>(dots).painter!;
+        Offset highlightCenter() =>
+            (painter().highlightBounds(tester.getSize(dots)) as Rect).center;
         List<Offset> dotCenters() => [
           for (var index = 0; index < 3; index++)
-            tester.getCenter(dots.at(index)),
+            (painter().dotBounds(index, tester.getSize(dots)) as Rect).center,
         ];
 
         final fixedDots = dotCenters();
-        expect(tester.getCenter(highlight), fixedDots.first);
-        var previous = tester.widget<AnimatedContainer>(highlight);
+        expect(fixedDots, const [
+          Offset(5, 1.75),
+          Offset(15, 1.75),
+          Offset(25, 1.75),
+        ]);
+        expect(highlightCenter(), fixedDots.first);
+        var previous = tester.widget<CustomPaint>(dots);
         var indicatorRebuilds = 0;
         Future<void> move(TestGesture gesture) async {
           await gesture.moveBy(const Offset(-20, 0));
           await tester.pump(const Duration(milliseconds: 40));
           expect(tester.getRect(indicator), indicatorRect);
           expect(dotCenters(), fixedDots);
-          final next = tester.widget<AnimatedContainer>(highlight);
+          final next = tester.widget<CustomPaint>(dots);
           if (!identical(next, previous)) indicatorRebuilds++;
           previous = next;
         }
@@ -934,15 +938,16 @@ void main() {
         expect(indicatorRebuilds, 1);
         expect(tester.widget<Semantics>(indicator).properties.label, '2 / 3');
         await tester.pump(const Duration(milliseconds: 40));
+        expect(tester.widget<CustomPaint>(dots), same(previous));
         expect(dotCenters(), fixedDots);
         expect(
-          tester.getCenter(highlight).dx,
+          highlightCenter().dx,
           inExclusiveRange(fixedDots[0].dx, fixedDots[1].dx),
         );
         await gesture.up();
         await tester.pumpAndSettle();
         expect(dotCenters(), fixedDots);
-        expect(tester.getCenter(highlight), fixedDots[1]);
+        expect(highlightCenter(), fixedDots[1]);
         await tester.pumpWidget(
           carousel([sessions[1], sessions[0], sessions[2]]),
         );

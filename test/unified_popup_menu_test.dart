@@ -197,15 +197,25 @@ void main() {
               widget.decoration is ShapeDecoration,
         ),
       );
+      final rightClick = defaultTargetPlatform == TargetPlatform.windows;
       double highlightAlpha() =>
           (tester.widget<DecoratedBox>(highlight).decoration as ShapeDecoration)
               .color!
               .a;
-      final openAlpha = highlightAlpha();
+      expect(highlight, rightClick ? findsOneWidget : findsNothing);
+      final openAlpha = rightClick ? highlightAlpha() : 0.0;
       await tester.tapAt(const Offset(40, 240));
       await tester.pump();
-      await tester.pump(AppInteractionEffects.forPlatform(defaultTargetPlatform).menuExitDuration ~/ 2);
-      expect(highlightAlpha(), closeTo(openAlpha / 2, 0.001));
+      await tester.pump(
+        AppInteractionEffects.forPlatform(defaultTargetPlatform)
+                .menuExitDuration ~/
+            2,
+      );
+      if (rightClick) {
+        expect(highlightAlpha(), closeTo(openAlpha / 2, 0.001));
+      } else {
+        expect(highlight, findsNothing);
+      }
       await tester.pumpAndSettle();
       expect(highlight, findsNothing);
       expect(find.byType(AppModalBackground), findsNothing);

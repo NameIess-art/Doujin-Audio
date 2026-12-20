@@ -1355,6 +1355,8 @@ VoidCallback _enableMenuHoverOnMovement(VoidCallback onMovement) {
 typedef MenuHighlightedItem = ({
   BuildContext context,
   ShapeBorder shape,
+  double initialOpacity,
+  bool retainOnOpen,
   ValueChanged<double> onFade,
 });
 
@@ -1380,7 +1382,7 @@ Future<T?> _showDockAwareMenu<T>({
   bool pointerAnchored = false,
   bool compact = false,
   MenuHighlightedItem? highlightedItem,
-  ValueChanged<bool>? onHighlightDismissStart,
+  double Function(bool)? onHighlightDismissStart,
   Offset? initialMousePosition,
 }) async {
   final menuOverlay =
@@ -1457,7 +1459,7 @@ Future<T?> _showDockAwareMenu<T>({
       backdropClipper: backdropClipper,
       highlightedBox: highlightedBox is RenderBox ? highlightedBox : null,
       menuInsets: menuInsets,
-      onHighlightFade: highlightedItem?.onFade,
+      highlightedItem: highlightedItem,
       onHighlightDismissStart: onHighlightDismissStart,
       initialMousePosition: initialMousePosition,
     ),
@@ -1584,7 +1586,7 @@ class _DockMenuOverlay<T> extends StatefulWidget {
     required this.menuInsets,
     this.backdropClipper,
     this.highlightedBox,
-    this.onHighlightFade,
+    this.highlightedItem,
     this.onHighlightDismissStart,
     this.initialMousePosition,
   });
@@ -1602,8 +1604,8 @@ class _DockMenuOverlay<T> extends StatefulWidget {
   final CustomClipper<Path>? backdropClipper;
   final RenderBox? highlightedBox;
   final EdgeInsets menuInsets;
-  final ValueChanged<double>? onHighlightFade;
-  final ValueChanged<bool>? onHighlightDismissStart;
+  final MenuHighlightedItem? highlightedItem;
+  final double Function(bool)? onHighlightDismissStart;
   final Offset? initialMousePosition;
 
   @override
@@ -1618,6 +1620,8 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
   bool _resultCompleted = false;
   T? _dismissValue;
   double _dismissStartValue = 0;
+  double _dismissStartOpacity = 0;
+  double _dismissEndOpacity = 0;
   Offset? _lastMousePosition;
   bool get _reducedMotion =>
       widget.reducedMotion || MediaQuery.disableAnimationsOf(context);
@@ -1629,26 +1633,40 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     _lastMousePosition = widget.initialMousePosition;
     _controller = AnimationController(vsync: this)
       ..addStatusListener(_handleAnimationStatus);
-    if (widget.onHighlightFade != null) {
+    if (widget.highlightedItem != null) {
       _controller.addListener(_syncHighlight);
     }
   }
 
+  double _openingOpacity(double progress) {
+    final item = widget.highlightedItem!;
+    final start = item.initialOpacity;
+    // Keep the right-click target identifiable as the pointer moves into the menu.
+    if (item.retainOnOpen) {
+      return start + (1 - start) * _windowsMenuBackdropCurve.transform(progress);
+    }
+    const peak = 0.3;
+    if (progress < peak) {
+      return start + (1 - start) * Curves.easeOut.transform(progress / peak);
+    }
+    return 1 - Curves.easeInOut.transform((progress - peak) / (1 - peak));
+  }
+
   void _syncHighlight() {
     if (_reducedMotion) return;
-    final raw = _controller.value.clamp(0.0, 1.0);
+    final onFade = widget.highlightedItem!.onFade;
     if (!_dismissed) {
-      widget.onHighlightFade?.call(_windowsMenuBackdropCurve.transform(raw));
+      onFade(_openingOpacity(_controller.value));
       return;
     }
-    if (_dismissStartValue > 0) {
-      final remaining = (raw / _dismissStartValue).clamp(0.0, 1.0);
-      widget.onHighlightFade?.call(
-        _windowsMenuBackdropCurve.transform(remaining),
-      );
-    } else {
-      widget.onHighlightFade?.call(0);
-    }
+    final remaining = _dismissStartValue == 0
+        ? 0.0
+        : (_controller.value / _dismissStartValue).clamp(0.0, 1.0);
+    onFade(
+      _dismissEndOpacity +
+          (_dismissStartOpacity - _dismissEndOpacity) *
+              _windowsMenuBackdropCurve.transform(remaining),
+    );
   }
 
   bool _isMouseInsideHighlightedItem() {
@@ -1682,11 +1700,10 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     _controller.reverseDuration = effects.menuExitDuration;
     if (_reducedMotion) {
       _controller.value = _dismissed ? 0 : 1;
-      final onFade = widget.onHighlightFade;
+      final onFade = widget.highlightedItem?.onFade;
       if (onFade != null) {
-        final target = _dismissed ? 0.0 : 1.0;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) onFade(target);
+          if (mounted) onFade(_dismissed ? 0 : _openingOpacity(1));
         });
       }
       UiInteractionCoordinator.instance.cancelInteraction(_interactionSource);
@@ -1709,13 +1726,20 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
     if (_dismissed) return;
     _dismissed = true;
     _dismissValue = value;
-    widget.onHighlightDismissStart?.call(_isMouseInsideHighlightedItem());
+    if (widget.highlightedItem != null) {
+      _dismissStartOpacity = _openingOpacity(_controller.value);
+      _dismissEndOpacity =
+          widget.onHighlightDismissStart?.call(
+            _isMouseInsideHighlightedItem(),
+          ) ??
+          0;
+    }
     try {
       if (!_reducedMotion) {
         _dismissStartValue = _controller.value;
         await _controller.reverse().orCancel;
       } else {
-        widget.onHighlightFade?.call(0);
+        widget.highlightedItem?.onFade(0);
       }
     } on TickerCanceled {
       return;
@@ -1987,6 +2011,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     final pressedAlpha = appPressedTint(scheme).a;
     final hoverAlpha = appHoverTint(scheme).a;
     final hoverRatio = pressedAlpha > 0 ? hoverAlpha / pressedAlpha : 0.0;
+    final secondaryTap = globalPosition != null && !fromLongPress;
     final openedFromHover = !fromLongPress && (_childHovered || _hovered);
     final openStartOpacity = fromLongPress
         ? 1.0
@@ -1994,15 +2019,15 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
         ? hoverRatio
         : 0.0;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    var dismissing = false;
-    var closeStartOpacity = 1.0;
+    _clearPress();
     var closeEndOpacity = 0.0;
 
     final dismissal = ValueNotifier(false);
     _menuDismissal = dismissal;
     final releaseHoverLock = MarqueePauseScope.holdForContextMenu(context);
     _holdingHoverHandoff = false;
-    _setMenuOpacity(reduceMotion ? 1.0 : openStartOpacity);
+    final settledOpacity = secondaryTap ? 1.0 : 0.0;
+    _setMenuOpacity(reduceMotion ? settledOpacity : openStartOpacity);
     final VoidCallback? action;
     try {
       action = await _showUnifiedContextMenu<VoidCallback>(
@@ -2019,26 +2044,19 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
         dismissOn: dismissal,
         initialMousePosition: initialMousePosition,
         onHighlightDismissStart: (pointerInsideItem) {
-          dismissing = true;
-          closeStartOpacity = _menuOpacity;
           closeEndOpacity =
               pointerInsideItem &&
                   (openedFromHover || _sawChildHover || widget.highlightPointer)
               ? hoverRatio
               : 0.0;
+          return closeEndOpacity;
         },
         highlightedItem: (
+          initialOpacity: openStartOpacity,
+          retainOnOpen: secondaryTap,
           context: context,
           shape: widget.shape,
-          onFade: (progress) {
-            if (!mounted) return;
-            _setMenuOpacity(
-              dismissing
-                  ? closeEndOpacity +
-                        (closeStartOpacity - closeEndOpacity) * progress
-                  : openStartOpacity + (1.0 - openStartOpacity) * progress,
-            );
-          },
+          onFade: _setMenuOpacity,
         ),
       );
     } finally {
@@ -2465,7 +2483,7 @@ Future<T?> showUnifiedContextMenu<T>({
   bool compact = false,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
-  ValueChanged<bool>? onHighlightDismissStart,
+  double Function(bool)? onHighlightDismissStart,
   Offset? initialMousePosition,
 }) => _showUnifiedContextMenu<T>(
   context: context,
@@ -2487,7 +2505,7 @@ Future<T?> _showUnifiedContextMenu<T>({
   bool compact = false,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
-  ValueChanged<bool>? onHighlightDismissStart,
+  double Function(bool)? onHighlightDismissStart,
   Offset? initialMousePosition,
 }) {
   if (entries.isEmpty) return Future<T?>.value();

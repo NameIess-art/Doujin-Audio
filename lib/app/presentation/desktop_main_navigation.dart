@@ -6,6 +6,7 @@ import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';
+import '../../core/widgets/moving_follower.dart';
 import '../../core/widgets/sliding_selection_indicator.dart';
 import '../localization/app_language_provider.dart';
 import '../theme/app_design_tokens.dart';
@@ -426,59 +427,40 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     );
                     Widget withIndicator(Widget rail) {
                       if (landscapeWidthListenable == null) return rail;
-                      Widget buildIndicator(double? dragPos) => RepaintBoundary(
+                      final indicator = RepaintBoundary(
                         child: SlidingSelectionIndicator(
                           index: activeIndex,
                           layoutKey: Object.hashAll(
                             destinations.map((item) => item.type),
                           ),
-                          overridePosition: dragPos,
+                          dragPosition: widget.pageDragPosition,
                           child: RepaintBoundary(child: rail),
-                          builder: (context, position, child) =>
-                              ValueListenableBuilder<double>(
-                                valueListenable: landscapeWidthListenable,
-                                child: child,
-                                builder:
-                                    (context, landscapeWidth, railChild) =>
-                                        CustomPaint(
-                                          key: _railPaintKey,
-                                          painter: SlidingSelectionPainter(
-                                            containerKey: _railPaintKey,
-                                            position: position,
-                                            width:
-                                                landscapeWidth -
-                                                railMinWidth +
-                                                48,
-                                            accentColor: cs.primary,
-                                            brightness: theme.brightness,
-                                            scrollOffset: _railScroll,
-                                            slots: [
-                                              for (final destination
-                                                  in destinations)
-                                                menuIconKeys[destination
-                                                    .type
-                                                    .index],
-                                            ],
-                                          ),
-                                          child: railChild,
-                                        ),
-                              ),
+                          builder: (context, position, child) => CustomPaint(
+                            key: _railPaintKey,
+                            painter: SlidingSelectionPainter(
+                              containerKey: _railPaintKey,
+                              position: position,
+                              railWidth: landscapeWidthListenable,
+                              railInset: railMinWidth - 48,
+                              accentColor: cs.primary,
+                              brightness: theme.brightness,
+                              scrollOffset: _railScroll,
+                              slots: [
+                                for (final destination in destinations)
+                                  menuIconKeys[destination.type.index],
+                              ],
+                            ),
+                            child: child,
+                          ),
                         ),
                       );
-                      final pageDrag = widget.pageDragPosition;
                       return NotificationListener<ScrollNotification>(
                         key: const ValueKey('desktop_navigation_indicator'),
                         onNotification: (notification) {
                           _railScroll.value = notification.metrics.pixels;
                           return false;
                         },
-                        child: pageDrag == null
-                            ? buildIndicator(null)
-                            : ValueListenableBuilder<double?>(
-                                valueListenable: pageDrag,
-                                builder: (context, dragPos, _) =>
-                                    buildIndicator(dragPos),
-                              ),
+                        child: indicator,
                       );
                     }
 
@@ -528,22 +510,17 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                         key: ValueKey(item.type),
                         left: 0,
                         top: 0,
-                        child: AnimatedBuilder(
-                          animation: _collapseCurve,
+                        child: MovingFollower(
+                          link: menuIconLinks[item.type.index],
+                          position: _collapseCurve,
+                          travel: travel,
+                          offset: iconOffset,
                           child: FadeTransition(
                             opacity: selected
                                 ? kAlwaysCompleteAnimation
                                 : _inactiveFollowerOpacity,
                             child: iconButton,
                           ),
-                          builder: (context, child) =>
-                              CompositedTransformFollower(
-                                link: menuIconLinks[item.type.index],
-                                showWhenUnlinked: false,
-                                offset:
-                                    travel * _collapseCurve.value + iconOffset,
-                                child: child,
-                              ),
                         ),
                       );
                     }

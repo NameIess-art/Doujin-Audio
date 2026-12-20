@@ -611,40 +611,20 @@ class _ActiveSessionIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const dotHeight = 3.5;
-    const highlightWidth = 10.0;
     final colors = Theme.of(context).colorScheme;
-    final shape = BorderRadius.circular(2);
-    final duration = MediaQuery.disableAnimationsOf(context)
+    final duration =
+        MediaQuery.disableAnimationsOf(context) ||
+            !TickerMode.valuesOf(context).enabled
         ? Duration.zero
         : const Duration(milliseconds: 180);
     return ValueListenableBuilder<int>(
       valueListenable: indexListenable,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final _ in sessions)
-            SizedBox(
-              width: highlightWidth,
-              child: Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.onSurfaceVariant.withValues(
-                      alpha: 0.38 * opacity,
-                    ),
-                    borderRadius: shape,
-                  ),
-                  child: const SizedBox(width: 4, height: dotHeight),
-                ),
-              ),
-            ),
-        ],
-      ),
-      builder: (context, index, dots) {
+      builder: (context, index, _) {
         final count = sessions.length;
+        if (count < 2) return const SizedBox.shrink();
         final active = index % count;
         final queueColor = sessions[active].playbackQueue?.colorValue;
-        final highlightColor = queueColor == null
+        final highlight = queueColor == null
             ? colors.primary
             : appReadableAccentColor(
                 Color(queueColor),
@@ -653,37 +633,140 @@ class _ActiveSessionIndicator extends StatelessWidget {
         return Semantics(
           key: const ValueKey('active_session_indicator'),
           label: '${active + 1} / $count',
-          child: Stack(
-            children: [
-              dots!,
-              Positioned.fill(
-                child: AnimatedAlign(
-                  alignment: AlignmentDirectional(
-                    2 * active / (count - 1) - 1,
-                    0,
-                  ),
-                  duration: duration,
-                  curve: kAppSpringCurve,
-                  child: AnimatedContainer(
-                    duration: duration,
-                    curve: kAppSpringCurve,
-                    width: highlightWidth,
-                    height: dotHeight,
-                    decoration: BoxDecoration(
-                      color: highlightColor.withValues(
-                        alpha: highlightColor.a * opacity,
-                      ),
-                      borderRadius: shape,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          child: RepaintBoundary(
+            child: _SessionDots(
+              count: count,
+              active: active,
+              duration: duration,
+              color: colors.onSurfaceVariant.withValues(alpha: 0.38 * opacity),
+              highlight: highlight.withValues(alpha: highlight.a * opacity),
+            ),
           ),
         );
       },
     );
   }
+}
+
+class _SessionDots extends ImplicitlyAnimatedWidget {
+  const _SessionDots({
+    required this.count,
+    required this.active,
+    required this.color,
+    required this.highlight,
+    required super.duration,
+  }) : super(curve: kAppSpringCurve);
+
+  final int count;
+  final int active;
+  final Color color;
+  final Color highlight;
+
+  @override
+  ImplicitlyAnimatedWidgetState<_SessionDots> createState() =>
+      _SessionDotsState();
+}
+
+class _SessionDotsState extends ImplicitlyAnimatedWidgetState<_SessionDots> {
+  Tween<double>? _position;
+  ColorTween? _highlight;
+
+  @override
+  void forEachTween(TweenVisitor<dynamic> visitor) {
+    _position =
+        visitor(
+              _position,
+              widget.active / (widget.count - 1),
+              (dynamic value) => Tween<double>(begin: value as double),
+            )
+            as Tween<double>?;
+    _highlight =
+        visitor(
+              _highlight,
+              widget.highlight,
+              (dynamic value) => ColorTween(begin: value as Color),
+            )
+            as ColorTween?;
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size(
+      widget.count * _SessionDotsPainter.pitch,
+      _SessionDotsPainter.height,
+    ),
+    painter: _SessionDotsPainter(
+      count: widget.count,
+      direction: Directionality.of(context),
+      color: widget.color,
+      position: _position!,
+      highlight: _highlight!,
+      progress: animation,
+    ),
+  );
+}
+
+class _SessionDotsPainter extends CustomPainter {
+  _SessionDotsPainter({
+    required this.count,
+    required this.direction,
+    required this.color,
+    required this.position,
+    required this.highlight,
+    required this.progress,
+  }) : super(repaint: progress);
+
+  static const pitch = 10.0;
+  static const height = 3.5;
+  static const _corner = Radius.circular(2);
+  final int count;
+  final TextDirection direction;
+  final Color color;
+  final Tween<double> position;
+  final ColorTween highlight;
+  final Animation<double> progress;
+
+  double _x(double fraction, Size size) {
+    final t = direction == TextDirection.rtl ? 1 - fraction : fraction;
+    return pitch / 2 + (size.width - pitch) * t;
+  }
+
+  Rect dotBounds(int index, Size size) => Rect.fromCenter(
+    center: Offset(_x(index / (count - 1), size), size.height / 2),
+    width: 4,
+    height: height,
+  );
+
+  Rect highlightBounds(Size size) => Rect.fromCenter(
+    center: Offset(_x(position.evaluate(progress), size), size.height / 2),
+    width: pitch,
+    height: height,
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (var i = 0; i < count; i++) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(dotBounds(i, size), _corner),
+        paint,
+      );
+    }
+    paint.color = highlight.evaluate(progress)!;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(highlightBounds(size), _corner),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SessionDotsPainter oldDelegate) =>
+      oldDelegate.count != count ||
+      oldDelegate.direction != direction ||
+      oldDelegate.color != color ||
+      oldDelegate.progress != progress ||
+      oldDelegate.position != position ||
+      oldDelegate.highlight != highlight;
 }
 
 class _ActiveSessionPlayPauseButton extends StatelessWidget {

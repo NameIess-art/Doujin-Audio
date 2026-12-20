@@ -3,11 +3,57 @@ import 'dart:async';
 
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
+import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'visible skeletons share one ticker and pause with their list',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ScrollActivityGate(
+            child: Column(
+              children: List.generate(
+                24,
+                (_) =>
+                    const ShimmerLoader(child: SizedBox(width: 80, height: 10)),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.binding.transientCallbackCount, 1);
+      final context = tester.element(find.byType(ShimmerLoader).first);
+      final metrics = FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 1000,
+        pixels: 100,
+        viewportDimension: 600,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      );
+      ScrollStartNotification(
+        metrics: metrics,
+        context: context,
+      ).dispatch(context);
+      await tester.pump();
+      expect(tester.binding.transientCallbackCount, 0);
+      ScrollEndNotification(
+        metrics: metrics,
+        context: context,
+      ).dispatch(context);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.binding.transientCallbackCount, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.binding.transientCallbackCount, 0);
+    },
+    variant: kBothPlatforms,
+  );
+
   testWidgets(
     'opening a skeleton route preserves its colors as shimmer starts',
     (tester) async {

@@ -109,6 +109,18 @@ List<Override> _testRuntimeOverrides(
   );
 }
 
+void _hideWindow() {
+  WidgetsBinding.instance
+    ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+    ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+}
+
+void _restoreWindow() {
+  WidgetsBinding.instance
+    ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+    ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -1194,15 +1206,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(calls.where((method) => method == 'startOverlay'), hasLength(1));
     expect(overlayVisible, isTrue);
-    WidgetsBinding.instance.handleAppLifecycleStateChanged(
-      AppLifecycleState.hidden,
-    );
+    _hideWindow();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     calls.clear();
-    WidgetsBinding.instance.handleAppLifecycleStateChanged(
-      AppLifecycleState.resumed,
-    );
+    _restoreWindow();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(overlayVisible, isTrue);
@@ -1301,13 +1309,9 @@ void main() {
       final stack = find.byKey(const ValueKey<String>('main_page_stack'));
       final cachedElement = tester.element(stack);
       final coordinator = UiInteractionCoordinator.instance;
-      WidgetsBinding.instance.handleAppLifecycleStateChanged(
-        AppLifecycleState.hidden,
-      );
+      _hideWindow();
       expect(coordinator.isInteracting, isFalse);
-      WidgetsBinding.instance.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      );
+      _restoreWindow();
       var commits = 0;
       coordinator.scheduleCommit(
         key: 'resume-cache-test',
@@ -1365,22 +1369,22 @@ void main() {
       await _pumpAppShell(tester);
       final binding = WidgetsBinding.instance;
       final coordinator = UiInteractionCoordinator.instance;
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      _hideWindow();
       // This callback precedes the first restore callback but starts a new
       // restoration whose first frame will be drawn in the following pump.
       binding.addPostFrameCallback((_) {
-        binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        _hideWindow();
         expect(coordinator.isVisualUpdateDeferred, isFalse);
-        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        _restoreWindow();
       });
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      _restoreWindow();
       await tester.pump();
       expect(coordinator.isVisualUpdateDeferred, isTrue);
       expect(coordinator.navigationAllowed.value, isTrue);
       await tester.pump();
       expect(coordinator.isVisualUpdateDeferred, isFalse);
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      _hideWindow();
+      _restoreWindow();
       expect(coordinator.isVisualUpdateDeferred, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(coordinator.isVisualUpdateDeferred, isFalse);
@@ -1393,10 +1397,9 @@ void main() {
     'navigation immediately after restore keeps cover commits deferred',
     (tester) async {
       await _pumpAppShell(tester);
-      final binding = WidgetsBinding.instance;
       final coordinator = UiInteractionCoordinator.instance;
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      _hideWindow();
+      _restoreWindow();
       final settingsIcon = find.byKey(
         const ValueKey('main_destination_nav_settings'),
       );
@@ -2413,7 +2416,10 @@ void main() {
 
         void expectStableCard() {
           expect(tester.state(carousel), same(carouselState));
-          expect(tester.getSize(cover), const Size.square(48));
+          final dimension = !portrait && platform == TargetPlatform.android
+              ? 52.0
+              : 48.0;
+          expect(tester.getSize(cover), Size.square(dimension));
           final x = tester.getCenter(cover).dx;
           if (portrait) {
             expect(x, greaterThanOrEqualTo(previousX - 0.1));
@@ -3581,13 +3587,18 @@ void main() {
             matching: find.byType(IconButton),
           )
           .first;
+      final caption = find.text(
+        harness.language.tr('window_minimize'),
+        findRichText: true,
+      );
       await gesture.moveTo(tester.getCenter(captionButton));
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(
-        find.text(harness.language.tr('window_minimize'), findRichText: true),
-        findsNothing,
-      );
+      expect(caption, findsOneWidget);
+      await gesture.moveTo(outside);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(caption, findsNothing);
     } finally {
       await gesture.removePointer();
     }

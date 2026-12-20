@@ -64,7 +64,7 @@ class _RecommendationState extends ConsumerState<_Recommendation>
       if (token.isCancelled) return;
       final candidates = <String, MyWork>{};
       for (final entry in [
-        ...ref.read(_myWorksProvider),
+        ...ref.read(_myWorksProvider).works,
         for (final work in remote)
           MyWork(CollectionWork.online(work), review: work),
       ]) {

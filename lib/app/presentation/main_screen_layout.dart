@@ -823,21 +823,13 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
         layoutKey: layoutKey,
         overridePosition: pageDragPosition,
         child: child!,
-        builder: (context, position, child) => AnimatedBuilder(
-          animation: _motionListenable,
-          child: child,
-          builder: (context, child) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned.fromRect(
-                rect: SlidingSelectionIndicator.rectAt(
-                  position,
-                  _geometry().indicatorRect,
-                )!,
-                child: child!,
-              ),
-            ],
+        builder: (context, position, child) => CustomSingleChildLayout(
+          delegate: _NavigationIndicatorLayout(
+            position,
+            _geometry,
+            _motionListenable,
           ),
+          child: child,
         ),
       ),
     );
@@ -866,6 +858,28 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       },
     );
   }
+}
+
+class _NavigationIndicatorLayout extends SingleChildLayoutDelegate {
+  _NavigationIndicatorLayout(this.position, this.geometry, Listenable motion)
+    : super(relayout: motion);
+
+  final double position;
+  final _MobileBottomBarGeometry Function() geometry;
+
+  Rect get _rect =>
+      SlidingSelectionIndicator.rectAt(position, geometry().indicatorRect)!;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tight(_rect.size);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => _rect.topLeft;
+
+  @override
+  bool shouldRelayout(_NavigationIndicatorLayout oldDelegate) =>
+      oldDelegate.position != position || oldDelegate.geometry != geometry;
 }
 
 class _DockMaskLayout extends SingleChildLayoutDelegate {

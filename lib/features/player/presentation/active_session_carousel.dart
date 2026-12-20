@@ -3,13 +3,13 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../library/presentation/library_providers.dart';
 import 'playback_providers.dart';
 import 'dart:async';
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart'
+    show OverflowBoxFit, RenderTransform, PipelineOwner;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
@@ -744,27 +744,81 @@ class _ActiveSessionPageTransform extends StatelessWidget {
     final padding = enabled
         ? const EdgeInsets.symmetric(horizontal: 2)
         : EdgeInsets.zero;
-    if (!animateScale) {
-      return Padding(padding: padding, child: child);
-    }
-    return AnimatedBuilder(
-      animation: pageListenable,
-      child: child,
-      builder: (context, child) {
-        // Keep the focused card mounted when only one session remains.
-        final pageDelta = enabled ? index - pageListenable.value : 0.0;
-        final selectedness = (1 - pageDelta.abs()).clamp(0.0, 1.0);
-        final scale = lerpDouble(0.972, 1.0, selectedness)!;
-        final translateY = lerpDouble(2.5, 0, selectedness)!;
-
-        return Padding(
-          padding: padding,
-          child: Transform.translate(
-            offset: Offset(0, translateY),
-            child: Transform.scale(scale: scale, child: child),
-          ),
-        );
-      },
+    if (!animateScale) return Padding(padding: padding, child: child);
+    return Padding(
+      padding: padding,
+      child: _SessionCardTransform(
+        page: enabled ? pageListenable : null,
+        index: index,
+        child: child,
+      ),
     );
+  }
+}
+
+class _SessionCardTransform extends SingleChildRenderObjectWidget {
+  const _SessionCardTransform({
+    required this.page,
+    required this.index,
+    required super.child,
+  });
+
+  final ValueListenable<double>? page;
+  final int index;
+
+  @override
+  _RenderSessionCardTransform createRenderObject(BuildContext context) =>
+      _RenderSessionCardTransform(page, index);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSessionCardTransform renderObject,
+  ) {
+    renderObject.update(page, index);
+  }
+}
+
+class _RenderSessionCardTransform extends RenderTransform {
+  _RenderSessionCardTransform(this._page, this._index)
+    : super(transform: Matrix4.identity(), alignment: Alignment.center);
+
+  ValueListenable<double>? _page;
+  int _index;
+  double _distance = 0;
+
+  void update(ValueListenable<double>? page, int index) {
+    if (!identical(page, _page)) {
+      if (attached) _page?.removeListener(_sync);
+      _page = page;
+      if (attached) _page?.addListener(_sync);
+    }
+    _index = index;
+    _sync();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _page?.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void detach() {
+    _page?.removeListener(_sync);
+    super.detach();
+  }
+
+  void _sync() {
+    final page = _page;
+    final distance = page == null
+        ? 0.0
+        : (_index - page.value).abs().clamp(0.0, 1.0);
+    if (distance == _distance) return;
+    _distance = distance;
+    final scale = 1 - 0.028 * distance;
+    transform = Matrix4.diagonal3Values(scale, scale, 1)
+      ..setTranslationRaw(0, 2.5 * distance, 0);
   }
 }

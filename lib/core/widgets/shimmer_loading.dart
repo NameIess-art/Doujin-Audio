@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../ui/app_design_tokens.dart';
 import 'scroll_activity_gate.dart';
@@ -15,89 +16,16 @@ class ShimmerLoader extends StatefulWidget {
   State<ShimmerLoader> createState() => _ShimmerLoaderState();
 }
 
-class _ShimmerLoaderState extends State<ShimmerLoader>
-    with SingleTickerProviderStateMixin {
+class _ShimmerLoaderState extends State<ShimmerLoader> {
   static const _highlightHalfWidth = 0.15;
-  static final Set<_ShimmerLoaderState> _activeLoaders =
-      <_ShimmerLoaderState>{};
-
-  late AnimationController _controller;
-  ValueListenable<bool>? _scrollActivity;
-  bool _animationAllowed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final activity = ScrollActivityGate.scrollingListenableOf(context);
-    if (!identical(activity, _scrollActivity)) {
-      _scrollActivity?.removeListener(_syncAnimation);
-      _scrollActivity = activity;
-      _scrollActivity?.addListener(_syncAnimation);
-    }
-    _animationAllowed =
-        widget.enabled &&
-        TickerMode.valuesOf(context).enabled &&
-        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(covariant ShimmerLoader oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled) {
-      _animationAllowed =
-          widget.enabled &&
-          TickerMode.valuesOf(context).enabled &&
-          !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
-      _syncAnimation();
-    }
-  }
-
-  void _syncAnimation() {
-    final shouldRun = _animationAllowed && !(_scrollActivity?.value ?? false);
-    if (shouldRun && !_controller.isAnimating) {
-      double? peerPhase;
-      for (final peer in _activeLoaders) {
-        if (!identical(peer, this) && peer._controller.isAnimating) {
-          peerPhase = peer._controller.value;
-          break;
-        }
-      }
-      _activeLoaders.add(this);
-      _controller.repeat();
-      if (peerPhase != null && peerPhase != _controller.value) {
-        _controller.value = peerPhase;
-        _controller.repeat();
-      }
-    } else if (!shouldRun && _controller.isAnimating) {
-      _activeLoaders.remove(this);
-      _controller.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _activeLoaders.remove(this);
-    _scrollActivity?.removeListener(_syncAnimation);
-    _controller.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
-    if (!_animationAllowed) {
+    if (!widget.enabled ||
+        !TickerMode.valuesOf(context).enabled ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
       return widget.child;
     }
-
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final pureBlack = AppDesignTokens.of(context).pureBlack;
@@ -119,7 +47,7 @@ class _ShimmerLoaderState extends State<ShimmerLoader>
 
     return RepaintBoundary(
       child: _ShimmerMask(
-        animation: _controller,
+        scrolling: ScrollActivityGate.scrollingListenableOf(context),
         gradient: gradient,
         travel: 0.5 + _highlightHalfWidth,
         child: widget.child,
@@ -130,54 +58,94 @@ class _ShimmerLoaderState extends State<ShimmerLoader>
 
 class _ShimmerMask extends ShaderMask {
   const _ShimmerMask({
-    required this.animation,
+    required this.scrolling,
     required this.gradient,
     required this.travel,
     required super.child,
-  }) : super(shaderCallback: _unusedShaderCallback, blendMode: BlendMode.srcATop);
+  }) : super(
+         shaderCallback: _unusedShaderCallback,
+         blendMode: BlendMode.srcATop,
+       );
 
-  static Shader _unusedShaderCallback(Rect bounds) =>
-      const LinearGradient(colors: [Colors.transparent, Colors.transparent])
-          .createShader(bounds);
+  static Shader _unusedShaderCallback(Rect bounds) => const LinearGradient(
+    colors: [Colors.transparent, Colors.transparent],
+  ).createShader(bounds);
 
-  final Animation<double> animation;
+  final ValueListenable<bool>? scrolling;
   final LinearGradient gradient;
   final double travel;
 
   @override
   RenderShaderMask createRenderObject(BuildContext context) =>
-      _RenderShimmerMask(animation, gradient, travel);
+      _RenderShimmerMask(scrolling, gradient, travel);
 
   @override
   void updateRenderObject(
     BuildContext context,
     covariant _RenderShimmerMask renderObject,
   ) {
-    renderObject.update(animation, gradient, travel);
+    renderObject.update(scrolling, gradient, travel);
   }
 }
 
 class _RenderShimmerMask extends RenderShaderMask {
-  _RenderShimmerMask(this._animation, this._gradient, this._travel)
+  _RenderShimmerMask(this._scrolling, this._gradient, this._travel)
     : super(
         shaderCallback: _ShimmerMask._unusedShaderCallback,
         blendMode: BlendMode.srcATop,
       );
 
-  Animation<double> _animation;
+  // All visible placeholders use the same sweep. Scrolling masks retain their
+  // last painted phase even when another viewport keeps the clock running.
+  static final _active = <_RenderShimmerMask>{};
+  static final _ticker = Ticker(_tick);
+  static const _periodUs = 1400000;
+  static int _startUs = 0;
+  static int _phaseUs = 0;
+
+  static void _tick(Duration elapsed) {
+    _phaseUs = (_startUs + elapsed.inMicroseconds) % _periodUs;
+    for (final mask in _active) {
+      mask._phase = _phaseUs / _periodUs;
+      mask.markNeedsPaint();
+    }
+  }
+
+  ValueListenable<bool>? _scrolling;
+  double _phase = 0;
   LinearGradient _gradient;
   double _travel;
 
+  void _syncActivity() {
+    if (_scrolling?.value ?? false) {
+      _pause();
+    } else if (_active.add(this)) {
+      if (!_ticker.isActive) {
+        _startUs = (_phase * _periodUs).round();
+        _phaseUs = _startUs;
+        _ticker.start();
+      }
+      _phase = _phaseUs / _periodUs;
+      markNeedsPaint();
+    }
+  }
+
+  void _pause() {
+    if (_active.remove(this) && _active.isEmpty) _ticker.stop();
+  }
+
   void update(
-    Animation<double> animation,
+    ValueListenable<bool>? scrolling,
     LinearGradient gradient,
     double travel,
   ) {
-    if (!identical(_animation, animation)) {
-      if (attached) _animation.removeListener(markNeedsPaint);
-      _animation = animation;
-      if (attached) _animation.addListener(markNeedsPaint);
-      markNeedsPaint();
+    if (!identical(_scrolling, scrolling)) {
+      if (attached) _scrolling?.removeListener(_syncActivity);
+      _scrolling = scrolling;
+      if (attached) {
+        _scrolling?.addListener(_syncActivity);
+        _syncActivity();
+      }
     }
     if (_gradient != gradient || _travel != travel) {
       _gradient = gradient;
@@ -189,12 +157,14 @@ class _RenderShimmerMask extends RenderShaderMask {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _animation.addListener(markNeedsPaint);
+    _scrolling?.addListener(_syncActivity);
+    _syncActivity();
   }
 
   @override
   void detach() {
-    _animation.removeListener(markNeedsPaint);
+    _scrolling?.removeListener(_syncActivity);
+    _pause();
     super.detach();
   }
 
@@ -209,7 +179,7 @@ class _RenderShimmerMask extends RenderShaderMask {
       return;
     }
     // Clear both corners at the loop boundary for any aspect ratio.
-    final shift = (_animation.value * 2 - 1) * _travel;
+    final shift = (_phase * 2 - 1) * _travel;
     final bounds = Offset.zero & size;
     final shader = _gradient.createShader(
       bounds.shift(Offset(bounds.width, bounds.height) * shift),

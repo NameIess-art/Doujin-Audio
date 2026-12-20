@@ -213,6 +213,7 @@ class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
     );
     controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
+        setState(() {});
         widget.onComplete?.call();
       }
     });
@@ -226,7 +227,6 @@ class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
     final controller = _controller;
     if (controller == null || controller.value == 1.0) return;
     controller.value = 1.0;
-    widget.onComplete?.call();
   }
 
   @override
@@ -240,26 +240,19 @@ class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
   Widget build(BuildContext context) {
     final controller = _controller;
     final animation = _animation;
-    if (controller == null || animation == null) return widget.child;
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, child) {
-        if (controller.value == 1.0) return child!;
-        if (widget.animateSize) {
-          return ClipRect(
-            child: SizeTransition(
-              sizeFactor: animation,
-              axisAlignment: -1.0,
-              child: FadeTransition(opacity: animation, child: child),
-            ),
-          );
-        }
-        return FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(scale: _scale!, child: child),
-        );
-      },
-      child: widget.child,
+    if (controller == null || animation == null || controller.isCompleted) {
+      return widget.child;
+    }
+    if (widget.animateSize) {
+      return SizeTransition(
+        sizeFactor: animation,
+        axisAlignment: -1.0,
+        child: FadeTransition(opacity: animation, child: widget.child),
+      );
+    }
+    return FadeTransition(
+      opacity: animation,
+      child: ScaleTransition(scale: _scale!, child: widget.child),
     );
   }
 }

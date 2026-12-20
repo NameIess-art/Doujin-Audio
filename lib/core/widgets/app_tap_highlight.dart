@@ -148,7 +148,7 @@ class _EntrySplash extends InteractiveInkFeature {
     super.onRemoved,
   }) : super(color: fixedColor ?? color) {
     if (animateRipple) {
-      _expandController =
+      _controller =
           AnimationController(vsync: controller.vsync, duration: _expandDuration)
             ..addListener(_handleTick)
             ..forward();
@@ -174,8 +174,7 @@ class _EntrySplash extends InteractiveInkFeature {
   bool _disposed = false;
   double _confirmStartExpand = 0.0;
   bool _quickTapConfirm = false;
-  AnimationController? _expandController;
-  AnimationController? _fadeController;
+  AnimationController? _controller;
   Timer? _release;
 
   Duration get _expandDuration => Duration(
@@ -196,9 +195,9 @@ class _EntrySplash extends InteractiveInkFeature {
   double _currentExpandProgress() {
     if (!animateRipple) return 1.0;
     if (!_confirming) {
-      return _expandController?.value ?? 1.0;
+      return _controller?.value ?? 1.0;
     }
-    final fadeT = _fadeController?.value ?? 1.0;
+    final fadeT = _controller?.value ?? 1.0;
     if (!_quickTapConfirm) {
       return ui.lerpDouble(
             _confirmStartExpand,
@@ -217,7 +216,7 @@ class _EntrySplash extends InteractiveInkFeature {
 
   double _fadeOpacity() {
     if (!_confirming) return 1.0;
-    final fadeT = _fadeController?.value ?? 0.0;
+    final fadeT = _controller?.value ?? 0.0;
     if (_quickTapConfirm) {
       const holdPortion = 0.24;
       if (fadeT <= holdPortion) return 1.0;
@@ -323,19 +322,18 @@ class _EntrySplash extends InteractiveInkFeature {
       return;
     }
     _confirming = true;
-    _confirmStartExpand = _expandController?.value ?? 1.0;
-    _expandController?.stop();
+    _confirmStartExpand = _controller?.value ?? 1.0;
+    _controller?.stop();
     _quickTapConfirm = !_painted || _confirmStartExpand < 0.65;
     final fadeDuration = Duration(
       milliseconds: _quickTapConfirm
           ? (showQuickTap ? 200 : 155)
           : (showQuickTap ? 165 : 135),
     );
-    _fadeController =
-        AnimationController(vsync: controller.vsync, duration: fadeDuration)
-          ..addListener(_handleTick)
-          ..addStatusListener(_handleFadeStatus)
-          ..forward();
+    _controller!
+      ..duration = fadeDuration
+      ..addStatusListener(_handleFadeStatus)
+      ..forward(from: 0);
     // Covered routes mute page tickers; ensure release ink still finishes cleanly.
     _release = Timer(fadeDuration + const Duration(milliseconds: 16), dispose);
   }
@@ -349,10 +347,8 @@ class _EntrySplash extends InteractiveInkFeature {
     _disposed = true;
     _release?.cancel();
     _release = null;
-    _expandController?.dispose();
-    _expandController = null;
-    _fadeController?.dispose();
-    _fadeController = null;
+    _controller?.dispose();
+    _controller = null;
     super.dispose();
   }
 }

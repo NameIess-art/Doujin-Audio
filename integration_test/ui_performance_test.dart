@@ -11,7 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerScrollEvent, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, PhysicalKeyboardKey;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
@@ -83,6 +83,8 @@ double get _refreshRate =>
     : 60;
 Duration get _frameBudget =>
     Duration(microseconds: (1000000 / _refreshRate).ceil());
+const _strictFrames = bool.fromEnvironment('PERF_STRICT_FRAMES');
+const _allowedOverBudgetPercent = _strictFrames ? 0 : 1;
 const _scenario = String.fromEnvironment('PERF_SCENARIO', defaultValue: 'core');
 const _transitionCondition = String.fromEnvironment(
   'PERF_TRANSITION_CONDITION',
@@ -391,6 +393,7 @@ void main() {
       void observeVisibleFrame(Duration _) {
         if (!sampling) return;
         if (slideVisible() ||
+            _routeTransitionVisible(routeObserver.lastPushed) ||
             (_profileScrollPosition?.isScrollingNotifier.value ?? false)) {
           visibleFrameNumbers.add(
             WidgetsBinding.instance.platformDispatcher.frameData.frameNumber,
@@ -409,7 +412,7 @@ void main() {
         if (overlap != null) {
           await overlap.run(tester, fixture, round);
         } else {
-          await _runScenario(tester, sessions, _scenario, backupFixture);
+          await _runScenario(tester, sessions, _scenario, backupFixture, routeObserver);
         }
         finished = DateTime.now().microsecondsSinceEpoch;
         sampling = false;
@@ -1972,27 +1975,21 @@ Future<_TransitionSamples> _measurePageTransitions(
   }
 
   void selectDestination(MainDestinationType destination) {
-    final index = switch (destination) {
-      MainDestinationType.asmrOne => 0,
-      MainDestinationType.playlist => 2,
-      MainDestinationType.my => 3,
-      MainDestinationType.settings => 4,
-      MainDestinationType.library => 1,
-    };
+    final stack = tester.widget<AppFadeThroughIndexedStack>(
+      find.byKey(const ValueKey<String>('main_page_stack')),
+    );
+    final index = stack.itemIds!.indexOf(destination);
+    expect(index, isNonNegative);
     final rail = find.byType(NavigationRail);
     if (rail.evaluate().isNotEmpty) {
       final navigation = tester.widget<NavigationRail>(rail);
-      navigation.onDestinationSelected!(
-        destination == MainDestinationType.settings
-            ? navigation.destinations.length - 1
-            : index,
-      );
+      navigation.onDestinationSelected!(index);
     } else {
       final key = switch (destination) {
         MainDestinationType.asmrOne => 'show_asmr_one',
         MainDestinationType.playlist => 'nav_sessions',
         MainDestinationType.settings => 'nav_settings',
-        MainDestinationType.my => 'nav_settings',
+        MainDestinationType.my => 'nav_my',
         MainDestinationType.library => 'music_library',
       };
       final ink = find.byKey(ValueKey<String>('main_destination_ink_$key'));
@@ -2022,6 +2019,7 @@ Future<_TransitionSamples> _measurePageTransitions(
     conditionSample['imageCacheAfterCondition'] = _imageCacheSample();
     for (final destination in [
       MainDestinationType.playlist,
+      MainDestinationType.my,
       MainDestinationType.settings,
       MainDestinationType.asmrOne,
     ]) {
@@ -2068,13 +2066,8 @@ Future<_TransitionSamples> _measurePageTransitions(
     }
     final workTitle = find.text('Performance ASMR 1').hitTestable();
     expect(workTitle, findsOneWidget);
-    final workCard = find
-        .ancestor(of: workTitle, matching: find.byType(InkWell))
-        .first;
-    final openWork = tester.widget<InkWell>(workCard).onTap;
-    expect(openWork, isNotNull);
     routeObserver.lastPushed = null;
-    await measure('work-asmr', opening, () { openWork!(); }, () {
+    await measure('work-asmr', opening, () => tester.tap(workTitle), () {
       final route = routeObserver.lastPushed;
       return route?.settings.name == workDetailRouteName &&
           _routeTransitionVisible(route);
@@ -2236,7 +2229,10 @@ Future<_TransitionSamples> _measureMenuTransitions(WidgetTester tester) async {
           '$name-close',
           opening,
           () => Platform.isWindows && name != 'library-sort-drawer'
-              ? tester.sendKeyEvent(LogicalKeyboardKey.escape)
+              ? tester.sendKeyEvent(
+                  LogicalKeyboardKey.escape,
+                  physicalKey: PhysicalKeyboardKey.escape,
+                )
               : tester.tapAt(outside),
           visible,
         ),
@@ -2349,6 +2345,7 @@ Future<void> _runScenario(
   List<PlaybackSession> sessions,
   String scenario,
   _BackupProfileFixture? backupFixture,
+  _PerformanceRouteObserver routeObserver,
 ) async {
   if (scenario == 'library-large') {
     await _switchMainPage(tester, MainDestinationType.library);
@@ -2359,8 +2356,8 @@ Future<void> _runScenario(
   if (scenario == 'asmr-large') {
     await _switchMainPage(tester, MainDestinationType.library);
     await _switchToAsmr(tester);
-    await _flingPageList<AsmrTab>(tester);
-    await _openAndCloseFirstAsmrWork(tester);
+    await _flingPageList<AsmrTab>(tester, returnToStart: true);
+    await _openAndCloseFirstAsmrWork(tester, routeObserver);
     return;
   }
   if (scenario == 'backup') {
@@ -2396,13 +2393,22 @@ Future<void> _runScenario(
   await _ensureLocalLibrary(tester);
 }
 
-Future<void> _openAndCloseFirstAsmrWork(WidgetTester tester) async {
-  final firstWork = find.text('Performance ASMR 1');
-  if (firstWork.evaluate().isEmpty) return;
-  await tester.tap(firstWork.first);
+Future<void> _openAndCloseFirstAsmrWork(
+  WidgetTester tester,
+  _PerformanceRouteObserver observer,
+) async {
+  // Only the first fixture work owns the large track tree.
+  final title = find.text('Performance ASMR 1').hitTestable();
+  expect(title, findsOneWidget);
+  observer.lastPushed = null;
+  await tester.tap(title);
   await tester.pump(const Duration(milliseconds: 350));
-  await tester.pageBack();
+  final route = observer.lastPushed;
+  expect(route?.settings.name, workDetailRouteName);
+  expect(route!.isCurrent, isTrue);
+  route.navigator!.pop();
   await tester.pump(const Duration(milliseconds: 350));
+  expect(route.isActive, isFalse);
 }
 
 Future<void> _runBackupExport(
@@ -2806,12 +2812,6 @@ Future<void> _switchMainPage(
   MainDestinationType destination, {
   VoidCallback? duringTransition,
 }) async {
-  final index = switch (destination) {
-    MainDestinationType.asmrOne => 0,
-    MainDestinationType.library => 1,
-    MainDestinationType.playlist => 2,
-    MainDestinationType.settings || MainDestinationType.my => 3,
-  };
   final stack = find.byKey(const ValueKey<String>('main_page_stack'));
   for (var attempt = 0; attempt < 100 && stack.evaluate().isEmpty; attempt++) {
     await tester.runAsync(
@@ -2827,26 +2827,21 @@ Future<void> _switchMainPage(
     );
   }
   expect(stack, findsOneWidget);
-  if (tester.widget<AppFadeThroughIndexedStack>(stack).index == index &&
-      (destination != MainDestinationType.settings ||
-          find.byType(SettingsTab).evaluate().isNotEmpty)) {
-    return;
-  }
+  final pages = tester.widget<AppFadeThroughIndexedStack>(stack);
+  final index = pages.itemIds!.indexOf(destination);
+  expect(index, isNonNegative);
+  if (pages.index == index) return;
   final rail = find.byType(NavigationRail);
   if (rail.evaluate().isNotEmpty) {
     final navigation = tester.widget<NavigationRail>(rail);
-    navigation.onDestinationSelected!(
-      destination == MainDestinationType.settings
-          ? navigation.destinations.length - 1
-          : index,
-    );
+    navigation.onDestinationSelected!(index);
   } else {
     final labelKey = switch (destination) {
       MainDestinationType.asmrOne => 'show_asmr_one',
       MainDestinationType.library => 'music_library',
       MainDestinationType.playlist => 'nav_sessions',
       MainDestinationType.settings => 'nav_settings',
-      MainDestinationType.my => 'nav_settings',
+      MainDestinationType.my => 'nav_my',
     };
     await tester.tap(
       find.byKey(ValueKey<String>('main_destination_ink_$labelKey')),
@@ -2894,6 +2889,7 @@ Future<void> _flingPageList<T extends Widget>(
   WidgetTester tester, {
   VoidCallback? duringDrag,
   String input = 'drag',
+  bool returnToStart = false,
 }) async {
   ScrollPosition? currentPosition() {
     final scrollables = find.descendant(
@@ -2990,6 +2986,10 @@ Future<void> _flingPageList<T extends Widget>(
   await tester.fling(scrollable, Offset(0, distance), 1800);
   for (var frame = 0; frame < 60; frame++) {
     await tester.pump(const Duration(milliseconds: 16));
+  }
+  if (returnToStart && position.pixels != position.minScrollExtent) {
+    position.jumpTo(position.minScrollExtent);
+    await tester.pump(const Duration(milliseconds: 100));
   }
   _profileScrollPosition = null;
 }
@@ -3137,7 +3137,7 @@ Map<String, Object> _assessPlaybackPerformance(
               (metrics['frameCount'] as int) > 0 &&
               (metrics['uiP95Us'] as int) <= _frameBudget.inMicroseconds &&
               (metrics['rasterP95Us'] as int) <= _frameBudget.inMicroseconds &&
-              (metrics['overBudgetPercent'] as num) <= 1,
+              (metrics['overBudgetPercent'] as num) <= _allowedOverBudgetPercent,
         },
   ];
   final increments = <Map<String, Object>>[];
@@ -3223,7 +3223,7 @@ Map<String, Object> _assessPlaybackPerformance(
         idle60SecondsSilent,
     'thresholds': {
       'p95Us': _frameBudget.inMicroseconds,
-      'overBudgetPercent': 1,
+      'overBudgetPercent': _allowedOverBudgetPercent,
       'idleP95DeltaUs': 1000,
     },
     'absoluteChecks': absoluteChecks,
@@ -3244,7 +3244,7 @@ void _expectFrameBudgets(List<Map<String, Object>> rounds) {
       if ((sample['frameCount'] as int) <= 0 ||
           (sample['uiP95Us'] as int) > _frameBudget.inMicroseconds ||
           (sample['rasterP95Us'] as int) > _frameBudget.inMicroseconds ||
-          (sample['overBudgetPercent'] as num) > 1) {
+          (sample['overBudgetPercent'] as num) > _allowedOverBudgetPercent) {
         failures.add({
           'transition': round['transition'] ?? _scenario,
           'round': round['round']!,
@@ -3266,18 +3266,27 @@ Map<String, Object> _summarizeRound(int round, List<FrameTiming> timings) {
   final ui = timings.map((timing) => timing.buildDuration).toList()..sort();
   final raster = timings.map((timing) => timing.rasterDuration).toList()
     ..sort();
-  final overBudget = timings
-      .map(
-        (timing) =>
-            timing.buildDuration > _frameBudget ||
-            timing.rasterDuration > _frameBudget,
-      )
-      .toList(growable: false);
+  final budget = _frameBudget;
+  var slowCount = 0;
   var longestRun = 0;
   var currentRun = 0;
-  for (final slow in overBudget) {
-    currentRun = slow ? currentRun + 1 : 0;
+  final slowFrames = <Map<String, int>>[];
+  for (final timing in timings) {
+    if (timing.buildDuration <= budget && timing.rasterDuration <= budget) {
+      currentRun = 0;
+      continue;
+    }
+    slowCount++;
+    currentRun++;
     if (currentRun > longestRun) longestRun = currentRun;
+    if (slowFrames.length < 10) {
+      slowFrames.add({
+        'frame': timing.frameNumber,
+        'uiUs': timing.buildDuration.inMicroseconds,
+        'rasterUs': timing.rasterDuration.inMicroseconds,
+        'vsyncOverheadUs': timing.vsyncOverhead.inMicroseconds,
+      });
+    }
   }
   return <String, Object>{
     'round': round,
@@ -3286,10 +3295,12 @@ Map<String, Object> _summarizeRound(int round, List<FrameTiming> timings) {
     'uiMaxUs': ui.isEmpty ? 0 : ui.last.inMicroseconds,
     'rasterP95Us': _percentile95(raster).inMicroseconds,
     'rasterMaxUs': raster.isEmpty ? 0 : raster.last.inMicroseconds,
-    'overBudgetFrames': overBudget.where((slow) => slow).length,
+    'overBudgetFrames': slowCount,
+    'allowedOverBudgetPercent': _allowedOverBudgetPercent,
+    if (slowFrames.isNotEmpty) 'firstSlowFrames': slowFrames,
     'overBudgetPercent': timings.isEmpty
         ? 0
-        : overBudget.where((slow) => slow).length * 100 / timings.length,
+        : slowCount * 100 / timings.length,
     'maxConsecutiveOverBudgetFrames': longestRun,
   };
 }

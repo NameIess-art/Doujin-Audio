@@ -16,8 +16,14 @@ import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
 import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 
-double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) =>
-    tester.widget<ColoredBox>(scrim).color.a;
+double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
+  final canvas = TestRecordingCanvas();
+  final size = tester.getSize(scrim);
+  tester.widget<CustomPaint>(scrim).painter!.paint(canvas, size);
+  final arguments = canvas.invocations.single.invocation.positionalArguments;
+  expect(arguments.first, Offset.zero & size);
+  return (arguments.last as Paint).color.a;
+}
 
 void main() {
   testWidgets('nested menus share a route and restore the previous input', (
@@ -304,10 +310,12 @@ void main() {
       ),
     );
 
+    final scrimWidget = tester.widget(find.byKey(scrimKey));
     for (final progress in [0.0, 0.005, 0.25, 1.0, 0.005, 0.0]) {
       animation.value = progress;
       await tester.pump();
       final scrim = find.byKey(scrimKey);
+      expect(tester.widget(scrim), same(scrimWidget));
       expect(scrim.hitTestable(), findsOneWidget);
       expect(
         _effectiveScrimOpacity(tester, scrim),

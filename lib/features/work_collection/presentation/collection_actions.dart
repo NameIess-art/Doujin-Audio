@@ -141,28 +141,45 @@ class _GroupPicker extends ConsumerStatefulWidget {
 
 class _GroupPickerState extends ConsumerState<_GroupPicker> {
   bool saving = false;
+  List<WorkGroup>? _groups;
+  List<CollectionWork>? _works;
+  late Set<String> _ids;
+  final _membership = <WorkGroup, bool?>{};
+
+  bool? _initial(WorkGroup group) => _membership.putIfAbsent(group, () {
+    final members = group.workIds;
+    if (members.isEmpty || _ids.isEmpty) return false;
+    if (members.length < _ids.length) {
+      return members.any(_ids.contains) ? null : false;
+    }
+    final first = members.contains(_ids.first);
+    for (final id in _ids) {
+      if (members.contains(id) != first) return null;
+    }
+    return first;
+  });
+
   @override
   Widget build(BuildContext context) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
     final controller = ref.watch(collectionControllerProvider)!;
     final groups = controller.groups;
     final changes = widget.changes;
-    final ids = widget.works.map(controller.identity).toSet();
-    bool? initial(WorkGroup g) {
-      final count = ids.where(g.workIds.contains).length;
-      return count == 0
-          ? false
-          : count == ids.length
-          ? true
-          : null;
+    // The controller publishes new groups together with the local ID mapping.
+    if (!identical(_groups, groups) || !identical(_works, widget.works)) {
+      _groups = groups;
+      _works = widget.works;
+      _ids = widget.works.map(controller.identity).toSet();
+      _membership.clear();
     }
 
-    final pending = {
-      for (final group in groups)
-        if (changes.containsKey(group.id) &&
-            changes[group.id] != initial(group))
-          group.id: changes[group.id]!,
-    };
+    final pending = <String, bool>{};
+    for (final change in changes.entries) {
+      final group = controller.group(change.key);
+      if (group != null && change.value != _initial(group)) {
+        pending[group.id] = change.value;
+      }
+    }
 
     Future<void> submit() async {
       setState(() => saving = true);
@@ -203,7 +220,7 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
         itemCount: groups.length,
         itemBuilder: (context, index) {
           final g = groups[index];
-          final value = changes[g.id] ?? initial(g);
+          final value = changes[g.id] ?? _initial(g);
           return CheckboxListTile(
             key: ValueKey(g.id),
             tristate: true,

@@ -174,19 +174,35 @@ class _AppModalBackgroundState extends State<AppModalBackground> {
           if (widget.showScrim)
             // A solid scrim can blend directly without an opacity layer over
             // the same viewport that already needs a backdrop filter.
-            AnimatedBuilder(
-              animation: _scrimAnimation,
-              builder: (_, _) => ColoredBox(
-                key: widget.scrimKey,
-                color: scrim.withValues(
-                  alpha: scrim.a * _scrimAnimation.value.clamp(0.0, 1.0),
-                ),
-              ),
+            CustomPaint(
+              key: widget.scrimKey,
+              painter: _ModalScrimPainter(scrim, _scrimAnimation),
+              child: const SizedBox.expand(),
             ),
         ],
       ),
     );
   }
+}
+
+class _ModalScrimPainter extends CustomPainter {
+  _ModalScrimPainter(this.color, this.animation) : super(repaint: animation);
+
+  final Color color;
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final alpha = color.a * animation.value.clamp(0.0, 1.0);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = color.withValues(alpha: alpha),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ModalScrimPainter oldDelegate) =>
+      color != oldDelegate.color || animation != oldDelegate.animation;
 }
 
 class _MenuPage {

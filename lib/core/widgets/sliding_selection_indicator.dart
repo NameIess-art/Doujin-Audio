@@ -34,8 +34,9 @@ class SlidingSelectionIndicator extends StatelessWidget {
   static Rect? rectAt(double position, Rect? Function(int) slotAt) {
     final lower = position.floor();
     final from = slotAt(lower);
-    final to = slotAt(position.ceil());
-    if (from == null || to == null) return null;
+    if (from == null || position == lower) return from;
+    final to = slotAt(lower + 1);
+    if (to == null) return null;
     return Rect.lerp(from, to, position - lower);
   }
 
@@ -92,11 +93,14 @@ class SlidingSelectionPainter extends CustomPainter {
       return;
     }
 
+    Rect? firstSlot;
     Rect? slotAt(int index) {
       if (index < 0 || index >= slots.length) return null;
       final box = slots[index].currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-      return box.localToGlobal(Offset.zero, ancestor: container) & box.size;
+      final rect = box.localToGlobal(Offset.zero, ancestor: container) & box.size;
+      if (index == 0) firstSlot = rect;
+      return rect;
     }
 
     final slot = SlidingSelectionIndicator.rectAt(position, slotAt);
@@ -110,7 +114,7 @@ class SlidingSelectionPainter extends CustomPainter {
     canvas.save();
     final scroll = scrollOffset;
     if (scroll != null) {
-      final first = slotAt(0);
+      final first = firstSlot ?? slotAt(0);
       if (first != null) {
         // The rail's fixed controls sit above its scroll viewport.
         final top = (first.top + scroll.value).clamp(0.0, size.height);

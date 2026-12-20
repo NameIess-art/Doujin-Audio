@@ -940,40 +940,16 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                       reportPlaybackRect();
                       return SizedBox(
                         height: kActiveSessionCarouselDockHeight,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: AnimatedBuilder(
-                            animation: _widthCurve,
+                        child: CustomSingleChildLayout(
+                          delegate: _PlaybackDockLayout(
+                            _widthCurve,
+                            expandedDockWidth,
+                            collapsedLeadingInset,
+                            dockLeadingInset,
+                          ),
+                          child: SizedBox(
+                            key: playbackGeometryKey,
                             child: dockPanel,
-                            builder: (context, child) {
-                              final t = _widthCurve.value;
-                              final animatedDockWidth = lerpDouble(
-                                kActiveSessionCarouselDockHeight,
-                                expandedDockWidth,
-                                t,
-                              )!;
-                              final leadingInset = lerpDouble(
-                                collapsedLeadingInset,
-                                dockLeadingInset,
-                                t,
-                              )!;
-                              return Padding(
-                                padding: EdgeInsets.only(left: leadingInset),
-                                child: OverflowBox(
-                                  alignment: Alignment.centerLeft,
-                                  minWidth: animatedDockWidth,
-                                  maxWidth: animatedDockWidth,
-                                  minHeight: kActiveSessionCarouselDockHeight,
-                                  maxHeight: kActiveSessionCarouselDockHeight,
-                                  child: SizedBox(
-                                    key: playbackGeometryKey,
-                                    width: animatedDockWidth,
-                                    height: kActiveSessionCarouselDockHeight,
-                                    child: child,
-                                  ),
-                                ),
-                              );
-                            },
                           ),
                         ),
                       );
@@ -1173,4 +1149,42 @@ class _DestinationPointerRow extends StatelessWidget {
       },
     );
   }
+}
+
+class _PlaybackDockLayout extends SingleChildLayoutDelegate {
+  _PlaybackDockLayout(
+    this.progress,
+    this.expandedWidth,
+    this.collapsedInset,
+    this.expandedInset,
+  ) : super(relayout: progress);
+
+  final Animation<double> progress;
+  final double expandedWidth;
+  final double collapsedInset;
+  final double expandedInset;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: lerpDouble(
+          kActiveSessionCarouselDockHeight,
+          expandedWidth,
+          progress.value,
+        ),
+        height: kActiveSessionCarouselDockHeight,
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    lerpDouble(collapsedInset, expandedInset, progress.value)!,
+    (size.height - childSize.height) / 2,
+  );
+
+  @override
+  bool shouldRelayout(_PlaybackDockLayout oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.expandedWidth != expandedWidth ||
+      oldDelegate.collapsedInset != collapsedInset ||
+      oldDelegate.expandedInset != expandedInset;
 }

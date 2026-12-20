@@ -337,6 +337,7 @@ Future<void> _measureLargePlaylists(
   }
   report['measurementStatus'] = 'complete';
   debugPrint('UI_PERFORMANCE ${jsonEncode(report)}');
+  if (_strictFrames) _expectFrameBudgets(samples);
   if (kProfileMode) {
     expect(
       samples.every((sample) => (sample['frameCount'] as int) > 0),

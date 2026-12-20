@@ -73,7 +73,38 @@ import '../../features/player/presentation/playlist/session_detail_theme.dart';
 part 'my_history_page.dart';
 part 'my_recommendation.dart';
 
-final _myWorksProvider = Provider.autoDispose<List<MyWork>>((ref) {
+class _MyWorksSnapshot {
+  _MyWorksSnapshot(this.works);
+
+  final List<MyWork> works;
+
+  late final counts = _countStatuses();
+  late final records = works.where((entry) => entry.status != null).toList()
+    ..sort((a, b) => b.updated.compareTo(a.updated));
+  late final _byStatus = _groupRecords();
+
+  List<MyWork> recordsFor(WorkListenStatus? status) =>
+      status == null ? records : _byStatus[status] ?? const <MyWork>[];
+
+  Map<WorkListenStatus, List<MyWork>> _groupRecords() {
+    final result = <WorkListenStatus, List<MyWork>>{};
+    for (final entry in records) {
+      (result[entry.status!] ??= <MyWork>[]).add(entry);
+    }
+    return result;
+  }
+
+  Map<WorkListenStatus, int> _countStatuses() {
+    final result = <WorkListenStatus, int>{};
+    for (final entry in works) {
+      final status = entry.status;
+      if (status != null) result[status] = (result[status] ?? 0) + 1;
+    }
+    return result;
+  }
+}
+
+final _myWorksProvider = Provider.autoDispose<_MyWorksSnapshot>((ref) {
   final library = ref.watch(libraryFacadeProvider);
   ref.watch(preparedLibraryContentRevisionProvider);
   ref.watch(preparedLibraryRevisionProvider);
@@ -92,13 +123,9 @@ final _myWorksProvider = Provider.autoDispose<List<MyWork>>((ref) {
   ref.watch(
     asmrLibraryGlobalStateProvider.select((_) => controller?.reviewedWorks),
   );
-  return personalWorks(library, controller?.reviewedWorks ?? const []);
-});
-
-final _myRecordsProvider = Provider.autoDispose<List<MyWork>>((ref) {
-  final works = ref.watch(_myWorksProvider);
-  return works.where((entry) => entry.status != null).toList()
-    ..sort((a, b) => b.updated.compareTo(a.updated));
+  return _MyWorksSnapshot(
+    personalWorks(library, controller?.reviewedWorks ?? const []),
+  );
 });
 
 final _onlinePicks = FutureProvider.autoDispose
@@ -530,19 +557,15 @@ class _MyPageState extends ConsumerState<MyPage>
         if (page == 0 || type == _typeForPage(page))
           type: ref.watch(_interestSources[type.index]),
     };
-    final records = page == 0 || page == 4
-        ? ref.watch(_myRecordsProvider)
-        : const <MyWork>[];
+    final snapshot = page == 0 || page == 4
+        ? ref.watch(_myWorksProvider)
+        : null;
     final folders = page == 0
         ? ref.watch(
             collectionControllerProvider.select((c) => c?.groups.length ?? 0),
           )
         : 0;
-    final counts = <WorkListenStatus, int>{};
-    for (final entry in records) {
-      final status = entry.status!;
-      counts[status] = (counts[status] ?? 0) + 1;
-    }
+    final counts = snapshot?.counts ?? const <WorkListenStatus, int>{};
 
     IconData statusIcon(WorkListenStatus? status) => switch (status) {
       null => Icons.filter_list_rounded,
@@ -569,7 +592,7 @@ class _MyPageState extends ConsumerState<MyPage>
             'my_folders',
             'my_collections_button',
           ),
-          null => (records.length, 'work_status_all', 'my-filter-all'),
+          null => (snapshot!.records.length, 'work_status_all', 'my-filter-all'),
           _ => (
             counts[status] ?? 0,
             workListenStatusTranslationKey(status),
@@ -948,9 +971,7 @@ class _MyPageState extends ConsumerState<MyPage>
       ]);
     } else if (page == 4) {
       children.add(statusCard());
-      tiles = records
-          .where((entry) => _status == null || entry.status == _status)
-          .toList();
+      tiles = snapshot!.recordsFor(_status);
     } else {
       final type = MyInterestType.values[page - 1];
       children.add(interestBox(type, overview: false));
@@ -958,7 +979,7 @@ class _MyPageState extends ConsumerState<MyPage>
       showEmpty = false;
       if (tag != null) {
         final controller = ref.watch(asmrLibraryControllerProvider);
-        final works = ref.watch(_myWorksProvider);
+        final works = ref.watch(_myWorksProvider).works;
         final source = _onlinePicks((legacySearchElements(tag.name), 0));
         final remote = ref.watch(source);
         final matches = <String, MyWork>{};

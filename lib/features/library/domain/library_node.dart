@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import '../../../core/media/music_track.dart';
+import '../../../core/media/path_matcher.dart';
 import '../../../core/immutable_collections.dart';
 
 enum WorkNameDisplay {
@@ -49,6 +50,7 @@ class FolderNode extends LibraryNode {
 
   @override
   final String path;
+  late final String normalizedPath = PathMatcher.normalize(path);
 
   final int depth;
   final List<LibraryNode> _children;

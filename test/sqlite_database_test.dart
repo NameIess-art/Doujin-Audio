@@ -155,9 +155,49 @@ void main() {
       );
       await appDb.commitLibraryBatch(
         tracks: [track],
-        entries: const [],
+        entries: [
+          LibraryEntryRecord(
+            libraryPath: dir.path,
+            path: track.path,
+            kind: 'track',
+            state: 'active',
+          ),
+        ],
         catalogSettings: const {'test_key': 'test_val'},
       );
+      const type = 'library_root_folder';
+      await appDb.replaceLibraryWorkIndex([
+        LibraryWorkIndexRecord(
+          targetType: type,
+          targetPath: track.groupKey,
+          sourceRoot: dir.path,
+          title: track.groupTitle,
+          trackCount: 1,
+          durationMs: track.duration.inMilliseconds,
+          hasSubtitle: false,
+          sourceFingerprint: 'wal',
+          entries: [
+            LibraryWorkEntryRecord(
+              sourcePath: track.path,
+              relativePath: 'track01.mp3',
+              parentPath: '',
+              name: track.displayName,
+              kind: 'audio',
+            ),
+          ],
+        ),
+      ]);
+      final (entries, works) = await (
+        appDb.loadAllLibraryEntries(),
+        appDb.loadLibraryWorkIndexesForTargets([
+          (type, track.groupKey),
+          (type, 'missing'),
+          (type, track.groupKey),
+        ]),
+      ).wait;
+      expect(entries.single.path, track.path);
+      expect(works, hasLength(2));
+      expect(works.first.entries.single.sourcePath, track.path);
       await appDb.importListeningBatch('batch-1', [
         ListeningDayRecord(
           date: '2026-12-15',

@@ -56,7 +56,8 @@ List<Map<String, Object?>> _queryTrackRowsSync(
   List<String>? paths,
   bool includeDeferredDetails = true,
 }) {
-  return db.rawQuery(
+  // Decode inside the worker while rows still share the result's column index.
+  return db.select(
     _buildTrackRowsSql(
       paths: paths,
       includeDeferredDetails: includeDeferredDetails,
@@ -73,7 +74,7 @@ Map<String, List<String>> _loadTrackTagsSync(
   final where = args == null || args.isEmpty
       ? ''
       : 'WHERE t.path IN (${_sqlPlaceholders(args.length)})';
-  final rows = db.rawQuery(
+  final rows = db.select(
     'SELECT t.path, g.tag FROM track_tags g '
     'JOIN tracks t ON t.id = g.track_id '
     '$where ORDER BY g.track_id ASC, g.sort_order ASC',
@@ -1156,7 +1157,7 @@ Map<String, Object?>? _decodeJsonMap(Object? value, {List<String>? keys}) {
   }
 }
 
-List<MusicTrack> _startupTracksFromRows(List<Map<String, Object?>> rows) {
+List<MusicTrack> _startupTracksFromRows(Iterable<Map<String, Object?>> rows) {
   return rows.map((row) => _trackFromRow(row, null)).toList(growable: false);
 }
 

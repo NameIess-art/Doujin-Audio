@@ -435,10 +435,11 @@ LibraryPersistedState _preparePersistedLibrary(
   final tracks = payload.tracks;
   final entries = payload.entries;
   final catalogLists = payload.catalogLists;
-  final roots = LibraryService.createPathIndex<String>({
-    for (final root in [...catalogLists[2], ...catalogLists[1]])
-      PathMatcher.normalize(root): PathMatcher.normalize(root),
-  });
+  final roots = LibraryService.createPathIndex<String>();
+  for (final root in catalogLists[2].followedBy(catalogLists[1])) {
+    final normalized = PathMatcher.normalize(root);
+    roots[normalized] = normalized;
+  }
   String canonicalRoot(String value) {
     final normalized = PathMatcher.normalize(value);
     return roots.putIfAbsent(normalized, () => normalized);
@@ -458,14 +459,22 @@ LibraryPersistedState _preparePersistedLibrary(
 
   final folderExclusions = restoreExclusions(payload.folderExclusions);
   final trackExclusions = restoreExclusions(payload.trackExclusions);
+  String? previousLibrary;
+  late String root;
+  late Map<String, LibraryEntry> libraryEntries;
   for (final entry in entries) {
-    final root = canonicalRoot(entry.libraryPath);
+    if (previousLibrary != entry.libraryPath) {
+      previousLibrary = entry.libraryPath;
+      root = canonicalRoot(entry.libraryPath);
+      libraryEntries = entriesByLibrary.putIfAbsent(
+        root,
+        LibraryService.createPathIndex<LibraryEntry>,
+      );
+    }
     final path = PathMatcher.normalize(entry.path);
-    entriesByLibrary.putIfAbsent(
-      root,
-      LibraryService.createPathIndex<LibraryEntry>,
-    )[path] = entry;
+    libraryEntries[path] = entry;
     final excluded = entry.isFolder ? folderExclusions : trackExclusions;
+    if (excluded.isEmpty && !entry.isExcluded) continue;
     // Indexed entries carry current state; preference-only paths still belong
     // to older libraries without a complete entry index.
     excluded[root]?.remove(path);

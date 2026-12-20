@@ -20,8 +20,7 @@ extension AppDatabaseWorkIndex on AppDatabase {
           batch = txn.batch();
         }
 
-        void remove(String type, String path) {
-          final key = PathMatcher.equivalenceKey(path);
+        void remove(String type, String key) {
           final args = [type, key];
           for (final table in ['library_work_entries', 'library_work_index']) {
             batch.delete(
@@ -30,16 +29,14 @@ extension AppDatabaseWorkIndex on AppDatabase {
               whereArgs: args,
             );
           }
-          batch.rawDelete(
-            'DELETE FROM library_search_fts '
-            'WHERE target_type = ? AND target_match_key = ?',
-            args,
-          );
         }
 
+        final removedKeys = <(String, String)>[];
         final insertedKeys = <(String, String)>[];
         for (final (type, path) in removed) {
-          remove(type, path);
+          final key = PathMatcher.equivalenceKey(path);
+          remove(type, key);
+          removedKeys.add((type, key));
           if (batch.length >= 400) await flush();
         }
         for (final work in records) {
@@ -47,8 +44,8 @@ extension AppDatabaseWorkIndex on AppDatabase {
               work.sourceRoot.trim().isEmpty) {
             throw ArgumentError('Prepared work paths must not be empty.');
           }
-          remove(work.targetType, work.targetPath);
           final key = PathMatcher.equivalenceKey(work.targetPath);
+          remove(work.targetType, key);
           insertedKeys.add((work.targetType, key));
           final firstTrackPath = _firstMediaEntryPath(work);
           batch.insert('library_work_index', {
@@ -94,8 +91,14 @@ extension AppDatabaseWorkIndex on AppDatabase {
         await flush();
         if (insertedKeys.isNotEmpty) {
           await _refreshMaterializedWorkDates(txn, insertedKeys);
-          await _refreshLibrarySearchFtsForKeys(txn, insertedKeys);
         }
+        // FTS target columns are UNINDEXED. Delete once per chunk, then
+        // repopulate only targets that still exist in the final catalog.
+        await _refreshLibrarySearchFtsForKeys(
+          txn,
+          insertedKeys.followedBy(removedKeys),
+        );
+        checkCurrent?.call();
       }),
     );
   }
@@ -202,7 +205,7 @@ extension AppDatabaseWorkIndex on AppDatabase {
         .map((target) => (target.$1, PathMatcher.equivalenceKey(target.$2)))
         .toList(growable: false);
     if (ordered.isEmpty) return Future.value(const []);
-    return _runDatabaseRead((db) async {
+    return _runDatabaseReadSync((db) {
       final rowsByKey = <String, Map<String, Object?>>{};
       final entriesByKey = <String, List<LibraryWorkEntryRecord>>{};
       final byType = <String, Set<String>>{};
@@ -213,21 +216,21 @@ extension AppDatabaseWorkIndex on AppDatabase {
         for (final chunk in _stringChunks(entry.value)) {
           final placeholders = _sqlPlaceholders(chunk.length);
           final args = <Object?>[entry.key, ...chunk];
-          final workRows = await db.query(
-            'library_work_index',
-            where: 'target_type = ? AND target_match_key IN ($placeholders)',
-            whereArgs: args,
+          final workRows = db.select(
+            'SELECT * FROM library_work_index '
+            'WHERE target_type = ? AND target_match_key IN ($placeholders)',
+            args,
           );
           for (final row in workRows) {
             rowsByKey['${row['target_type']}\x1f${row['target_match_key']}'] =
                 row;
           }
           if (workRows.isEmpty) continue;
-          final entryRows = await db.query(
-            'library_work_entries',
-            where: 'target_type = ? AND target_match_key IN ($placeholders)',
-            whereArgs: args,
-            orderBy: 'target_type, target_match_key, sort_order, relative_path',
+          final entryRows = db.select(
+            'SELECT * FROM library_work_entries '
+            'WHERE target_type = ? AND target_match_key IN ($placeholders) '
+            'ORDER BY target_type, target_match_key, sort_order, relative_path',
+            args,
           );
           for (final row in entryRows) {
             final key = '${row['target_type']}\x1f${row['target_match_key']}';
@@ -251,14 +254,13 @@ extension AppDatabaseWorkIndex on AppDatabase {
   }) {
     if (forSearch) {
       return _runDatabaseReadSync((db) {
-        final rows = db.query(
-          'library_work_index',
-          orderBy: 'target_type, target_match_key',
+        final rows = db.select(
+          'SELECT * FROM library_work_index ORDER BY target_type, target_match_key',
         );
-        final entries = db.query(
-          'library_work_entries',
-          where: "kind IN ('folder','audio','video')",
-          orderBy: 'target_type, target_match_key, sort_order, relative_path',
+        final entries = db.select(
+          'SELECT * FROM library_work_entries '
+          "WHERE kind IN ('folder','audio','video') "
+          'ORDER BY target_type, target_match_key, sort_order, relative_path',
         );
         final byTarget = _groupWorkEntryRows(entries);
         return [

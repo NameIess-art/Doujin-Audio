@@ -270,18 +270,23 @@ class FilteredLibraryTreeResult {
     if (selected.length == tree.length) return this;
     final kept = selected.toSet();
     final expanded = <String>{};
+    final rows = <LibrarySearchRow>[];
     var keepRow = false;
     for (final row in initialRows) {
       if (row.depth == 0) keepRow = kept.contains(row.node);
-      if (keepRow && row.node is FolderNode) {
-        final path = PathMatcher.normalize(row.node.path);
-        if (expandedFolderPaths.contains(path)) expanded.add(path);
+      if (!keepRow) continue;
+      rows.add(row);
+      if (row.node case final FolderNode folder) {
+        if (expandedFolderPaths.contains(folder.normalizedPath)) {
+          expanded.add(folder.normalizedPath);
+        }
       }
     }
-    return FilteredLibraryTreeResult(
-      tree: List.unmodifiable(selected),
+    return FilteredLibraryTreeResult._prepared(
+      tree: UnmodifiableListView(selected),
       matchCount: libraryTreeTrackCount(selected),
       expandedFolderPaths: expanded,
+      rows: rows,
     );
   }
 }
@@ -296,7 +301,7 @@ Iterable<LibrarySearchRow> _projectLibrarySearchRows(
     yield (node: node, depth: depth);
     if (node is FolderNode &&
         expandedPaths.isNotEmpty &&
-        expandedPaths.contains(PathMatcher.normalize(node.path))) {
+        expandedPaths.contains(node.normalizedPath)) {
       for (final child in node.children) {
         yield* rowsFor(child, depth + 1);
       }
@@ -371,7 +376,11 @@ class LibrarySearchIndex {
       _worker = _LibrarySearchWorker(tree, categorySnapshot);
     }
     final worker = _worker!;
-    final selection = await worker.search(query, filters, customSubtitleTargets);
+    final selection = await worker.search(
+      query,
+      filters,
+      customSubtitleTargets,
+    );
     bool isCurrent() => !worker.isClosed && (isActive?.call() ?? true);
     if (!isCurrent()) throw StateError('Library search was superseded.');
     final projection = _LibrarySearchProjection(tree, selection.branches);
@@ -383,24 +392,7 @@ class LibrarySearchIndex {
         slice.reset();
       }
     }
-    final rows = <LibrarySearchRow>[];
-    for (final row in _projectLibrarySearchRows(
-      projection.result,
-      projection.expanded,
-    )) {
-      rows.add(row);
-      if (slice.elapsedMicroseconds >= 1000) {
-        await Future<void>.delayed(Duration.zero);
-        if (!isCurrent()) throw StateError('Library search was superseded.');
-        slice.reset();
-      }
-    }
-    return FilteredLibraryTreeResult._prepared(
-      tree: projection.result,
-      matchCount: selection.matchCount,
-      expandedFolderPaths: projection.expanded,
-      rows: rows,
-    );
+    return projection.finish(selection.matchCount);
   }
 
   void dispose() {
@@ -507,33 +499,35 @@ class _LibrarySearchCorpus {
   final _text = Map<LibraryNode, String>.identity();
 
   String _textFor(LibraryNode node) {
-    return _text.putIfAbsent(node, () {
-      if (node is FolderNode) {
-        final entry = _categorySnapshot?.entryFor(
-          AudioDetailTarget.libraryRootFolder(node.path),
-        );
-        return normalizeSearchText([
-          node.name,
-          node.path,
-          if (entry != null) entry.searchableText,
-        ]);
-      }
-      if (node is TrackNode) {
-        final track = node.track;
-        final entry = _categorySnapshot?.entryFor(
-          AudioDetailTarget.singleAudioFile(track.path),
-        );
-        return normalizeSearchText([
-          track.displayName,
-          track.groupTitle,
-          track.groupSubtitle,
-          track.path,
-          ...track.tags,
-          if (entry != null) entry.searchableText,
-        ]);
-      }
-      return '';
-    });
+    return _text[node] ??= _normalizeNode(node);
+  }
+
+  String _normalizeNode(LibraryNode node) {
+    if (node is FolderNode) {
+      final entry = _categorySnapshot?.entryFor(
+        AudioDetailTarget.libraryRootFolder(node.path),
+      );
+      return normalizeSearchText([
+        node.name,
+        node.path,
+        if (entry != null) entry.searchableText,
+      ]);
+    }
+    if (node is TrackNode) {
+      final track = node.track;
+      final entry = _categorySnapshot?.entryFor(
+        AudioDetailTarget.singleAudioFile(track.path),
+      );
+      return normalizeSearchText([
+        track.displayName,
+        track.groupTitle,
+        track.groupSubtitle,
+        track.path,
+        ...track.tags,
+        if (entry != null) entry.searchableText,
+      ]);
+    }
+    return '';
   }
 
   bool _matchesRootMetadata(
@@ -589,15 +583,7 @@ class _LibrarySearchCorpus {
       any: elements.any.map((term) => term.toLowerCase()).toList(),
     );
     final hasText = terms.all.isNotEmpty || terms.any.isNotEmpty;
-    final hasMetadataFilters =
-        filters.hasSubtitle != null ||
-        filters.minimumRating != null ||
-        filters.minimumUserRating != null ||
-        filters.listenStatus != null ||
-        filters.minimumDuration != null ||
-        filters.maximumDuration != null ||
-        filters.firstReleaseDate != null ||
-        filters.lastReleaseDate != null;
+    final hasMetadataFilters = filters != emptySearchFilters;
     if (!hasText && !hasMetadataFilters) {
       return (branches: null, matchCount: libraryTreeTrackCount(tree));
     }
@@ -651,11 +637,7 @@ FilteredLibraryTreeResult _projectLibrarySearchSelection(
   for (final _ in projection.steps()) {
     // The synchronous path is used only for small trees.
   }
-  return FilteredLibraryTreeResult(
-    tree: projection.result,
-    matchCount: selection.matchCount,
-    expandedFolderPaths: projection.expanded,
-  );
+  return projection.finish(selection.matchCount);
 }
 
 final class _LibrarySearchProjection {
@@ -663,24 +645,44 @@ final class _LibrarySearchProjection {
 
   final List<LibraryNode> tree;
   final List<int>? branches;
-  final expanded = <String>{};
+  final _expanded = <String>{};
   final _nodes = <LibraryNode>[];
-  late final result = branches == null ? tree : UnmodifiableListView(_nodes);
+  final _rows = <LibrarySearchRow>[];
+
+  FilteredLibraryTreeResult finish(int matchCount) =>
+      FilteredLibraryTreeResult._prepared(
+        tree: branches == null ? tree : UnmodifiableListView(_nodes),
+        matchCount: matchCount,
+        expandedFolderPaths: _expanded,
+        rows: _rows,
+      );
 
   Iterable<Null> steps() sync* {
     final branches = this.branches;
-    if (branches == null) return;
+    if (branches == null) {
+      for (final node in tree) {
+        _rows.add((node: node, depth: 0));
+        yield null;
+      }
+      return;
+    }
     final parents =
-        <({FolderNode folder, int count, List<LibraryNode> children})>[];
+        <
+          ({FolderNode folder, int row, int count, List<LibraryNode> children})
+        >[];
     var offset = 0;
     while (offset < branches.length) {
       final siblings = parents.isEmpty ? tree : parents.last.folder.children;
       var node = siblings[branches[offset++]];
       final count = branches[offset++];
+      // Branches arrive in display order. Reserve the parent's row until
+      // its filtered children are complete, avoiding a second tree walk.
+      final row = _rows.length;
+      _rows.add((node: node, depth: parents.length));
       if (count != 0) {
         final folder = node as FolderNode;
-        expanded.add(PathMatcher.normalize(folder.path));
-        parents.add((folder: folder, count: count, children: []));
+        _expanded.add(folder.normalizedPath);
+        parents.add((folder: folder, row: row, count: count, children: []));
       } else {
         while (parents.isNotEmpty) {
           final parent = parents.last;
@@ -688,6 +690,7 @@ final class _LibrarySearchProjection {
           if (parent.children.length < parent.count) break;
           parents.removeLast();
           node = FolderNode.searchResult(parent.folder, parent.children);
+          _rows[parent.row] = (node: node, depth: parents.length);
         }
         if (parents.isEmpty) _nodes.add(node);
       }

@@ -2,6 +2,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/media/search_query_utils.dart';
 
 void main() {
+  test('search text retains field boundaries and folds Unicode whitespace', () {
+    final text = normalizeSearchText([
+      '  Soft Rain  ',
+      '',
+      '夜\t \n風\u3000森',
+      'A  B\u00a0C',
+    ]);
+    expect(text, 'soft rain\n\n夜 風 森\na b c');
+    expect(
+      matchesNormalizedSearchText(text, (all: ['rain 夜'], any: [])),
+      isFalse,
+    );
+    expect(
+      matchesNormalizedSearchText(text, (all: ['夜'], any: ['x', 'b c'])),
+      isTrue,
+    );
+  });
+
   test(
     'metadata filters include their boundaries and exclude unknown values',
     () {

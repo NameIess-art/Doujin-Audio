@@ -3,11 +3,15 @@ part of 'app_database.dart';
 extension AppDatabaseLibraryEntries on AppDatabase {
   // ---- Library entries ----
 
-  Future<Iterable<LibraryEntryRecord>> loadAllLibraryEntries() async {
-    final rows = await _runDatabaseRead((db) => db.query('library_entries'));
-    // Startup consumes this iterable in its snapshot worker, keeping record
-    // decoding, domain mapping and index preparation in one isolate task.
-    return rows.map(_libraryEntryFromRow);
+  Future<Iterable<LibraryEntryRecord>> loadAllLibraryEntries() {
+    // Only typed records cross the worker boundary. Domain conversion remains
+    // lazy until the catalog snapshot is built.
+    return _runDatabaseReadSync(
+      (db) => db
+          .select('SELECT * FROM library_entries')
+          .map(_libraryEntryFromRow)
+          .toList(growable: false),
+    );
   }
 
   Future<List<LibraryEntryRecord>> loadLibraryEntries(

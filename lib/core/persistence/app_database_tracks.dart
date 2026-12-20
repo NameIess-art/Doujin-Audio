@@ -76,14 +76,13 @@ extension AppDatabaseTracks on AppDatabase {
         limit: 1,
       );
       if (excluded.isNotEmpty) return const <MusicTrack>[];
-      final rows = <Map<String, Object?>>[
-        for (final chunk in _stringChunks(pathList))
-          ..._queryTrackRowsSync(
-            db,
-            paths: chunk,
-            includeDeferredDetails: false,
-          ),
-      ];
+      final rows = _stringChunks(pathList).expand(
+        (chunk) => _queryTrackRowsSync(
+          db,
+          paths: chunk,
+          includeDeferredDetails: false,
+        ),
+      );
       return _startupTracksFromRows(rows);
     });
   }
@@ -98,16 +97,17 @@ extension AppDatabaseTracks on AppDatabase {
     final uniquePaths = paths.toSet().toList(growable: false);
     if (uniquePaths.isEmpty) return const <String, MusicTrack>{};
     return _runDatabaseReadSync((db) {
-      final collected =
-          <(List<Map<String, Object?>>, Map<String, List<String>>)>[];
+      final tracks = <String, MusicTrack>{};
       for (final chunk in _stringChunks(uniquePaths)) {
         final rows = _queryTrackRowsSync(db, paths: chunk);
         if (rows.isEmpty) continue;
         final tags = _loadTrackTagsSync(db, paths: chunk);
-        collected.add((rows, tags));
+        for (final row in rows) {
+          final path = row['path'] as String;
+          tracks[path] = _trackFromRow(row, tags[path]);
+        }
       }
-      if (collected.isEmpty) return const <String, MusicTrack>{};
-      return _decodeTrackDetailChunks(collected);
+      return tracks.isEmpty ? const <String, MusicTrack>{} : tracks;
     });
   }
 
@@ -493,19 +493,6 @@ Future<Set<String>> _upsertCatalogTrackChunks(
     await batch.commit(noResult: true);
   }
   return _restoreScannedPlayback(database, added);
-}
-
-Map<String, MusicTrack> _decodeTrackDetailChunks(
-  List<(List<Map<String, Object?>>, Map<String, List<String>>)> chunks,
-) {
-  final tracks = <String, MusicTrack>{};
-  for (final (rows, tags) in chunks) {
-    for (final row in rows) {
-      final path = row['path'] as String;
-      tracks[path] = _trackFromRow(row, tags[path]);
-    }
-  }
-  return tracks;
 }
 
 Future<void> _upsertTrackChunks(

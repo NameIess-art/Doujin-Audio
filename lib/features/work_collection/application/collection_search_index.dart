@@ -83,6 +83,7 @@ final class CollectionSearchIndex {
       any: [for (final term in terms.any) term.toLowerCase()],
     );
     final matches = <CollectionWork>[];
+    final textOnly = filters == emptySearchFilters;
     final slice = Stopwatch()..start();
     for (final work in _works) {
       if (slice.elapsedMicroseconds >= 1000) {
@@ -90,7 +91,12 @@ final class CollectionSearchIndex {
         if (!isCurrent()) return null;
         slice.reset();
       }
-      if (_matchesWork(work, lowerTerms, filters)) matches.add(work);
+      final cached = textOnly ? _normalized[work.id] : null;
+      if (cached != null
+          ? matchesNormalizedSearchText(cached, lowerTerms)
+          : _matchesWork(work, lowerTerms, filters)) {
+        matches.add(work);
+      }
     }
     final expected = filters.hasSubtitle;
     if (expected == null || !matches.any((work) => work.target != null)) {
@@ -206,9 +212,6 @@ final class CollectionSearchIndex {
     } else if (work.target case final target?) {
       final prepared = library.resolvedPreparedWork(target);
       final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
-      final track = target.isLibraryRootFolder
-          ? null
-          : library.trackByPath(target.targetPath);
       texts = () => [
         work.title,
         work.folderName,
@@ -225,11 +228,15 @@ final class CollectionSearchIndex {
       rating = detail?.rating;
       userRating = detail?.userRating;
       listenStatus = detail?.listenStatus;
-      duration =
-          detail?.duration ??
-          (prepared != null
-              ? Duration(milliseconds: prepared.durationMs)
-              : track?.duration);
+      if (filters.minimumDuration != null || filters.maximumDuration != null) {
+        duration = detail?.duration;
+        if (duration == null && prepared != null) {
+          duration = Duration(milliseconds: prepared.durationMs);
+        }
+        if (duration == null && !target.isLibraryRootFolder) {
+          duration = library.trackByPath(target.targetPath)?.duration;
+        }
+      }
       releaseDate = detail?.releaseDate;
     } else {
       texts = () => [work.title, work.code];

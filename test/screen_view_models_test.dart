@@ -201,6 +201,15 @@ void main() {
       PathMatcher.normalize(root.path),
       PathMatcher.normalize(disc.path),
     });
+    final filteredRoot = result.tree.single as FolderNode;
+    final filteredDisc = filteredRoot.children.single as FolderNode;
+    expect(result.initialRows, [
+      (node: filteredRoot, depth: 0),
+      (node: filteredDisc, depth: 1),
+      (node: disc.children.first, depth: 2),
+    ]);
+    expect(filteredDisc.children, [disc.children.first]);
+    expect(() => result.initialRows.clear(), throwsUnsupportedError);
   });
 
   test('folder-title matches stay collapsed until the user expands them', () {

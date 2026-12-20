@@ -263,9 +263,16 @@ final class LibraryPreparedWorks {
     final works = await store.loadWorkIndexesForTargets(matchedTargets);
     if (works.isEmpty) return const <LibraryNode>[];
     final tagsByPath = <String, List<String>>{};
-    for (final track in _service.library) {
-      if (track.tags.isNotEmpty) {
-        tagsByPath[track.path] = track.tags;
+    for (final work in works) {
+      for (final entry in work.entries) {
+        if (entry.kind != LibraryWorkEntryKind.audio &&
+            entry.kind != LibraryWorkEntryKind.video) {
+          continue;
+        }
+        final track = _service.trackByPath(entry.sourcePath);
+        if (track != null && track.tags.isNotEmpty) {
+          tagsByPath[entry.sourcePath] = track.tags;
+        }
       }
     }
     return prepareIndexedLibraryTree(works, trackTagsByPath: tagsByPath);

@@ -671,10 +671,12 @@ final class PathMembershipIndex {
   late final List<String> _sortedKeys = _keys.toList(growable: false)..sort();
 
   bool containsEquivalent(String value) {
+    if (_keys.isEmpty) return false;
     return _keys.contains(PathMatcher.equivalenceKey(value));
   }
 
   bool containsDescendantOrEqual(String value) {
+    if (_keys.isEmpty) return false;
     final key = PathMatcher.equivalenceKey(value);
     if (_keys.contains(key)) return true;
     final prefix =
@@ -695,6 +697,7 @@ final class PathMembershipIndex {
   }
 
   bool containsAncestorOrEqual(String value) {
+    if (_keys.isEmpty) return false;
     var key = PathMatcher.equivalenceKey(value);
     if (_keys.contains(key)) return true;
     if (key.startsWith('remote:')) return false;

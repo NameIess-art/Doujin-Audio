@@ -2,6 +2,7 @@ import 'audio_detail.dart' show WorkListenStatus;
 
 final RegExp _searchQueryDelimiterPattern = RegExp(r'[,/\uFF0C]+');
 final RegExp _searchQueryWhitespacePattern = RegExp(r'\s+');
+final RegExp _irregularWhitespace = RegExp(r'[^\S ]|  ');
 
 List<String> splitSearchTerms(String query) {
   return query
@@ -107,18 +108,31 @@ bool matchesSearchMetadata(
               calendarDay(releaseDate) <= calendarDay(lastReleaseDate)));
 }
 
-String normalizeSearchText(Iterable<String> values) => values
-    .map(
-      (value) => value
-          .replaceAll(_searchQueryWhitespacePattern, ' ')
-          .trim()
-          .toLowerCase(),
-    )
-    .join('\n');
+String normalizeSearchText(Iterable<String> values) {
+  final text = StringBuffer();
+  var first = true;
+  for (final value in values) {
+    if (!first) text.write('\n');
+    first = false;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) continue;
+    final normalized = _irregularWhitespace.hasMatch(trimmed)
+        ? trimmed.replaceAll(_searchQueryWhitespacePattern, ' ')
+        : trimmed;
+    text.write(normalized.toLowerCase());
+  }
+  return text.toString();
+}
 
-bool matchesNormalizedSearchText(String text, SearchElements terms) =>
-    terms.all.every(text.contains) &&
-    (terms.any.isEmpty || terms.any.any(text.contains));
+bool matchesNormalizedSearchText(String text, SearchElements terms) {
+  for (final term in terms.all) {
+    if (!text.contains(term)) return false;
+  }
+  for (final term in terms.any) {
+    if (text.contains(term)) return true;
+  }
+  return terms.any.isEmpty;
+}
 
 final _elementEscape = RegExp(r'[\\(),/（），、]');
 

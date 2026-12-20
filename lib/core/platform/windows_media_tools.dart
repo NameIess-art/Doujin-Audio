@@ -239,10 +239,27 @@ Future<Map<String, Duration>> _readHeaderDurationsBatch(
   List<(String, String)> items,
 ) async {
   final results = <String, Duration>{};
-  for (final (mediaPath, extension) in items) {
-    final parsed = await _readHeaderDuration(mediaPath, extension);
-    if (parsed != null && parsed > Duration.zero) {
-      results[mediaPath] = parsed;
+  // Header probes are independent small random reads. Keep a bounded number
+  // in flight so a large library does not turn a duration pass into an O(n)
+  // sequence of file-open round trips, while avoiding an unbounded handle
+  // spike on slower disks.
+  const batchSize = 16;
+  for (var start = 0; start < items.length; start += batchSize) {
+    final end = (start + batchSize).clamp(0, items.length);
+    final parsed = await Future.wait(
+      items.getRange(start, end).map((item) async {
+        final (mediaPath, extension) = item;
+        return (
+          mediaPath,
+          duration: await _readHeaderDuration(mediaPath, extension),
+        );
+      }),
+    );
+    for (final result in parsed) {
+      final duration = result.duration;
+      if (duration != null && duration > Duration.zero) {
+        results[result.$1] = duration;
+      }
     }
   }
   return results;

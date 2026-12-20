@@ -12,6 +12,7 @@ import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_scan_coordinator.dart';
 import 'package:doujin_audio/features/library/application/library_scan_models.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_library_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -200,6 +201,16 @@ void main() {
       await library.prepareLibraryWorks();
       expect(library.resolvedPreparedWork(renamed.detail.target), isNotNull);
       expect(await library.loadPreparedWork(record.target), isNull);
+
+      service.addOrReplaceTracks(
+        [service.library.single.copyWith(tags: const ['live tag'])],
+        persist: false,
+        mergeExistingState: false,
+      );
+      final narrowed = await library.searchPreparedLibraryTree('Renamed');
+      expect((narrowed!.single as FolderNode).allTracks.single.tags, [
+        'live tag',
+      ]);
     },
     skip: !Platform.isWindows,
   );

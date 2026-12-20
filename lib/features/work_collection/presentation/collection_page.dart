@@ -287,6 +287,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   final _appearingGroupIds = <String>{};
   final _removingGroupIds = <String>{};
   Set<String>? _knownGroupIds;
+  List<WorkGroup>? _knownGroups;
   VoidCallback? _activeExitOverlay;
 
   final _groupsScroll = WindowsSmoothScrollController();
@@ -739,7 +740,10 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     ref.listen(undoableRemovalStateProvider, _handleGroupRemovalChanged);
     final state = ref.watch(collectionControllerProvider);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (state != null && state.ready) {
+    if (state != null &&
+        state.ready &&
+        !identical(_knownGroups, state.groups)) {
+      _knownGroups = state.groups;
       final allGroupIds = {for (final g in state.groups) g.id};
       _removingGroupIds.addAll(
         ref

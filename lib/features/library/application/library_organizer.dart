@@ -188,11 +188,10 @@ class LibraryOrganizer {
     PathRootIndex? watchedLibrariesIndex,
   }) {
     if (watchedRootsIndex != null || watchedLibrariesIndex != null) {
-      return _rootPathForTrackWithIndex(
-        track,
+      return _rootResolver(
         watchedRootsIndex ?? PathRootIndex(watchedRoots),
         watchedLibrariesIndex ?? PathRootIndex(watchedLibraries),
-      );
+      )(track);
     }
     if (track.isSingle) return track.path;
     String? longestContainingRoot(Iterable<String> roots) {
@@ -221,35 +220,43 @@ class LibraryOrganizer {
     return second.length > first.length ? second : first;
   }
 
-  String _rootPathForTrackWithIndex(
-    MusicTrack track,
+  String Function(MusicTrack) _rootResolver(
     PathRootIndex watchedRootsIndex,
     PathRootIndex watchedLibrariesIndex,
   ) {
-    if (track.isSingle) {
-      return track.path;
-    }
-    if (!watchedLibrariesIndex.isEmpty) {
-      final groupLibrary = track.groupKey.isEmpty
-          ? null
-          : watchedLibrariesIndex.mostSpecificContaining(track.groupKey);
-      final pathLibrary = watchedLibrariesIndex.mostSpecificContaining(
-        track.path,
-      );
-      final libraryRoot = _longerPath(groupLibrary, pathLibrary);
-      if (libraryRoot != null) {
-        return workScopeFolderPath(libraryRoot, track.groupKey) ?? libraryRoot;
+    // Adjacent tracks often share a group. The file can still belong to a
+    // more specific watched root, so always resolve its path independently.
+    String? previousGroup;
+    String? groupLibrary;
+    String? groupFolder;
+    String? previousLibrary;
+    String? workRoot;
+    return (track) {
+      if (track.isSingle) return track.path;
+      final group = track.groupKey;
+      if (group != previousGroup) {
+        previousGroup = group;
+        groupLibrary = watchedLibrariesIndex.mostSpecificContaining(group);
+        groupFolder = watchedRootsIndex.mostSpecificContaining(group);
+        previousLibrary = null;
       }
-    }
-    if (!watchedRootsIndex.isEmpty) {
-      final groupRoot = track.groupKey.isEmpty
-          ? null
-          : watchedRootsIndex.mostSpecificContaining(track.groupKey);
-      final pathRoot = watchedRootsIndex.mostSpecificContaining(track.path);
-      final root = _longerPath(groupRoot, pathRoot);
-      if (root != null) return root;
-    }
-    return track.groupKey;
+      final library = _longerPath(
+        groupLibrary,
+        watchedLibrariesIndex.mostSpecificContaining(track.path),
+      );
+      if (library != null) {
+        if (library != previousLibrary) {
+          workRoot = workScopeFolderPath(library, group) ?? library;
+          previousLibrary = library;
+        }
+        return workRoot!;
+      }
+      return _longerPath(
+            groupFolder,
+            watchedRootsIndex.mostSpecificContaining(track.path),
+          ) ??
+          group;
+    };
   }
 
   /// Prepared lists use descending path length. [watchedFolderByPath] uses
@@ -317,16 +324,14 @@ class LibraryOrganizer {
     List<String> watchedFolders, {
     List<String> watchedLibraries = const <String>[],
   }) {
-    final watchedRootsIndex = PathRootIndex(watchedFolders);
-    final watchedLibrariesIndex = PathRootIndex(watchedLibraries);
+    final resolveRoot = _rootResolver(
+      PathRootIndex(watchedFolders),
+      PathRootIndex(watchedLibraries),
+    );
     final ids = <String>[];
     final seen = <String>{};
     for (final track in tracks) {
-      final nodeId = _rootPathForTrackWithIndex(
-        track,
-        watchedRootsIndex,
-        watchedLibrariesIndex,
-      );
+      final nodeId = resolveRoot(track);
       if (seen.add(nodeId)) {
         ids.add(nodeId);
       }
@@ -346,8 +351,10 @@ class LibraryOrganizer {
     List<String> watchedLibraries = const <String>[],
     bool tracksAlreadySorted = false,
   }) {
-    final watchedRootsIndex = PathRootIndex(watchedFolders);
-    final watchedLibrariesIndex = PathRootIndex(watchedLibraries);
+    final resolveRoot = _rootResolver(
+      PathRootIndex(watchedFolders),
+      PathRootIndex(watchedLibraries),
+    );
     final groups = <String, _LibraryCardGroup>{};
     final singleFiles = <TrackNode>[];
 
@@ -356,11 +363,7 @@ class LibraryOrganizer {
         singleFiles.add(TrackNode(track));
         continue;
       }
-      final rootPath = _rootPathForTrackWithIndex(
-        track,
-        watchedRootsIndex,
-        watchedLibrariesIndex,
-      );
+      final rootPath = resolveRoot(track);
       final group = groups.putIfAbsent(
         rootPath,
         () => _LibraryCardGroup(
@@ -385,6 +388,8 @@ class LibraryOrganizer {
       final directoryPath = PathMatcher.isContentUri(track.path)
           ? track.groupKey
           : PathMatcher.parentPath(track.path) ?? path.dirname(track.path);
+      if (group.lastDirectory == directoryPath) continue;
+      group.lastDirectory = directoryPath;
       final relativeDirectory = PathMatcher.relativeWithin(
         directoryPath,
         rootPath,
@@ -446,9 +451,14 @@ class LibraryOrganizer {
   }) {
     final rootNodes = <String, FolderNode>{};
     final folderIndexByPath = <String, Map<String, FolderNode>>{};
+    String? previousRoot;
+    String? previousDirectory;
+    late FolderNode previousParent;
     final singleFiles = <TrackNode>[];
-    final watchedRootsIndex = PathRootIndex(watchedFolders);
-    final watchedLibrariesIndex = PathRootIndex(watchedLibraries);
+    final resolveRoot = _rootResolver(
+      PathRootIndex(watchedFolders),
+      PathRootIndex(watchedLibraries),
+    );
 
     for (final track in tracks) {
       if (track.isSingle) {
@@ -459,11 +469,11 @@ class LibraryOrganizer {
       final dirPath = PathMatcher.isContentUri(track.path)
           ? track.groupKey
           : PathMatcher.parentPath(track.path) ?? path.dirname(track.path);
-      final matchedRoot = _rootPathForTrackWithIndex(
-        track,
-        watchedRootsIndex,
-        watchedLibrariesIndex,
-      );
+      final matchedRoot = resolveRoot(track);
+      if (matchedRoot == previousRoot && dirPath == previousDirectory) {
+        previousParent.addChild(TrackNode(track));
+        continue;
+      }
 
       if (!rootNodes.containsKey(matchedRoot)) {
         final rootName = _resolveRootNodeName(matchedRoot, track);
@@ -486,17 +496,16 @@ class LibraryOrganizer {
           final part = _sanitizeFolderPart(rawPart, rootDisplayName);
           if (part.isEmpty) continue;
           currentParts.add(part);
-          final currentPath = _folderPathForRelativeParts(
-            matchedRoot,
-            currentParts,
-          );
-
           final childFolders = folderIndexByPath.putIfAbsent(
             currentNode.path,
             () => <String, FolderNode>{},
           );
           final existingFolder = childFolders[part];
           if (existingFolder == null) {
+            final currentPath = _folderPathForRelativeParts(
+              matchedRoot,
+              currentParts,
+            );
             final newFolder = FolderNode(
               part,
               currentPath,
@@ -512,6 +521,9 @@ class LibraryOrganizer {
         }
       }
 
+      previousRoot = matchedRoot;
+      previousDirectory = dirPath;
+      previousParent = currentNode;
       currentNode.addChild(TrackNode(track));
     }
 
@@ -664,6 +676,7 @@ class _LibraryCardGroup {
   final String rootPath;
   final String rootName;
   final List<MusicTrack> tracks = <MusicTrack>[];
+  String? lastDirectory;
   final Set<String> directories = <String>{};
   final Set<String> nonLeafDirectories = <String>{};
   DateTime? earliestScannedAt;

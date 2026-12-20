@@ -436,11 +436,16 @@ class _LibrarySearchAllResultsState
         final isRoot = item.depth == 0;
         final canInteract =
             hasCurrentResult && (isRoot || !widget.isSelectionMode);
-        final normalizedPath = isRoot ? PathMatcher.normalize(node.path) : null;
         Widget treeItem = LibraryTreeItem(
           node: node,
           isPinned:
-              normalizedPath != null && pinnedSet.contains(normalizedPath),
+              isRoot &&
+              pinnedSet.isNotEmpty &&
+              pinnedSet.contains(
+                node is FolderNode
+                    ? node.normalizedPath
+                    : PathMatcher.normalize(node.path),
+              ),
           isHidden: false,
           displayMode: useMasonryGrid
               ? WorkLibraryDisplayMode.grid
@@ -448,15 +453,14 @@ class _LibrarySearchAllResultsState
           gridContentWidth: gridContentWidth,
           initiallyExpanded:
               node is FolderNode &&
-              result.expandedFolderPaths.contains(
-                PathMatcher.normalize(node.path),
-              ),
+              result.expandedFolderPaths.isNotEmpty &&
+              result.expandedFolderPaths.contains(node.normalizedPath),
           renderChildrenInline: false,
           searchQuery: highlightQuery,
           isSelectionMode: isRoot && widget.isSelectionMode,
-          isSelected: widget.selectedPaths.contains(
-            selectionKeyForLibraryNode(node),
-          ),
+          isSelected:
+              widget.selectedPaths.isNotEmpty &&
+              widget.selectedPaths.contains(selectionKeyForLibraryNode(node)),
           onLongPress: isRoot ? () => widget.onEnterSelectionMode(node) : null,
           onToggleSelect: isRoot ? () => widget.onToggleSelection(node) : null,
         );

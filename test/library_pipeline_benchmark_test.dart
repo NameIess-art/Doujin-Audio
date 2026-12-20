@@ -7,6 +7,7 @@ import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_prepared_projection.dart';
 import 'package:doujin_audio/features/library/application/library_scan_models.dart';
 import 'package:doujin_audio/features/library/application/library_scanner_isolate.dart';
+import 'package:doujin_audio/features/library/domain/audio_library_category.dart';
 import 'package:doujin_audio/features/library/domain/library_entry.dart';
 import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'package:doujin_audio/features/library/presentation/library_view_models.dart';
@@ -15,7 +16,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/test_helpers.dart' show createTempTestDir;
+
 const _enabled = bool.fromEnvironment('LIBRARY_OFFLINE_BENCHMARK');
+const _fileBacked = bool.fromEnvironment('LIBRARY_BENCHMARK_WAL');
 const _root = 'C:/Music Library';
 const _samples = 5;
 
@@ -32,10 +36,22 @@ void main() {
             .map((track) => track.groupKey)
             .toSet()
             .toList();
-        final db = await SqliteDatabase.open(inMemoryDatabasePath);
+        final AppDatabase appDatabase;
+        if (_fileBacked) {
+          final directory = await createTempTestDir('library_benchmark_');
+          AppDatabase.setDatabasesPathForTest(directory.path);
+          addTearDown(() => AppDatabase.setDatabasesPathForTest(null));
+          appDatabase = AppDatabase.forTest();
+        } else {
+          appDatabase = AppDatabase.test(SqliteDatabase.inMemory());
+        }
         try {
-          await AppDatabase.createSchemaForTest(db);
-          final appDatabase = AppDatabase.test(db);
+          final db = await appDatabase.databaseForTest;
+          if (_fileBacked) {
+            expect(db.hasWalReadPool, isTrue);
+          } else {
+            await AppDatabase.createSchemaForTest(db);
+          }
           final repository = SqliteLibraryRepository(database: appDatabase);
           await appDatabase.upsertTracks(tracks);
           await repository.commitLibraryBatch(
@@ -68,8 +84,18 @@ void main() {
           final startupUs = <int>[];
           final derivedUs = <int>[];
           final detailsUs = <int>[];
+          final treeUs = <int>[];
           final firstSearchUs = <int>[];
           final repeatSearchUs = <int>[];
+          final workerColdUs = <int>[];
+          final workerRepeatUs = <int>[];
+          final trackReadUs = <int>[];
+          final entryReadUs = <int>[];
+          final category = AudioLibraryCategorySnapshot(
+            entries: const [],
+            structureRevision: 1,
+            detailRevision: 0,
+          );
           for (var sample = 0; sample <= _samples; sample++) {
             final facade = LibraryFacade.create(databaseRepository: repository);
             try {
@@ -92,7 +118,9 @@ void main() {
               detailRead.stop();
               expect(details, hasLength(detailTargets.length));
               expect(details.last.voiceActors, ['Voice 2', 'Voice 1']);
+              final treeBuild = Stopwatch()..start();
               final tree = await facade.loadLibraryTree();
+              if (sample > 0) treeUs.add(treeBuild.elapsedMicroseconds);
               final index = LibrarySearchIndex();
               final firstSearch = Stopwatch()..start();
               final firstResult = index.resolve(
@@ -112,6 +140,41 @@ void main() {
                 expect(result.matchCount, workPaths.length);
               }
               repeatedSearch.stop();
+              index.dispose();
+              final background = LibrarySearchIndex();
+              final workerClock = Stopwatch()..start();
+              try {
+                for (var i = 0; i <= 4; i++) {
+                  final result = await background.searchInBackground(
+                    tree: tree,
+                    query: 'Track $i',
+                    structureRevision: 1,
+                    detailRevision: 0,
+                    categorySnapshot: category,
+                  );
+                  expect(result.matchCount, workPaths.length);
+                  if (i == 0) {
+                    if (sample > 0) {
+                      workerColdUs.add(workerClock.elapsedMicroseconds);
+                    }
+                    workerClock.reset();
+                  }
+                }
+                if (sample > 0) {
+                  workerRepeatUs.add(workerClock.elapsedMicroseconds);
+                }
+              } finally {
+                background.dispose();
+              }
+              final read = Stopwatch()..start();
+              final loadedTracks = await repository.loadStartupTracks();
+              if (sample > 0) trackReadUs.add(read.elapsedMicroseconds);
+              expect(loadedTracks, hasLength(trackCount));
+              read.reset();
+              final entries = (await repository.loadAllLibraryEntries())
+                  .toList();
+              if (sample > 0) entryReadUs.add(read.elapsedMicroseconds);
+              expect(entries, hasLength(trackCount));
               if (sample > 0) {
                 startupUs.add(startup.elapsedMicroseconds);
                 derivedUs.add(build.elapsedMicroseconds);
@@ -126,14 +189,19 @@ void main() {
           _report('persisted_library_ready', trackCount, startupUs);
           _report('derived_snapshot_worker', trackCount, derivedUs);
           _report('sqlite_audio_details_read', detailTargets.length, detailsUs);
+          _report('full_tree_build', trackCount, treeUs);
           _report('first_search', trackCount, firstSearchUs);
           _report('four_new_searches', trackCount, repeatSearchUs);
+          _report('worker_first_search', trackCount, workerColdUs);
+          _report('worker_four_new_searches', trackCount, workerRepeatUs);
+          _report('startup_tracks_read', trackCount, trackReadUs);
+          _report('startup_entries_read', trackCount, entryReadUs);
           final byWork = <String, List<MusicTrack>>{};
           for (final track in tracks) {
             byWork.putIfAbsent(track.groupKey, () => []).add(track);
           }
           final write = Stopwatch()..start();
-          await repository.replaceWorkIndex(
+          Future<void> writeIndex() => repository.replaceWorkIndex(
             byWork.entries.map(
               (work) => LibraryWorkRecord(
                 target: AudioDetailTarget.libraryRootFolder(work.key),
@@ -157,9 +225,18 @@ void main() {
               ),
             ),
           );
+          await writeIndex();
           _report('prepared_index_write', trackCount, [
             write.elapsedMicroseconds,
           ]);
+          final rewrites = <int>[];
+          for (var sample = 0; sample < _samples; sample++) {
+            write.reset();
+            await writeIndex();
+            rewrites.add(write.elapsedMicroseconds);
+            expect(await repository.countWorkCards(), workPaths.length);
+          }
+          _report('prepared_index_rewrite', trackCount, rewrites);
           final firstPages = <int>[];
           final distantPages = <int>[];
           final directories = <int>[];
@@ -208,7 +285,7 @@ void main() {
           _report('prepared_startup_headers', trackCount, headers);
           _report('prepared_search_cold', trackCount, indexedSearch);
         } finally {
-          await db.close();
+          await appDatabase.close();
         }
       }
     },
@@ -303,6 +380,6 @@ List<MusicTrack> _makeTracks(int trackCount) =>
 void _report(String operation, int count, List<int> samplesUs) {
   final sorted = [...samplesUs]..sort();
   debugPrint(
-    'LIBRARY_PERF ${jsonEncode({'operation': operation, 'count': count, 'samplesUs': samplesUs, 'medianUs': sorted[sorted.length ~/ 2], 'p95Us': sorted[(sorted.length * 0.95).ceil() - 1]})}',
+    'LIBRARY_PERF ${jsonEncode({'operation': operation, 'database': _fileBacked ? 'wal' : 'memory', 'count': count, 'samplesUs': samplesUs, 'medianUs': sorted[sorted.length ~/ 2], 'p95Us': sorted[(sorted.length * 0.95).ceil() - 1]})}',
   );
 }

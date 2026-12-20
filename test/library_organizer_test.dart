@@ -9,6 +9,37 @@ import 'package:doujin_audio/core/media/path_matcher.dart';
 void main() {
   const organizer = LibraryOrganizer();
 
+  test('same group can alternate between nested watched libraries', () {
+    const root = 'C:/Music';
+    const nested = '$root/Work/Disc';
+    final tracks = [
+      for (final path in ['Work/a.mp3', 'Work/Disc/b.mp3', 'Work/c.mp3'])
+        MusicTrack(
+          path: '$root/$path',
+          displayName: path,
+          groupKey: '$root/Work',
+          groupTitle: 'Work',
+          groupSubtitle: '',
+          isSingle: false,
+        ),
+    ];
+    final cards = organizer.buildCardTree(
+      tracks: tracks,
+      watchedFolders: const [],
+      watchedLibraries: const [root, nested],
+    );
+    final groups = {
+      for (final folder in cards.tree.whereType<FolderNode>())
+        PathMatcher.equivalenceKey(folder.path): folder.allTracks,
+    };
+    expect(groups[PathMatcher.equivalenceKey('$root/Work')], [
+      tracks.first,
+      tracks.last,
+    ]);
+    expect(groups[PathMatcher.equivalenceKey(nested)], [tracks[1]]);
+    expect(cards.leafFolderCount, 2);
+  });
+
   test('opaque SAF tracks use scan parents and reject other grants', () {
     const root = 'content://provider/tree/root';
     MusicTrack scanned(String uri, String group) => MusicTrack(

@@ -1185,6 +1185,31 @@ void main() {
     expect(await repository.loadAppSetting('watched_folders_v1'), isNull);
   });
 
+  test('startup and detail reads span multiple path chunks', () async {
+    final tracks = List.generate(
+      905,
+      (i) => MusicTrack(
+        path: '/audio/$i.mp3',
+        displayName: '$i',
+        groupKey: '/audio',
+        groupTitle: 'Audio',
+        groupSubtitle: '',
+        isSingle: false,
+        tags: ['tag $i'],
+      ),
+    );
+    await appDatabase.upsertTracks(tracks);
+    final paths = tracks.map((track) => track.path).toSet();
+    final startup = await appDatabase.loadStartupTracksByPath(paths);
+    expect(startup.map((track) => track.path).toSet(), paths);
+    expect(startup.every((track) => track.tags.isEmpty), isTrue);
+    final details = await appDatabase.loadTrackDetails([...paths, tracks.last.path]);
+    expect(details, hasLength(tracks.length));
+    for (final track in tracks) {
+      expect(details[track.path]!.tags, track.tags);
+    }
+  });
+
   test('track chunks roll back together when a later chunk fails', () async {
     await db.execute('''
       CREATE TRIGGER reject_late_track BEFORE INSERT ON tracks
@@ -4642,6 +4667,17 @@ void main() {
           optionalTerms: const [],
         ),
         {expectedTarget},
+      );
+      await appDatabase.replaceLibraryWorkIndex(
+        const [],
+        removedTargets: [expectedTarget],
+      );
+      expect(
+        await appDatabase.searchLibraryWorkTargets(
+          requiredTerms: const ['Midnight'],
+          optionalTerms: const [],
+        ),
+        isEmpty,
       );
     },
   );

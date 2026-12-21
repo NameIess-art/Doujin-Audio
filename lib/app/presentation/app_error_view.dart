@@ -10,6 +10,7 @@ import '../localization/app_language_en.dart';
 import '../localization/app_language_ja.dart';
 import '../localization/app_language_zh.dart';
 import '../theme/app_styles.dart';
+import '../theme/app_design_tokens.dart';
 
 class AppErrorView extends StatefulWidget {
   const AppErrorView({
@@ -124,23 +125,37 @@ class _AppErrorViewState extends State<AppErrorView> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.xl),
-                  if (canRetry) ...[
-                    AppPrimaryButton(
-                      key: const ValueKey<String>('startup_retry_button'),
-                      onPressed: widget.onRetry,
-                      icon: Icons.refresh_rounded,
-                      label: _tr('retry'),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: theme.platform == TargetPlatform.windows
+                          ? 320
+                          : double.infinity,
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                  (canRetry ? AppSecondaryButton.new : AppPrimaryButton.new)(
-                    key: const ValueKey<String>(
-                      'error_export_diagnostics_button',
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (canRetry) ...[
+                          AppPrimaryButton(
+                            key: const ValueKey<String>('startup_retry_button'),
+                            onPressed: widget.onRetry,
+                            icon: Icons.refresh_rounded,
+                            label: _tr('retry'),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                        ],
+                        (canRetry
+                            ? AppSecondaryButton.new
+                            : AppPrimaryButton.new)(
+                          key: const ValueKey<String>(
+                            'error_export_diagnostics_button',
+                          ),
+                          onPressed: _exporting ? null : _exportDiagnostics,
+                          isLoading: _exporting,
+                          icon: Icons.bug_report_outlined,
+                          label: _tr('export_diagnostics'),
+                        ),
+                      ],
                     ),
-                    onPressed: _exporting ? null : _exportDiagnostics,
-                    isLoading: _exporting,
-                    icon: Icons.bug_report_outlined,
-                    label: _tr('export_diagnostics'),
                   ),
                   if (_exportStatusMessage != null) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -160,7 +175,7 @@ class _AppErrorViewState extends State<AppErrorView> {
                             size: 16,
                             color: _exportStatusFailed
                                 ? cs.error
-                                : cs.primary,
+                                : AppDesignTokens.of(context).success,
                           ),
                           const SizedBox(width: 6),
                           Flexible(
@@ -196,7 +211,8 @@ class _AppErrorViewState extends State<AppErrorView> {
     );
   }
 
-  String _tr(String key) => _localizedStrings()[key] ?? appLanguageEn[key] ?? key;
+  String _tr(String key) =>
+      _localizedStrings()[key] ?? appLanguageEn[key] ?? key;
 
   Map<String, String> _localizedStrings() {
     final languageCode = Localizations.maybeLocaleOf(context)?.languageCode;

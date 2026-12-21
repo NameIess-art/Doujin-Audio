@@ -40,6 +40,7 @@ import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
@@ -914,7 +915,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   );
 
   Animation<double> _entryLoadOpacity(String id) {
-    if (!MediaQuery.disableAnimationsOf(context)) {
+    if (_entryLoadBatches.isNotEmpty &&
+        !MediaQuery.disableAnimationsOf(context)) {
       for (final batch in _entryLoadBatches.values) {
         if (batch.ids.contains(id)) return batch.opacity;
       }
@@ -2086,6 +2088,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     showAppSnackBar(
       context,
       i18n.tr(messageKey),
+      tone: AppFeedbackTone.warning,
       icon: messageKey == 'work_dlsite_not_found'
           ? Icons.search_off_rounded
           : Icons.error_outline_rounded,
@@ -2181,22 +2184,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       }
       return SliverFillRemaining(
         hasScrollBody: false,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.folder_open_rounded,
-                size: 48,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.5),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                emptyFolderLabel,
-                style: TextStyle(color: cs.onSurfaceVariant),
-              ),
-            ],
-          ),
+        child: AppEmptyState(
+          icon: Icons.folder_open_rounded,
+          title: emptyFolderLabel,
         ),
       );
     }
@@ -2216,7 +2206,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         : 8.0;
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(
-        4 + contentLeftInset,
+        10 + contentLeftInset,
         4,
         directoryEndPadding + contentRightInset,
         4,
@@ -2294,7 +2284,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   onAction: onAction,
                 );
               }
-              final Widget tile = interactive && _entryLoadBatches.isNotEmpty
+              // Keep the row subtree stable when late files start or finish fading.
+              final Widget tile = interactive
                   ? FadeTransition(
                       key: item.rowKey,
                       opacity: _entryLoadOpacity(id),
@@ -2545,7 +2536,28 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     coverLeftInset: coverLeftInset,
                     coverRightInset: coverRightInset,
                     circleName: displayCircle,
-                    subtitleStatus: _headerSubtitleWidget,
+                    subtitleStatus:
+                        hasSubtitle != null &&
+                            defaultTargetPlatform == TargetPlatform.windows &&
+                            width < 360
+                        ? Tooltip(
+                            key: const ValueKey('work_detail_subtitle_status'),
+                            message: i18n.tr(
+                              hasSubtitle
+                                  ? 'asmr_has_subtitle'
+                                  : 'asmr_no_subtitle',
+                            ),
+                            child: Icon(
+                              hasSubtitle
+                                  ? Icons.subtitles_rounded
+                                  : Icons.subtitles_off_rounded,
+                              size: 16,
+                              color: hasSubtitle
+                                  ? subtitleAccent
+                                  : cs.onSurfaceVariant,
+                            ),
+                          )
+                        : _headerSubtitleWidget,
                     coverWidget: _headerCoverWidget!,
                     accentColor: cs.primary,
                     surfaceColor: cs.surface,
@@ -2638,7 +2650,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                           ),
 
                         const SizedBox(height: 10),
-                        const Divider(height: 1),
+                        Divider(
+                          height: 1,
+                          color: appOverlayBorderColor(cs, tokens),
+                        ),
                         if (_currentPathSegments.isEmpty)
                           SizedBox(
                             height: breadcrumbBarHeight,
@@ -2678,7 +2693,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 if (isLoading)
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
-                      4 + contentLeftInset,
+                      10 + contentLeftInset,
                       4,
                       (defaultTargetPlatform == TargetPlatform.windows
                               ? 16.0
@@ -2790,7 +2805,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         key: const ValueKey('work_detail_scrollbar'),
         controller: _scrollController,
         padding: EdgeInsets.only(
-          top: AppPageHeaderMetrics.contentTopInset(context),
+          top: topSafeArea + coverMinHeight + rjBarHeight,
           bottom: bottomInset,
         ),
         child: body,
@@ -2926,6 +2941,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                                   : Builder(
                                       builder: (context) => Text(
                                         'DL',
+                                        textScaler: TextScaler.noScaling,
                                         style: TextStyle(
                                           color: IconTheme.of(context).color,
                                           fontSize: 15,

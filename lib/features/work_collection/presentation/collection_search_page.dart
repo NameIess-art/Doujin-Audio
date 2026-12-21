@@ -304,7 +304,11 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     );
     if (!mounted || picked.isEmpty) return;
     if (controller.contains(picked.first)) {
-      showAppSnackBar(context, _i18n.tr('collection_duplicate'));
+      showAppSnackBar(
+        context,
+        _i18n.tr('collection_duplicate'),
+        tone: AppFeedbackTone.warning,
+      );
       return;
     }
     await runCollectionEdit(
@@ -442,8 +446,9 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
             addLabel: _i18n.tr('add'),
             playLabel: _i18n.tr('play'),
             onAdd: canPlay
-                ? () =>
-                      unawaited(addCollectionWorksToPlaylist(context, ref, [work]))
+                ? () => unawaited(
+                    addCollectionWorksToPlaylist(context, ref, [work]),
+                  )
                 : null,
             onPlay: canPlay
                 ? () => unawaited(
@@ -451,7 +456,9 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                       context,
                       ref,
                       [work],
-                      name: work.displayTitle(ref.read(workNameDisplayProvider)),
+                      name: work.displayTitle(
+                        ref.read(workNameDisplayProvider),
+                      ),
                     ),
                   )
                 : null,
@@ -638,54 +645,59 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     final i18n = _i18n;
     final hasActiveFilters = _filters != emptySearchFilters;
     if (filtered.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.only(top: topInset),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppEmptyState(
-                key: const ValueKey<String>('collection_search_empty'),
-                icon: Icons.search_off_rounded,
-                title: i18n.tr('no_search_results'),
-                message: i18n.tr('search_try_another_term'),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  if (hasActiveFilters)
+      return Padding(
+        padding: EdgeInsets.only(
+          top: topInset,
+          bottom: AppSearchPageScaffold.contentBottomInset(context),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppEmptyState(
+                  key: const ValueKey<String>('collection_search_empty'),
+                  icon: Icons.search_off_rounded,
+                  title: i18n.tr('no_search_results'),
+                  message: i18n.tr('search_try_another_term'),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (hasActiveFilters)
+                      AppPillButton(
+                        key: const ValueKey<String>(
+                          'collection_search_clear_filters_button',
+                        ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(112, 0),
+                        ),
+                        onPressed: _clearFilters,
+                        child: Text(i18n.tr('clear_filters')),
+                      ),
                     AppPillButton(
                       key: const ValueKey<String>(
-                        'collection_search_clear_filters_button',
+                        'collection_search_edit_search_button',
                       ),
+                      onPressed: _editSearch,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(112, 0),
+                        backgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.secondaryContainer,
+                        foregroundColor: Theme.of(
+                          context,
+                        ).colorScheme.onSecondaryContainer,
                       ),
-                      onPressed: _clearFilters,
-                      child: Text(i18n.tr('clear_filters')),
+                      child: Text(i18n.tr('edit_search')),
                     ),
-                  AppPillButton(
-                    key: const ValueKey<String>(
-                      'collection_search_edit_search_button',
-                    ),
-                    onPressed: _editSearch,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(112, 0),
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.secondaryContainer,
-                      foregroundColor: Theme.of(
-                        context,
-                      ).colorScheme.onSecondaryContainer,
-                    ),
-                    child: Text(i18n.tr('edit_search')),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -735,75 +747,75 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                       columnCount: columns,
                     ),
               child: CustomScrollView(
-              key: const ValueKey<String>('collection_search_results'),
-              controller: _resultsScrollController,
-              cacheExtent: 480,
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    LibraryLikeCardMetrics.listHorizontalPadding,
-                    topInset,
-                    LibraryLikeCardMetrics.listHorizontalPadding,
-                    AppSearchPageScaffold.resultsBottomInset(context),
-                  ),
-                  sliver: isGridMode
-                      ? SliverMasonryGrid.builder(
-                          crossAxisCount: columns,
-                          layoutKey: (group.id, _filteredRevision),
-                          estimatedItemExtent:
-                              LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                coverLogicalWidth!,
-                              ),
-                          addAutomaticKeepAlives: false,
-                          itemCount: filtered.length,
-                          itemBuilder: (_, index) => _buildTile(
-                            group,
-                            filtered[index],
-                            coverLogicalWidth,
-                          ),
-                        )
-                      : SliverFixedExtentList.builder(
-                          itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                          addAutomaticKeepAlives: false,
-                          addRepaintBoundaries: columns <= 1,
-                          itemCount: rowCount,
-                          itemBuilder: (_, rowIndex) {
-                            if (columns <= 1) {
-                              return _buildTile(
-                                group,
-                                filtered[rowIndex],
-                                null,
-                              );
-                            }
-                            final start = rowIndex * columns;
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (var col = 0; col < columns; col++) ...[
-                                  if (col > 0)
-                                    const SizedBox(
-                                      width: kResponsiveLibraryCardSpacing,
+                key: const ValueKey<String>('collection_search_results'),
+                controller: _resultsScrollController,
+                cacheExtent: 480,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      topInset,
+                      LibraryLikeCardMetrics.listHorizontalPadding,
+                      AppSearchPageScaffold.resultsBottomInset(context),
+                    ),
+                    sliver: isGridMode
+                        ? SliverMasonryGrid.builder(
+                            crossAxisCount: columns,
+                            layoutKey: (group.id, _filteredRevision),
+                            estimatedItemExtent:
+                                LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                  coverLogicalWidth!,
+                                ),
+                            addAutomaticKeepAlives: false,
+                            itemCount: filtered.length,
+                            itemBuilder: (_, index) => _buildTile(
+                              group,
+                              filtered[index],
+                              coverLogicalWidth,
+                            ),
+                          )
+                        : SliverFixedExtentList.builder(
+                            itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                            addAutomaticKeepAlives: false,
+                            addRepaintBoundaries: columns <= 1,
+                            itemCount: rowCount,
+                            itemBuilder: (_, rowIndex) {
+                              if (columns <= 1) {
+                                return _buildTile(
+                                  group,
+                                  filtered[rowIndex],
+                                  null,
+                                );
+                              }
+                              final start = rowIndex * columns;
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var col = 0; col < columns; col++) ...[
+                                    if (col > 0)
+                                      const SizedBox(
+                                        width: kResponsiveLibraryCardSpacing,
+                                      ),
+                                    Expanded(
+                                      child: start + col < filtered.length
+                                          ? RepaintBoundary(
+                                              child: _buildTile(
+                                                group,
+                                                filtered[start + col],
+                                                null,
+                                              ),
+                                            )
+                                          : const SizedBox.shrink(),
                                     ),
-                                  Expanded(
-                                    child: start + col < filtered.length
-                                        ? RepaintBoundary(
-                                            child: _buildTile(
-                                              group,
-                                              filtered[start + col],
-                                              null,
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
+                                  ],
                                 ],
-                              ],
-                            );
-                          },
-                        ),
-                ),
-              ],
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
-          ),
           );
         },
       ),
@@ -877,7 +889,13 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                 child: _failed
                     ? _searchError()
                     : filtered == null
-                    ? const Center(child: CircularProgressIndicator())
+                    ? LibrarySkeletonListView(
+                        topInset: resultsTopInset,
+                        bottomInset: AppSearchPageScaffold.resultsBottomInset(
+                          context,
+                        ),
+                        displayMode: ref.watch(workLibraryDisplayModeProvider),
+                      )
                     : _buildResults(group, filtered, query, resultsTopInset),
               ),
             ),

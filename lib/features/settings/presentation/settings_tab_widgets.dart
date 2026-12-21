@@ -191,9 +191,14 @@ class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
       subtitle: widget.subtitle == null ? null : Text(widget.subtitle!),
       title: _settingsTitle(widget.title),
       secondary: _saving
-          ? const SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.2),
+          ? const SizedBox(
+              width: SettingsTileTheme.leadingWidth,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                ),
+              ),
             )
           : _settingsIcon(widget.icon, widget.iconColor),
       contentPadding: widget.contentPadding,
@@ -286,9 +291,14 @@ class _SettingsDropdownTileState<T>
         );
     return ListTile(
       leading: _saving
-          ? const SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.2),
+          ? const SizedBox(
+              width: SettingsTileTheme.leadingWidth,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                ),
+              ),
             )
           : _settingsIcon(widget.icon, widget.iconColor),
       title: _settingsDropdownRow(
@@ -543,7 +553,13 @@ class _UpdateSubtitle extends StatelessWidget {
             style: textStyle,
           ),
           const SizedBox(height: 8),
-          LinearProgressIndicator(value: value),
+          LinearProgressIndicator(
+            value: value,
+            minHeight: 4,
+            borderRadius: BorderRadius.circular(
+              AppDesignTokens.of(context).radiusCapsule,
+            ),
+          ),
         ],
       );
     }
@@ -573,4 +589,25 @@ class _UpdateSubtitle extends StatelessWidget {
       ),
     );
   }
+}
+
+ButtonStyle _settingsCompactTonalButtonStyle(
+  BuildContext context, {
+  required double height,
+}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  return appSurfaceButtonStyle(
+    style: FilledButton.styleFrom(
+      minimumSize: Size(64, height),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: appPillPadding,
+    ),
+    colorScheme: cs,
+    platform: theme.platform,
+    defaultBackgroundColor: cs.secondaryContainer,
+    animationDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 130),
+  );
 }

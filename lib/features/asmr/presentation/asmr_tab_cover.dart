@@ -7,6 +7,7 @@ class AsmrWorkCover extends ConsumerStatefulWidget {
     required this.urls,
     required this.width,
     this.isSelected = false,
+    this.artworkOnly = false,
     this.duration,
     this.listenStatus,
   });
@@ -15,6 +16,7 @@ class AsmrWorkCover extends ConsumerStatefulWidget {
   final String workKey;
   final double width;
   final bool isSelected;
+  final bool artworkOnly;
   final Duration? duration;
   final WorkListenStatus? listenStatus;
 
@@ -127,6 +129,28 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
         final coverFuture = url.isEmpty
             ? null
             : _coverFutureFor(coverUi, urls, cover);
+        final artwork = url.isEmpty
+            ? CoverFallbackArtwork(iconSize: fallbackIconSize)
+            : AsyncRemoteCoverImage(
+                browseThumbnail: true,
+                deferLoadDuringInteraction: true,
+                onImageError: cache.reportArtworkReadFailure,
+                url: url,
+                future: coverFuture!,
+                initialPath: cover.path,
+                retryFutureBuilder: () => _loadCover(coverUi, urls),
+                retryDelay: const Duration(seconds: 5),
+                maxRetryAttempts: 2,
+                fit: BoxFit.cover,
+                cacheWidth: coverCacheWidth,
+                useDefaultCacheWidth: false,
+                loadingBuilder: (_) => CoverLoadingArtwork(
+                  placeholder: CoverFallbackArtwork(iconSize: fallbackIconSize),
+                ),
+                fallbackBuilder: (_) =>
+                    CoverFallbackArtwork(iconSize: fallbackIconSize),
+              );
+        if (widget.artworkOnly) return artwork;
         return SizedBox(
           width: width,
           height: height,
@@ -145,35 +169,7 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                   ),
                   child: Stack(
                     children: [
-                      SizedBox(
-                        width: width,
-                        height: height,
-                        child: url.isEmpty
-                            ? CoverFallbackArtwork(iconSize: fallbackIconSize)
-                            : AsyncRemoteCoverImage(
-                                browseThumbnail: true,
-                                deferLoadDuringInteraction: true,
-                                onImageError: cache.reportArtworkReadFailure,
-                                url: url,
-                                future: coverFuture!,
-                                initialPath: cover.path,
-                                retryFutureBuilder: () =>
-                                    _loadCover(coverUi, urls),
-                                retryDelay: const Duration(seconds: 5),
-                                maxRetryAttempts: 2,
-                                fit: BoxFit.cover,
-                                cacheWidth: coverCacheWidth,
-                                useDefaultCacheWidth: false,
-                                loadingBuilder: (_) => CoverLoadingArtwork(
-                                  placeholder: CoverFallbackArtwork(
-                                    iconSize: fallbackIconSize,
-                                  ),
-                                ),
-                                fallbackBuilder: (_) => CoverFallbackArtwork(
-                                  iconSize: fallbackIconSize,
-                                ),
-                              ),
-                      ),
+                      SizedBox(width: width, height: height, child: artwork),
                       if (widget.listenStatus case final status?)
                         Positioned(
                           left: 4,

@@ -36,7 +36,7 @@ Future<bool> showConfirmActionDialog({
           message,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: cs.onSurfaceVariant,
-            height: 1.25,
+            height: 1.45,
           ),
         ),
         actions: AppDialogActions(
@@ -56,6 +56,8 @@ Future<bool> showConfirmActionDialog({
               },
               label: confirmLabel,
               icon: confirmIcon,
+              isDestructive: isDestructive,
+              backgroundColor: confirmColor,
             ),
           ],
         ),

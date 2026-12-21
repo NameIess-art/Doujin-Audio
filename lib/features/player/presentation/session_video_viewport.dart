@@ -340,10 +340,13 @@ class _SessionVideoViewportState extends State<SessionVideoViewport> {
 
   void _scheduleControlsHide() {
     _controlsTimer?.cancel();
-    if (!_controlsVisible || _controlsHaveFocus) return;
+    if (!_effectiveControlsVisible || _controlsHaveFocus) return;
     _controlsTimer = Timer(widget.controlsTimeout, () {
       if (!mounted) return;
-      setState(() => _controlsVisible = false);
+      setState(() {
+        _controlsVisible = false;
+        _suppressedWhileHovered = _cursorInside;
+      });
     });
   }
 
@@ -381,6 +384,7 @@ class _SessionVideoViewportState extends State<SessionVideoViewport> {
               _cursorInside = true;
               _suppressedWhileHovered = false;
               _lastHoverPosition = event.localPosition;
+              _scheduleControlsHide();
             })
           : null,
       onHover: widget.videoReady
@@ -400,6 +404,7 @@ class _SessionVideoViewportState extends State<SessionVideoViewport> {
                   }
                 });
               }
+              if (movedEnough) _scheduleControlsHide();
             }
           : null,
       onExit: widget.videoReady
@@ -463,14 +468,20 @@ class _SessionVideoViewportState extends State<SessionVideoViewport> {
                         label: TooltipVisibility.of(context)
                             ? null
                             : widget.fullscreenTooltip,
-                        child: AppOverlayIconButton(
-                          tooltip: widget.fullscreenTooltip,
-                          onPressed: _handleFullscreen,
-                          buttonSize: 48,
-                          icon: Icon(
-                            widget.isFullscreen
-                                ? Icons.fullscreen_exit_rounded
-                                : Icons.fullscreen_rounded,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.black.withValues(alpha: 0.32),
+                          ),
+                          child: AppOverlayIconButton(
+                            tooltip: widget.fullscreenTooltip,
+                            onPressed: _handleFullscreen,
+                            buttonSize: 48,
+                            icon: Icon(
+                              widget.isFullscreen
+                                  ? Icons.fullscreen_exit_rounded
+                                  : Icons.fullscreen_rounded,
+                            ),
                           ),
                         ),
                       ),

@@ -1,3 +1,4 @@
+import '../../../../app/theme/app_design_tokens.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -87,7 +88,7 @@ class SessionDetailLayout extends StatelessWidget {
                 )
               : titleOverArtwork
               ? const EdgeInsets.fromLTRB(16, 28, 16, 12)
-              : const EdgeInsets.fromLTRB(20, 50, 20, 4),
+              : const EdgeInsets.fromLTRB(76, 8, 20, 4),
           decoration: titleOverArtwork
               ? const BoxDecoration(
                   gradient: LinearGradient(
@@ -147,9 +148,9 @@ class SessionDetailLayout extends StatelessWidget {
                     ),
                 ],
               ),
-              SizedBox(height: roomyLandscapeHeading ? 6 : 4),
               _buildCredits(
                 context,
+                roomyLandscapeHeading ? 6 : 4,
                 (roomyLandscapeHeading
                         ? Theme.of(
                             context,
@@ -209,7 +210,9 @@ class SessionDetailLayout extends StatelessWidget {
                   child: AspectRatio(
                     aspectRatio: 4 / 3,
                     child: CoverArtworkFrame(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusSection,
+                      ),
                       child: artworkWithHeading,
                     ),
                   ),
@@ -317,7 +320,9 @@ class SessionDetailLayout extends StatelessWidget {
                               : kAppMotionStandard,
                           curve: kAppFadeCurve,
                           child: CoverArtworkFrame(
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(
+                              AppDesignTokens.of(context).radiusSection,
+                            ),
                             child: OverflowBox(
                               alignment: Alignment.topCenter,
                               minHeight: expandedCoverHeight,
@@ -378,14 +383,13 @@ class SessionDetailLayout extends StatelessWidget {
     );
   }
 
-  Widget _buildCredits(BuildContext context, TextStyle? style) {
+  Widget _buildCredits(BuildContext context, double gap, TextStyle? style) {
     final circle = circleName.trim();
     final voices = voiceActors
         .map((name) => name.trim())
         .where((name) => name.isNotEmpty)
         .toList(growable: false);
     Widget credit(String value, String key) {
-      if (value.isEmpty) return Text('--', style: style);
       final onCopy = onCopyCredit;
       if (onCopy == null) return Text(value, style: style);
       return ElementActionMenu(
@@ -401,27 +405,35 @@ class SessionDetailLayout extends StatelessWidget {
       );
     }
 
-    return HorizontalEdgeFadeScroll(
-      key: ValueKey('session_detail_credits_$sessionId'),
-      builder: (controller) => SingleChildScrollView(
-        controller: controller,
-        scrollDirection: Axis.horizontal,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              credit(circle, 'session_detail_circle_$sessionId'),
-              Text(' / ', style: style),
-              if (voices.isEmpty) Text('--', style: style),
-              for (var index = 0; index < voices.length; index++) ...[
-                if (index > 0) Text('、', style: style),
-                credit(
-                  voices[index],
-                  'session_detail_voice_${sessionId}_$index',
-                ),
+    if (circle.isEmpty && voices.isEmpty) return const SizedBox.shrink();
+    final separator = Localizations.localeOf(context).languageCode == 'en'
+        ? ', '
+        : '、';
+    return Padding(
+      padding: EdgeInsets.only(top: gap),
+      child: HorizontalEdgeFadeScroll(
+        key: ValueKey('session_detail_credits_$sessionId'),
+        builder: (controller) => SingleChildScrollView(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (circle.isNotEmpty)
+                  credit(circle, 'session_detail_circle_$sessionId'),
+                if (circle.isNotEmpty && voices.isNotEmpty)
+                  Text(' / ', style: style),
+                for (var index = 0; index < voices.length; index++) ...[
+                  if (index > 0) Text(separator, style: style),
+                  credit(
+                    voices[index],
+                    'session_detail_voice_${sessionId}_$index',
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -563,9 +575,12 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     final stageLeft = contentLeft;
 
     final idealPrimaryWidth = compactHeight ? 248.0 : 304.0;
-    final minRightWidth = compactHeight
+    final preferredRightWidth = compactHeight
         ? min(max(idealPrimaryWidth, mainWidth * 0.38), mainWidth * 0.50)
         : min(max(idealPrimaryWidth, mainWidth * 0.34), mainWidth * 0.44);
+    final minRightWidth = phoneLandscape
+        ? max(224.0, preferredRightWidth)
+        : preferredRightWidth;
     final maxStageWidthByRight = max(
       0.0,
       contentLeft + mainWidth - stageLeft - columnGap - minRightWidth,
@@ -586,9 +601,11 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
       estimatedStageHeight * 4 / 3,
     ).floorToDouble();
 
+    final coverScale = compactHeight || phoneLandscape ? 0.86 : 0.88;
+    final coverWidth = stageCoverWidth * coverScale;
     final progressSize = layoutChild(
       _LandscapeDetailSlot.progress,
-      BoxConstraints.tightFor(width: stageCoverWidth),
+      BoxConstraints.tightFor(width: coverWidth),
     );
 
     final detailsLeft = stageLeft + stageCoverWidth + columnGap;
@@ -612,7 +629,10 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
           width: max(0.0, contentLeft + contentWidth - detailsLeft),
         ),
       );
-      positionChild(_LandscapeDetailSlot.heading, Offset(detailsLeft, topPadding));
+      positionChild(
+        _LandscapeDetailSlot.heading,
+        Offset(detailsLeft, topPadding),
+      );
       headingBottom += headingSize.height;
     }
 
@@ -647,13 +667,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
       0.0,
       progressTop - topPadding - coverToProgressGap,
     );
-    final stageCoverHeight = min(stageAvailableHeight, stageCoverWidth * 3 / 4);
-    // Give the cover generous breathing room around all four sides inside its
-    // left stage slot without shrinking the progress bar or expanded console.
-    final baseCoverScale = compactHeight ? 0.84 : 0.76;
-    final coverScale = phoneLandscape ? baseCoverScale - 0.06 : baseCoverScale;
-    final coverWidth = stageCoverWidth * coverScale;
-    final coverHeight = stageCoverHeight * coverScale;
+    final coverHeight = min(stageAvailableHeight, coverWidth * 3 / 4);
     final coverLeft = stageLeft + (stageCoverWidth - coverWidth) / 2;
     // Center in the detail viewport unless that would crowd the progress bar.
     final latestCoverTop = topPadding + (stageAvailableHeight - coverHeight);
@@ -670,7 +684,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     );
 
     final segmentsGap = compactHeight ? 8.0 : 14.0;
-    final segmentsTop = topPadding;
+    final segmentsTop = topPadding + 44;
     final segmentsHeight = max(0.0, progressTop - segmentsTop - segmentsGap);
 
     layoutChild(
@@ -680,7 +694,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     positionChild(_LandscapeDetailSlot.artwork, Offset(coverLeft, coverTop));
     positionChild(
       _LandscapeDetailSlot.progress,
-      Offset(stageLeft, progressTop),
+      Offset(coverLeft, progressTop),
     );
     positionChild(
       _LandscapeDetailSlot.primaryTransport,

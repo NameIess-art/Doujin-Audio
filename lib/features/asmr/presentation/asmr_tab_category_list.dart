@@ -938,6 +938,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                   Widget buildRetry() {
                     if (defaultTargetPlatform == TargetPlatform.windows) {
                       return TextButton(
+                        style: appTextButtonStyle(),
                         key: const ValueKey<String>('asmr_load_more_retry'),
                         onPressed: state.isLoadingMore
                             ? null
@@ -954,8 +955,10 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           : () => _loadMore(
                               expectedPaginationToken: state.paginationToken,
                             ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: theme.colorScheme.onSurfaceVariant,
+                      style: appTextButtonStyle(
+                        style: TextButton.styleFrom(
+                          foregroundColor: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                       child: Text(
                         i18n.tr('asmr_load_more_hint'),
@@ -987,6 +990,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                                   if (state.needsLoadMoreRetry &&
                                       !state.isLoadingMore)
                                     TextButton(
+                                      style: appTextButtonStyle(),
                                       onPressed: () => _loadMore(
                                         expectedPaginationToken:
                                             state.paginationToken,
@@ -995,7 +999,12 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                                     )
                                   else
                                     const Center(
-                                      child: CircularProgressIndicator(),
+                                      child: SizedBox.square(
+                                        dimension: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                        ),
+                                      ),
                                     ),
                                   if (widget.onClearFilters != null) ...[
                                     const SizedBox(height: 8),
@@ -1040,9 +1049,8 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                                   ),
                                   if (hasLoadMore && state.lastError == null)
                                     TextButton(
-                                      key: const ValueKey(
-                                        'asmr_empty_load_more',
-                                      ),
+                                      style: appTextButtonStyle(),
+                                      key: const ValueKey('asmr_empty_load_more'),
                                       onPressed: state.isLoadingMore
                                           ? null
                                           : _loadMore,
@@ -1468,96 +1476,48 @@ class _AsmrFavoritesStatusFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(tokens.radiusCapsule);
-
     return HorizontalEdgeFadeScroll(
       key: const ValueKey<String>('asmr_favorites_status_filter_bar'),
       builder: (scrollController) => SingleChildScrollView(
         controller: scrollController,
         scrollDirection: Axis.horizontal,
         child: Row(
+          spacing: 6,
           children: [
-            for (
-              var index = 0;
-              index < AsmrFavoritesStatusFilter.values.length;
-              index++
-            ) ...[
-              if (index > 0) const SizedBox(width: 6),
-              Builder(
-                builder: (context) {
-                  final filter = AsmrFavoritesStatusFilter.values[index];
-                  final isActive = selected == filter;
-                  final bg = isActive
-                      ? appChipSelectedFill(cs)
-                      : appChipUnselectedFill(cs);
-                  final fg = isActive ? cs.primary : cs.onSurfaceVariant;
-                  final border = isActive
-                      ? cs.primary.withValues(
-                          alpha: tokens.highContrast
-                              ? 0.85
-                              : (isDark ? 0.48 : 0.36),
-                        )
-                      : cs.outlineVariant.withValues(
-                          alpha: tokens.highContrast
-                              ? tokens.standardBorderAlpha
-                              : tokens.subtleBorderAlpha,
-                        );
-
-                  return Material(
-                    color: Colors.transparent,
-                    child: AppEntryInkWell(
-                      key: ValueKey<String>(
-                        'asmr_favorites_filter_${filter.name}',
+            for (final filter in AsmrFavoritesStatusFilter.values)
+              ChoiceChip(
+                key: ValueKey<String>('asmr_favorites_filter_${filter.name}'),
+                selected: selected == filter,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: theme.platform == TargetPlatform.windows
+                    ? MaterialTapTargetSize.shrinkWrap
+                    : MaterialTapTargetSize.padded,
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (filter.listenStatus case final status?) ...[
+                      Icon(
+                        workListenStatusIcon(status),
+                        size: 14,
+                        color: selected == filter
+                            ? cs.primary
+                            : cs.onSurfaceVariant,
                       ),
-                      onTap: () {
-                        unawaited(
-                          AppInteractionFeedback.trigger(
-                            AppInteractionFeedbackType.selection,
-                          ),
-                        );
-                        onSelected(filter);
-                      },
-                      borderRadius: radius,
-                      child: Ink(
-                        padding: appPillPadding,
-                        decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: radius,
-                          border: Border.all(
-                            color: border,
-                            width: isActive ? 1.0 : 0.8,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (filter.listenStatus case final status?) ...[
-                              Icon(
-                                workListenStatusIcon(status),
-                                size: 13,
-                                color: fg,
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            Text(
-                              _labelFor(filter),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontWeight: isActive
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: fg,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(_labelFor(filter)),
+                  ],
+                ),
+                onSelected: (_) {
+                  unawaited(
+                    AppInteractionFeedback.trigger(
+                      AppInteractionFeedbackType.selection,
                     ),
                   );
+                  onSelected(filter);
                 },
               ),
-            ],
           ],
         ),
       ),

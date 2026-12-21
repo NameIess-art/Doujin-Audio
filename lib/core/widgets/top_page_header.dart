@@ -206,7 +206,10 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       if (widget.icon != null) {
         return Icon(
           widget.icon,
-          size: AppPageHeaderMetrics.titleIconSize,
+          size: AppDesignTokens.opticalIconSize(
+            widget.icon,
+            AppPageHeaderMetrics.titleIconSize,
+          ),
           color: color,
         );
       }
@@ -587,7 +590,13 @@ class _HeaderTitleIcon extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(end: AppSpacing.xs),
       child: SizedBox.square(
         dimension: AppPageHeaderMetrics.titleIconSize,
-        child: Center(child: child),
+        child: OverflowBox(
+          minWidth: 0,
+          minHeight: 0,
+          maxWidth: AppPageHeaderMetrics.contentHeight,
+          maxHeight: AppPageHeaderMetrics.contentHeight,
+          child: child,
+        ),
       ),
     );
   }
@@ -620,9 +629,7 @@ class HeaderFloatingSurface extends StatelessWidget {
   final bool? pressed;
 
   static Color backgroundColorFor(ColorScheme colors) =>
-      colors.brightness == Brightness.dark
-      ? colors.surfaceBright
-      : colors.surfaceContainerHigh;
+      appFloatingChromeColor(colors);
 
   @override
   Widget build(BuildContext context) {
@@ -1202,6 +1209,8 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
     return Align(
       alignment: alignment,
       child: HeaderFloatingSurface(
+        height: null,
+        radius: AppDesignTokens.of(context).radiusCapsule,
         child: SegmentedCategoryPillStrip<T>(
           items: items,
           selected: selected,
@@ -1404,6 +1413,9 @@ class _HeaderCategorySegmentItemState
       fontSize: widget.isWindows ? null : 12.5,
     );
     final showFocusRing = widget.isWindows && widget.onTap != null && _focused;
+    final radius = BorderRadius.circular(
+      AppDesignTokens.of(context).radiusCapsule,
+    );
 
     return Semantics(
       button: true,
@@ -1412,18 +1424,18 @@ class _HeaderCategorySegmentItemState
         position: DecorationPosition.foreground,
         decoration: showFocusRing
             ? BoxDecoration(
-                borderRadius: BorderRadius.circular(15),
+                borderRadius: radius,
                 border: Border.all(color: widget.activeColor, width: 2),
               )
             : const BoxDecoration(),
         child: Material(
           key: widget.slotKey,
           type: MaterialType.transparency,
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: radius,
           child: InkWell(
             mouseCursor: WidgetStateMouseCursor.clickable,
             key: widget.itemKey,
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: radius,
             hoverColor: widget.selected
                 ? appHoverTint(Theme.of(context).colorScheme)
                 : Colors.transparent,
@@ -1441,11 +1453,14 @@ class _HeaderCategorySegmentItemState
             onTap: widget.onTap,
             child: AppTouchFeedback(
               enabled: widget.onTap != null,
-              child: SizedBox(
-                height: 40,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
                 child: Center(
+                  heightFactor: 1,
                   child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
                     child: TweenAnimationBuilder<double>(
                       tween: Tween<double>(end: widget.selected ? 1.0 : 0.0),
                       duration: widget.motionDuration,

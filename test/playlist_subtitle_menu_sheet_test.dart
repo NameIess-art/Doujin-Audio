@@ -581,7 +581,15 @@ void main() {
       ]);
       addTearDown(service.dispose);
       service.job = _SavingJob(SubtitleDraftKind.translation);
-      await pumpSelectionMenu(tester, service, language);
+      await pumpSelectionMenu(tester, service, language, settle: false);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('subtitle_generation_status_tile')),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
       final tile = find.byKey(const ValueKey('subtitle_select_tile'));
       expect(tester.widget<ListTile>(tile).onTap, isNull);
       service.job = null;
@@ -1204,7 +1212,8 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.text(language.tr('subtitle_run_in_background')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(SubtitleGenerationDialog), findsNothing);
       expect(find.byType(SubtitleMenuSheet), findsOneWidget);
       engine.result.complete(
@@ -1600,13 +1609,13 @@ void main() {
       }
 
       final headerBackground = await headerBackgroundPixel();
-      final editTile = find.byKey(const ValueKey('subtitle_edit_tile'));
-      // Put the edit tile behind the title to expose ink escaping the viewport.
-      position.jumpTo(tester.getCenter(editTile).dy - headerRect.center.dy);
+      final transcribeTile = find.byKey(const ValueKey('subtitle_transcribe_tile'));
+      // Put the transcription tile behind the title to expose ink escaping the viewport.
+      position.jumpTo(tester.getCenter(transcribeTile).dy - headerRect.center.dy);
       await tester.pumpAndSettle();
       expect(
         tester
-            .getRect(editTile)
+            .getRect(transcribeTile)
             .contains(Offset(headerRect.center.dx, headerRect.center.dy)),
         isTrue,
       );
@@ -1902,15 +1911,28 @@ void main() {
       final dialogFinder = find.byType(AppDialog);
       expect(dialogFinder, findsOneWidget);
       expect(
-        find.descendant(of: dialogFinder, matching: find.byType(BackdropFilter)),
+        find.descendant(
+          of: dialogFinder,
+          matching: find.byType(BackdropFilter),
+        ),
         findsNothing,
       );
       expect(find.byType(BackdropFilter), findsOneWidget);
-      expect(find.byIcon(Icons.translate_rounded), findsNWidgets(2)); // tile + dialog header
-      expect(find.text(language.tr('subtitle_choose_language')), findsOneWidget);
+      expect(
+        find.byIcon(Icons.translate_rounded),
+        findsNWidgets(2),
+      ); // tile + dialog header
+      expect(
+        find.text(language.tr('subtitle_choose_language')),
+        findsOneWidget,
+      );
       expect(find.text(language.tr('subtitle_translate_hint')), findsOneWidget);
       expect(find.text('ZH'), findsOneWidget);
       expect(find.text('EN'), findsOneWidget);
+      expect(
+        find.text(language.tr('subtitle_language_en_secondary')),
+        findsOneWidget,
+      );
       expect(find.text(language.tr('subtitle_language_zh')), findsOneWidget);
       expect(find.text(language.tr('subtitle_language_en')), findsOneWidget);
 

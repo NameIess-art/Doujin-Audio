@@ -250,6 +250,26 @@ UINT SafeMonitorDpi(HMONITOR monitor, HWND fallback_window = nullptr) {
   if (dpi == 0 && fallback_window) dpi = GetDpiForWindow(fallback_window);
   return dpi > 0 ? dpi : 96;
 }
+void FitMaximizedClient(HWND window, RECT& client) {
+  MONITORINFO monitor{sizeof(monitor)};
+  if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                       &monitor)) return;
+  client = monitor.rcWork;
+  // An auto-hidden taskbar needs a physical pixel to receive pointer input.
+  // Query this monitor explicitly, including on secondary displays.
+  APPBARDATA bar{sizeof(bar)};
+  for (const UINT edge : {ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM}) {
+    bar.uEdge = edge;
+    bar.rc = monitor.rcMonitor;
+    if (!SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &bar)) continue;
+    switch (edge) {
+      case ABE_LEFT: client.left = std::max(client.left, monitor.rcMonitor.left + 1); break;
+      case ABE_TOP: client.top = std::max(client.top, monitor.rcMonitor.top + 1); break;
+      case ABE_RIGHT: client.right = std::min(client.right, monitor.rcMonitor.right - 1); break;
+      case ABE_BOTTOM: client.bottom = std::min(client.bottom, monitor.rcMonitor.bottom - 1); break;
+    }
+  }
+}
 const Map& Arguments(const flutter::MethodCall<Value>& call) {
   static const Map empty;
   auto map = call.arguments() ? std::get_if<Map>(call.arguments()) : nullptr;
@@ -543,7 +563,7 @@ struct DesktopIntegration::AsyncIoState {
 struct DesktopIntegration::TrayState {
   std::mutex mutex;
   HWND window = nullptr;
-  HICON icon = nullptr;
+  UINT icon_dpi = 0;
   bool added = false;
   bool removed = false;
   bool pending = false;
@@ -564,7 +584,8 @@ struct DesktopIntegration::TrayState {
   void RunAdd() {
     for (;;) {
       HWND target = nullptr;
-      HICON icon_handle = nullptr;
+      UINT dpi;
+      bool refresh;
       {
         std::lock_guard<std::mutex> lock(mutex);
         if (removed || !window || !pending) {
@@ -574,7 +595,8 @@ struct DesktopIntegration::TrayState {
         }
         pending = false;
         target = window;
-        icon_handle = icon;
+        dpi = icon_dpi;
+        refresh = added;
       }
       NOTIFYICONDATAW data{};
       data.cbSize = sizeof(data);
@@ -582,10 +604,15 @@ struct DesktopIntegration::TrayState {
       data.uID = 1;
       data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
       data.uCallbackMessage = kTray;
-      data.hIcon = icon_handle;
+      data.hIcon = static_cast<HICON>(LoadImageW(
+          GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+          GetSystemMetricsForDpi(SM_CXSMICON, dpi),
+          GetSystemMetricsForDpi(SM_CYSMICON, dpi), LR_DEFAULTCOLOR));
       wcscpy_s(data.szTip, L"Doujin Audio");
-      const bool ok = Shell_NotifyIconW(NIM_ADD, &data) ||
-          Shell_NotifyIconW(NIM_MODIFY, &data);
+      const bool ok = data.hIcon &&
+          (Shell_NotifyIconW(refresh ? NIM_MODIFY : NIM_ADD, &data) ||
+           Shell_NotifyIconW(refresh ? NIM_ADD : NIM_MODIFY, &data));
+      if (data.hIcon) DestroyIcon(data.hIcon);
 
       bool should_delete = false;
       {
@@ -630,7 +657,6 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
   async_io_->window = window;
   tray_state_ = std::make_shared<TrayState>();
   tray_state_->window = window;
-  tray_state_->icon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
   WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
   DWORD bytes = sizeof(saved);
   if (RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"WindowPlacement",RRF_RT_REG_BINARY,nullptr,&saved,&bytes) == ERROR_SUCCESS && bytes == sizeof(saved)) {
@@ -640,13 +666,24 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     DWORD saved_dpi = dpi, dpi_bytes = sizeof(saved_dpi);
     RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"WindowDpi",RRF_RT_REG_DWORD,nullptr,&saved_dpi,&dpi_bytes);
     if (saved_dpi == 0) saved_dpi = dpi;
-    RECT minimum{0,0,MulDiv(960,dpi,96),MulDiv(600,dpi,96)};
-    Win32Window::AdjustFrameRect(minimum, dpi);
-    const auto width = std::max<LONG>(minimum.right-minimum.left,MulDiv(saved.rcNormalPosition.right-saved.rcNormalPosition.left,dpi,saved_dpi));
-    const auto height = std::max<LONG>(minimum.bottom-minimum.top,MulDiv(saved.rcNormalPosition.bottom-saved.rcNormalPosition.top,dpi,saved_dpi));
+    auto& normal = saved.rcNormalPosition;
+    LONG width = std::max(MulDiv(960, dpi, 96), MulDiv(normal.right - normal.left, dpi, saved_dpi));
+    LONG height = std::max(MulDiv(600, dpi, 96), MulDiv(normal.bottom - normal.top, dpi, saved_dpi));
+    MONITORINFO monitor{sizeof(monitor)};
+    if (GetMonitorInfoW(target_monitor, &monitor)) {
+      // WINDOWPLACEMENT uses workspace coordinates, excluding top/left appbars.
+      const LONG work_width = monitor.rcWork.right - monitor.rcWork.left;
+      const LONG work_height = monitor.rcWork.bottom - monitor.rcWork.top;
+      width = std::min(width, work_width);
+      height = std::min(height, work_height);
+      normal.left = std::clamp(normal.left, monitor.rcMonitor.left,
+                               monitor.rcMonitor.left + work_width - width);
+      normal.top = std::clamp(normal.top, monitor.rcMonitor.top,
+                              monitor.rcMonitor.top + work_height - height);
+    }
     if (saved.showCmd == SW_SHOWMAXIMIZED) initial_show_command_ = SW_SHOWMAXIMIZED;
-    saved.rcNormalPosition.right = saved.rcNormalPosition.left + width;
-    saved.rcNormalPosition.bottom = saved.rcNormalPosition.top + height;
+    normal.right = normal.left + width;
+    normal.bottom = normal.top + height;
     saved.length = sizeof(saved);
     saved.flags = 0;
     // Get/SetWindowPlacement use workspace coordinates and handle changed monitors.
@@ -1009,12 +1046,15 @@ void DesktopIntegration::CompleteDeferredMediaInit() {
 }
 void DesktopIntegration::AddTray(bool explorer_restarted) {
   if (quitting_ || ending_session_ || !tray_state_) return;
+  const UINT dpi = SafeWindowDpi(window_);
   bool fallback_sync = false;
   {
     std::lock_guard<std::mutex> lock(tray_state_->mutex);
     if (tray_state_->removed) return;
     if (explorer_restarted) tray_state_->added = false;
-    else if (tray_state_->added || tray_state_->worker_running) return;
+    else if (tray_state_->icon_dpi == dpi &&
+             (tray_state_->added || tray_state_->worker_running)) return;
+    tray_state_->icon_dpi = dpi;
     tray_state_->pending = true;
     if (tray_state_->worker_running) return;
     auto owner = std::make_unique<std::shared_ptr<TrayState>>(tray_state_);
@@ -1138,11 +1178,12 @@ bool DesktopIntegration::UsesDarkTheme() const {
   return value == 0;
 }
 void DesktopIntegration::UpdateTheme() {
-  // Keep the overlapped style for native window transitions, while the
-  // Flutter surface owns the visible frame and title bar.
-  const DWMNCRENDERINGPOLICY nc_policy = DWMNCRP_DISABLED;
-  DwmSetWindowAttribute(window_, DWMWA_NCRENDERING_POLICY, &nc_policy,
-                        sizeof(nc_policy));
+  // Retain DWM shadows behind Flutter. The floating capsule has its own region.
+  const bool main_window = !fullscreen_ && !floating_player_;
+  const MARGINS margins{0, 0, main_window ? 1 : 0, 0};
+  DwmExtendFrameIntoClientArea(window_, &margins);
+  const auto corners = main_window ? DWMWCP_ROUND : DWMWCP_DONOTROUND;
+  DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
   const BOOL dark = UsesDarkTheme() ? TRUE : FALSE;
   if (applied_dark_mode_ != dark) {
     DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark));
@@ -1215,8 +1256,12 @@ void DesktopIntegration::ShowSystemMenu(POINT point) {
   }
   const auto alive = alive_;
   native_menu_open_ = true;
-  const auto selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-      point.x, point.y, 0, window_, nullptr);
+  int selected;
+  {
+    const ScopedTrayMenuTheme theme(UsesDarkTheme());
+    selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                              point.x, point.y, 0, window_, nullptr);
+  }
   if (!*alive) return;
   native_menu_open_ = false;
   if (selected && !ending_session_ && !quitting_) {
@@ -1271,9 +1316,6 @@ void DesktopIntegration::AttachContent(HWND content) {
   if (!SetWindowSubclass(content_, ContentProc, 0, reinterpret_cast<DWORD_PTR>(this))) {
     winrt::throw_last_error();
   }
-  // The window was created before this object handled WM_NCCALCSIZE.
-  SetWindowPos(window_, nullptr, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   UpdateHitTestMetrics();
 }
 
@@ -1358,7 +1400,11 @@ LRESULT DesktopIntegration::CaptionHit(POINT screen) const {
     if (!window_zoomed_) {
       const bool left = screen.x < client_screen_rect_.left + resize_border_x_;
       const bool right = screen.x >= client_screen_rect_.right - resize_border_x_;
-      const bool top = screen.y < client_screen_rect_.top + resize_border_y_;
+      const bool over_caption_buttons = caption_visible_ && !right &&
+          screen.x >= client_screen_rect_.right - caption_buttons_width_;
+      const int effective_top_border =
+          over_caption_buttons ? caption_resize_border_y_ : resize_border_y_;
+      const bool top = screen.y < client_screen_rect_.top + effective_top_border;
       const bool bottom = screen.y >= client_screen_rect_.bottom - resize_border_y_;
       if (top || bottom || left || right) {
         if (top && left) hit = HTTOPLEFT;
@@ -1371,28 +1417,10 @@ LRESULT DesktopIntegration::CaptionHit(POINT screen) const {
         else hit = HTRIGHT;
       }
     }
-    if (hit != HTNOWHERE) {
-      last_hit_point_ = screen;
-      last_hit_result_ = hit;
-      last_hit_valid_ = true;
-      return hit;
-    }
-    const bool over_caption_buttons =
-        screen.x >= client_screen_rect_.right - caption_buttons_width_ &&
-        screen.x < client_screen_rect_.right - resize_border_x_;
-    const int effective_top_border =
-        over_caption_buttons ? caption_resize_border_y_ : resize_border_y_;
-    if (!window_zoomed_ && screen.y < client_screen_rect_.top + effective_top_border) {
-      if (screen.x < client_screen_rect_.left + resize_border_x_) {
-        hit = HTTOPLEFT;
-      } else if (screen.x >= client_screen_rect_.right - resize_border_x_) {
-        hit = HTTOPRIGHT;
-      } else {
-        hit = HTTOP;
-      }
-    } else if (caption_visible_ && screen.y < client_screen_rect_.top + caption_height_ &&
-               screen.x >= client_screen_rect_.right - maximize_left_inset_ &&
-               screen.x < client_screen_rect_.right - maximize_right_inset_) {
+    if (hit == HTNOWHERE && caption_visible_ &&
+        screen.y < client_screen_rect_.top + caption_height_ &&
+        screen.x >= client_screen_rect_.right - maximize_left_inset_ &&
+        screen.x < client_screen_rect_.right - maximize_right_inset_) {
       hit = HTMAXBUTTON;
     }
   }
@@ -1565,10 +1593,6 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
     UpdateTheme();
     if (IsZoomed(window_) || IsIconic(window_)) ShowWindow(window_, SW_RESTORE);
     SetWindowLongPtr(window_, GWL_STYLE, kFramelessWindowStyle | WS_VISIBLE);
-    // The custom region alone defines the silhouette. A DWM frame would
-    // leave a second, smaller-radius rectangle behind the Flutter capsule.
-    const auto corners = DWMWCP_DONOTROUND;
-    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     try {
       ResizeFloatingPlayer(floating_geometry_.collapsed_height, true);
     } catch (...) {
@@ -1583,8 +1607,6 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
     applied_floating_pixel_height_ = 0;
     applied_floating_rgn_diameter_ = -1;
     SetWindowRgn(window_, nullptr, TRUE);
-    const auto corners = DWMWCP_DEFAULT;
-    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     SetWindowLongPtr(window_, GWL_STYLE,
                     Win32Window::kMainWindowStyle | (GetWindowLongPtr(window_, GWL_STYLE) & WS_VISIBLE));
     const bool frame_restored = SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0,
@@ -1707,9 +1729,10 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   if (floating_player_ && message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MAXIMIZE) return 0;
   if (floating_player_ && message == WM_GETMINMAXINFO) return 0;
   if (message == WM_NCCALCSIZE && !fullscreen_) {
-    // Keep the native overlapped style for DWM transitions, but make the
-    // Flutter surface cover the complete window so the native frame cannot
-    // appear as a visible border. Resize hit testing is handled below.
+    // The maximized overlapped frame extends beyond the visible work area.
+    if (wp == TRUE && IsZoomed(window_) && !floating_player_) {
+      FitMaximizedClient(window_, reinterpret_cast<NCCALCSIZE_PARAMS*>(lp)->rgrc[0]);
+    }
     return 0;
   }
   if (message == WM_WINDOWPOSCHANGING && window_resizing_ && content_ &&
@@ -1808,6 +1831,7 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   }
   if (message == WM_DPICHANGED || message == WM_DISPLAYCHANGE) {
     UpdateHitTestMetrics();
+    if (message == WM_DPICHANGED && deferred_init_done_) AddTray();
   }
   if (message == WM_DWMCOLORIZATIONCOLORCHANGED) { UpdateTheme(); return 0; }
   if (message == WM_SETTINGCHANGE) {
@@ -1888,10 +1912,9 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   if (message == kExit) { Action("exit"); return 0; }
   if (message == WM_GETMINMAXINFO && !fullscreen_) {
     const auto dpi = SafeWindowDpi(window_);
-    RECT rect{0,0,MulDiv(960,dpi,96),MulDiv(600,dpi,96)};
-    Win32Window::AdjustFrameRect(rect, dpi);
     auto info = reinterpret_cast<MINMAXINFO*>(lp);
-    info->ptMinTrackSize = {rect.right-rect.left,rect.bottom-rect.top}; return 0;
+    info->ptMinTrackSize = {MulDiv(960, dpi, 96), MulDiv(600, dpi, 96)};
+    return 0;
   }
   if (message == kTray) {
     if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) Show();

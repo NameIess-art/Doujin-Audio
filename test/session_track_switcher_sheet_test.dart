@@ -1,3 +1,4 @@
+import 'package:doujin_audio/core/widgets/playing_sound_wave_indicator.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
@@ -132,7 +133,7 @@ Future<void> _jumpToEnd(WidgetTester tester, ScrollPosition position) async {
 void main() {
   for (final isPlaying in [false, true]) {
     testWidgets(
-      'video entries keep the shared video icon while selected or playing ($isPlaying)',
+      'selected video shows the playing indicator only during playback ($isPlaying)',
       (tester) async {
         final tracks = [
           _track('Selected.mp4').copyWith(isVideo: true),
@@ -145,11 +146,21 @@ void main() {
             of: find.text(track.displayName),
             matching: find.byType(FileTreeRow),
           );
+          if (track == tracks.first && isPlaying) {
+            expect(
+              find.descendant(
+                of: row,
+                matching: find.byType(PlayingSoundWaveIndicator),
+              ),
+              findsOneWidget,
+            );
+            continue;
+          }
           final leading = tester.widget<FileTreeRow>(row).leading as Icon;
           expect(
             leading.icon,
             track.isVideo
-                ? Icons.videocam_outlined
+                ? Icons.videocam_rounded
                 : AppDesignTokens.audioFileIcon,
           );
           expect(leading.size, AppDesignTokens.fileEntryIconSize);

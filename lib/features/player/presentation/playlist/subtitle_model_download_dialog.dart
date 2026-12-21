@@ -1,3 +1,4 @@
+import '../../../../app/theme/app_design_tokens.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -147,7 +148,13 @@ class _SubtitleModelDownloadDialogState
               ),
               if (downloading) ...[
                 const SizedBox(height: 16),
-                LinearProgressIndicator(value: progress.fraction),
+                LinearProgressIndicator(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCapsule,
+                  ),
+                  minHeight: 6,
+                  value: progress.fraction,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   i18n.tr('subtitle_model_download_progress', {
@@ -156,21 +163,22 @@ class _SubtitleModelDownloadDialogState
                     ),
                     'total': (progress.total / 1048576).toStringAsFixed(1),
                   }),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
               if (showError) ...[
                 const SizedBox(height: 12),
-                Text(
+                SelectableText(
                   i18n.tr('subtitle_model_download_failed'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
                 if (errorDetail.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(
+                  SelectableText(
                     errorDetail,
                     key: const ValueKey('subtitle_model_download_error_detail'),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.error,
                     ),

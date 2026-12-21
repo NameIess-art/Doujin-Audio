@@ -3,6 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_design_tokens.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -111,6 +115,12 @@ class AppUpdateFlow {
     AppUpdateInfo info,
   ) async {
     final i18n = _languageProvider;
+    final asset = info.assetName?.trim() ?? '';
+    final name = info.releaseName?.trim() ?? '';
+    final published = info.publishedAt?.toLocal();
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    String version(String value) => value.startsWith('v') ? value : 'v$value';
     final shouldDownload = await showAppDialog<bool>(
       context: context,
       builder: (dialogContext) => AppDialog(
@@ -120,23 +130,48 @@ class AppUpdateFlow {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
           children: [
             Text(
-              i18n.tr('current_version_label', {
-                'version': info.currentVersion.versionName,
-              }),
+              '${version(info.currentVersion.versionName)} → ${version(info.latestVersionName)}',
+              style: theme.textTheme.titleLarge?.copyWith(color: cs.primary),
             ),
-            const SizedBox(height: 6),
-            Text(
-              i18n.tr('latest_version_label', {
-                'version': info.latestVersionName,
-              }),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              info.assetName ?? '',
-              style: Theme.of(dialogContext).textTheme.bodySmall,
-            ),
+            if (published != null)
+              Text(
+                MaterialLocalizations.of(
+                  dialogContext,
+                ).formatMediumDate(published),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            if (name.isNotEmpty &&
+                name != info.tagName &&
+                name != info.latestVersionName)
+              Text(name, maxLines: 3, overflow: TextOverflow.ellipsis),
+            if (asset.isNotEmpty)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCapsule,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Text(asset, style: theme.textTheme.bodySmall),
+                ),
+              ),
+            if (info.releaseUrl.trim().isNotEmpty)
+              TextButton.icon(
+                onPressed: () =>
+                    unawaited(_updateService.openReleasePage(info.releaseUrl)),
+                label: Text(i18n.tr('open_release_page')),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              ),
           ],
         ),
         actions: AppDialogActions(
@@ -145,15 +180,10 @@ class AppUpdateFlow {
               onPressed: () => Navigator.of(dialogContext).pop(false),
               label: i18n.tr('later'),
             ),
-            if (info.releaseUrl.trim().isNotEmpty)
-              AppSecondaryButton(
-                onPressed: () =>
-                    unawaited(_updateService.openReleasePage(info.releaseUrl)),
-                label: i18n.tr('open_release_page'),
-                icon: Icons.open_in_new_rounded,
-              ),
             AppPrimaryButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
+              onPressed: info.canDownload && asset.isNotEmpty
+                  ? () => Navigator.of(dialogContext).pop(true)
+                  : null,
               label: i18n.tr('download_update'),
               icon: Icons.download_rounded,
             ),
@@ -201,18 +231,72 @@ class AppUpdateFlow {
     AppUpdateInfo info,
   ) async {
     final i18n = _languageProvider;
-    File updateFile;
-    try {
-      updateFile = await operations.run<File>(
-        scope: UiOperationScope.settingsUpdate,
-        labelKey: 'downloading_update',
-        task: (progress) => _updateService.downloadUpdate(
-          info,
-          onProgress: (value) {
-            if (value != null) progress.report(value);
+    if (operations.isBusy(UiOperationScope.settingsUpdate)) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final progressRoute = DialogRoute<void>(
+      context: context,
+      builder: (context) => Dialog(
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Consumer(
+          builder: (context, ref, _) {
+            final progress = ref
+                .watch(
+                  uiOperationForScopeProvider(UiOperationScope.settingsUpdate),
+                )
+                .progress;
+            return AppDialog(
+              icon: Icons.download_rounded,
+              title: i18n.tr('downloading_update', {
+                'percent': progress == null
+                    ? '--'
+                    : '${(progress * 100).round()}',
+              }),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 12,
+                children: [
+                  Text(
+                    info.assetName!.trim(),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCapsule,
+                    ),
+                  ),
+                ],
+              ),
+              actions: AppSecondaryButton(
+                label: i18n.tr('update_download_background'),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            );
           },
         ),
-      );
+      ),
+    );
+    unawaited(navigator.push(progressRoute));
+    File updateFile;
+    try {
+      updateFile = await operations
+          .run<File>(
+            scope: UiOperationScope.settingsUpdate,
+            labelKey: 'downloading_update',
+            task: (progress) => _updateService.downloadUpdate(
+              info,
+              onProgress: (value) {
+                if (value != null) progress.report(value);
+              },
+            ),
+          )
+          .whenComplete(() {
+            if (progressRoute.isActive) navigator.removeRoute(progressRoute);
+          });
     } catch (error, stackTrace) {
       AppLogService.error(
         'update_download_or_verification_failed',

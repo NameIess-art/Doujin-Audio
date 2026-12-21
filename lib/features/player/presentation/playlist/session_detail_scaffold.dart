@@ -1,3 +1,4 @@
+import '../../../../core/widgets/top_page_header.dart';
 import '../playback_providers.dart';
 import 'dart:async';
 import 'dart:io';
@@ -84,16 +85,19 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   final ValueNotifier<double> _dragOffset = ValueNotifier(0);
   late final _dragBlur = Animation<double>.fromValueListenable(
     _dragOffset,
-    transformer: (offset) => offset > 0 ? 1.0 : 0.0,
+    transformer: (offset) => 1.0 - (offset / 320.0).clamp(0.0, 1.0),
   );
   bool _dragThresholdReached = false;
   bool _dragDismissClosing = false;
   bool _dragDismissCanStart = false;
   bool _dragDismissInteractionActive = false;
   final Set<IconData> _mountedStatusBadges = <IconData>{};
-  SessionDetailControls? get _detailRoute {
+  SessionDetailControls? _detailRoute;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     final route = readAppRoute(context);
-    return route is SessionDetailControls ? route : null;
+    _detailRoute = route is SessionDetailControls ? route : null;
   }
 
   @override
@@ -167,7 +171,9 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   @override
   void dispose() {
     _dragDismissInteractionActive = false;
-    UiInteractionCoordinator.instance.cancelInteraction(_dragDismissInteraction);
+    UiInteractionCoordinator.instance.cancelInteraction(
+      _dragDismissInteraction,
+    );
     _dragResetController.dispose();
     _dragOffset.dispose();
     _coverOverlaysVisible.dispose();
@@ -411,14 +417,9 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         : phoneLandscape
         ? AppPageHeaderMetrics.padding.top
         : AppSpacing.sm;
-    final closeButtonLeft = isWindows
+    final closeButtonLeft = isWindows || !isLandscape
         ? AppSpacing.xl
-        : !isLandscape
-        ? AppSpacing.xl
-        : landscapeLeftPadding +
-              (phoneLandscape
-                  ? AppPageHeaderMetrics.padding.left
-                  : AppSpacing.lg);
+        : landscapeLeftPadding + AppPageHeaderMetrics.padding.left;
     final landscapeContentTop = isWindows
         ? WindowsWindowTitleBar.height + (compactLandscape ? 8.0 : 16.0)
         : (phoneLandscape ? 12.0 : 20.0);
@@ -467,14 +468,29 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         final iconSize = isLandscape && !compactLandscape ? 20.0 : 18.0;
         final spacing = isLandscape ? 8.0 : 6.0;
         final iconColor = IconTheme.of(context).color;
-        Widget badgeIcon(IconData icon, {double opacity = 1.0}) => Padding(
-          padding: EdgeInsets.only(left: spacing),
-          child: Icon(
-            icon,
-            size: iconSize,
-            color: opacity >= 1.0
-                ? iconColor
-                : iconColor?.withValues(alpha: iconColor.a * opacity),
+        final active = badges.keys.where((key) => badges[key]!).toList();
+        final visible = active.take(4).toSet();
+        String label(IconData icon) => i18n.tr(switch (icon) {
+          Icons.subtitles_rounded => 'subtitles',
+          Icons.speed_rounded => 'playback_speed',
+          Icons.equalizer_rounded => 'equalizer',
+          Icons.keyboard_double_arrow_right_rounded => 'skip_silence',
+          Icons.noise_control_off_rounded => 'noise_reduction',
+          Icons.compress_rounded => 'volume_normalization',
+          Icons.surround_sound_rounded => 'volume_balance',
+          _ => 'channel_swap',
+        });
+        Widget badgeIcon(IconData icon, {double opacity = 1.0}) => Tooltip(
+          message: label(icon),
+          child: Padding(
+            padding: EdgeInsets.only(left: spacing),
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: opacity >= 1.0
+                  ? iconColor
+                  : iconColor?.withValues(alpha: iconColor.a * opacity),
+            ),
           ),
         );
 
@@ -484,7 +500,9 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final badge in badges.entries)
+            for (final badge in badges.keys.map(
+              (key) => MapEntry(key, visible.contains(key)),
+            ))
               if (reducedMotion) ...[
                 if (badge.value) badgeIcon(badge.key),
               ] else if (_mountedStatusBadges.contains(badge.key))
@@ -512,6 +530,14 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                     );
                   },
                 ),
+            if (active.length > 4)
+              Tooltip(
+                message: active.skip(4).map(label).join(', '),
+                child: Text(
+                  ' +${active.length - 4}',
+                  style: TextStyle(color: iconColor, fontSize: 13),
+                ),
+              ),
           ],
         );
       },
@@ -574,7 +600,8 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                                 mountVideoSurface: coverOverlaysVisible,
                               );
 
-                              final landscapeHorizontalPadding = compactLandscape
+                              final landscapeHorizontalPadding =
+                                  compactLandscape
                                   ? 16.0
                                   : isWindows
                                   ? 36.0
@@ -650,8 +677,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                     valueListenable: widget.segmentPanelExpandedNotifier,
                     child: child,
                     builder: (context, expanded, child) {
-                      final visible =
-                          coverOverlaysVisible && !(isLandscape && expanded);
+                      final visible = coverOverlaysVisible;
                       return IgnorePointer(
                         ignoring: !visible,
                         child: ExcludeFocus(
@@ -665,7 +691,24 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                                   ? Duration.zero
                                   : kAppMotionSlow,
                               curve: Curves.easeOutQuad,
-                              child: child,
+                              child: isLandscape || expanded
+                                  ? HeaderFloatingButton(
+                                      child: IconButton(
+                                        key: const ValueKey(
+                                          'session_detail_close_button',
+                                        ),
+                                        onPressed: onClose,
+                                        tooltip: i18n.tr('close'),
+                                        color: sessionDetailForeground(
+                                          cs,
+                                          SessionDetailForegroundLevel.strong,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                        ),
+                                      ),
+                                    )
+                                  : child,
                             ),
                           ),
                         ),
@@ -712,30 +755,17 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         builder: (context, offset, child) {
           final effectiveOffset = allowVerticalDismiss ? offset : 0.0;
           final dragFraction = (effectiveOffset / 320.0).clamp(0.0, 1.0);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              if (effectiveOffset > 0)
-                IgnorePointer(
-                  child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.28),
-                  ),
-                ),
-              Transform.translate(
-                offset: Offset(0, effectiveOffset),
-                child: Transform.scale(
-                  scale: 1.0 - (0.045 * dragFraction),
-                  alignment: Alignment.topCenter,
-                  child: ClipRRect(
-                    clipBehavior: effectiveOffset > 0
-                        ? Clip.antiAlias
-                        : Clip.none,
-                    borderRadius: BorderRadius.circular(24.0 * dragFraction),
-                    child: child,
-                  ),
-                ),
+          return Transform.translate(
+            offset: Offset(0, effectiveOffset),
+            child: Transform.scale(
+              scale: 1.0 - (0.045 * dragFraction),
+              alignment: Alignment.topCenter,
+              child: ClipRRect(
+                clipBehavior: effectiveOffset > 0 ? Clip.antiAlias : Clip.none,
+                borderRadius: BorderRadius.circular(24.0 * dragFraction),
+                child: child,
               ),
-            ],
+            ),
           );
         },
       ),

@@ -1,3 +1,5 @@
+import 'audio_waveform_track.dart';
+import '../../../../core/ui/color_contrast.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -152,7 +154,14 @@ class SessionProgressBar extends StatelessWidget {
       inlineTimecodes: inlineTimecodes,
       tooltipOnly: tooltipOnly,
       trailingTimecodes: trailingTimecodes,
-      seekTargetHeight: compactSeekTarget
+      seekTargetHeight: SliderTheme.of(context).trackShape is AudioWaveformTrack
+          ? max(
+              32.0,
+              compactSeekTarget
+                  ? _compactSeekTargetHeight
+                  : _defaultSeekTargetHeight,
+            )
+          : compactSeekTarget
           ? _compactSeekTargetHeight
           : _defaultSeekTargetHeight,
     );
@@ -1282,6 +1291,8 @@ class _ProgressBarStaticLayer extends StatelessWidget {
         return RepaintBoundary(
           child: CustomPaint(
             painter: _TimeSegmentProgressPainter(
+              waveform:
+                  SliderTheme.of(context).trackShape is AudioWaveformTrack,
               labels: paintLabels,
               duration: duration,
               selectedSegmentId: selectedSegmentId,
@@ -1319,12 +1330,14 @@ class _ProgressTooltipState {
 
 class _TimeSegmentProgressPainter extends CustomPainter {
   _TimeSegmentProgressPainter({
+    required this.waveform,
     required this.labels,
     required this.duration,
     required this.selectedSegmentId,
     required this.colorScheme,
   });
 
+  final bool waveform;
   final List<TimeSegmentLabel> labels;
   final Duration duration;
   final String? selectedSegmentId;
@@ -1459,7 +1472,7 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     Color color,
   ) {
     final x = marker.x;
-    final top = marker.top;
+    final top = waveform ? trackRect.center.dy - 21 - marker.top : marker.top;
     final body = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset(x, top + 3), width: 10, height: 6),
       const Radius.circular(2),
@@ -1468,14 +1481,15 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     final pointer = Path()
       ..moveTo(x - 3, top + 6)
       ..lineTo(x + 3, top + 6)
-      ..lineTo(x, trackRect.top - 1)
+      ..lineTo(x, waveform ? trackRect.center.dy - 13 : trackRect.top - 1)
       ..close();
     canvas.drawPath(pointer, Paint()..color = color);
   }
 
   @override
   bool shouldRepaint(covariant _TimeSegmentProgressPainter oldDelegate) {
-    return oldDelegate.labels != labels ||
+    return oldDelegate.waveform != waveform ||
+        oldDelegate.labels != labels ||
         oldDelegate.duration != duration ||
         oldDelegate.selectedSegmentId != selectedSegmentId ||
         oldDelegate.colorScheme != colorScheme;
@@ -1543,7 +1557,10 @@ class _TimeSegmentDragTooltip extends StatelessWidget {
               ...labels.map(
                 (label) => DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Color(label.colorValue).withValues(alpha: 0.22),
+                    color: appReadableAccentColor(
+                      Color(label.colorValue),
+                      appFloatingSurfaceColor(cs),
+                    ).withValues(alpha: 0.22),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Padding(

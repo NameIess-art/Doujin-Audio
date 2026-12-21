@@ -266,7 +266,7 @@ void main() {
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets(
-      '$platform bottom sheet hides its scrollbar and remains scrollable',
+      '$platform bottom sheet uses platform scrollbars and remains scrollable',
       (tester) async {
         final sheetController = ScrollController();
         addTearDown(sheetController.dispose);
@@ -319,9 +319,9 @@ void main() {
         );
         expect(
           find.descendant(of: sheet, matching: find.byType(DragOnlyScrollbar)),
-          findsNothing,
+          isWindows ? findsOneWidget : findsNothing,
         );
-        expect(find.byType(DragOnlyScrollbar), findsOneWidget);
+        expect(find.byType(DragOnlyScrollbar), findsNWidgets(isWindows ? 2 : 1));
 
         final list = find.descendant(of: sheet, matching: find.byType(ListView));
         if (isWindows) {

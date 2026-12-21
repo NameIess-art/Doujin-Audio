@@ -1,3 +1,4 @@
+import '../../../../core/widgets/operation_feedback.dart';
 import 'dart:async';
 import '../../../library/presentation/library_providers.dart';
 import '../playback_providers.dart';
@@ -251,9 +252,9 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text(
-                    i18n.tr('playback_session_unavailable'),
-                    textAlign: TextAlign.center,
+                  child: AppEmptyState(
+                    icon: Icons.music_off_rounded,
+                    title: i18n.tr('playback_session_unavailable'),
                   ),
                 ),
               ),

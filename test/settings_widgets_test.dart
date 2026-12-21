@@ -50,6 +50,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
+const _settingsCardShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+);
+
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
@@ -583,8 +587,11 @@ void main() {
         .ancestor(of: aboutTitle, matching: find.byType(Card))
         .first;
     final firstAboutCard = tester.widget<Card>(firstAboutCardFinder);
-    expect(firstAboutCard.color, isNull);
-    expect(firstAboutCard.shape, isNull);
+    expect(
+      firstAboutCard.color,
+      Theme.of(tester.element(aboutTitle)).colorScheme.surfaceContainerLow,
+    );
+    expect(firstAboutCard.shape, _settingsCardShape);
     expect(
       CardTheme.of(tester.element(aboutTitle)).color,
       Theme.of(tester.element(aboutTitle)).colorScheme.surfaceContainerLow,
@@ -879,7 +886,7 @@ void main() {
       );
       await tester.ensureVisible(category);
       await tester.tap(category);
-      await tester.pumpAndSettle();
+      await pumpAndSettleWithAsync(tester);
       final lanToggle = find.byKey(const ValueKey('data-support-lan-sync'));
       await tester.ensureVisible(lanToggle);
       expect(tester.widget<SwitchListTile>(lanToggle).value, isFalse);
@@ -1085,7 +1092,7 @@ void main() {
       expect(tester.widget<Icon>(headerIcon).size, 24);
       expect(
         tester.widget<Icon>(headerIcon).icon,
-        Icons.drive_file_rename_outline,
+        Icons.drive_file_rename_outline_rounded,
       );
       expect(find.byType(CheckboxListTile), findsNWidgets(4));
       expect(find.byType(AppBottomSheetHeader), findsOneWidget);
@@ -1171,7 +1178,7 @@ void main() {
       Icons.folder_rounded,
       Icons.rule_folder_rounded,
       Icons.description_outlined,
-      Icons.drive_file_rename_outline,
+      Icons.drive_file_rename_outline_rounded,
     ]);
 
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
@@ -1380,7 +1387,7 @@ void main() {
   );
 
   testWidgets(
-    'settings options and their ink use small corners without fill or border',
+    'settings options share card surfaces and matching ink corners',
     (tester) async {
       final harness = AppRuntimeWidgetTestFixture();
       addTearDown(harness.dispose);
@@ -1411,11 +1418,11 @@ void main() {
                 .descendant(of: settingsCard, matching: find.byType(Card))
                 .first,
           );
-          expect(card.color, Colors.transparent);
+          expect(card.color, Theme.of(element).colorScheme.surfaceContainerLow);
           expect(card.surfaceTintColor, Colors.transparent);
           expect(
             card.shape,
-            const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+            _settingsCardShape,
           );
           final tiles = find.descendant(
             of: settingsCard,
@@ -1437,7 +1444,10 @@ void main() {
             for (final entryInk in tester.widgetList<AppEntryInkWell>(
               find.ancestor(of: tile, matching: find.byType(AppEntryInkWell)),
             )) {
-              expect(entryInk.borderRadius, AppRadius.borderSmall);
+              expect(
+                entryInk.borderRadius,
+                (card.shape! as RoundedRectangleBorder).borderRadius,
+              );
             }
           }
         }
@@ -1470,8 +1480,8 @@ void main() {
           );
           final card = tester.widget<Card>(cardFinder);
           final context = tester.element(cardFinder);
-          expect(card.color, isNull);
-          expect(card.shape, isNull);
+          expect(card.color, Theme.of(context).colorScheme.surfaceContainerLow);
+          expect(card.shape, _settingsCardShape);
           expect(
             CardTheme.of(context).color,
             Theme.of(context).colorScheme.surfaceContainerLow,
@@ -1606,7 +1616,7 @@ void main() {
         final entry = find.text(i18n.tr(category));
         await tester.ensureVisible(entry);
         await tester.tap(entry);
-        await tester.pumpAndSettle();
+        await pumpAndSettleWithAsync(tester);
         expectRows();
         await tester.tap(find.byIcon(Icons.arrow_back_rounded));
         await tester.pumpAndSettle();
@@ -1615,7 +1625,7 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('settings home uses transparent separated category rows', (
+  testWidgets('settings home shows category cards with disclosure arrows', (
     tester,
   ) async {
     final harness = AppRuntimeWidgetTestFixture();
@@ -1633,7 +1643,10 @@ void main() {
       find.descendant(of: rootTile, matching: find.byIcon(Icons.tune_rounded)),
     );
     expect(rootIcon.color, Theme.of(rootContext).colorScheme.primary);
-    expect(tester.widget<ListTile>(rootTile).trailing, isNull);
+    expect(
+      (tester.widget<ListTile>(rootTile).trailing! as Icon).icon,
+      Icons.chevron_right_rounded,
+    );
     final rootCard = tester.widget<Card>(
       find.ancestor(of: rootTile, matching: find.byType(Card)).first,
     );
@@ -1645,14 +1658,16 @@ void main() {
           tester.getBottomLeft(headerCapsule).dy,
       closeTo(8, 0.001),
     );
-    expect(rootCard.color, Colors.transparent);
-    const smallShape = RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
-    expect(rootCard.shape, smallShape);
+    expect(
+      rootCard.color,
+      Theme.of(rootContext).colorScheme.surfaceContainerLow,
+    );
+    expect(rootCard.shape, _settingsCardShape);
     final aboutCard = find.ancestor(
       of: find.widgetWithText(ListTile, i18n.tr('about')),
       matching: find.byType(Card),
     );
-    expect(tester.widget<Card>(aboutCard.first).shape, smallShape);
+    expect(tester.widget<Card>(aboutCard.first).shape, _settingsCardShape);
 
     await tester.tap(rootTile);
     await tester.pumpAndSettle();
@@ -1675,10 +1690,10 @@ void main() {
     final detailCard = tester.widget<Card>(
       find.ancestor(of: detailTile, matching: find.byType(Card)),
     );
-    expect(detailCard.shape, smallShape);
+    expect(detailCard.shape, _settingsCardShape);
     expect(
       detailCard.color,
-      Colors.transparent,
+      colorScheme.surfaceContainerLow,
     );
     expect(
       find.byWidgetPredicate(
@@ -1962,7 +1977,7 @@ void main() {
     final previewDecoration =
         tester.widget<DecoratedBox>(previewSurface).decoration as BoxDecoration;
     final previewRadius = previewDecoration.borderRadius! as BorderRadius;
-    expect(previewRadius.topLeft.x, closeTo(19.2, 0.001));
+    expect(previewRadius.topLeft.x, closeTo(14.4, 0.001));
     expect(
       (previewDecoration.border! as Border).top.color,
       const Color(0x40FFFFFF),
@@ -2012,8 +2027,8 @@ void main() {
       final preview = find.byKey(
         const ValueKey<String>('subtitle_window_preview_card'),
       );
-      final scrollView = find.descendant(
-        of: find.byType(SubtitleWindowSettingsSheet),
+      final scrollView = find.ancestor(
+        of: find.text(i18n.tr('border_depth')),
         matching: find.byType(SingleChildScrollView),
       );
       final headerRect = tester.getRect(header);
@@ -2679,11 +2694,16 @@ void main() {
   testWidgets(
     'appearance theme color dialog supports custom HSL color and system accent',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await AppPreferences.init();
       final themeProvider = ThemeProvider();
       themeProvider.setSystemAccentColor(const Color(0xFF1E88E5));
       final harness = AppRuntimeWidgetTestFixture();
       addTearDown(harness.dispose);
+      await harness.languageProvider.setLanguage(AppLanguage.en);
       await tester.pumpWidget(
         harness.build(const SettingsTab(), themeProvider: themeProvider),
       );
@@ -2712,7 +2732,12 @@ void main() {
         find.byKey(const ValueKey('theme_color_custom_editor')),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('theme_color_custom_apply')));
+      expect(find.text('Saturation'), findsOneWidget);
+      expect(find.text('Lightness'), findsOneWidget);
+      final apply = find.byKey(const ValueKey('theme_color_custom_apply'));
+      await tester.ensureVisible(apply);
+      await tester.pumpAndSettle();
+      await tester.tap(apply);
       await tester.pumpAndSettle();
       expect(themeProvider.customThemeColor, isNotNull);
       expect(themeProvider.useSystemAccentColor, isFalse);
@@ -3106,7 +3131,7 @@ void main() {
           .first;
       final arrowFinder = find.descendant(
         of: firstDropdown,
-        matching: find.byIcon(Icons.arrow_drop_down),
+        matching: find.byIcon(Icons.arrow_drop_down_rounded),
       );
       final restArrow = IconTheme.of(tester.element(arrowFinder)).color;
       final surface = find
@@ -3211,6 +3236,10 @@ void main() {
         (card.shape! as RoundedRectangleBorder).side,
         isNot(BorderSide.none),
       );
+      final inkShape = ListTileTheme.of(
+        tester.element(find.byType(ListTile)),
+      ).shape! as RoundedRectangleBorder;
+      expect(inkShape.side, BorderSide.none);
     },
   );
 

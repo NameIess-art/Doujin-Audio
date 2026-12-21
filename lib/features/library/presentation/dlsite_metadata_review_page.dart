@@ -1,3 +1,4 @@
+import '../../../core/widgets/app_entry_ink_well.dart';
 import 'dlsite_metadata_review_form.dart';
 import 'dlsite_metadata_review_loading.dart';
 import 'dlsite_metadata_review_navigation.dart';
@@ -530,6 +531,28 @@ class _DlsiteMetadataReviewPageState
         ? ''
         : formatDurationHms(metadata.duration!);
     _ratingController.text = formatLibraryLikeRating(metadata.rating);
+    if (widget.missingOnly) {
+      final detail = widget.detail;
+      if (detail.workTitle.trim().isNotEmpty) {
+        _titleController.text = detail.workTitle;
+      }
+      if (detail.circleName.trim().isNotEmpty) {
+        _circleController.text = detail.circleName;
+      }
+      if (detail.voiceActors.isNotEmpty) {
+        _voiceActorsController.text = detail.voiceActors.join('，');
+      }
+      if (detail.tags.isNotEmpty) _tagsController.text = detail.tags.join('，');
+      if (detail.releaseDate != null) {
+        _releaseDateController.text = formatDateYmd(detail.releaseDate!);
+      }
+      if (detail.duration != null) {
+        _durationController.text = formatDurationHms(detail.duration!);
+      }
+      if (detail.rating != null) {
+        _ratingController.text = formatLibraryLikeRating(detail.rating);
+      }
+    }
     _updatingFields = false;
   }
 
@@ -563,12 +586,9 @@ class _DlsiteMetadataReviewPageState
     if (firstInvalidFieldKey != null) {
       showAppSnackBar(
         context,
-        ProviderScope.containerOf(
-          context,
-          listen: false,
-        ).read(appLanguageProviderInstanceProvider).tr(
-          'metadata_validation_failed',
-        ),
+        ProviderScope.containerOf(context, listen: false)
+            .read(appLanguageProviderInstanceProvider)
+            .tr('metadata_validation_failed'),
         tone: AppFeedbackTone.warning,
       );
       final targetKey = firstInvalidFieldKey;
@@ -587,7 +607,11 @@ class _DlsiteMetadataReviewPageState
       return;
     }
     final edited = metadata.copyWith(
-      rjCode: widget.editing ? _draftRjCode : metadata.rjCode,
+      rjCode: widget.editing
+          ? _draftRjCode
+          : widget.missingOnly && widget.detail.hasRjCode
+          ? widget.detail.rjCode
+          : metadata.rjCode,
       workTitle: _titleController.text.trim(),
       circleName: _circleController.text.trim(),
       voiceActors: AudioDetail.normalizeList(
@@ -988,7 +1012,8 @@ class _DlsiteMetadataReviewPageState
       i18n.language,
     ));
 
-    final defaultHeaderHeight = mediaPadding.top + (shortHeight ? 100.0 : 135.0);
+    final defaultHeaderHeight =
+        mediaPadding.top + (shortHeight ? 100.0 : 135.0);
     final effectiveHeaderHeight = _headerHeight > 0
         ? _headerHeight
         : defaultHeaderHeight;
@@ -1017,7 +1042,7 @@ class _DlsiteMetadataReviewPageState
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
               Text(
-                '${_candidateIndex + 1}/${_candidates.length}',
+                '${_candidateIndex + 1} / ${_candidates.length}',
                 style: Theme.of(
                   context,
                 ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -1079,6 +1104,10 @@ class _DlsiteMetadataReviewPageState
                                 left: 0,
                                 right: 0,
                                 child: MetadataReviewSkeleton(
+                                  coverBounds: BoxConstraints(
+                                    maxWidth: coverMaxWidth,
+                                    maxHeight: coverMaxHeight,
+                                  ),
                                   showCover:
                                       widget.detail.target.isLibraryRootFolder,
                                 ),
@@ -1113,19 +1142,40 @@ class _DlsiteMetadataReviewPageState
                                 if (!widget.editing &&
                                     _metadata?.dlsiteRegionRestricted ==
                                         true) ...[
-                                  Text(
-                                    i18n.tr('dlsite_region_restricted'),
-                                    key: const ValueKey(
-                                      'dlsite_region_restricted',
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppDesignTokens.of(
+                                        context,
+                                      ).warningContainer,
+                                      borderRadius: BorderRadius.circular(
+                                        AppDesignTokens.of(
+                                          context,
+                                        ).radiusControl,
+                                      ),
                                     ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: Theme.of(
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.info_outline_rounded,
+                                          color: AppDesignTokens.of(
                                             context,
-                                          ).colorScheme.error,
+                                          ).warning,
                                         ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            i18n.tr('dlsite_region_restricted'),
+                                            key: const ValueKey(
+                                              'dlsite_region_restricted',
+                                            ),
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodyMedium,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                   const SizedBox(height: 12),
                                 ],
@@ -1263,27 +1313,31 @@ class _DlsiteMetadataReviewPageState
                                       ),
                                     ),
                                   ),
-                                  SwitchListTile(
-                                    value: _saveCover,
-                                    onChanged: (value) {
-                                      unawaited(
-                                        AppInteractionFeedback.trigger(
-                                          AppInteractionFeedbackType.selection,
-                                        ),
-                                      );
-                                      setState(() {
-                                        _saveCover = value;
-                                        _onDraftChanged();
-                                      });
-                                    },
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
+                                  Theme(
+                                    data: AppEntryInkWell.entryTheme(context),
+                                    child: SwitchListTile(
+                                      value: _saveCover,
+                                      onChanged: (value) {
+                                        unawaited(
+                                          AppInteractionFeedback.trigger(
+                                            AppInteractionFeedbackType
+                                                .selection,
+                                          ),
+                                        );
+                                        setState(() {
+                                          _saveCover = value;
+                                          _onDraftChanged();
+                                        });
+                                      },
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(i18n.tr('dlsite_save_cover')),
                                     ),
-                                    title: Text(i18n.tr('dlsite_save_cover')),
                                   ),
                                   const SizedBox(height: 12),
                                 ],
                                 DlsiteMetadataReviewForm(
+                                  existing: editingDetail,
+                                  missingOnly: widget.missingOnly,
                                   editing: widget.editing,
                                   allowRename: widget.allowRename,
                                   validate: _validate,
@@ -1312,7 +1366,7 @@ class _DlsiteMetadataReviewPageState
                 ),
                 if (hasBatchNavigation)
                   Positioned(
-                    left: mediaPadding.left + 16,
+                    left: leftPadding,
                     bottom:
                         16 + bottomSafeInset + (stackBottomActions ? 54 : 0),
                     child: AppPageContentTransition(
@@ -1342,7 +1396,7 @@ class _DlsiteMetadataReviewPageState
                   ),
                 if (_metadata != null || _loading)
                   Positioned(
-                    right: mediaPadding.right + 16,
+                    right: rightPadding,
                     bottom: 16 + bottomSafeInset,
                     child: AppPageContentTransition(
                       child: ReviewConfirmButton(
@@ -1354,8 +1408,8 @@ class _DlsiteMetadataReviewPageState
                   ),
                 Positioned(
                   top: 0,
-                  left: mediaPadding.left,
-                  right: mediaPadding.right,
+                  left: math.max(mediaPadding.left, centeredPadding - 16),
+                  right: math.max(mediaPadding.right, centeredPadding - 16),
                   child: KeyedSubtree(
                     key: const ValueKey<String>('dlsite_review_header'),
                     child: TopPageHeader(

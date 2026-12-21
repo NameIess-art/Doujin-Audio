@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
+import 'package:doujin_audio/core/ui/app_design_tokens.dart';
 import 'package:doujin_audio/core/widgets/playlist_icon.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 
@@ -57,8 +58,16 @@ void main() {
       for (final header in headers.skip(1)) {
         final icon = tester.getRect(header.icon);
         final title = tester.getRect(find.text(header.title));
-        expect(icon.left, firstIcon.left, reason: header.title);
-        expect(icon.width, firstIcon.width, reason: header.title);
+        expect(icon.center.dx, closeTo(firstIcon.center.dx, 0.001), reason: header.title);
+        final glyph = tester.widget(header.icon);
+        expect(
+          icon.width,
+          closeTo(AppDesignTokens.opticalIconSize(
+            glyph is Icon ? glyph.icon : null,
+            firstIcon.width,
+          ), 0.001),
+          reason: header.title,
+        );
         expect(title.left, firstTitle.left, reason: header.title);
         expect(
           icon.center.dy - title.center.dy,
@@ -114,7 +123,9 @@ void main() {
                 )
               : find.byIcon(icon);
           final size = tester.widget<Icon>(iconFinder).size;
-          expect(size, AppPageHeaderMetrics.titleIconSize);
+          expect(size, AppDesignTokens.opticalIconSize(
+            icon, AppPageHeaderMetrics.titleIconSize,
+          ));
         }
         expect(tester.widget<Text>(find.text('Playlist')).style!.fontSize, 16);
         if (topCapsule) {
@@ -447,7 +458,7 @@ void main() {
         );
         expect(selectedInk.splashFactory, AppTapHighlightFactory.button);
         expect(selectedInk.hoverColor!.a, greaterThan(0));
-        expect(ink.borderRadius, BorderRadius.circular(15));
+        expect(ink.borderRadius, BorderRadius.circular(AppRadius.pill));
         expect(ink.highlightColor, Colors.transparent);
 
         await mouse.moveTo(const Offset(500, 500));
@@ -486,7 +497,7 @@ void main() {
       expect(clips, findsOneWidget);
       expect(
         tester.widget<ClipRRect>(clips).borderRadius,
-        BorderRadius.circular(19),
+        BorderRadius.circular(AppRadius.pill),
       );
       expect(tester.getSize(clips).height, 38);
       expect(

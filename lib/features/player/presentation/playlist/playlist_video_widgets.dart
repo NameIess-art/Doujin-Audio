@@ -342,8 +342,7 @@ class _SessionVideoFullscreenPageState
         session: session,
         deferDuringInteraction: false,
       )..addListener(_handlePositionGateChanged);
-      _pastRestartThreshold.value =
-          _positionGate!.value.position.inSeconds > 3;
+      _pastRestartThreshold.value = _positionGate!.value.position.inSeconds > 3;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scheduleControlsHide();
@@ -618,6 +617,27 @@ class _SessionVideoFullscreenPageState
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight)) {
+      final forward = key == LogicalKeyboardKey.arrowRight;
+      if (event is KeyDownEvent &&
+          (_playback.hasSessionAdjacentTrack(
+                widget.sessionId,
+                forward: forward,
+              ) ||
+              (!forward && _pastRestartThreshold.value))) {
+        _showControls();
+        unawaited(
+          forward
+              ? _playback.seekSessionToNext(widget.sessionId)
+              : _playback.seekSessionToPrev(widget.sessionId),
+        );
+      }
+      return KeyEventResult.handled;
+    }
     if (keyboard.isControlPressed ||
         keyboard.isAltPressed ||
         keyboard.isMetaPressed) {
@@ -1208,341 +1228,339 @@ class _SessionVideoFullscreenPageState
             onKeyEvent: _handleKeyEvent,
             onFocusChange: (_) => _scheduleControlsHide(),
             child: Scaffold(
-                backgroundColor: _routeOpaque
-                    ? Colors.black
-                    : Colors.transparent,
-                body: AppPageContentTransition(
-                  child: MouseRegion(
-                    cursor: _controlsVisible
-                        ? MouseCursor.defer
-                        : SystemMouseCursors.none,
-                    onEnter: (event) =>
-                        _lastPointerPosition = event.localPosition,
-                    onHover: _handleMouseHover,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final viewportSize = constraints.biggest;
-                        final fullscreenRect = Offset.zero & viewportSize;
-                        final controlBarPadding = _controlBarPadding(context);
-                        // A separate row keeps the track usable beside the mute button.
-                        final stackVolumeControls =
-                            viewportSize.width - controlBarPadding.horizontal <
-                            320;
-                        final controlBarHeight = _controlBarHeight(
-                          context,
-                          controlBarPadding,
-                          stackVolumeControls,
-                        );
-                        final gestureRect = sessionVideoFullscreenGestureRect(
-                          viewportSize: viewportSize,
-                          controlsVisible: _controlsVisible,
-                          controlBarHeight: controlBarHeight,
-                        );
-                        final videoReady = isSessionVideoReady(
-                          activeSession,
-                          track,
-                        );
-                        final viewPadding = MediaQuery.viewPaddingOf(context);
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            FadeTransition(
+              backgroundColor: _routeOpaque ? Colors.black : Colors.transparent,
+              body: AppPageContentTransition(
+                child: MouseRegion(
+                  cursor: _controlsVisible
+                      ? MouseCursor.defer
+                      : SystemMouseCursors.none,
+                  onEnter: (event) =>
+                      _lastPointerPosition = event.localPosition,
+                  onHover: _handleMouseHover,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final viewportSize = constraints.biggest;
+                      final fullscreenRect = Offset.zero & viewportSize;
+                      final controlBarPadding = _controlBarPadding(context);
+                      // A separate row keeps the track usable beside the mute button.
+                      final stackVolumeControls =
+                          viewportSize.width - controlBarPadding.horizontal <
+                          320;
+                      final controlBarHeight = _controlBarHeight(
+                        context,
+                        controlBarPadding,
+                        stackVolumeControls,
+                      );
+                      final gestureRect = sessionVideoFullscreenGestureRect(
+                        viewportSize: viewportSize,
+                        controlsVisible: _controlsVisible,
+                        controlBarHeight: controlBarHeight,
+                      );
+                      final videoReady = isSessionVideoReady(
+                        activeSession,
+                        track,
+                      );
+                      final viewPadding = MediaQuery.viewPaddingOf(context);
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          FadeTransition(
+                            key: const ValueKey<String>(
+                              'fullscreen_video_backdrop_fade',
+                            ),
+                            opacity: _routeFade,
+                            child: ColoredBox(
+                              color: Colors.black,
+                              child: SessionVideoBlurredBackdrop(
+                                child: TickerMode(
+                                  enabled: true,
+                                  child: AsyncLocalCoverImage(
+                                    onImageError: library
+                                        .coverArtworkCacheService
+                                        .reportArtworkReadFailure,
+                                    future: _coverFuture,
+                                    requestKey: (
+                                      activeSession.currentTrackPath,
+                                      coverRevision,
+                                    ),
+                                    initialPath: library
+                                        .resolvedPlaybackCoverPathForTrack(
+                                          track,
+                                        ),
+                                    retryFutureBuilder: () => library
+                                        .playbackCoverPathFutureForTrack(track),
+                                    cacheWidth: 200,
+                                    useDefaultCacheWidth: false,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (videoReady)
+                            AnimatedBuilder(
+                              animation: _routeGeometry,
+                              child: KeyedSubtree(
+                                key: _effectiveSurfaceKey,
+                                child: NativeSessionVideoSurface(
+                                  sessionId: widget.sessionId,
+                                  nativeRepository: ref
+                                      .read(playbackFacadeProvider)
+                                      .nativeRepository,
+                                ),
+                              ),
+                              builder: (context, child) {
+                                final t = _routeGeometry.value.clamp(0.0, 1.0);
+                                final fromRect = t >= 0.999
+                                    ? null
+                                    : _resolveCachedInlineRect(viewportSize);
+                                final rect = _resolveVideoGeometry(
+                                  viewportSize,
+                                  fullscreenRect,
+                                  fromRect,
+                                  t,
+                                );
+                                final radius = fromRect == null
+                                    ? 0.0
+                                    : widget.inlineBorderRadius * (1.0 - t);
+                                return Positioned.fromRect(
+                                  rect: rect,
+                                  child: ClipRRect(
+                                    clipBehavior: radius <= 0.05
+                                        ? Clip.none
+                                        : Clip.antiAlias,
+                                    borderRadius: radius <= 0.05
+                                        ? BorderRadius.zero
+                                        : BorderRadius.circular(radius),
+                                    child: child,
+                                  ),
+                                );
+                              },
+                            ),
+                          Positioned.fill(
+                            child: FadeTransition(
                               key: const ValueKey<String>(
-                                'fullscreen_video_backdrop_fade',
+                                'fullscreen_video_chrome_fade',
                               ),
                               opacity: _routeFade,
-                              child: ColoredBox(
-                                color: Colors.black,
-                                child: SessionVideoBlurredBackdrop(
-                                  child: TickerMode(
-                                    enabled: true,
-                                    child: AsyncLocalCoverImage(
-                                      onImageError: library
-                                          .coverArtworkCacheService
-                                          .reportArtworkReadFailure,
-                                      future: _coverFuture,
-                                      requestKey: (
-                                        activeSession.currentTrackPath,
-                                        coverRevision,
-                                      ),
-                                      initialPath: library
-                                          .resolvedPlaybackCoverPathForTrack(
-                                            track,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Positioned.fromRect(
+                                    rect: gestureRect,
+                                    child: Listener(
+                                      behavior: HitTestBehavior.translucent,
+                                      onPointerSignal: _handlePointerSignal,
+                                      child: MouseRegion(
+                                        cursor: _controlsVisible
+                                            ? SystemMouseCursors.click
+                                            : SystemMouseCursors.none,
+                                        child: GestureDetector(
+                                          key: const ValueKey<String>(
+                                            'fullscreen_video_gesture_surface',
                                           ),
-                                      retryFutureBuilder: () => library
-                                          .playbackCoverPathFutureForTrack(
-                                            track,
+                                          excludeFromSemantics: true,
+                                          behavior: HitTestBehavior.opaque,
+                                          onTapDown: (details) =>
+                                              _lastPointerPosition =
+                                                  gestureRect.topLeft +
+                                                  details.localPosition,
+                                          onTap: _toggleControls,
+                                          onDoubleTapDown: (details) {
+                                            _doubleTapPosition =
+                                                details.localPosition;
+                                            _doubleTapViewportWidth = max(
+                                              1,
+                                              gestureRect.width,
+                                            );
+                                          },
+                                          onDoubleTap: _handleDoubleTap,
+                                          onLongPressStart: (_) =>
+                                              unawaited(_startTemporarySpeed()),
+                                          onLongPressEnd: (_) => unawaited(
+                                            _restoreTemporarySpeed(),
                                           ),
-                                      cacheWidth: 200,
-                                      useDefaultCacheWidth: false,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (videoReady)
-                              AnimatedBuilder(
-                                animation: _routeGeometry,
-                                child: KeyedSubtree(
-                                  key: _effectiveSurfaceKey,
-                                  child: NativeSessionVideoSurface(
-                                    sessionId: widget.sessionId,
-                                    nativeRepository: ref
-                                        .read(playbackFacadeProvider)
-                                        .nativeRepository,
-                                  ),
-                                ),
-                                builder: (context, child) {
-                                  final t = _routeGeometry.value.clamp(
-                                    0.0,
-                                    1.0,
-                                  );
-                                  final fromRect = t >= 0.999
-                                      ? null
-                                      : _resolveCachedInlineRect(viewportSize);
-                                  final rect = _resolveVideoGeometry(
-                                    viewportSize,
-                                    fullscreenRect,
-                                    fromRect,
-                                    t,
-                                  );
-                                  final radius = fromRect == null
-                                      ? 0.0
-                                      : widget.inlineBorderRadius * (1.0 - t);
-                                  return Positioned.fromRect(
-                                    rect: rect,
-                                    child: ClipRRect(
-                                      clipBehavior: radius <= 0.05
-                                          ? Clip.none
-                                          : Clip.antiAlias,
-                                      borderRadius: radius <= 0.05
-                                          ? BorderRadius.zero
-                                          : BorderRadius.circular(radius),
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                              ),
-                            Positioned.fill(
-                              child: FadeTransition(
-                                key: const ValueKey<String>(
-                                  'fullscreen_video_chrome_fade',
-                                ),
-                                opacity: _routeFade,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    Positioned.fromRect(
-                                      rect: gestureRect,
-                                      child: Listener(
-                                        behavior: HitTestBehavior.translucent,
-                                        onPointerSignal: _handlePointerSignal,
-                                        child: MouseRegion(
-                                          cursor: _controlsVisible
-                                              ? SystemMouseCursors.click
-                                              : SystemMouseCursors.none,
-                                          child: GestureDetector(
-                                            key: const ValueKey<String>(
-                                              'fullscreen_video_gesture_surface',
-                                            ),
-                                            excludeFromSemantics: true,
-                                            behavior: HitTestBehavior.opaque,
-                                            onTapDown: (details) =>
-                                                _lastPointerPosition =
-                                                    gestureRect.topLeft +
-                                                    details.localPosition,
-                                            onTap: _toggleControls,
-                                            onDoubleTapDown: (details) {
-                                              _doubleTapPosition =
-                                                  details.localPosition;
-                                              _doubleTapViewportWidth = max(
-                                                1,
-                                                gestureRect.width,
-                                              );
-                                            },
-                                            onDoubleTap: _handleDoubleTap,
-                                            onLongPressStart: (_) => unawaited(
-                                              _startTemporarySpeed(),
-                                            ),
-                                            onLongPressEnd: (_) => unawaited(
-                                              _restoreTemporarySpeed(),
-                                            ),
-                                            onLongPressCancel: () => unawaited(
-                                              _restoreTemporarySpeed(),
-                                            ),
-                                            onPanStart: (details) =>
-                                                _handlePanStart(
-                                                  details,
-                                                  Size(
-                                                    max(1, viewportSize.width),
-                                                    max(1, viewportSize.height),
-                                                  ),
+                                          onLongPressCancel: () => unawaited(
+                                            _restoreTemporarySpeed(),
+                                          ),
+                                          onPanStart: (details) =>
+                                              _handlePanStart(
+                                                details,
+                                                Size(
+                                                  max(1, viewportSize.width),
+                                                  max(1, viewportSize.height),
                                                 ),
-                                            onPanUpdate: _handlePanUpdate,
-                                            onPanEnd: (_) => _handlePanEnd(
-                                              cancelled: false,
-                                            ),
-                                            onPanCancel: () =>
-                                                _handlePanEnd(cancelled: true),
-                                            child: SessionVideoControlsTarget(
-                                              label: controlsLabel,
-                                              controlsVisible: _controlsVisible,
-                                              onToggle: _toggleControls,
-                                            ),
+                                              ),
+                                          onPanUpdate: _handlePanUpdate,
+                                          onPanEnd: (_) =>
+                                              _handlePanEnd(cancelled: false),
+                                          onPanCancel: () =>
+                                              _handlePanEnd(cancelled: true),
+                                          child: SessionVideoControlsTarget(
+                                            label: controlsLabel,
+                                            controlsVisible: _controlsVisible,
+                                            onToggle: _toggleControls,
                                           ),
                                         ),
                                       ),
                                     ),
-                                    if (subtitleEnabled)
-                                      AnimatedPositioned(
-                                        left: max(24.0, viewPadding.left + 12),
-                                        right: max(
-                                          24.0,
-                                          viewPadding.right + 12,
+                                  ),
+                                  if (subtitleEnabled)
+                                    AnimatedPositioned(
+                                      left: max(24.0, viewPadding.left + 12),
+                                      right: max(24.0, viewPadding.right + 12),
+                                      bottom: _controlsVisible
+                                          ? controlBarHeight + 12
+                                          : 24 + viewPadding.bottom,
+                                      duration:
+                                          MediaQuery.disableAnimationsOf(
+                                            context,
+                                          )
+                                          ? Duration.zero
+                                          : kAppFadeDuration,
+                                      curve: kAppFadeCurve,
+                                      child: IgnorePointer(
+                                        child: _FullscreenVideoSubtitleOverlay(
+                                          session: activeSession,
+                                          positionGate: _positionGate!,
                                         ),
-                                        bottom: _controlsVisible
-                                            ? controlBarHeight + 12
-                                            : 24 + viewPadding.bottom,
-                                        duration:
-                                            MediaQuery.disableAnimationsOf(
-                                              context,
-                                            )
-                                            ? Duration.zero
-                                            : kAppFadeDuration,
-                                        curve: kAppFadeCurve,
-                                        child: IgnorePointer(
-                                          child:
-                                              _FullscreenVideoSubtitleOverlay(
-                                                session: activeSession,
-                                                positionGate: _positionGate!,
-                                              ),
-                                        ),
-                                      ),
-                                    _buildFeedback(),
-                                    if (transport.playbackError != null)
-                                      AppOperationFeedback(
-                                        key: const ValueKey<String>(
-                                          'fullscreen_video_error_feedback',
-                                        ),
-                                        message: localizedPlaybackErrorText(
-                                          languageProvider,
-                                          transport.playbackError!,
-                                          useAsmrOneText:
-                                              track?.isRemoteAsmr ?? false,
-                                        ),
-                                        actionLabel: languageProvider.tr('retry'),
-                                        onAction: () {
-                                          _showControls();
-                                          unawaited(
-                                            _playback.toggleSessionPlayPause(
-                                              widget.sessionId,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    Builder(
-                                      builder: (context) => _buildControls(
-                                        context,
-                                        activeSession,
-                                        playing: transport.playing,
-                                        loading: transport.loading,
-                                        padding: controlBarPadding,
-                                        height: controlBarHeight,
-                                        stackVolumeControls:
-                                            stackVolumeControls,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  _buildFeedback(),
+                                  if (transport.playbackError != null)
+                                    AppOperationFeedback(
+                                      key: const ValueKey<String>(
+                                        'fullscreen_video_error_feedback',
+                                      ),
+                                      message: localizedPlaybackErrorText(
+                                        languageProvider,
+                                        transport.playbackError!,
+                                        useAsmrOneText:
+                                            track?.isRemoteAsmr ?? false,
+                                      ),
+                                      actionLabel: languageProvider.tr('retry'),
+                                      onAction: () {
+                                        _showControls();
+                                        unawaited(
+                                          _playback.toggleSessionPlayPause(
+                                            widget.sessionId,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  Builder(
+                                    builder: (context) => _buildControls(
+                                      context,
+                                      activeSession,
+                                      playing: transport.playing,
+                                      loading: transport.loading,
+                                      hasError: transport.playbackError != null,
+                                      title:
+                                          track?.displayName ??
+                                          activeSession.currentTrackPath,
+                                      padding: controlBarPadding,
+                                      height: controlBarHeight,
+                                      stackVolumeControls: stackVolumeControls,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 
   Widget _buildFeedback() {
     return IgnorePointer(
-      child: ValueListenableBuilder<
-        ({IconData icon, double? progress, Alignment alignment})?
-      >(
-        valueListenable: _feedback,
-        builder: (context, feedback, _) {
-          final reducedMotion = MediaQuery.disableAnimationsOf(context);
-          final primaryColor = Theme.of(context).colorScheme.primary;
-          return AnimatedSwitcher(
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: AppInteractionEffects.of(context).buildScaleTransition(
-                scale: Tween<double>(begin: 0.88, end: 1.0).animate(animation),
-                child: child,
-              ),
-            ),
-            key: const ValueKey<String>('fullscreen_video_gesture_feedback'),
-            duration: reducedMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            child: feedback == null
-                ? const SizedBox.shrink(
-                    key: ValueKey<String>('fullscreen_video_feedback_empty'),
-                  )
-                : Align(
-                    key: ValueKey<Alignment>(feedback.alignment),
-                    alignment: feedback.alignment,
-                    child: Material(
-                      key: const ValueKey<String>(
-                        'fullscreen_video_feedback_card',
-                      ),
-                      color: Colors.black.withValues(alpha: 0.68),
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: SizedBox.square(
-                        dimension: 68,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          alignment: Alignment.center,
-                          children: [
-                            if (feedback.progress != null)
-                              Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: CircularProgressIndicator(
-                                  value: feedback.progress!,
-                                  strokeWidth: 3,
-                                  strokeCap: StrokeCap.round,
-                                  backgroundColor: Colors.white.withValues(
-                                    alpha: 0.18,
+      child:
+          ValueListenableBuilder<
+            ({IconData icon, double? progress, Alignment alignment})?
+          >(
+            valueListenable: _feedback,
+            builder: (context, feedback, _) {
+              final reducedMotion = MediaQuery.disableAnimationsOf(context);
+              final primaryColor = Theme.of(context).colorScheme.primary;
+              return AnimatedSwitcher(
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: AppInteractionEffects.of(context).buildScaleTransition(
+                    scale: Tween<double>(
+                      begin: 0.88,
+                      end: 1.0,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                key: const ValueKey<String>(
+                  'fullscreen_video_gesture_feedback',
+                ),
+                duration: reducedMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                child: feedback == null
+                    ? const SizedBox.shrink(
+                        key: ValueKey<String>(
+                          'fullscreen_video_feedback_empty',
+                        ),
+                      )
+                    : Align(
+                        key: ValueKey<Alignment>(feedback.alignment),
+                        alignment: feedback.alignment,
+                        child: Material(
+                          key: const ValueKey<String>(
+                            'fullscreen_video_feedback_card',
+                          ),
+                          color: Colors.black.withValues(alpha: 0.68),
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: SizedBox.square(
+                            dimension: 68,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              alignment: Alignment.center,
+                              children: [
+                                if (feedback.progress != null)
+                                  Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: CircularProgressIndicator(
+                                      value: feedback.progress!,
+                                      strokeWidth: 3,
+                                      strokeCap: StrokeCap.round,
+                                      backgroundColor: Colors.white.withValues(
+                                        alpha: 0.18,
+                                      ),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        primaryColor,
+                                      ),
+                                    ),
                                   ),
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    primaryColor,
+                                Center(
+                                  child: Icon(
+                                    feedback.icon,
+                                    color: Colors.white,
+                                    size: 30,
                                   ),
                                 ),
-                              ),
-                            Center(
-                              child: Icon(
-                                feedback.icon,
-                                color: Colors.white,
-                                size: 30,
-                              ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-          );
-        },
-      ),
+              );
+            },
+          ),
     );
   }
 
@@ -1551,12 +1569,21 @@ class _SessionVideoFullscreenPageState
     PlaybackSessionSnapshot session, {
     required bool playing,
     required bool loading,
+    required bool hasError,
+    required String title,
     required EdgeInsets padding,
     required double height,
     required bool stackVolumeControls,
   }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final playLabel = i18n.tr(
+      hasError
+          ? 'retry_playback'
+          : playing
+          ? 'pause'
+          : 'play',
+    );
     final primaryColor = cs.primary;
     final onPrimaryColor = cs.onPrimary;
     final hasPrevious = _playback.hasSessionAdjacentTrack(
@@ -1619,23 +1646,42 @@ class _SessionVideoFullscreenPageState
                         ),
                         bottom: 8,
                       ),
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        child: Semantics(
-                          container: true,
-                          label: TooltipVisibility.of(context)
-                              ? null
-                              : exitTooltip,
-                          child: AppOverlayIconButton(
-                            key: const ValueKey<String>(
-                              'fullscreen_video_exit',
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: MediaQuery.paddingOf(context).left + 20,
+                                right: 12,
+                              ),
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
                             ),
-                            tooltip: exitTooltip,
-                            onPressed: _requestExit,
-                            buttonSize: exitButtonSize,
-                            icon: const Icon(Icons.fullscreen_exit_rounded),
                           ),
-                        ),
+                          Semantics(
+                            container: true,
+                            label: TooltipVisibility.of(context)
+                                ? null
+                                : exitTooltip,
+                            child: AppOverlayIconButton(
+                              key: const ValueKey<String>(
+                                'fullscreen_video_exit',
+                              ),
+                              tooltip: exitTooltip,
+                              onPressed: _requestExit,
+                              buttonSize: exitButtonSize,
+                              icon: const Icon(Icons.fullscreen_exit_rounded),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1690,203 +1736,219 @@ class _SessionVideoFullscreenPageState
                           ),
                         ),
                         const SizedBox(height: _controlRowSpacing),
-                      SizedBox(
-                        height: _bottomControlsHeight(stackVolumeControls),
-                        child: Flex(
-                          direction: stackVolumeControls
-                              ? Axis.vertical
-                              : Axis.horizontal,
-                          children: [
-                            SizedBox(
-                              height: _controlRowHeight,
-                              child: IconButtonTheme(
-                                data: IconButtonThemeData(
-                                  style: appIconButtonStyle(
-                                    IconButton.styleFrom(
-                                      fixedSize: const Size(44, 44),
-                                      minimumSize: const Size(44, 44),
-                                      padding: EdgeInsets.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
+                        SizedBox(
+                          height: _bottomControlsHeight(stackVolumeControls),
+                          child: Flex(
+                            direction: stackVolumeControls
+                                ? Axis.vertical
+                                : Axis.horizontal,
+                            children: [
+                              SizedBox(
+                                height: _controlRowHeight,
+                                child: IconButtonTheme(
+                                  data: IconButtonThemeData(
+                                    style: appIconButtonStyle(
+                                      IconButton.styleFrom(
+                                        fixedSize: const Size(44, 44),
+                                        minimumSize: const Size(44, 44),
+                                        padding: EdgeInsets.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ValueListenableBuilder<bool>(
-                                      valueListenable: _pastRestartThreshold,
-                                      builder:
-                                          (context, pastRestartThreshold, _) =>
-                                              PrimaryTransportButton(
-                                                key: const ValueKey<String>(
-                                                  'fullscreen_video_previous',
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ValueListenableBuilder<bool>(
+                                        valueListenable: _pastRestartThreshold,
+                                        builder:
+                                            (
+                                              context,
+                                              pastRestartThreshold,
+                                              _,
+                                            ) => PrimaryTransportButton(
+                                              key: const ValueKey<String>(
+                                                'fullscreen_video_previous',
+                                              ),
+                                              shortcut: 'Ctrl + ←',
+                                              tooltip: i18n.tr(
+                                                'previous_track',
+                                              ),
+                                              enabled:
+                                                  hasPrevious ||
+                                                  pastRestartThreshold,
+                                              onPressed: () {
+                                                _showControls();
+                                                unawaited(
+                                                  AppInteractionFeedback.trigger(
+                                                    AppInteractionFeedbackType
+                                                        .selection,
+                                                  ),
+                                                );
+                                                unawaited(
+                                                  _playback.seekSessionToPrev(
+                                                    widget.sessionId,
+                                                  ),
+                                                );
+                                              },
+                                              iconSize: 26,
+                                              constraints:
+                                                  const BoxConstraints.tightFor(
+                                                    width: 44,
+                                                    height: 44,
+                                                  ),
+                                              icon: Icons.skip_previous_rounded,
+                                            ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Container(
+                                        decoration:
+                                            sessionDetailPlayButtonDecoration(
+                                              context,
+                                              primaryColor,
+                                              enabled: true,
+                                            ),
+                                        child: AppPlaybackTooltip(
+                                          message: playLabel,
+                                          shortcut: 'Space',
+                                          child: IconButton(
+                                            key: const ValueKey<String>(
+                                              'fullscreen_video_play_pause',
+                                            ),
+                                            tooltip: playLabel,
+                                            onPressed: () {
+                                              _showControls();
+                                              unawaited(
+                                                AppInteractionFeedback.trigger(
+                                                  AppInteractionFeedbackType
+                                                      .confirmation,
                                                 ),
-                                                tooltip: i18n.tr(
-                                                  'previous_track',
-                                                ),
-                                                enabled:
-                                                    hasPrevious ||
-                                                    pastRestartThreshold,
-                                                onPressed: () {
-                                                  _showControls();
-                                                  unawaited(
-                                                    AppInteractionFeedback.trigger(
-                                                      AppInteractionFeedbackType
-                                                          .selection,
-                                                    ),
-                                                  );
-                                                  unawaited(
-                                                    _playback.seekSessionToPrev(
+                                              );
+                                              unawaited(
+                                                _playback
+                                                    .toggleSessionPlayPause(
                                                       widget.sessionId,
                                                     ),
-                                                  );
-                                                },
-                                                iconSize: 26,
-                                                constraints:
-                                                    const BoxConstraints.tightFor(
-                                                      width: 44,
-                                                      height: 44,
-                                                    ),
-                                                icon:
-                                                    Icons.skip_previous_rounded,
+                                              );
+                                            },
+                                            style: appTransportIconButtonStyle(
+                                              IconButton.styleFrom(
+                                                fixedSize: const Size(48, 48),
+                                                minimumSize: const Size(48, 48),
+                                                foregroundColor: onPrimaryColor,
+                                                shape: const CircleBorder(),
+                                                padding: EdgeInsets.zero,
                                               ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Container(
-                                      decoration:
-                                          sessionDetailPlayButtonDecoration(
-                                            context,
-                                            primaryColor,
-                                            enabled: true,
-                                          ),
-                                      child: AppPlaybackTooltip(
-                                        message: i18n.tr(playing ? 'pause' : 'play'),
-                                        shortcut: 'Space',
-                                        child: IconButton(
-                                          key: const ValueKey<String>(
-                                            'fullscreen_video_play_pause',
-                                          ),
-                                          tooltip: playing
-                                              ? i18n.tr('pause')
-                                              : i18n.tr('play'),
-                                          onPressed: () {
-                                            _showControls();
-                                            unawaited(
-                                              AppInteractionFeedback.trigger(
-                                                AppInteractionFeedbackType
-                                                    .confirmation,
+                                            ),
+                                            iconSize: 30,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                  width: 48,
+                                                  height: 48,
+                                                ),
+                                            icon: RepaintBoundary(
+                                              child: AppPlaybackIconTransition(
+                                                child: loading && !hasError
+                                                    ? SizedBox.square(
+                                                        key: const ValueKey(
+                                                          'loading',
+                                                        ),
+                                                        dimension: 20,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                              strokeWidth: 3,
+                                                              color:
+                                                                  onPrimaryColor,
+                                                            ),
+                                                      )
+                                                    : Icon(
+                                                        hasError
+                                                            ? Icons
+                                                                  .refresh_rounded
+                                                            : playing
+                                                            ? Icons
+                                                                  .pause_rounded
+                                                            : Icons
+                                                                  .play_arrow_rounded,
+                                                        key: ValueKey((
+                                                          hasError,
+                                                          playing,
+                                                        )),
+                                                      ),
                                               ),
-                                            );
-                                            unawaited(
-                                              _playback.toggleSessionPlayPause(
-                                                widget.sessionId,
-                                              ),
-                                            );
-                                          },
-                                          style: appTransportIconButtonStyle(
-                                            IconButton.styleFrom(
-                                              fixedSize: const Size(48, 48),
-                                              minimumSize: const Size(48, 48),
-                                              foregroundColor: onPrimaryColor,
-                                              shape: const CircleBorder(),
-                                              padding: EdgeInsets.zero,
                                             ),
                                           ),
-                                          iconSize: 30,
-                                          constraints:
-                                              const BoxConstraints.tightFor(
-                                                width: 48,
-                                                height: 48,
-                                              ),
-                                          icon: loading && playing
-                                              ? SizedBox(
-                                                  width: 20,
-                                                  height: 20,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 3,
-                                                        color: onPrimaryColor,
-                                                      ),
-                                                )
-                                              : AppPlaybackIconTransition(
-                                                  child: Icon(
-                                                    playing
-                                                        ? Icons.pause_rounded
-                                                        : Icons
-                                                              .play_arrow_rounded,
-                                                    key: ValueKey<bool>(playing),
-                                                  ),
-                                                ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    PrimaryTransportButton(
-                                      key: const ValueKey<String>(
-                                        'fullscreen_video_next',
+                                      const SizedBox(width: 4),
+                                      PrimaryTransportButton(
+                                        key: const ValueKey<String>(
+                                          'fullscreen_video_next',
+                                        ),
+                                        shortcut: 'Ctrl + →',
+                                        tooltip: i18n.tr('next_track'),
+                                        enabled: hasNext,
+                                        onPressed: () {
+                                          _showControls();
+                                          unawaited(
+                                            AppInteractionFeedback.trigger(
+                                              AppInteractionFeedbackType
+                                                  .selection,
+                                            ),
+                                          );
+                                          unawaited(
+                                            _playback.seekSessionToNext(
+                                              widget.sessionId,
+                                            ),
+                                          );
+                                        },
+                                        iconSize: 26,
+                                        constraints:
+                                            const BoxConstraints.tightFor(
+                                              width: 44,
+                                              height: 44,
+                                            ),
+                                        icon: Icons.skip_next_rounded,
                                       ),
-                                      tooltip: i18n.tr('next_track'),
-                                      enabled: hasNext,
-                                      onPressed: () {
-                                        _showControls();
-                                        unawaited(
-                                          AppInteractionFeedback.trigger(
-                                            AppInteractionFeedbackType
-                                                .selection,
-                                          ),
-                                        );
-                                        unawaited(
-                                          _playback.seekSessionToNext(
-                                            widget.sessionId,
-                                          ),
-                                        );
-                                      },
-                                      iconSize: 26,
-                                      constraints:
-                                          const BoxConstraints.tightFor(
-                                            width: 44,
-                                            height: 44,
-                                          ),
-                                      icon: Icons.skip_next_rounded,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(
+                                width: 12,
+                                height: _controlRowSpacing,
+                              ),
+                              Expanded(
+                                child: Align(
+                                  alignment: stackVolumeControls
+                                      ? Alignment.center
+                                      : Alignment.centerRight,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth:
+                                          playbackSecondaryControlsWidth -
+                                          playbackSecondaryControlButtonWidth,
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(
-                              width: 12,
-                              height: _controlRowSpacing,
-                            ),
-                            Expanded(
-                              child: Align(
-                                alignment: stackVolumeControls
-                                    ? Alignment.center
-                                    : Alignment.centerRight,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth:
-                                        playbackSecondaryControlsWidth -
-                                        playbackSecondaryControlButtonWidth,
-                                  ),
-                                  child: SessionVolumeControls(
-                                    session: session,
-                                    playback: _playback,
-                                    volumePreview: _volumePreview,
-                                    onInteractionStart: _beginControlInteraction,
-                                    onInteractionEnd: _endControlInteraction,
-                                    onOperationFailure: _showOperationFailure,
+                                    child: SessionVolumeControls(
+                                      session: session,
+                                      playback: _playback,
+                                      volumePreview: _volumePreview,
+                                      onInteractionStart:
+                                          _beginControlInteraction,
+                                      onInteractionEnd: _endControlInteraction,
+                                      onOperationFailure: _showOperationFailure,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
               ),
             ),
           ],

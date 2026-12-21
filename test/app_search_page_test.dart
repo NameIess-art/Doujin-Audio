@@ -877,21 +877,13 @@ void main() {
             .height,
         38,
       );
+      final category = find.byKey(const ValueKey('app_search_category_0'));
+      final categoryHeight = tester.getSize(category).height;
+      expect(categoryHeight, greaterThanOrEqualTo(32));
+      expect(categoryHeight, greaterThanOrEqualTo(tester.getSize(find.text('All')).height));
       expect(
-        tester
-            .getSize(
-              find.byKey(const ValueKey<String>('app_search_category_shell')),
-            )
-            .height,
-        38,
-      );
-      expect(
-        tester
-            .getSize(
-              find.byKey(const ValueKey<String>('app_search_category_0')),
-            )
-            .height,
-        32,
+        tester.getSize(find.byKey(const ValueKey('app_search_category_shell'))).height,
+        categoryHeight + 6,
       );
       expect(
         find.byKey(const ValueKey<String>('direct_search_content')),

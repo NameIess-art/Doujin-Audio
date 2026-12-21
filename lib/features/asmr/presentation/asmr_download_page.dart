@@ -367,7 +367,6 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         i18n.tr('asmr_download_added_to_list'),
         tone: AppFeedbackTone.success,
         icon: Icons.checklist_rounded,
-        iconColor: primaryColor,
       );
       unawaited(Navigator.of(context).maybePop(AsmrDownloadPageResult.added));
     } catch (_) {
@@ -406,7 +405,12 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     final hasDestination = (_destinationRoot?.trim().isNotEmpty ?? false);
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
-    final compactHeader = mediaSize.width < 400;
+    final labelSize = theme.textTheme.labelMedium!.fontSize!;
+    final labelScale =
+        MediaQuery.textScalerOf(context).scale(labelSize) / labelSize;
+    final compactHeader =
+        mediaSize.width - mediaPadding.horizontal <
+        400 * math.max(1, labelScale);
     final isWindows = theme.platform == TargetPlatform.windows;
     final destinationLabel = i18n.tr(
       hasDestination
@@ -583,6 +587,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                                           'asmr_download_file_list',
                                         ),
                                         padding: listPadding,
+                                        availableWidth:
+                                            constraints.maxWidth -
+                                            listPadding.horizontal,
                                         header: buildSummaryHeader(),
                                         selection: selection,
                                         onSelectionChanged: _refreshSelection,
@@ -647,6 +654,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                         child: IconButton(
                           tooltip: destinationLabel,
                           color: primaryColor,
+                          disabledColor: theme.disabledColor,
                           onPressed: chooseDestination,
                           icon: Icon(destinationIcon, size: 18),
                         ),
@@ -661,8 +669,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                             pressed: feedback.pressed,
                             hovered: feedback.hovered,
                           );
-                          final contentColor =
-                              feedback.pressed || feedback.hovered
+                          final contentColor = chooseDestination == null
+                              ? theme.disabledColor
+                              : feedback.pressed || feedback.hovered
                               ? appLabelledButtonHighlight(
                                   cs,
                                   foreground: primaryColor,
@@ -675,7 +684,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                             padding: EdgeInsets.zero,
                             child: InkWell(
                               mouseCursor: WidgetStateMouseCursor.clickable,
-                              borderRadius: BorderRadius.circular(19),
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusCapsule,
+                              ),
                               hoverColor: Colors.transparent,
                               highlightColor: Colors.transparent,
                               splashFactory: NoSplash.splashFactory,

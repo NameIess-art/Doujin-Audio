@@ -1,3 +1,4 @@
+import '../../../../app/theme/app_design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
@@ -102,6 +103,10 @@ class SubtitleGenerationDialog extends ConsumerWidget {
               if (running) ...[
                 const SizedBox(height: 12),
                 LinearProgressIndicator(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCapsule,
+                  ),
+                  minHeight: 6,
                   key: const ValueKey('subtitle_generation_progress'),
                   value: downloading
                       ? model!.fraction
@@ -112,18 +117,22 @@ class SubtitleGenerationDialog extends ConsumerWidget {
                       ? null
                       : progress.fraction,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  downloading
-                      ? i18n.tr('subtitle_model_download_progress', {
-                          'received': (model!.received / 1048576)
-                              .toStringAsFixed(1),
-                          'total': (model.total / 1048576).toStringAsFixed(1),
-                        })
-                      : progress?.message.isNotEmpty == true
-                      ? progress!.message
-                      : i18n.tr(stageKey),
-                ),
+                if (downloading ||
+                    progress?.message.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    downloading
+                        ? i18n.tr('subtitle_model_download_progress', {
+                            'received': (model!.received / 1048576)
+                                .toStringAsFixed(1),
+                            'total': (model.total / 1048576).toStringAsFixed(1),
+                          })
+                        : progress!.message,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ],
             ],
           ),

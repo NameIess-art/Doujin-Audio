@@ -618,7 +618,12 @@ void main() {
         final task = _failedTask(
           status: AsmrDownloadTaskStatus.downloading,
           fileRetryAttempts: const {'Track.mp3': 1},
-        ).copyWith(totalBytes: 9999999999, downloadedBytes: 1024000000);
+        ).copyWith(
+          totalBytes: 9999999999,
+          downloadedBytes: 1024000000,
+          totalFiles: 12,
+          completedFiles: 8,
+        );
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -644,6 +649,8 @@ void main() {
         final size = find.text('977 MB / 9.3 GB');
         expect(status, findsOneWidget);
         expect(size, findsOneWidget);
+        expect(find.text('8 / 12'), findsOneWidget);
+        expect(find.text('10.2%'), findsOneWidget);
         final statusRect = tester.getRect(status);
         final sizeRect = tester.getRect(size);
         final actions = find.descendant(
@@ -666,7 +673,18 @@ void main() {
         expect(statusRect.overlaps(sizeRect), isFalse);
         if (scenario.platform == TargetPlatform.windows) {
           expect(statusRect.top, sizeRect.top);
-          expect(statusRect.left, cardRect.left + 16);
+          final dot = find.descendant(
+            of: find.byType(AsmrDownloadTaskCard),
+            matching: find.byIcon(Icons.circle),
+          );
+          expect(tester.getRect(dot).left, cardRect.left + 16);
+          expect(statusRect.left, tester.getRect(dot).right + 6);
+          expect(
+            tester.widget<Icon>(dot).color,
+            tester.widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            ).color,
+          );
           expect(sizeRect.right, cardRect.right - 16);
         }
         expect(tester.takeException(), isNull);

@@ -31,9 +31,14 @@ class _AsmrPanelCard extends StatelessWidget {
 }
 
 class _AsmrAccountStatusLine extends StatelessWidget {
-  const _AsmrAccountStatusLine({required this.icon, required this.text});
+  const _AsmrAccountStatusLine({
+    required this.icon,
+    required this.text,
+    this.color,
+  });
 
   final IconData icon;
+  final Color? color;
   final String text;
 
   @override
@@ -48,13 +53,13 @@ class _AsmrAccountStatusLine extends StatelessWidget {
             width: tokens.iconContainerSize,
             height: tokens.iconContainerSize,
             decoration: BoxDecoration(
-              color: cs.primary.withValues(alpha: 0.12),
+              color: (color ?? cs.primary).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(tokens.radiusSmall),
             ),
             child: Icon(
               icon,
               size: AppDesignTokens.opticalIconSize(icon, 20),
-              color: cs.primary,
+              color: color ?? cs.primary,
             ),
           ),
           const SizedBox(width: 12),
@@ -63,7 +68,7 @@ class _AsmrAccountStatusLine extends StatelessWidget {
               text,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w700,
-                color: cs.onSurface,
+                color: color ?? cs.onSurface,
               ),
             ),
           ),
@@ -115,7 +120,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
         ref.read(appLanguageProviderInstanceProvider).tr('asmr_login_success'),
         tone: AppFeedbackTone.success,
         icon: Icons.verified_user_rounded,
-        iconColor: _accountAccentColor(context),
       );
     } catch (error) {
       if (!mounted) {
@@ -194,7 +198,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
             ),
         tone: failed ? AppFeedbackTone.destructive : AppFeedbackTone.success,
         icon: failed ? Icons.sync_problem_rounded : Icons.sync_rounded,
-        iconColor: failed ? null : _accountAccentColor(context),
       );
     } finally {
       if (mounted) {
@@ -235,7 +238,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
         context,
         ref.read(appLanguageProviderInstanceProvider).tr('asmr_logout_success'),
         icon: Icons.logout_rounded,
-        iconColor: _accountAccentColor(context),
+        tone: AppFeedbackTone.success,
       );
     } catch (_) {
       if (!mounted) {
@@ -371,8 +374,8 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                   ),
                   icon: Icon(
                     _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
                   ),
                 ),
               ),
@@ -384,6 +387,21 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
     }
 
     final lastSyncAt = syncState.lastSyncAt;
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final syncColor = switch (syncState.phase) {
+      AsmrSyncPhase.failed => cs.error,
+      AsmrSyncPhase.syncing => cs.primary,
+      _ when syncState.pendingCount > 0 => tokens.warning,
+      _ => tokens.success,
+    };
+    final divider = Divider(
+      height: 1,
+      thickness: 1,
+      indent: 12,
+      endIndent: 12,
+      color: appOverlayBorderColor(cs, tokens),
+    );
     return _AsmrPanelCard(
       header: header,
       actions: [
@@ -398,33 +416,40 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
           onPressed: busy ? null : _sync,
         ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _AsmrAccountStatusLine(
-            icon: Icons.person_outline_rounded,
-            text: i18n.tr('asmr_logged_in_as', {
-              'name': authState.userName.isEmpty ? '-' : authState.userName,
-            }),
-          ),
-          const SizedBox(height: 12),
-          _AsmrAccountStatusLine(
-            icon: Icons.schedule_rounded,
-            text: lastSyncAt == null
-                ? i18n.tr('asmr_account_not_synced')
-                : i18n.tr('asmr_account_last_sync', {
-                    'time': _formatAsmrSyncTime(lastSyncAt),
-                  }),
-          ),
-          const SizedBox(height: 12),
-          _AsmrAccountStatusLine(
-            icon: syncState.phase == AsmrSyncPhase.failed
-                ? Icons.sync_problem_rounded
-                : Icons.sync_rounded,
-            text: _syncStatusText(i18n, syncState),
-          ),
-        ],
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(tokens.radiusCard),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _AsmrAccountStatusLine(
+              icon: Icons.person_outline_rounded,
+              text: i18n.tr('asmr_logged_in_as', {
+                'name': authState.userName.isEmpty ? '-' : authState.userName,
+              }),
+            ),
+            divider,
+            _AsmrAccountStatusLine(
+              icon: Icons.schedule_rounded,
+              text: lastSyncAt == null
+                  ? i18n.tr('asmr_account_not_synced')
+                  : i18n.tr('asmr_account_last_sync', {
+                      'time': _formatAsmrSyncTime(lastSyncAt),
+                    }),
+            ),
+            divider,
+            _AsmrAccountStatusLine(
+              color: syncColor,
+              icon: syncState.phase == AsmrSyncPhase.failed
+                  ? Icons.sync_problem_rounded
+                  : Icons.sync_rounded,
+              text: _syncStatusText(i18n, syncState),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -455,10 +480,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
 
   bool _isAuthExpired(Object? error) =>
       error != null && AsmrApiException.isAuthenticationError(error);
-
-  Color _accountAccentColor(BuildContext context) {
-    return Theme.of(context).colorScheme.primary;
-  }
 }
 
 String _formatAsmrSyncTime(DateTime value) {

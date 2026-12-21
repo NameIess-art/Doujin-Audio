@@ -123,7 +123,7 @@ void main() {
         ('中文', safPath),
       ]) {
         await tester.enterText(search, query);
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
         expect(find.byType(FileTreeRow), findsOneWidget);
         expect(
           tester.widget<FileTreeRow>(find.byType(FileTreeRow)).subtitle,
@@ -148,7 +148,7 @@ void main() {
         );
       }
       await tester.enterText(search, 'does not exist');
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 180));
       expect(find.byType(FileTreeRow), findsNothing);
       expect(
         find.text(fixture.languageProvider.tr('no_search_results')),

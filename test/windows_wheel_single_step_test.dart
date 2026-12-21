@@ -152,7 +152,10 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          final wheelFinder = find.byKey(const ValueKey('playback_speed_wheel'));
+          final wheelFinder = find.descendant(
+            of: find.byKey(const ValueKey('playback_speed_wheel')),
+            matching: find.byType(ListWheelScrollView),
+          );
           expect(wheelFinder, findsOneWidget);
           final fadeMask = find.ancestor(
             of: wheelFinder,
@@ -415,7 +418,10 @@ void main() {
 
         await tester.pumpWidget(page());
         await tester.pumpAndSettle();
-        final wheel = find.byKey(const ValueKey('playback_speed_wheel'));
+        final wheel = find.descendant(
+          of: find.byKey(const ValueKey('playback_speed_wheel')),
+          matching: find.byType(ListWheelScrollView),
+        );
         await tester.drag(wheel, const Offset(0, -52));
         await tester.pumpAndSettle();
 

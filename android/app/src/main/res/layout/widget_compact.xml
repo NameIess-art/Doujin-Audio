@@ -14,9 +14,9 @@
         style="@style/WidgetCard"
         android:orientation="horizontal"
         android:paddingStart="8dp"
-        android:paddingTop="5dp"
+        android:paddingTop="3dp"
         android:paddingEnd="6dp"
-        android:paddingBottom="5dp">
+        android:paddingBottom="3dp">
         <FrameLayout
             android:layout_width="48dp"
             android:layout_height="36dp"
@@ -66,6 +66,6 @@
         <include
             layout="@layout/widget_controls"
             android:layout_width="116dp"
-            android:layout_height="38dp" />
+            android:layout_height="42dp" />
     </LinearLayout>
 </FrameLayout>

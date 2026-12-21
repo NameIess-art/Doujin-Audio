@@ -14,6 +14,7 @@ class AsmrDownloadSelectionList extends StatefulWidget {
     required this.selection,
     required this.onSelectionChanged,
     this.padding = EdgeInsets.zero,
+    this.availableWidth,
     this.header,
     this.headerSpacing = 12,
   });
@@ -21,6 +22,7 @@ class AsmrDownloadSelectionList extends StatefulWidget {
   final AsmrDownloadSelectionModel selection;
   final VoidCallback onSelectionChanged;
   final EdgeInsetsGeometry padding;
+  final double? availableWidth;
   final Widget? header;
   final double headerSpacing;
 
@@ -178,6 +180,7 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
                 return FileTreeRow(
                   title: i18n.tr('asmr_download_empty_folder'),
                   depth: row.depth,
+                  availableWidth: widget.availableWidth,
                   minHeight: 28,
                   leading: const SizedBox(width: 56),
                   titleColor: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -188,6 +191,7 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
               key: ValueKey<String>('asmr_download_node_$path'),
               node: row.node,
               depth: row.depth,
+              availableWidth: widget.availableWidth,
               selection: widget.selection,
               expanded: _expandedPaths.contains(path),
               onToggleExpansion: () => _toggleExpansion(path),
@@ -236,6 +240,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
     super.key,
     required this.node,
     required this.depth,
+    this.availableWidth,
     required this.selection,
     required this.expanded,
     required this.onToggleExpansion,
@@ -244,6 +249,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
 
   final AsmrDownloadSelectionNode node;
   final int depth;
+  final double? availableWidth;
   final AsmrDownloadSelectionModel selection;
   final bool expanded;
   final VoidCallback onToggleExpansion;
@@ -266,6 +272,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
       title: node.track.title,
       titleMaxLines: 2,
       depth: depth,
+      availableWidth: availableWidth,
       horizontalPadding: 2,
       trailingSpacing: 4,
       isFolder: isFolder,
@@ -290,13 +297,11 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
               ),
             ),
           ),
-          if (isFolder) ...[
+          if (isFolder && hasChildren) ...[
             const SizedBox(width: 4),
-            if (hasChildren)
-              FileTreeExpansionArrow(expanded: expanded)
-            else
-              const SizedBox(width: 20),
-          ],
+            FileTreeExpansionArrow(expanded: expanded),
+          ] else
+            const SizedBox(width: 24),
         ],
       ),
       onTap: isFolder

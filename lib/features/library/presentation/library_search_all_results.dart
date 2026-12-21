@@ -375,6 +375,7 @@ class _LibrarySearchAllResultsState
                   children: [
                     if (hasActiveFilters && widget.onClearFilters != null)
                       AppPrimaryButton(
+                        expanded: false,
                         key: const ValueKey<String>(
                           'library_search_clear_filters_button',
                         ),
@@ -382,20 +383,13 @@ class _LibrarySearchAllResultsState
                         label: i18n.tr('clear_filters'),
                       ),
                     if (widget.onEditSearch != null)
-                      AppPillButton(
+                      AppSecondaryButton(
+                        expanded: false,
                         key: const ValueKey<String>(
                           'library_search_edit_search_button',
                         ),
                         onPressed: widget.onEditSearch,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.secondaryContainer,
-                          foregroundColor: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
-                        ),
-                        child: Text(i18n.tr('edit_search')),
+                        label: i18n.tr('edit_search'),
                       ),
                   ],
                 ),

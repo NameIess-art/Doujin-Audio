@@ -186,7 +186,7 @@ class LibrarySourceMenuButton extends ConsumerWidget {
             value: _SelectRemoteAction(source.id),
             icon: source.isLan
                 ? Icons.desktop_windows_rounded
-                : Icons.cloud_outlined,
+                : Icons.cloud_rounded,
             label: source.name,
             enabled: !controller.isSourceOffline(source.id),
             trailing: trailingForSource(source),
@@ -916,7 +916,7 @@ class _RemoteLibraryBrowseViewState
                                       ? Icons.cloud_off_rounded
                                       : (activeSource.isLan
                                             ? Icons.desktop_windows_rounded
-                                            : Icons.cloud_outlined),
+                                            : Icons.cloud_rounded),
                                   size: 40,
                                   color: error != null ? cs.error : cs.primary,
                                 ),
@@ -937,10 +937,8 @@ class _RemoteLibraryBrowseViewState
                                   runSpacing: 8,
                                   alignment: WrapAlignment.center,
                                   children: [
-                                    AppPillButton(
-                                      style: FilledButton.styleFrom(
-                                        minimumSize: const Size(96, 0),
-                                      ),
+                                    AppPrimaryButton(
+                                      expanded: false,
                                       onPressed: () {
                                         if (projection.hasError) {
                                           ref.invalidate(projectionProvider);
@@ -950,9 +948,10 @@ class _RemoteLibraryBrowseViewState
                                           unawaited(_refresh());
                                         }
                                       },
-                                      child: Text(i18n.tr('retry')),
+                                      label: i18n.tr('retry'),
                                     ),
                                     AppSecondaryButton(
+                                      expanded: false,
                                       onPressed: () =>
                                           showAddOrEditRemoteSourceDialog(
                                             context,
@@ -1680,7 +1679,7 @@ class _RemoteSourceEditDialogState
             ),
           if (_type == RemoteMediaSourceType.windowsLan)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: 8),
               child: Text(
                 i18n.tr('lan_pair_hint'),
                 style: Theme.of(context).textTheme.bodySmall,
@@ -1688,61 +1687,54 @@ class _RemoteSourceEditDialogState
             ),
           if (!isEditing && _type == RemoteMediaSourceType.windowsLan) ...[
             const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: AppSpacing.xs,
-              children: [
-                TextButton.icon(
-                  onPressed: _discovering ? null : _discoverLan,
-                  icon: _discovering
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.radar_rounded, size: 16),
-                  label: Text(i18n.tr('remote_source_discover')),
-                ),
-                if (_discovered.isNotEmpty)
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: AppSpacing.xxs,
-                      children: [
-                        for (final server in _discovered)
-                          ActionChip(
-                            avatar: Icon(
-                              Icons.desktop_windows_rounded,
-                              size: 15,
-                              color: tokens.success,
-                            ),
-                            label: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  server.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                if (server.host != server.name)
-                                  Text(
-                                    server.host,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelSmall,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                              ],
-                            ),
-                            tooltip: '${server.name} (${server.baseUrl})',
-                            onPressed: () => _applyDiscovered(server),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _discovering ? null : _discoverLan,
+                icon: _discovering
+                    ? const SizedBox.square(
+                        dimension: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.radar_rounded, size: 16),
+                label: Text(i18n.tr('remote_source_discover')),
+              ),
             ),
+            if (_discovered.isNotEmpty)
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final server in _discovered)
+                    ActionChip(
+                      avatar: Icon(
+                        Icons.desktop_windows_rounded,
+                        size: 15,
+                        color: tokens.success,
+                      ),
+                      label: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            server.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (server.host != server.name)
+                            Text(
+                              server.host,
+                              style: Theme.of(context).textTheme.labelSmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                      tooltip: '${server.name} (${server.baseUrl})',
+                      onPressed: () => _applyDiscovered(server),
+                    ),
+                ],
+              ),
           ],
           const SizedBox(height: 12),
           TextField(
@@ -1756,6 +1748,7 @@ class _RemoteSourceEditDialogState
           TextField(
             contextMenuBuilder: buildAppEditableTextMenu,
             controller: _urlController,
+            onChanged: (_) => setState(() {}),
             autocorrect: false,
             decoration: InputDecoration(
               labelText: i18n.tr(
@@ -1801,8 +1794,8 @@ class _RemoteSourceEditDialogState
                 ),
                 icon: Icon(
                   _obscureSecret
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
                 ),
                 onPressed: () =>
                     setState(() => _obscureSecret = !_obscureSecret),
@@ -1814,7 +1807,9 @@ class _RemoteSourceEditDialogState
       actions: AppDialogActions(
         leading: AppConnectionTestButton(
           tooltip: i18n.tr('network_test'),
-          onPressed: _saving ? null : _testConnection,
+          onPressed: _saving || _urlController.text.trim().isEmpty
+              ? null
+              : _testConnection,
           isTesting: _testing,
         ),
         children: [
@@ -1823,7 +1818,9 @@ class _RemoteSourceEditDialogState
             label: i18n.tr('cancel'),
           ),
           AppPrimaryButton(
-            onPressed: _saving ? null : _save,
+            onPressed: _saving || _testing || _urlController.text.trim().isEmpty
+                ? null
+                : _save,
             label: i18n.tr('confirm'),
           ),
         ],
@@ -1853,7 +1850,24 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
         child: sources.isEmpty
             ? Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(i18n.tr('remote_source_empty')),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lan_rounded,
+                      color: cs.onSurfaceVariant,
+                      size: 36,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      i18n.tr('remote_source_empty'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               )
             : appNoPointerInkTheme(
                 context: context,
@@ -1875,7 +1889,9 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                     }
 
                     return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           AppDesignTokens.of(context).radiusCard,
@@ -1885,7 +1901,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                       leading: Icon(
                         source.isLan
                             ? Icons.desktop_windows_rounded
-                            : Icons.cloud_outlined,
+                            : Icons.cloud_rounded,
                         color: cs.primary,
                       ),
                       title: Text(source.name),
@@ -1903,7 +1919,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                         children: [
                           IconButton(
                             tooltip: i18n.tr('edit'),
-                            icon: const Icon(Icons.edit_outlined, size: 19),
+                            icon: const Icon(Icons.edit_rounded, size: 19),
                             onPressed: editSource,
                           ),
                           IconButton(

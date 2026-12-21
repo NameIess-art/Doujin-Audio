@@ -7,6 +7,7 @@ import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
 import '../ui/app_styles.dart';
+import '../ui/app_design_tokens.dart';
 
 List<DropdownMenuItem<T>> _alignItems<T>(
   List<DropdownMenuItem<T>> items,
@@ -120,7 +121,7 @@ class _UnifiedDropdownButtonState<T> extends State<UnifiedDropdownButton<T>> {
             focusColor: Colors.transparent,
             focusNode: _focusNode,
             value: widget.value,
-            icon: const Icon(Icons.arrow_drop_down),
+            icon: const Icon(Icons.arrow_drop_down_rounded),
             items: _alignedItems,
             selectedItemBuilder: (_) => _selectedItems,
             onChanged: onChanged == null
@@ -151,7 +152,25 @@ class _UnifiedDropdownButtonState<T> extends State<UnifiedDropdownButton<T>> {
       enabled: onChanged != null,
       paintSurface: true,
       blurBackground: widget.blurBackground,
-      child: dropdown,
+      child: Theme.of(context).platform == TargetPlatform.windows
+          ? ListenableBuilder(
+              listenable: _focusNode,
+              child: dropdown,
+              builder: (context, child) => DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.borderMedium,
+                  border: _focusNode.hasFocus
+                      ? Border.all(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 2,
+                        )
+                      : null,
+                ),
+                child: child,
+              ),
+            )
+          : dropdown,
     );
     // Keep the fitted trigger anchored inside its slot so the popup shares
     // both its width and its selected label's position.
@@ -236,7 +255,7 @@ class _UnifiedDropdownButtonFormFieldState<T>
             mouseCursor: WidgetStateMouseCursor.clickable,
             dropdownMenuItemMouseCursor: WidgetStateMouseCursor.clickable,
             initialValue: widget.initialValue,
-            icon: const Icon(Icons.arrow_drop_down),
+            icon: const Icon(Icons.arrow_drop_down_rounded),
             items: _alignedItems,
             selectedItemBuilder: (_) => _selectedItems,
             onChanged: widget.onChanged,
@@ -296,6 +315,19 @@ InputDecoration _hoverFormDecoration(
       : Colors.transparent;
   final highlighted = feedback.hovered || feedback.pressed;
   return decoration.copyWith(
+    focusedBorder: theme.platform == TargetPlatform.windows
+        ? (resolved.focusedBorder ??
+                  resolved.border ??
+                  const OutlineInputBorder(
+                    borderRadius: AppRadius.borderMedium,
+                  ))
+              .copyWith(
+                borderSide: BorderSide(
+                  color: theme.colorScheme.primary,
+                  width: 2,
+                ),
+              )
+        : resolved.focusedBorder,
     hoverColor: Colors.transparent,
     filled: highlighted ? true : resolved.filled,
     fillColor: highlighted
@@ -379,7 +411,9 @@ class _UnifiedDropdownPointerShell extends StatelessWidget {
         ),
       ),
     );
-    return blurBackground ? _DropdownBackdropHost(child: trigger) : trigger;
+    return blurBackground
+        ? _DropdownBackdropHost(child: trigger)
+        : _DropdownBackdropTheme(child: trigger);
   }
 }
 
@@ -430,16 +464,45 @@ class _DropdownBackdropHostState extends State<_DropdownBackdropHost> {
 // Material dropdowns capture the trigger's inherited themes into their route.
 // Use that capture to follow the menu animation and every dismissal path.
 class _DropdownBackdropTheme extends InheritedTheme {
-  const _DropdownBackdropTheme({required this.onOpen, required super.child});
+  const _DropdownBackdropTheme({this.onOpen, required super.child});
 
-  final ValueChanged<PopupRoute<dynamic>> onOpen;
+  final ValueChanged<PopupRoute<dynamic>>? onOpen;
 
   @override
   Widget wrap(BuildContext context, Widget child) => Builder(
     builder: (context) {
       final route = ModalRoute.of(context);
       if (route is PopupRoute<dynamic>) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => onOpen(route));
+        final animation = route.animation!;
+        if (onOpen case final notify?) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => notify(route));
+        }
+        final borderColor = appOverlayBorderColor(
+          Theme.of(context).colorScheme,
+          AppDesignTokens.of(context),
+          elevated: true,
+        );
+        return AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (context, child) {
+            // Follow Material's menu expansion and final reverse fade so the
+            // outline never floats around an empty route.
+            final opacity = animation.status == AnimationStatus.reverse
+                ? const Interval(0.75, 1).transform(animation.value)
+                : const Interval(0.5, 0.75).transform(animation.value);
+            return DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.borderMedium,
+                border: Border.all(
+                  color: borderColor.withValues(alpha: borderColor.a * opacity),
+                ),
+              ),
+              child: child,
+            );
+          },
+        );
       }
       return child;
     },

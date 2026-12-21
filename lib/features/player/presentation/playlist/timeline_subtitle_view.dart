@@ -131,7 +131,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   bool _initialFrameReady = false;
   int? _wheelTargetIndex;
   Rect? _cachedEdgeFadeBounds;
-  bool? _cachedEdgeFadeTop;
+  bool? _cachedLandscape;
   ui.Shader? _cachedEdgeFadeShader;
   final _measuredCueExtents = <int, ({double extent, double unwrappedWidth})>{};
 
@@ -278,7 +278,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     );
     _cachedEdgeFadeShader = null;
     _cachedEdgeFadeBounds = null;
-    _cachedEdgeFadeTop = null;
+    _cachedLandscape = null;
     _focusedIndexNotifier.dispose();
     _scrollController
       ..removeListener(_handleScrollOffsetChanged)
@@ -563,7 +563,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       index >= _windowStart && index < _windowEnd;
 
   double _centerOffsetFor(int index) =>
-      _leadingPadding + _itemMidpoints[index - _windowStart] - (_viewportHeight / 2);
+      _leadingPadding +
+      _itemMidpoints[index - _windowStart] -
+      (_viewportHeight / 2);
 
   static int _expansionThreshold(double viewportHeight) =>
       (viewportHeight / (2 * _minimumItemExtent)).ceil() +
@@ -657,9 +659,19 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     painter
       ..text = TextSpan(text: cue.text, style: textStyle)
       ..layout(maxWidth: textWidth);
+    var height = painter.height;
+    var width = painter.maxIntrinsicWidth;
+    final original = _secondaryText(cue);
+    if (original != null) {
+      painter
+        ..text = TextSpan(text: original, style: _secondaryStyle(textStyle))
+        ..layout(maxWidth: textWidth);
+      height += 4 + painter.height;
+      width = max(width, painter.maxIntrinsicWidth);
+    }
     return (
-      extent: max(_minimumItemExtent, (painter.height * 1.03) + (_textVerticalPadding * 2)),
-      unwrappedWidth: painter.maxIntrinsicWidth.ceilToDouble(),
+      extent: max(_minimumItemExtent, height * 1.03 + _textVerticalPadding * 2),
+      unwrappedWidth: width.ceilToDouble(),
     );
   }
 
@@ -747,33 +759,36 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     });
   }
 
-  ui.Shader _edgeFadeShaderTopAndBottom(Rect bounds) =>
-      _resolveEdgeFadeShader(bounds, fadeTop: true);
-
-  ui.Shader _edgeFadeShaderBottomOnly(Rect bounds) =>
-      _resolveEdgeFadeShader(bounds, fadeTop: false);
-
-  ui.Shader _resolveEdgeFadeShader(Rect bounds, {required bool fadeTop}) {
+  ui.Shader _resolveEdgeFadeShader(Rect bounds) {
+    final isLandscape = widget.isLandscape;
+    final topFadePx = isLandscape ? 32.0 : 18.0;
     final cached = _cachedEdgeFadeShader;
     if (cached != null &&
         _cachedEdgeFadeBounds == bounds &&
-        _cachedEdgeFadeTop == fadeTop) {
+        _cachedLandscape == isLandscape) {
       return cached;
     }
-    final fadeFraction = bounds.height > 0 ? min(0.25, 32 / bounds.height) : 0.0;
+    final fadeFraction = bounds.height > 0
+        ? min(0.25, 32 / bounds.height)
+        : 0.0;
     final shader = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: [
-        if (fadeTop) Colors.transparent,
+      colors: const [
+        Colors.transparent,
         Colors.black,
         Colors.black,
         Colors.transparent,
       ],
-      stops: [0, if (fadeTop) fadeFraction, 1 - fadeFraction, 1],
+      stops: [
+        0,
+        bounds.height > 0 ? min(0.25, topFadePx / bounds.height) : 0,
+        1 - fadeFraction,
+        1,
+      ],
     ).createShader(bounds);
     _cachedEdgeFadeBounds = bounds;
-    _cachedEdgeFadeTop = fadeTop;
+    _cachedLandscape = isLandscape;
     _cachedEdgeFadeShader = shader;
     return shader;
   }
@@ -785,7 +800,6 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final highContrast =
         tokens.highContrast || MediaQuery.highContrastOf(context);
-    final fadeTop = widget.isLandscape;
     final textLeftInset = widget.isLandscape
         ? landscapeDetailTextInset
         : _textHorizontalPadding;
@@ -797,22 +811,16 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       fontSize: 16,
       height: 1.3,
     );
-    final unfocusedColor = isDark
-        ? cs.onSurface.withValues(alpha: highContrast ? 0.72 : 0.46)
-        : Color.alphaBlend(
-            cs.primary.withValues(alpha: 0.04),
-            cs.onSurfaceVariant,
-          ).withValues(alpha: highContrast ? 0.74 : 0.50);
+    final unfocusedColor = cs.onSurface.withValues(
+      alpha: highContrast ? 0.78 : (isDark ? 0.56 : 0.54),
+    );
     final unfocusedTextStyle = focusedTextStyle.copyWith(
       color: unfocusedColor,
       fontWeight: FontWeight.w500,
       fontSize: 14,
     );
     final emptyTextStyle = unfocusedTextStyle.copyWith(
-      color: sessionDetailForeground(
-        cs,
-        SessionDetailForegroundLevel.medium,
-      ),
+      color: sessionDetailForeground(cs, SessionDetailForegroundLevel.medium),
     );
     final i18n = ProviderScope.containerOf(
       context,
@@ -822,18 +830,25 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     if (widget.cues.isEmpty) {
       return Center(
         key: const ValueKey('subtitle_empty'),
-        child: Text(
-          i18n.tr('no_subtitle_for_track'),
-          style: emptyTextStyle,
-        ),
+        child: Text(i18n.tr('no_subtitle_for_track'), style: emptyTextStyle),
       );
     }
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final narrowLandscape =
+            widget.isLandscape && constraints.maxWidth < 400;
+        final leftInset = _isBrowsing && !widget.isLandscape
+            ? min(86.0, constraints.maxWidth * 0.30)
+            : textLeftInset;
+        final rightInset = !_isBrowsing
+            ? _textHorizontalPadding
+            : widget.isLandscape
+            ? min(narrowLandscape ? 110.0 : 148.0, constraints.maxWidth * 0.45)
+            : 48.0;
         final textWidth = max(
           0.0,
-          constraints.maxWidth - textLeftInset - _textHorizontalPadding,
+          constraints.maxWidth - leftInset - rightInset,
         );
         final availableHeight = constraints.maxHeight.isFinite
             ? max(0.0, constraints.maxHeight)
@@ -889,7 +904,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
             );
           }
           final previousMidpoint =
-              canReuse &&
+              sameText &&
                   _focusedIndex >= previous.$2 &&
                   _focusedIndex < previous.$3
               ? _leadingPadding + _itemMidpoints[_focusedIndex - previous.$2]
@@ -916,6 +931,18 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           }
           _updateItemLayoutMetrics(itemExtents);
           _updateViewportMetrics(availableHeight);
+          if (sameText && !canReuse && _isProgrammaticScroll) {
+            // Browsing reserves space for the seek control, which can rewrap earlier cues.
+            // Re-target after layout so scrolling finishes at the new midpoint.
+            final generation = _scrollAnimationGen;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted &&
+                  generation == _scrollAnimationGen &&
+                  _scrollController.hasClients) {
+                _scrollToIndex(_focusedIndex);
+              }
+            });
+          }
           if (previousMidpoint != null &&
               _scrollController.hasClients &&
               !heightChanged) {
@@ -953,15 +980,6 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
             }
           }
         }
-        final narrowLandscape =
-            widget.isLandscape && constraints.maxWidth < 400;
-        final focusedBrowsingRightPadding =
-            widget.isLandscape && _isBrowsing && narrowLandscape
-            ? max(
-                _textHorizontalPadding,
-                min(92.0, constraints.maxWidth * 0.34),
-              )
-            : _textHorizontalPadding;
         return SizedBox(
           key: const ValueKey('subtitle_timeline_viewport'),
           width: double.infinity,
@@ -977,9 +995,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                     child: ShaderMask(
                       key: const ValueKey('subtitle_timeline_edge_fade'),
                       blendMode: BlendMode.dstIn,
-                      shaderCallback: fadeTop
-                          ? _edgeFadeShaderTopAndBottom
-                          : _edgeFadeShaderBottomOnly,
+                      shaderCallback: _resolveEdgeFadeShader,
                       child: ScrollActivityGate(
                         child: NotificationListener<ScrollNotification>(
                           onNotification: _handleScrollNotification,
@@ -1014,14 +1030,12 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                     key: ValueKey<int>(index),
                                     index: index,
                                     text: cue.text,
+                                    original: _secondaryText(cue),
                                     focusedIndexNotifier: _focusedIndexNotifier,
                                     isBrowsing: _isBrowsing,
                                     isLandscape: widget.isLandscape,
-                                    textLeftInset: textLeftInset,
-                                    textHorizontalPadding:
-                                        _textHorizontalPadding,
-                                    focusedBrowsingRightPadding:
-                                        focusedBrowsingRightPadding,
+                                    textLeftInset: leftInset,
+                                    textHorizontalPadding: rightInset,
                                     textVerticalPadding: _textVerticalPadding,
                                     focusedTextStyle: focusedTextStyle,
                                     unfocusedTextStyle: unfocusedTextStyle,
@@ -1290,6 +1304,18 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   }
 }
 
+String? _secondaryText(SubtitleCue cue) {
+  final value = cue.originalText?.trim();
+  return value == null || value.isEmpty || value == cue.text.trim()
+      ? null
+      : value;
+}
+
+TextStyle _secondaryStyle(TextStyle style) => style.copyWith(
+  fontSize: style.fontSize! - 1.5,
+  color: style.color?.withValues(alpha: style.color!.a * 0.78),
+);
+
 class _TimelineSubtitleRow extends StatefulWidget {
   const _TimelineSubtitleRow({
     super.key,
@@ -1300,7 +1326,7 @@ class _TimelineSubtitleRow extends StatefulWidget {
     required this.isLandscape,
     required this.textLeftInset,
     required this.textHorizontalPadding,
-    required this.focusedBrowsingRightPadding,
+    required this.original,
     required this.textVerticalPadding,
     required this.focusedTextStyle,
     required this.unfocusedTextStyle,
@@ -1315,7 +1341,7 @@ class _TimelineSubtitleRow extends StatefulWidget {
   final bool isLandscape;
   final double textLeftInset;
   final double textHorizontalPadding;
-  final double focusedBrowsingRightPadding;
+  final String? original;
   final double textVerticalPadding;
   final TextStyle focusedTextStyle;
   final TextStyle unfocusedTextStyle;
@@ -1366,13 +1392,23 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
     final canTapToSeek = isFocused && widget.isBrowsing;
     final scaleFocusedCue =
         isFocused && Theme.of(context).platform != TargetPlatform.android;
+    final style = isFocused
+        ? widget.focusedTextStyle
+        : _isHovered
+        ? widget.unfocusedTextStyle.copyWith(
+            color: widget.focusedTextStyle.color,
+          )
+        : widget.unfocusedTextStyle;
+    final align = widget.isLandscape ? TextAlign.left : TextAlign.center;
     return Semantics(
       selected: isFocused,
       button: !isFocused || canTapToSeek,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          mouseCursor: WidgetStateMouseCursor.clickable,
+          mouseCursor: isFocused && !canTapToSeek
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
           borderRadius: AppRadius.borderSmall,
           hoverColor: Colors.transparent,
           onHover: (hovered) => setState(() => _isHovered = hovered),
@@ -1387,9 +1423,7 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
               padding: EdgeInsets.fromLTRB(
                 widget.textLeftInset,
                 widget.textVerticalPadding,
-                isFocused && widget.isBrowsing
-                    ? widget.focusedBrowsingRightPadding
-                    : widget.textHorizontalPadding,
+                widget.textHorizontalPadding,
                 widget.textVerticalPadding,
               ),
               child: Align(
@@ -1400,27 +1434,38 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                   alignment: widget.isLandscape
                       ? Alignment.centerLeft
                       : Alignment.center,
-                  scale: scaleFocusedCue &&
-                          AppInteractionEffects.of(context).animateDecorativeScale
+                  scale:
+                      scaleFocusedCue &&
+                          AppInteractionEffects.of(
+                            context,
+                          ).animateDecorativeScale
                       ? 1.03
                       : 1,
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 180),
                   curve: kAppSpringCurve,
-                  child: Text(
-                    widget.text,
-                    key: ValueKey('subtitle_timeline_text_${widget.index}'),
-                    style: isFocused
-                        ? widget.focusedTextStyle
-                        : _isHovered
-                        ? widget.unfocusedTextStyle.copyWith(
-                            color: widget.focusedTextStyle.color,
-                          )
-                        : widget.unfocusedTextStyle,
-                    textAlign: widget.isLandscape
-                        ? TextAlign.left
-                        : TextAlign.center,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: widget.isLandscape
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        widget.text,
+                        key: ValueKey('subtitle_timeline_text_${widget.index}'),
+                        style: style,
+                        textAlign: align,
+                      ),
+                      if (widget.original case final original?) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          original,
+                          style: _secondaryStyle(style),
+                          textAlign: align,
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),

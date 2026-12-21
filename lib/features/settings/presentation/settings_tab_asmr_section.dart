@@ -166,7 +166,7 @@ List<Widget> _buildSettingsAsmrSection({
                   ),
                 ),
                 leading: _settingsIcon(
-                  Icons.drive_file_rename_outline,
+                  Icons.drive_file_rename_outline_rounded,
                   cs.primary,
                 ),
                 trailing: Icon(

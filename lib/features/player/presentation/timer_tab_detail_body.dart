@@ -25,16 +25,11 @@ extension _TimerTabDetailBody on _TimerTabState {
   }) {
     final showAutoResumeCountdown = timerExpired && autoResumeAt != null;
     final tokens = AppDesignTokens.of(context);
-    final detailAccent = showAutoResumeCountdown
-        ? cs.primary
-        : timerExpired
-        ? cs.error
-        : timerWaitingTrigger
-        ? cs.outline
-        : cs.primary;
 
     return _buildCompactSheetFrame(
-      border: Border.all(color: detailAccent, width: 1.5),
+      border: Border.all(
+        color: appOverlayBorderColor(cs, tokens, elevated: true),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -50,7 +45,7 @@ extension _TimerTabDetailBody on _TimerTabState {
                       key: const ValueKey('timer_compact_title'),
                       child: AppEditPanelHeader(
                         icon: showAutoResumeCountdown
-                            ? Icons.timer_rounded
+                            ? Icons.restore_rounded
                             : timerExpired
                             ? Icons.alarm_off_rounded
                             : timerWaitingTrigger
@@ -107,7 +102,7 @@ extension _TimerTabDetailBody on _TimerTabState {
                             ),
                           );
                         },
-                        trailing: Switch.adaptive(
+                        trailing: Switch(
                           materialTapTargetSize:
                               MaterialTapTargetSize.shrinkWrap,
                           value: timerState.autoResumeEnabled,
@@ -167,7 +162,7 @@ extension _TimerTabDetailBody on _TimerTabState {
                               !timerState.stopAfterCurrentTrack,
                             );
                           },
-                          trailing: Switch.adaptive(
+                          trailing: Switch(
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
                             value: timerState.stopAfterCurrentTrack,
@@ -243,6 +238,7 @@ extension _TimerTabDetailBody on _TimerTabState {
               child: Text(
                 title,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   fontWeight: FontWeight.w700,
                   fontSize: 14,
                 ),

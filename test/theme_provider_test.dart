@@ -778,8 +778,10 @@ void main() {
       expect(tokens.barGlassEnabled, isTrue);
       expect(tokens.copyWith(success: Colors.red).barGlassEnabled, isTrue);
       final disabled = tokens.copyWith(barGlassEnabled: false);
-      expect(tokens.lerp(disabled, 0).barGlassEnabled, isFalse);
-      expect(disabled.lerp(tokens, 0).barGlassEnabled, isTrue);
+      expect(tokens.lerp(disabled, 0).barGlassEnabled, isTrue);
+      expect(tokens.lerp(disabled, 0.49).barGlassEnabled, isTrue);
+      expect(tokens.lerp(disabled, 0.5).barGlassEnabled, isFalse);
+      expect(disabled.lerp(tokens, 0).barGlassEnabled, isFalse);
     }
 
     expect(await provider.setBarGlassEnabled(false), isTrue);
@@ -921,13 +923,14 @@ void main() {
   test('shared legacy radii use the compact corner scale', () {
     expect(
       <double>[
+        AppRadius.micro,
         AppRadius.small,
         AppRadius.medium,
         AppRadius.card,
         AppRadius.section,
         AppRadius.dialog,
       ],
-      <double>[6, 10, 12, 16, 20],
+      <double>[4, 8, 10, 12, 16, 20],
     );
   });
 
@@ -1061,7 +1064,7 @@ void main() {
     final menuShape = theme.popupMenuTheme.shape! as RoundedRectangleBorder;
 
     expect(cardShape.side, BorderSide.none);
-    expect(menuShape.side, BorderSide.none);
+    expect(menuShape.side, elevatedBorder);
     expect(dialogShape.side, elevatedBorder);
     expect(sheetShape.side, elevatedBorder);
     expect(cardShape.borderRadius, BorderRadius.circular(tokens.radiusCard));

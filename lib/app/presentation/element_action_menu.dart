@@ -61,13 +61,16 @@ class ElementActionMenu extends StatelessWidget {
     required this.onCopy,
     required this.child,
     this.shape,
+    this.primaryClickable = false,
   }) : _isWorkCard = false;
 
   const ElementActionMenu.workCard(this.value, this.child, {super.key})
     : onCopy = null,
       shape = null,
+      primaryClickable = false,
       _isWorkCard = true;
 
+  final bool primaryClickable;
   final String value;
   final VoidCallback? onCopy;
   final Widget child;
@@ -135,7 +138,12 @@ class ElementActionMenu extends StatelessWidget {
         shape ??
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
     final content = theme.platform == TargetPlatform.windows
-        ? MouseRegion(cursor: SystemMouseCursors.contextMenu, child: child)
+        ? MouseRegion(
+            cursor: primaryClickable
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.contextMenu,
+            child: child,
+          )
         : child;
     return UnifiedContextMenuRegion(
       key: ValueKey(value),

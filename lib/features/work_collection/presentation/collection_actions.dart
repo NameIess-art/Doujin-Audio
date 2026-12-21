@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -104,7 +106,11 @@ Future<bool> chooseWorkGroups(
   if (!context.mounted) return false;
   if (!controller.ready || controller.error != null) {
     controller.retry();
-    showAppSnackBar(context, i18n.tr('operation_failed_retry'));
+    showAppSnackBar(
+      context,
+      i18n.tr('operation_failed_retry'),
+      tone: AppFeedbackTone.destructive,
+    );
     return false;
   }
   final changes = <String, bool>{?preselected: true};
@@ -122,6 +128,7 @@ Future<bool> chooseWorkGroups(
     showAppSnackBar(
       context,
       i18n.tr('collection_saved'),
+      tone: AppFeedbackTone.success,
       icon: Icons.star_rounded,
     );
     return true;
@@ -200,6 +207,7 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
       icon: Icons.folder_special_rounded,
       emptyLabel: groups.isEmpty ? i18n.tr('collection_empty') : null,
       createButton: TextButton.icon(
+        style: appTextButtonStyle(),
         icon: const Icon(Icons.create_new_folder_rounded),
         label: Text(i18n.tr('collection_new')),
         onPressed: saving
@@ -215,25 +223,29 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
                 }
               },
       ),
-      list: ListView.builder(
-        shrinkWrap: true,
-        itemCount: groups.length,
-        itemBuilder: (context, index) {
-          final g = groups[index];
-          final value = changes[g.id] ?? _initial(g);
-          return CheckboxListTile(
-            key: ValueKey(g.id),
-            tristate: true,
-            value: value,
-            title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              i18n.tr('collection_count', {'count': '${g.items.length}'}),
-            ),
-            onChanged: saving
-                ? null
-                : (_) => setState(() => changes[g.id] = value != true),
-          );
-        },
+      list: Theme(
+        data: AppEntryInkWell.entryTheme(context),
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: groups.length,
+          itemBuilder: (context, index) {
+            final g = groups[index];
+            final value = changes[g.id] ?? _initial(g);
+            return CheckboxListTile(
+              key: ValueKey(g.id),
+              contentPadding: EdgeInsets.zero,
+              tristate: true,
+              value: value,
+              title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                i18n.tr('collection_count', {'count': '${g.items.length}'}),
+              ),
+              onChanged: saving
+                  ? null
+                  : (_) => setState(() => changes[g.id] = value != true),
+            );
+          },
+        ),
       ),
       actions: AppBottomSheetActions(
         cancelLabel: i18n.tr('cancel'),

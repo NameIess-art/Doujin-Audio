@@ -1,16 +1,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_controls"
     android:layout_width="match_parent"
-    android:layout_height="38dp"
+    android:layout_height="44dp"
     android:gravity="center">
     <ImageView
         android:id="@+id/widget_previous"
         style="@style/WidgetControl"
+        android:padding="8dp"
         android:contentDescription="@string/playback_action_previous"
         android:src="@drawable/ic_notification_previous" />
     <FrameLayout
-        android:layout_width="38dp"
-        android:layout_height="38dp">
+        android:layout_width="42dp"
+        android:layout_height="match_parent">
         <ImageView
             android:id="@+id/widget_toggle_background"
             style="@style/WidgetBackground"
@@ -27,6 +28,7 @@
     <ImageView
         android:id="@+id/widget_next"
         style="@style/WidgetControl"
+        android:padding="8dp"
         android:contentDescription="@string/playback_action_next"
         android:src="@drawable/ic_notification_next" />
 </LinearLayout>

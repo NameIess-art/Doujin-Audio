@@ -382,7 +382,9 @@ class _PlaybackQueueAudioEditPageState
     );
   }
 
-  Future<_QueueEditorTree> _buildAddedTreeAsync(PlaybackQueueEntry entry) async {
+  Future<_QueueEditorTree> _buildAddedTreeAsync(
+    PlaybackQueueEntry entry,
+  ) async {
     final root = _workRootForEntry(entry);
     final cached = _tryTreeFromCachedLibraryFolder(entry, root);
     if (cached != null) return cached;
@@ -568,8 +570,9 @@ class _PlaybackQueueAudioEditPageState
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isLandscape =
-                        defaultTargetPlatform == TargetPlatform.windows ||
-                        constraints.maxWidth > constraints.maxHeight;
+                        constraints.maxWidth >= 680 &&
+                        (defaultTargetPlatform == TargetPlatform.windows ||
+                            constraints.maxWidth > constraints.maxHeight);
                     final paneWidth = isLandscape
                         ? math.max(0.0, (constraints.maxWidth - 1) / 2)
                         : constraints.maxWidth;
@@ -865,13 +868,19 @@ class _PlaybackQueueAudioEditPageState
                             child: Center(
                               child: _pageFailed
                                   ? TextButton(
+                                      style: appTextButtonStyle(),
                                       onPressed: () => setState(() {
                                         _pageFailed = false;
                                         _scheduleQueuePage();
                                       }),
                                       child: Text(i18n.tr('retry')),
                                     )
-                                  : const CircularProgressIndicator(),
+                                  : const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
                             ),
                           )
                         : null;
@@ -909,228 +918,248 @@ class _PlaybackQueueAudioEditPageState
                                           ? bottomSafeInset + AppSpacing.xs
                                           : AppSpacing.xs,
                                     ),
-                                  buildDefaultDragHandles: false,
-                                  proxyDecorator: (child, index, animation) {
-                                    final drag = _dragFinished;
-                                    return _QueueDragProxy(
-                                      onDisposed: () =>
-                                          _finishQueueReorder(drag),
-                                      child: RepaintBoundary(
-                                        child: Material(
-                                          color: Color.alphaBlend(
-                                            cs.primary.withValues(alpha: 0.18),
-                                            cs.surface,
-                                          ),
-                                          borderRadius:
-                                              FileTreeRow.borderRadius,
-                                          child: child,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  itemCount: rows.length,
-                                  footer: footer,
-                                  onReorderStart: (index) {
-                                    _finishQueueReorder(_dragFinished);
-                                    final id = idAt(rows.at(index).root);
-                                    final hadTree = _addedTrees.containsKey(id);
-                                    final wasLoading =
-                                        _loadingAddedTrees.remove(id) != null;
-                                    final hadMotion =
-                                        _treeMotion.hasActiveMotion;
-                                    void begin() {
-                                      _treeMotion.pause();
-                                      _dragFinished = Completer<void>();
-                                      _draggedIndex = index;
-                                      _draggedEntryId = id;
-                                    }
-
-                                    if (hadTree || wasLoading || hadMotion) {
-                                      setState(begin);
-                                    } else {
-                                      begin();
-                                    }
-                                    _pendingDrop = null;
-                                    unawaited(
-                                      AppInteractionFeedback.trigger(
-                                        AppInteractionFeedbackType.confirmation,
-                                      ),
-                                    );
-                                    UiInteractionCoordinator.instance
-                                        .beginInteraction(this);
-                                  },
-                                  onReorderEnd: (index) {
-                                    final from = _draggedIndex;
-                                    _draggedIndex = null;
-                                    // Flutter commits after the drop animation.
-                                    // Popping the route can mute its ticker first.
-                                    _pendingDrop = from == null
-                                        ? null
-                                        : captureDrop(from, index);
-                                  },
-                                  onReorder: (oldIndex, newIndex) {
-                                    if (_didPop) return;
-                                    final pendingDrop = _pendingDrop;
-                                    _pendingDrop = null;
-                                    final commit =
-                                        pendingDrop ??
-                                        captureDrop(oldIndex, newIndex);
-                                    _finishQueueReorder(_dragFinished);
-                                    commit?.call();
-                                  },
-                                  itemBuilder: (itemContext, index) {
-                                    final (:root, :child, :childIndex) = rows
-                                        .at(index);
-                                    final loadedEntry = requiresLoad
-                                        ? null
-                                        : queueEntries[root];
-                                    final entry = loadedEntry == null
-                                        ? previews[root]
-                                        : (
-                                            id: loadedEntry.id,
-                                            kind: loadedEntry.kind,
-                                            title: loadedEntry.title,
-                                            trackCount:
-                                                loadedEntry.tracks.length,
-                                            firstTrack:
-                                                loadedEntry.tracks.firstOrNull,
-                                          );
-                                    final tree = _addedTrees[entry.id];
-                                    final draggingThis =
-                                        _draggedEntryId == entry.id;
-                                    if (child != null) {
-                                      final node = child.node;
-                                      final key = ValueKey((
-                                        entry.id,
-                                        node.key,
-                                      ));
-                                      // Keep itemCount fixed while Flutter owns the
-                                      // drag. The dragged folder's children fold away.
-                                      if (draggingThis || tree == null) {
-                                        return SizedBox.shrink(key: key);
-                                      }
-                                      return _treeMotion.wrap(
-                                        entry.id,
-                                        childIndex,
-                                        _QueueAudioRow(
-                                          title: node.title,
-                                          depth: child.depth,
-                                          folder: node.isFolder,
-                                          removing: true,
-                                          language: language,
-                                          coverCacheWidth: coverCacheWidth,
-                                          workNameDisplay: workNameDisplay,
-                                          availableWidth: rowAvailableWidth,
-                                          count: node.isFolder
-                                              ? tree.count(node)
-                                              : null,
-                                          expanded: tree.expanded.contains(
-                                            node.key,
-                                          ),
-                                          toggle: node.isFolder
-                                              ? () {
-                                                  if (_dragFinished == null) {
-                                                    setState(
-                                                      () => _treeMotion
-                                                          .toggleFolder(
-                                                            entry.id,
-                                                            tree,
-                                                            node,
-                                                            !MediaQuery.disableAnimationsOf(
-                                                              context,
-                                                            ),
-                                                          ),
-                                                    );
-                                                  }
-                                                }
-                                              : null,
-                                          action: () => unawaited(
-                                            _removeEntry(
-                                              entry.id,
-                                              key: _queueChildRemovalKey(
-                                                sessionId,
-                                                entry.id,
-                                                node,
+                                    buildDefaultDragHandles: false,
+                                    proxyDecorator: (child, index, animation) {
+                                      final drag = _dragFinished;
+                                      return _QueueDragProxy(
+                                        onDisposed: () =>
+                                            _finishQueueReorder(drag),
+                                        child: RepaintBoundary(
+                                          child: Material(
+                                            color: Color.alphaBlend(
+                                              cs.primary.withValues(
+                                                alpha: 0.18,
                                               ),
-                                              snapshot: tree.entry,
-                                              trackIndices: tree
-                                                  .trackIndices(node)
-                                                  .toList(),
+                                              cs.surface,
+                                            ),
+                                            borderRadius:
+                                                FileTreeRow.borderRadius,
+                                            child: child,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    itemCount: rows.length,
+                                    footer: footer,
+                                    onReorderStart: (index) {
+                                      _finishQueueReorder(_dragFinished);
+                                      final id = idAt(rows.at(index).root);
+                                      final hadTree = _addedTrees.containsKey(
+                                        id,
+                                      );
+                                      final wasLoading =
+                                          _loadingAddedTrees.remove(id) != null;
+                                      final hadMotion =
+                                          _treeMotion.hasActiveMotion;
+                                      void begin() {
+                                        _treeMotion.pause();
+                                        _dragFinished = Completer<void>();
+                                        _draggedIndex = index;
+                                        _draggedEntryId = id;
+                                      }
+
+                                      if (hadTree || wasLoading || hadMotion) {
+                                        setState(begin);
+                                      } else {
+                                        begin();
+                                      }
+                                      _pendingDrop = null;
+                                      unawaited(
+                                        AppInteractionFeedback.trigger(
+                                          AppInteractionFeedbackType
+                                              .confirmation,
+                                        ),
+                                      );
+                                      UiInteractionCoordinator.instance
+                                          .beginInteraction(this);
+                                    },
+                                    onReorderEnd: (index) {
+                                      final from = _draggedIndex;
+                                      _draggedIndex = null;
+                                      // Flutter commits after the drop animation.
+                                      // Popping the route can mute its ticker first.
+                                      _pendingDrop = from == null
+                                          ? null
+                                          : captureDrop(from, index);
+                                    },
+                                    onReorder: (oldIndex, newIndex) {
+                                      if (_didPop) return;
+                                      final pendingDrop = _pendingDrop;
+                                      _pendingDrop = null;
+                                      final commit =
+                                          pendingDrop ??
+                                          captureDrop(oldIndex, newIndex);
+                                      _finishQueueReorder(_dragFinished);
+                                      commit?.call();
+                                    },
+                                    itemBuilder: (itemContext, index) {
+                                      final (:root, :child, :childIndex) = rows
+                                          .at(index);
+                                      final loadedEntry = requiresLoad
+                                          ? null
+                                          : queueEntries[root];
+                                      final entry = loadedEntry == null
+                                          ? previews[root]
+                                          : (
+                                              id: loadedEntry.id,
+                                              kind: loadedEntry.kind,
+                                              title: loadedEntry.title,
+                                              trackCount:
+                                                  loadedEntry.tracks.length,
+                                              firstTrack: loadedEntry
+                                                  .tracks
+                                                  .firstOrNull,
+                                            );
+                                      final tree = _addedTrees[entry.id];
+                                      final draggingThis =
+                                          _draggedEntryId == entry.id;
+                                      if (child != null) {
+                                        final node = child.node;
+                                        final key = ValueKey((
+                                          entry.id,
+                                          node.key,
+                                        ));
+                                        // Keep itemCount fixed while Flutter owns the
+                                        // drag. The dragged folder's children fold away.
+                                        if (draggingThis || tree == null) {
+                                          return SizedBox.shrink(key: key);
+                                        }
+                                        return _treeMotion.wrap(
+                                          entry.id,
+                                          childIndex,
+                                          _QueueAudioRow(
+                                            title: node.title,
+                                            depth: child.depth,
+                                            folder: node.isFolder,
+                                            removing: true,
+                                            language: language,
+                                            coverCacheWidth: coverCacheWidth,
+                                            workNameDisplay: workNameDisplay,
+                                            availableWidth: rowAvailableWidth,
+                                            count: node.isFolder
+                                                ? tree.count(node)
+                                                : null,
+                                            expanded: tree.expanded.contains(
+                                              node.key,
+                                            ),
+                                            toggle: node.isFolder
+                                                ? () {
+                                                    if (_dragFinished == null) {
+                                                      setState(
+                                                        () => _treeMotion
+                                                            .toggleFolder(
+                                                              entry.id,
+                                                              tree,
+                                                              node,
+                                                              !MediaQuery.disableAnimationsOf(
+                                                                context,
+                                                              ),
+                                                            ),
+                                                      );
+                                                    }
+                                                  }
+                                                : null,
+                                            action: () => unawaited(
+                                              _removeEntry(
+                                                entry.id,
+                                                key: _queueChildRemovalKey(
+                                                  sessionId,
+                                                  entry.id,
+                                                  node,
+                                                ),
+                                                snapshot: tree.entry,
+                                                trackIndices: tree
+                                                    .trackIndices(node)
+                                                    .toList(),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        key: key,
-                                      );
-                                    }
-                                    final isFolder =
-                                        entry.kind ==
-                                        PlaybackQueueEntryKind.work;
-                                    final dragIndex =
-                                        requiresLoad && _savingRestoredDrop
-                                        ? null
-                                        : index;
-                                    final expanded =
-                                        tree != null &&
-                                        !draggingThis &&
-                                        !_treeMotion.isClosingRoot(entry.id);
-                                    final loading = _loadingAddedTrees
-                                        .containsKey(entry.id);
-                                    return _AnimatedQueueEntry(
-                                      key: ValueKey(entry.id),
-                                      content: (
-                                        entry,
-                                        loadedEntry,
-                                        expanded,
-                                        loading,
-                                        expanded
-                                            ? tree.count(tree.root)
-                                            : entry.trackCount,
-                                      ),
-                                      display: (
-                                        language,
-                                        coverCacheWidth,
-                                        workNameDisplay,
-                                        rowAvailableWidth,
-                                      ),
-                                      dragIndex: dragIndex,
-                                      onStartDrag: dragIndex == null
+                                          key: key,
+                                        );
+                                      }
+                                      final isFolder =
+                                          entry.kind ==
+                                          PlaybackQueueEntryKind.work;
+                                      final dragIndex =
+                                          requiresLoad && _savingRestoredDrop
                                           ? null
-                                          : _startQueueDrag,
-                                      onRemove: () {
-                                        if (_addedTrees.remove(entry.id) !=
-                                            null) {
-                                          setState(() {});
-                                        }
-                                        unawaited(_removeEntry(entry.id));
-                                      },
-                                      builder: (triggerRemove) => _QueueAudioRow(
-                                        track: entry.firstTrack,
-                                        title: entry.title,
-                                        folder: isFolder,
-                                        removing: true,
+                                          : index;
+                                      final expanded =
+                                          tree != null &&
+                                          !draggingThis &&
+                                          !_treeMotion.isClosingRoot(entry.id);
+                                      final loading = _loadingAddedTrees
+                                          .containsKey(entry.id);
+                                      return _AnimatedQueueEntry(
+                                        key: ValueKey(entry.id),
+                                        content: (
+                                          entry,
+                                          loadedEntry,
+                                          expanded,
+                                          loading,
+                                          expanded
+                                              ? tree.count(tree.root)
+                                              : entry.trackCount,
+                                        ),
+                                        display: (
+                                          language,
+                                          coverCacheWidth,
+                                          workNameDisplay,
+                                          rowAvailableWidth,
+                                        ),
                                         dragIndex: dragIndex,
-                                        language: language,
-                                        coverCacheWidth: coverCacheWidth,
-                                        workNameDisplay: workNameDisplay,
-                                        availableWidth: rowAvailableWidth,
-                                        count: expanded
-                                            ? tree.count(tree.root)
-                                            : entry.trackCount,
-                                        expanded: expanded,
-                                        loading: loading,
-                                        toggle: isFolder
-                                            ? () => unawaited(
-                                                _toggleAddedTree(
-                                                  entry.id,
-                                                  loadedEntry,
-                                                ),
-                                              )
-                                            : null,
-                                        action: triggerRemove,
-                                      ),
-                                    );
-                                  },
-                                ),
+                                        onStartDrag: dragIndex == null
+                                            ? null
+                                            : _startQueueDrag,
+                                        onRemove: () {
+                                          if (_addedTrees.remove(entry.id) !=
+                                              null) {
+                                            setState(() {});
+                                          }
+                                          unawaited(_removeEntry(entry.id));
+                                        },
+                                        builder: (triggerRemove) =>
+                                            _QueueAudioRow(
+                                              track: entry.firstTrack,
+                                              title: entry.title,
+                                              folder: isFolder,
+                                              removing: true,
+                                              dragIndex: dragIndex,
+                                              language: language,
+                                              coverCacheWidth: coverCacheWidth,
+                                              workNameDisplay: workNameDisplay,
+                                              availableWidth: rowAvailableWidth,
+                                              count: expanded
+                                                  ? tree.count(tree.root)
+                                                  : entry.trackCount,
+                                              expanded: expanded,
+                                              loading: loading,
+                                              toggle: isFolder
+                                                  ? () => unawaited(
+                                                      _toggleAddedTree(
+                                                        entry.id,
+                                                        loadedEntry,
+                                                      ),
+                                                    )
+                                                  : null,
+                                              action: triggerRemove,
+                                            ),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: headerHeight + 48,
+                          child: AppEdgeFadeMask(
+                            direction: AppEdgeFadeDirection.towardTop,
+                            color: cs.surface,
+                            opacity: AppDesignTokens.of(context).barGlassEnabled
+                                ? 0.2
+                                : 1,
                           ),
                         ),
                         Positioned(
@@ -1204,6 +1233,14 @@ class _PlaybackQueueAudioEditPageState
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(child: addedToQueuePane),
+                          Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: appOverlayBorderColor(
+                              cs,
+                              AppDesignTokens.of(context),
+                            ),
+                          ),
                           Expanded(
                             child: PageHeaderInset(
                               topInset: 0,
@@ -1250,10 +1287,7 @@ UndoableRemovalKey _queueChildRemovalKey(
 
 @immutable
 class _SessionRemovalKeys {
-  const _SessionRemovalKeys({
-    required this.entryIds,
-    required this.childKeys,
-  });
+  const _SessionRemovalKeys({required this.entryIds, required this.childKeys});
 
   static const empty = _SessionRemovalKeys(
     entryIds: <String>{},
@@ -1296,8 +1330,10 @@ class _SessionRemovalKeys {
           setEquals(other.childKeys, childKeys);
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAllUnordered(entryIds), Object.hashAllUnordered(childKeys));
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(entryIds),
+    Object.hashAllUnordered(childKeys),
+  );
 }
 
 class _QueueDragProxy extends StatefulWidget {
@@ -1319,7 +1355,8 @@ class _QueueDragProxyState extends State<_QueueDragProxy> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) =>
+      MouseRegion(cursor: SystemMouseCursors.grabbing, child: widget.child);
 }
 
 typedef _QueueChildRow = ({SessionSwitcherNode node, int depth});
@@ -1644,11 +1681,7 @@ class _QueueEditorTree {
 // Collapsed roots remain implicit so large lists don't allocate a row model
 // for each root. Only open folders contribute groups of extra row indices.
 class _QueueRowGroup {
-  _QueueRowGroup({
-    required this.root,
-    required this.first,
-    required this.rows,
-  });
+  _QueueRowGroup({required this.root, required this.first, required this.rows});
 
   final int root;
   final int first;
@@ -1802,10 +1835,9 @@ class _QueueSectionHeading extends StatelessWidget {
 
 TextStyle? _queueSectionTitleStyle(BuildContext context) {
   final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-  return appPageHeaderTitleStyle(context)?.copyWith(
-    fontSize: 13.5,
-    fontWeight: isWindows ? null : FontWeight.w700,
-  );
+  return appPageHeaderTitleStyle(
+    context,
+  )?.copyWith(fontSize: 13.5, fontWeight: isWindows ? null : FontWeight.w700);
 }
 
 class _QueueSectionCapsule extends StatelessWidget {
@@ -1946,7 +1978,9 @@ class _QueueAudioSourceSectionState
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final playlistAreaBackground = isDark
-        ? cs.surfaceContainerLowest
+        ? (AppDesignTokens.of(context).pureBlack
+              ? cs.surfaceContainerLow
+              : cs.surfaceContainerLowest)
         : cs.surfaceContainer;
     final glassEnabled = AppDesignTokens.of(context).barGlassEnabled;
     final showLocalLibrary = _showLocalLibrary;
@@ -2013,18 +2047,32 @@ class _QueueAudioSourceSectionState
                   style: TextButton.styleFrom(
                     foregroundColor: cs.onSurfaceVariant,
                     minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     textStyle: _queueSectionTitleStyle(context),
                   ),
                 ),
-                child: Text(label, overflow: TextOverflow.ellipsis),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconTheme.merge(
+                      data: IconThemeData(size: 17, color: cs.onSurfaceVariant),
+                      child: iconWidget ?? Icon(icon),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(label, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
               ),
       );
     }
 
     return ScrollActivityGate(
-      onMetricsChanged: ref.read(libraryCoverUiControllerProvider).viewportChanged,
+      onMetricsChanged: ref
+          .read(libraryCoverUiControllerProvider)
+          .viewportChanged,
       child: DecoratedBox(
         decoration: BoxDecoration(color: playlistAreaBackground),
         child: Stack(
@@ -2072,7 +2120,7 @@ class _QueueAudioSourceSectionState
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
+                    Expanded(
                       child: sourceTab(
                         i18n.tr('playback_sessions'),
                         iconWidget: const PlaylistIcon(),
@@ -2080,7 +2128,7 @@ class _QueueAudioSourceSectionState
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Flexible(
+                    Expanded(
                       child: sourceTab(
                         i18n.tr('show_local_library'),
                         icon: Icons.library_music_rounded,
@@ -2209,7 +2257,9 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
     if (work != null) {
       final ready = work.children.isNotEmpty
           ? work
-          : ref.read(libraryFacadeProvider).resolvedLibraryFolderTree(work.path);
+          : ref
+                .read(libraryFacadeProvider)
+                .resolvedLibraryFolderTree(work.path);
       final _QueueEditorTree? tree;
       if (ready != null) {
         tree = _QueueEditorTree.fromFolderNode(ready);
@@ -2506,13 +2556,19 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
       }
     }
 
-    if (showLibrary && roots == 0) {
+    if (roots == 0) {
       final i18n = ref.read(appLanguageProviderInstanceProvider);
       return Padding(
         padding: widget.padding.add(const EdgeInsets.only(top: AppSpacing.md)),
         child: Align(
-          alignment: Alignment.topCenter,
-          child: Text(i18n.tr('no_audio_files')),
+          child: AppEmptyState(
+            icon: showLibrary
+                ? Icons.library_music_rounded
+                : Icons.queue_music_rounded,
+            title: i18n.tr(
+              showLibrary ? 'no_audio_files' : 'no_active_sessions',
+            ),
+          ),
         ),
       );
     }
@@ -2748,9 +2804,7 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
                 folderPath: folderPath,
                 coverPath: folderPath != null
                     ? library.resolvedCoverPathForFolder(folderPath)
-                    : library.resolvedPlaybackCoverPathForTrack(
-                        representative,
-                      ),
+                    : library.resolvedPlaybackCoverPathForTrack(representative),
                 coverCacheWidth: widget.coverCacheWidth,
                 browseThumbnail: true,
               ),
@@ -2809,17 +2863,22 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
           if (widget.dragIndex != null)
             ReorderableDragStartListener(
               index: widget.dragIndex!,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.grab,
-                child: SizedBox(
-                  key: ValueKey<String>('queue_drag_handle_${widget.dragIndex}'),
-                  width: 32,
-                  height: 44,
-                  child: Center(
-                    child: Icon(
-                      Icons.drag_handle_rounded,
-                      size: 20,
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+              child: Tooltip(
+                message: i18n.tr('queue_drag_reorder'),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: SizedBox(
+                    key: ValueKey<String>(
+                      'queue_drag_handle_${widget.dragIndex}',
+                    ),
+                    width: 32,
+                    height: 44,
+                    child: Center(
+                      child: Icon(
+                        Icons.drag_handle_rounded,
+                        size: 20,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
                     ),
                   ),
                 ),

@@ -22,7 +22,7 @@ void main() {
         final headerColor = brightness == Brightness.dark
             ? cs.surfaceBright
             : cs.surfaceContainerHigh;
-        final dockColor = cs.surfaceContainerHigh;
+        final dockColor = headerColor;
         await tester.pumpWidget(
           ValueListenableBuilder<bool>(
             valueListenable: enabled,

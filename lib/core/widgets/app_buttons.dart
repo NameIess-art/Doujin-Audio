@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
+import '../ui/color_contrast.dart';
 import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
@@ -391,9 +392,11 @@ ButtonStyle appTextButtonStyle({
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => style?.backgroundColor?.resolve(_restingStates(states)),
           ),
-          side: WidgetStateProperty.resolveWith(
-            (states) => style?.side?.resolve(_restingStates(states)),
-          ),
+          side: style?.side == null
+              ? null
+              : WidgetStateProperty.resolveWith(
+                  (states) => style!.side!.resolve(_restingStates(states)),
+                ),
           foregroundBuilder: !showPointerFeedback
               ? _identityForegroundBuilder
               : (context, states, child) => _TextButtonFeedback(
@@ -1219,7 +1222,7 @@ class AppPlaybackTooltip extends StatelessWidget {
     this.shortcut,
   });
 
-  static const Duration windowsWaitDuration = Duration(milliseconds: 500);
+  static const Duration windowsWaitDuration = Duration(milliseconds: 600);
 
   final String? message;
   final String? shortcut;
@@ -1443,6 +1446,8 @@ class AppPrimaryButton extends StatelessWidget {
   final bool isLoading;
   final bool isDestructive;
   final bool autofocus;
+  final bool expanded;
+  final Color? backgroundColor;
 
   const AppPrimaryButton({
     super.key,
@@ -1452,6 +1457,8 @@ class AppPrimaryButton extends StatelessWidget {
     this.isLoading = false,
     this.isDestructive = false,
     this.autofocus = false,
+    this.expanded = true,
+    this.backgroundColor,
   });
 
   @override
@@ -1460,17 +1467,25 @@ class AppPrimaryButton extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final compact = AppModalActionStyleScope.isCompactOf(context);
 
-    final foregroundColor = isDestructive
+    final fill =
+        backgroundColor ??
+        (isDestructive ? colorScheme.error : colorScheme.primary);
+    final foregroundColor = backgroundColor != null
+        ? appReadableOnColor(fill)
+        : isDestructive
         ? colorScheme.onError
         : colorScheme.onPrimary;
-    final backgroundColor = isDestructive
-        ? colorScheme.error
-        : colorScheme.primary;
 
     final style = FilledButton.styleFrom(
       foregroundColor: foregroundColor,
-      backgroundColor: backgroundColor,
-      minimumSize: compact ? const Size(72, 40) : const Size.fromHeight(0),
+      backgroundColor: fill,
+      disabledBackgroundColor: isLoading ? fill.withValues(alpha: 0.72) : null,
+      disabledForegroundColor: isLoading ? foregroundColor : null,
+      minimumSize: !expanded
+          ? const Size(0, 40)
+          : compact
+          ? const Size(72, 40)
+          : const Size.fromHeight(0),
       padding: appPillPadding,
       shape: const StadiumBorder(),
       textStyle: theme.textTheme.labelLarge?.copyWith(
@@ -1520,6 +1535,7 @@ class AppSecondaryButton extends StatelessWidget {
   final bool isDestructive;
   final bool isLoading;
   final bool autofocus;
+  final bool expanded;
 
   const AppSecondaryButton({
     super.key,
@@ -1529,6 +1545,7 @@ class AppSecondaryButton extends StatelessWidget {
     this.isDestructive = false,
     this.isLoading = false,
     this.autofocus = false,
+    this.expanded = true,
   });
 
   @override
@@ -1545,7 +1562,7 @@ class AppSecondaryButton extends StatelessWidget {
       final compactStyle = appTextButtonStyle(
         style: TextButton.styleFrom(
           foregroundColor: foregroundColor,
-          minimumSize: const Size(48, 40),
+          minimumSize: expanded ? const Size(48, 40) : const Size(0, 40),
           padding: appPillPadding,
           shape: const StadiumBorder(),
           textStyle: theme.textTheme.labelLarge?.copyWith(
@@ -1588,7 +1605,7 @@ class AppSecondaryButton extends StatelessWidget {
 
     final style = OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
-      minimumSize: const Size.fromHeight(0),
+      minimumSize: expanded ? const Size.fromHeight(0) : const Size(0, 40),
       padding: appPillPadding,
       side: BorderSide(
         color: isDestructive

@@ -255,8 +255,10 @@ class _SessionTrackSwitcherSheetState
     final position = _scrollController.position;
     final viewportExtent = position.viewportDimension;
     final targetOffset =
-        (selectedIndex * _estimatedRowHeight - viewportExtent * 0.35)
-            .clamp(0.0, position.maxScrollExtent);
+        (selectedIndex * _estimatedRowHeight - viewportExtent * 0.35).clamp(
+          0.0,
+          position.maxScrollExtent,
+        );
     if (targetOffset > 0) {
       _scrollController.jumpTo(targetOffset);
     }
@@ -391,7 +393,22 @@ class _QueueSheetPlaceholder extends ConsumerWidget {
       child: Center(
         child: messageKey == null
             ? CircularProgressIndicator(semanticsLabel: i18n.tr('loading_dot'))
-            : Text(i18n.tr(messageKey)),
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.queue_music_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    i18n.tr(messageKey),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -448,11 +465,22 @@ class _QueueSheetHeader extends StatelessWidget {
       title: i18n.tr('switch_audio'),
       trailing: count == null
           ? null
-          : Text(
-              count.toString(),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontWeight: FontWeight.w800,
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: ShapeDecoration(
+                color: cs.surfaceContainerHighest,
+                shape: const StadiumBorder(),
+              ),
+              child: Text(
+                count.toString(),
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontWeight:
+                      Theme.of(context).platform == TargetPlatform.windows
+                      ? FontWeight.w600
+                      : FontWeight.w700,
+                ),
               ),
             ),
     );
@@ -559,13 +587,7 @@ class _QueueTrackLeaf extends StatelessWidget {
           ? cs.primaryContainer.withValues(alpha: 0.24)
           : null,
       onTap: onTap,
-      leading: track.isVideo
-          ? Icon(
-              Icons.videocam_outlined,
-              size: AppDesignTokens.fileEntryIconSize,
-              color: accentColor,
-            )
-          : selected && isPlaying
+      leading: selected && isPlaying
           ? SizedBox(
               width: AppDesignTokens.fileEntryIconSize,
               height: AppDesignTokens.fileEntryIconSize,
@@ -574,7 +596,9 @@ class _QueueTrackLeaf extends StatelessWidget {
               ),
             )
           : Icon(
-              selected
+              track.isVideo
+                  ? Icons.videocam_rounded
+                  : selected
                   ? Icons.volume_up_rounded
                   : AppDesignTokens.audioFileIcon,
               size: AppDesignTokens.fileEntryIconSize,
@@ -591,6 +615,7 @@ class _QueueTrackLeaf extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
                 color: cs.onSurfaceVariant,
                 fontWeight: FontWeight.w700,
               ),

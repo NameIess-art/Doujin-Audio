@@ -20,6 +20,8 @@ import 'package:doujin_audio/app/presentation/main_screen.dart';
 import 'package:doujin_audio/app/presentation/mobile_dock_capsule_content.dart';
 import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
+import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
@@ -1519,6 +1521,15 @@ void main() {
         final paneCorners = cornerColors.take(corners.length - 2);
         final dividerEnds = cornerColors.skip(corners.length - 2).take(2);
         final isWindows = platform == TargetPlatform.windows;
+        final outline = isWindows
+            ? Color.alphaBlend(
+                appOverlayBorderColor(
+                  scheme,
+                  AppDesignTokens.of(tester.element(_main)),
+                ),
+                scheme.surface,
+              )
+            : scheme.outlineVariant;
         expect(paneCorners.first, cornerBackground);
         expect(
           paneCorners.skip(1),
@@ -1529,7 +1540,7 @@ void main() {
             dividerEnds.map(
               (color) =>
                   (color.r - scheme.surface.r) /
-                  (scheme.outlineVariant.r - scheme.surface.r),
+                  (outline.r - scheme.surface.r),
             ),
             everyElement(greaterThan(0.65)),
           );
@@ -1545,6 +1556,11 @@ void main() {
           // both strokes, blended across rows at a fractional vertical origin.
           if (isWindows && index.isEven) {
             expect(horizontalEdges[index], scheme.surface);
+          } else if (isWindows) {
+            expect(
+              horizontalEdges[index],
+              isSameColorAs(outline, threshold: 2 / 255),
+            );
           } else {
             expect(
               (cornerBackground.r - horizontalEdges[index].r) /
@@ -1562,23 +1578,33 @@ void main() {
           outerEdgeColors.first,
           isWindows ? scheme.surface : scheme.outlineVariant,
         );
-        expect(outerEdgeColors.last, scheme.outlineVariant);
+        expect(
+          outerEdgeColors.last,
+          isSameColorAs(outline, threshold: 2 / 255),
+        );
         final dividerColors = cornerColors
             .skip(corners.length + edges.length + outerEdges.length)
             .toList();
         expect(dividerColors.first, scheme.surface);
         expect(dividerColors.last, scheme.surface);
-        final coverage = dividerColors
-            .skip(1)
-            .take(2)
-            .fold<double>(
-              0,
-              (total, color) =>
-                  total +
-                  (color.r - scheme.surface.r) /
-                      (scheme.outlineVariant.r - scheme.surface.r),
-            );
-        expect(coverage, closeTo(1, 0.1));
+        if (isWindows) {
+          // The snapped stroke covers one physical pixel over the navigation background.
+          final stroke = Color.alphaBlend(
+            appOverlayBorderColor(scheme, AppDesignTokens.of(tester.element(_main))),
+            landscapeNavigationBackground(scheme),
+          );
+          expect(dividerColors.sublist(1, 3), unorderedEquals([
+            isSameColorAs(scheme.surface, threshold: 2 / 255),
+            isSameColorAs(stroke, threshold: 2 / 255),
+          ]));
+        } else {
+          final coverage = dividerColors.skip(1).take(2).fold<double>(
+            0,
+            (total, color) => total + (color.r - scheme.surface.r) /
+                (scheme.outlineVariant.r - scheme.surface.r),
+          );
+          expect(coverage, closeTo(1, 0.1));
+        }
         final sidebarWidth = tester
             .getSize(find.byType(DesktopMainNavigation))
             .width;

@@ -1366,9 +1366,19 @@ void main() {
             dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
           ),
         ))!;
-        final expected = applyAppSurfaceRamp(
+        final ramp = applyAppSurfaceRamp(
           rawExpected,
           seedColor: rawExpected.primary,
+        );
+        final accent = appReadableAccentColor(
+          ramp.primary,
+          ramp.surface,
+          targetContrast: 3.5,
+        );
+        final expected = ramp.copyWith(
+          primary: accent,
+          onPrimary: appReadableOnColor(accent),
+          surfaceTint: accent,
         );
         for (var attempt = 0; attempt < 100; attempt++) {
           await tester.runAsync(
@@ -1386,13 +1396,25 @@ void main() {
                 : 'session_detail_close_button',
           ),
         );
-        final overlayButton = tester.widget<IconButton>(
-          find.descendant(of: overlay, matching: find.byType(IconButton)),
-        );
-        expect(
-          overlayButton.style!.foregroundColor!.resolve({WidgetState.focused}),
-          Colors.white,
-        );
+        if (kind != 'fullscreen') {
+          expect(
+            tester.widget<IconButton>(overlay).color,
+            sessionDetailForeground(
+              expected,
+              SessionDetailForegroundLevel.strong,
+            ),
+          );
+        } else {
+          final overlayButton = tester.widget<IconButton>(
+            find.descendant(of: overlay, matching: find.byType(IconButton)),
+          );
+          expect(
+            overlayButton.style!.foregroundColor!.resolve({
+              WidgetState.focused,
+            }),
+            Colors.white,
+          );
+        }
         final slider = kind == 'fullscreen'
             ? find.byKey(const ValueKey('fullscreen_video_progress'))
             : find.descendant(

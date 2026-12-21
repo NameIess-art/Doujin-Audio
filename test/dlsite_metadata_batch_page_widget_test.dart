@@ -324,10 +324,8 @@ void main() {
       searchField.decoration?.prefixIconConstraints,
       const BoxConstraints.tightFor(width: 38, height: 38),
     );
-    expect(
-      tester.widget<ListView>(find.byType(ListView)).padding,
-      const EdgeInsets.fromLTRB(16, 96, 16, 78),
-    );
+    expect(find.text(languageProvider.tr('no_audio_files')), findsOneWidget);
+    expect(find.text(languageProvider.tr('clear_search')), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('batch_metadata_picker_done')),
       findsOneWidget,
@@ -380,7 +378,7 @@ void main() {
         final capsule = find.byType(HeaderTopCapsule);
         final compactProgress = find.descendant(
           of: capsule,
-          matching: find.text('${session.completedLookupCount}/2·0'),
+          matching: find.text('${session.completedLookupCount} / 2 · 0'),
         );
         expect(compactProgress, findsOneWidget);
         expect(
@@ -426,7 +424,7 @@ void main() {
         }
         expect(tester.widget<Text>(find.text('RJ000001')).maxLines, 1);
         await tester.enterText(find.byType(TextField), 'RJ000001');
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
         expect(find.byType(FileTreeRow), findsOneWidget);
         expect(
           tester.getSize(find.byType(FileTreeRow)).height,
@@ -637,7 +635,9 @@ void main() {
       );
       final confirmSurface = find.ancestor(
         of: confirm,
-        matching: find.byType(HeaderFloatingButton),
+        matching: defaultTargetPlatform == TargetPlatform.windows
+            ? find.byType(HeaderActionPill)
+            : find.byType(HeaderFloatingButton),
       );
       final capsule = find.byType(HeaderTopCapsule);
       final progress = find.descendant(
@@ -663,7 +663,12 @@ void main() {
         tester.getCenter(confirmSurface).dy,
         tester.getCenter(categorySurface).dy,
       );
-      expect(tester.getSize(confirmSurface), const Size.square(38));
+      expect(tester.getSize(confirmSurface).height, 38);
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        expect(tester.getSize(confirmSurface).width, greaterThan(38));
+      } else {
+        expect(tester.getSize(confirmSurface).width, 38);
+      }
       final firstRow = find.byKey(
         const ValueKey<String>('batch_metadata_result_0'),
       );
@@ -673,14 +678,18 @@ void main() {
       );
       final allSize = tester.getSize(allFilter);
       final failedSize = tester.getSize(failedFilter);
-      bool isSelected(Finder label) => tester.widget<Semantics>(
-        find.ancestor(
-          of: label,
-          matching: find.byWidgetPredicate(
-            (widget) => widget is Semantics && widget.properties.selected != null,
-          ),
-        ),
-      ).properties.selected!;
+      bool isSelected(Finder label) => tester
+          .widget<Semantics>(
+            find.ancestor(
+              of: label,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Semantics && widget.properties.selected != null,
+              ),
+            ),
+          )
+          .properties
+          .selected!;
       expect(isSelected(allFilter), isTrue);
       expect(isSelected(failedFilter), isFalse);
 
@@ -744,7 +753,7 @@ void main() {
       final colors = Theme.of(tester.element(leave)).colorScheme;
       expect(
         tester.widget<FilledButton>(leave).style?.backgroundColor?.resolve({}),
-        colors.primary,
+        colors.error,
       );
       await tester.tap(cancel);
       await tester.pumpAndSettle();

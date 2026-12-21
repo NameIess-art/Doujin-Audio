@@ -373,7 +373,7 @@ class SessionsEmptyState extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: -0.5,
                               ),
                         ),
@@ -542,7 +542,7 @@ class PlaylistAudioLabels extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             fontSize: 14,
             height: 1.2,
             color: titleColor,
@@ -718,12 +718,15 @@ class PlaylistSessionCardFrame extends StatelessWidget {
                     size: 28,
                   )
                 : cardState.isLoading
-                ? const SizedBox(
-                    key: ValueKey('loading'),
+                ? SizedBox(
+                    key: const ValueKey('loading'),
                     width: 22,
                     height: 22,
                     child: RepaintBoundary(
-                      child: CircularProgressIndicator(strokeWidth: 2.3),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.3,
+                        color: resolvedActiveColor,
+                      ),
                     ),
                   )
                 : Icon(

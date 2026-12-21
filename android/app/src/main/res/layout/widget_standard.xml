@@ -13,22 +13,27 @@
     <LinearLayout
         style="@style/WidgetCard"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:padding="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
         <FrameLayout
             android:layout_width="0dp"
             android:layout_weight="2"
-            android:layout_height="81dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
             android:layout_marginEnd="12dp">
             <ImageView
                 android:id="@+id/widget_art"
                 style="@style/WidgetCover"
+                android:adjustViewBounds="true"
+                android:maxHeight="81dp"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:visibility="gone" />
             <FrameLayout
                 android:id="@+id/widget_art_placeholder"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent">
+                android:layout_height="81dp">
                 <ImageView
                     android:id="@+id/widget_art_placeholder_bg"
                     style="@style/WidgetBackground"
@@ -58,8 +63,8 @@
             <include
                 layout="@layout/widget_controls"
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_marginTop="8dp" />
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

@@ -72,7 +72,8 @@ open class MainActivity : FlutterFragmentActivity() {
         pendingPlaybackDetail = if (savedInstanceState == null) PlaybackDetailIntent.read(intent)
             else savedInstanceState.getString("pendingPlaybackDetail")
         super.onCreate(savedInstanceState)
-        applyStartupWindowTheme()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        applyStartupWindowTheme(transparentSystemBars = true)
         NativePlaybackStateStore.preloadAsync(applicationContext)
         setupSplashScreenExitAnimation()
         if (BuildConfig.SCREENSHOT_MODE) {
@@ -200,9 +201,9 @@ open class MainActivity : FlutterFragmentActivity() {
         return Triple(preset, mode, pureBlack)
     }
 
-    private fun applyStartupWindowTheme() {
+    private fun applyStartupWindowTheme(transparentSystemBars: Boolean) {
         val (preset, mode, pureBlack) = readStartupTheme()
-        applyWindowTheme(preset, mode, pureBlack, transparentSystemBars = false)
+        applyWindowTheme(preset, mode, pureBlack, transparentSystemBars = transparentSystemBars)
     }
 
     private fun applyWindowTheme(

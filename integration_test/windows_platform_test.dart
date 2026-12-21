@@ -65,6 +65,10 @@ using System.Text;
 public static class CaptionTest {
   [StructLayout(LayoutKind.Sequential)]
   public struct Rect { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Point { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Point pt);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
   [DllImport("user32.dll")] public static extern int GetWindowRgn(IntPtr window, IntPtr region);
@@ -131,8 +135,23 @@ $client = New-Object CaptionTest+Rect
 if (-not [CaptionTest]::GetClientRect($window, [ref]$client)) {
   throw 'Could not read the test client area'
 }
-# WM_NCCALCSIZE can remove the entire native frame while retaining WS_CAPTION.
-if (($rect.Right - $rect.Left) -ne $client.Right -or
+if ([CaptionTest]::IsZoomed($window)) {
+  Add-Type -AssemblyName System.Windows.Forms
+  $work = [System.Windows.Forms.Screen]::FromHandle($window).WorkingArea
+  $origin = New-Object CaptionTest+Point
+  if (-not [CaptionTest]::ClientToScreen($window, [ref]$origin)) {
+    throw 'Could not locate the maximized client area'
+  }
+  # An auto-hidden taskbar may reserve one physical pixel on its edge.
+  $insets = @(($origin.X - $work.Left), ($origin.Y - $work.Top),
+              ($work.Right - $origin.X - $client.Right),
+              ($work.Bottom - $origin.Y - $client.Bottom))
+  foreach ($inset in $insets) {
+    if ($inset -lt 0 -or $inset -gt 1) {
+      throw "Maximized client missed the monitor work area (L T R B: $insets)"
+    }
+  }
+} elseif (($rect.Right - $rect.Left) -ne $client.Right -or
     ($rect.Bottom - $rect.Top) -ne $client.Bottom) {
   throw "Native frame occupies part of the window ($($client.Right)x$($client.Bottom) client)"
 }
@@ -254,7 +273,8 @@ $client = New-Object HitTestHelper+Rect
 if (-not [HitTestHelper]::GetClientRect($window, [ref]$client)) { throw 'GetClientRect failed' }
 $pt = New-Object HitTestHelper+Point
 $pt.X = $client.Right - [int][Math]::Round(69 * $dpi / 96.0)
-$pt.Y = [int][Math]::Round(16 * $dpi / 96.0)
+# This point is inside the usual resize border but below the caption's thin one.
+$pt.Y = [int][Math]::Round(6 * $dpi / 96.0)
 if (-not [HitTestHelper]::ClientToScreen($window, [ref]$pt)) { throw 'ClientToScreen failed' }
 $lp = [IntPtr]((($pt.Y -band 0xFFFF) -shl 16) -bor ($pt.X -band 0xFFFF))
 $hit = [HitTestHelper]::SendMessageW($window, 0x0084, [IntPtr]::Zero, $lp)
@@ -296,6 +316,7 @@ void main() {
     }
 
     try {
+      if (initial) await toggleMaximized();
       final events = <bool>[];
       void onResize() => events.add(desktop.windowResizing.value);
       desktop.windowResizing.addListener(onResize);
@@ -313,7 +334,7 @@ void main() {
       await desktop.setCaptionVisible(false);
       expect(await tester.runAsync(_queryMaximizeButtonHitTest), isNot(9));
       await toggleMaximized();
-      expect(desktop.maximized.value, !initial);
+      expect(desktop.maximized.value, isTrue);
       await tester.runAsync(_readCaptionlessWindow);
       await desktop.setFullscreen(true);
       try {

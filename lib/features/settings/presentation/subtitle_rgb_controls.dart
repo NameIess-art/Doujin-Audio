@@ -50,7 +50,9 @@ class SubtitleRgbControls extends StatelessWidget {
                   border: Border.all(color: cs.outlineVariant),
                 ),
               ),
-              if (currentColor != null)
+              if (currentColor == null)
+                const SizedBox(width: 40)
+              else
                 IconButton(
                   color: cs.onSurfaceVariant,
                   icon: const Icon(Icons.restart_alt_rounded, size: 18),
@@ -131,7 +133,6 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
   bool _editing = false;
-  bool _dragging = false;
 
   @override
   void initState() {
@@ -143,7 +144,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
   @override
   void didUpdateWidget(covariant _RgbSliderRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_editing && !_dragging && widget.value != oldWidget.value) {
+    if (!_editing && widget.value != oldWidget.value) {
       _syncControllerText(widget.value.toString());
     }
   }
@@ -221,21 +222,25 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
             child: Semantics(
               label: channel,
               child: Slider(
+                activeColor: Color.lerp(
+                  widget.cs.primary,
+                  switch (widget.label) {
+                    "R" => Colors.red,
+                    "G" => Colors.green,
+                    _ => Colors.blue,
+                  },
+                  0.45,
+                ),
                 semanticFormatterCallback: (value) => value.round().toString(),
                 value: widget.value.toDouble(),
                 max: 255,
                 divisions: 255,
                 onChangeStart: (_) {
-                  if (!_dragging) setState(() => _dragging = true);
+                  _focusNode.unfocus();
                   widget.onChangeStart();
                 },
                 onChanged: widget.onChanged,
                 onChangeEnd: (_) {
-                  if (_dragging) {
-                    _dragging = false;
-                    _syncControllerText(widget.value.toString());
-                    setState(() {});
-                  }
                   widget.onChangeEnd();
                 },
               ),
@@ -247,21 +252,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
           child: MergeSemantics(
             child: Semantics(
               label: channel,
-              child: _dragging
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        widget.value.toString(),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: widget.cs.onSurface,
-                        ),
-                      ),
-                    )
-                  : TextField(
+              child: TextField(
                 contextMenuBuilder: buildAppEditableTextMenu,
                 controller: _controller,
                 focusNode: _focusNode,
@@ -271,11 +262,13 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
                   LengthLimitingTextInputFormatter(3),
                 ],
                 textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(color: widget.cs.onSurface),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: widget.cs.onSurface,
+                ),
                 decoration: const InputDecoration(
                   isDense: true,
+                  border: OutlineInputBorder(),
                   // Keep these inline values compact beside the sliders.
                   constraints: BoxConstraints(),
                   contentPadding: EdgeInsets.symmetric(

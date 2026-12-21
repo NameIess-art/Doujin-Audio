@@ -290,7 +290,9 @@ class _PermissionStatusButton extends StatelessWidget {
               padding: appPillPadding,
               shape: const StadiumBorder(),
               textStyle: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w800,
+                fontWeight: Theme.of(context).platform == TargetPlatform.windows
+                    ? FontWeight.w600
+                    : FontWeight.w800,
               ),
             ),
             colorScheme: cs,
@@ -341,9 +343,12 @@ class _PermissionStatusPlaceholder extends StatelessWidget {
                 maintainState: true,
                 child: Text(
                   label,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontWeight:
+                        Theme.of(context).platform == TargetPlatform.windows
+                        ? FontWeight.w600
+                        : FontWeight.w800,
+                  ),
                 ),
               ),
             ],

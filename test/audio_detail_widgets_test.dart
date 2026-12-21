@@ -344,6 +344,61 @@ void main() {
     expect(tester.widget<InkWell>(start).onTap, isNull);
   });
 
+  testWidgets(
+    'review shows the previous value and locks populated fields when filling gaps',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final language = fixture.languageProvider;
+      for (final missingOnly in [false, true]) {
+        await tester.pumpWidget(
+          fixture.build(
+            DlsiteMetadataReviewPage(
+              key: ValueKey(missingOnly),
+              missingOnly: missingOnly,
+              detail: AudioDetail.empty(
+                AudioDetailTarget.singleAudioFile('/track.mp3'),
+              ).copyWith(workTitle: 'Local title'),
+              initialCandidates: [
+                DlsiteMetadata(
+                  rjCode: 'RJ123456',
+                  workTitle: 'Incoming',
+                  circleName: 'Circle',
+                  voiceActors: const [],
+                  tags: const [],
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final title = tester.widget<TextField>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is TextField &&
+                widget.decoration?.labelText ==
+                    language.tr('audio_detail_work_title'),
+          ),
+        );
+        expect(title.readOnly, missingOnly);
+        expect(
+          title.controller!.text,
+          missingOnly ? 'Local title' : 'Incoming',
+        );
+        expect(
+          find.text(
+            missingOnly
+                ? language.tr('metadata_field_kept')
+                : language.tr('metadata_field_previous', {
+                    'value': 'Local title',
+                  }),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text(language.tr('metadata_field_new')), findsWidgets);
+      }
+    },
+  );
   testWidgets('metadata invalid fields stay editable and cannot confirm', (
     tester,
   ) async {
@@ -1175,22 +1230,20 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(
-        find.text('${languageProvider.tr('batch_metadata_any_missing')} (1)'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('${languageProvider.tr('batch_metadata_no_metadata')} (1)'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('${languageProvider.tr('batch_metadata_has_rj_code')} (1)'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('全部作品 (2)'),
-        findsOneWidget,
-      );
+      for (final (key, count) in [
+        ('batch_metadata_any_missing', '1'),
+        ('batch_metadata_no_metadata', '1'),
+        ('batch_metadata_has_rj_code', '1'),
+        ('batch_metadata_all', '2'),
+      ]) {
+        final label = find.text(languageProvider.tr(key));
+        expect(label, findsOneWidget);
+        final row = find.ancestor(of: label, matching: find.byType(Row)).first;
+        expect(
+          find.descendant(of: row, matching: find.text(count)),
+          findsOneWidget,
+        );
+      }
       expect(
         tester
             .widget<RadioGroup<Object?>>(
@@ -1352,7 +1405,7 @@ void main() {
     );
     expect(workNavigation, findsOneWidget);
     expect(
-      find.descendant(of: workNavigation, matching: find.text('2/3')),
+      find.descendant(of: workNavigation, matching: find.text('2 / 3')),
       findsOneWidget,
     );
     expect(
@@ -1501,7 +1554,7 @@ void main() {
         find.byKey(const ValueKey<String>('dlsite_review_confirm')),
         findsOneWidget,
       );
-      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
 
       // Simulate switching to Work 2
       await tester.pumpWidget(
@@ -1522,7 +1575,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Work Two Title'), findsOneWidget);
-      expect(find.text('2/2'), findsOneWidget);
+      expect(find.text('2 / 2'), findsOneWidget);
       expect(find.text('FolderTwo'), findsOneWidget);
     },
   );
@@ -1636,7 +1689,7 @@ void main() {
         const ValueKey<String>('audio_detail_cover_next_button'),
       );
       expect(nextButton, findsOneWidget);
-      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       expect(
         find.text(fixture.languageProvider.tr('audio_detail_current_cover')),
         findsOneWidget,
@@ -1689,7 +1742,7 @@ void main() {
       await tester.tap(nextButton);
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('2/2'), findsOneWidget);
+      expect(find.text('2 / 2'), findsOneWidget);
       expect(
         find.text(fixture.languageProvider.tr('audio_detail_set_cover')),
         findsOneWidget,
@@ -1810,7 +1863,7 @@ void main() {
           if (reduceMotion) expect(controller.page, initialPage + 3);
           await tester.pump(const Duration(milliseconds: 350));
           expect(controller.page, initialPage + 3);
-          expect(find.text('4/5'), findsOneWidget);
+          expect(find.text('4 / 5'), findsOneWidget);
           await next();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 20));
@@ -2027,7 +2080,7 @@ void main() {
     await tester.pumpAndSettle();
     final viewport = find.byKey(const ValueKey('audio_detail_cover_content'));
     expect(viewport, findsOneWidget);
-    expect(find.text('1/1'), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
     const paths = [
       '/covers/first.jpg',
       '/covers/second.jpg',
@@ -2036,7 +2089,7 @@ void main() {
     ];
     candidates.complete(paths);
     await tester.pumpAndSettle();
-    expect(find.text('1/4'), findsOneWidget);
+    expect(find.text('1 / 4'), findsOneWidget);
     final page = tester.widget<PageView>(find.byType(PageView)).controller!;
     final scroll = tester.state<ScrollableState>(
       find.descendant(
@@ -2053,7 +2106,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('${index + 1}/4'), findsOneWidget);
+      expect(find.text('${index + 1} / 4'), findsOneWidget);
       expect(page.page!.round() % 4, index);
       expect(
         find.byWidgetPredicate(
@@ -2071,13 +2124,13 @@ void main() {
       find.byKey(const ValueKey('audio_detail_cover_prev_button')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('4/4'), findsOneWidget);
+    expect(find.text('4 / 4'), findsOneWidget);
     expect(page.page!.round() % 4, 3);
     await tester.tap(
       find.byKey(const ValueKey('audio_detail_cover_next_button')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1/4'), findsOneWidget);
+    expect(find.text('1 / 4'), findsOneWidget);
     expect(page.page!.round() % 4, 0);
     expect(tester.takeException(), isNull);
     await _drainAudioDetailFixture(tester, fixture);

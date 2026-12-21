@@ -31,10 +31,11 @@ class AppDockPanel extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppDesignTokens.of(context);
+    final chrome = appFloatingChromeColor(cs);
     final bgColor = opacity >= 1
-        ? cs.surfaceContainerHigh
-        : cs.surfaceContainerHigh.withValues(
-            alpha: cs.surfaceContainerHigh.a * opacity,
+        ? chrome
+        : chrome.withValues(
+            alpha: chrome.a * opacity,
           );
     final glassEnabled = tokens.barGlassEnabled;
     final rawBorderColor = appOverlayBorderColor(cs, tokens, elevated: true);

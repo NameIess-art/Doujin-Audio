@@ -658,7 +658,7 @@ void main() {
       );
       for (final icon in [
         Icons.record_voice_over_rounded,
-        Icons.storefront_outlined,
+        Icons.storefront_rounded,
         Icons.local_offer_rounded,
         Icons.calendar_today_rounded,
         Icons.star_rounded,

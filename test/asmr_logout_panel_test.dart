@@ -167,6 +167,25 @@ void main() {
       tester.getSize(logoutFinder).height,
       tester.getSize(syncFinder).height,
     );
+    final statusCard = find.descendant(
+      of: panelMaterial,
+      matching: find.ancestor(
+        of: find.text(i18n.tr('asmr_account_sync_done')),
+        matching: find.byType(DecoratedBox),
+      ),
+    );
+    expect(statusCard, findsOneWidget);
+    expect(
+      find.descendant(of: statusCard, matching: find.byType(Divider)),
+      findsNWidgets(2),
+    );
+    expect(
+      tester
+          .widget<Text>(find.text(i18n.tr('asmr_account_sync_done')))
+          .style
+          ?.color,
+      AppDesignTokens.of(materialContext).success,
+    );
     for (final label in [
       i18n.tr('asmr_logged_in_as', {'name': 'alice'}),
       i18n.tr('asmr_account_not_synced'),
@@ -174,16 +193,7 @@ void main() {
     ]) {
       final status = find.text(label);
       expect(status, findsOneWidget);
-      expect(
-        find.descendant(
-          of: panelMaterial,
-          matching: find.ancestor(
-            of: status,
-            matching: find.byType(DecoratedBox),
-          ),
-        ),
-        findsNothing,
-      );
+      expect(find.descendant(of: statusCard, matching: status), findsOneWidget);
     }
 
     await tester.tap(find.text(i18n.tr('asmr_logout_action')));

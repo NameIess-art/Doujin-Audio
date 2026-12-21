@@ -415,7 +415,11 @@ void main() {
     await gesture.moveTo(posterRect.center);
     await tester.pumpAndSettle();
     expect(pointer().ignoring, isFalse);
-
+    await tester.pump(const Duration(seconds: 3));
+    expect(pointer().ignoring, isTrue);
+    await gesture.moveTo(posterRect.center + const Offset(12, 0));
+    await tester.pumpAndSettle();
+    expect(pointer().ignoring, isFalse);
     await gesture.moveTo(posterRect.bottomRight + const Offset(50, 50));
     await tester.pumpAndSettle();
     expect(pointer().ignoring, isTrue);

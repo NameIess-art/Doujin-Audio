@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/material.dart';
 
 import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import 'app_feedback.dart';
 import 'app_glass_surface.dart';
@@ -382,18 +383,16 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     end: 0.0,
   );
 
-  static final Animatable<double> _dragOpacityTween = Tween<double>(
-    begin: 0.0,
-    end: 1.0,
-  ).chain(
-    CurveTween(
-      curve: const Interval(
-        0.0,
-        1.0 / _kDragSizeFactorLimit,
-        curve: Curves.easeOut,
-      ),
-    ),
-  );
+  static final Animatable<double> _dragOpacityTween =
+      Tween<double>(begin: 0.0, end: 1.0).chain(
+        CurveTween(
+          curve: const Interval(
+            0.0,
+            1.0 / _kDragSizeFactorLimit,
+            curve: Curves.easeOut,
+          ),
+        ),
+      );
 
   @protected
   @override
@@ -734,7 +733,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
   @override
   Widget build(BuildContext context) {
     assert(debugCheckHasMaterialLocalizations(context));
-    final lockChild = widget.lockChildWhileRefreshing &&
+    final lockChild =
+        widget.lockChildWhileRefreshing &&
         (_status == GlassGlassRefreshIndicatorStatus.snap ||
             _status == GlassGlassRefreshIndicatorStatus.refresh ||
             _status == GlassGlassRefreshIndicatorStatus.done);
@@ -744,9 +744,9 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
         onNotification: _handleIndicatorNotification,
         child: widget.lockChildWhileRefreshing
             ? ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context).copyWith(
-                  overscroll: false,
-                ),
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(overscroll: false),
                 child: IgnorePointer(ignoring: lockChild, child: widget.child),
               )
             : widget.child,
@@ -789,8 +789,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                       !showIndeterminateIndicator) {
                     return const SizedBox.shrink();
                   }
-                  final opacity =
-                      (_scaleFactor.value * _dragOpacity.value).clamp(0.0, 1.0);
+                  final opacity = (_scaleFactor.value * _dragOpacity.value)
+                      .clamp(0.0, 1.0);
                   if (opacity <= 0.001) {
                     return const SizedBox.shrink();
                   }
@@ -808,9 +808,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                           context,
                         ).refreshIndicatorSemanticLabel,
                     semanticsValue: widget.semanticsValue,
-                    value: showIndeterminateIndicator
-                        ? null
-                        : _value.value,
+                    value: showIndeterminateIndicator ? null : _value.value,
                     valueColor: effectiveValueColor,
                     backgroundColor: Colors.transparent,
                     strokeWidth: widget.strokeWidth,
@@ -822,12 +820,18 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                       widget.backgroundColor ?? cs.surfaceContainerHigh;
                   // Fade blur and surface alpha directly instead of wrapping
                   // BackdropFilter inside nested FadeTransition OpacityLayers.
+                  final borderColor = appOverlayBorderColor(
+                    cs,
+                    tokens,
+                    elevated: true,
+                  );
                   final Widget materialIndicator = DecoratedBox(
+                    position: DecorationPosition.foreground,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: cs.outlineVariant.withValues(
-                          alpha: tokens.subtleBorderAlpha * opacity,
+                        color: borderColor.withValues(
+                          alpha: borderColor.a * opacity,
                         ),
                       ),
                     ),
@@ -848,15 +852,17 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                     child: CupertinoActivityIndicator(color: widget.color),
                   );
 
-                  final Widget indicatorWidget = switch (widget._indicatorType) {
-                    _IndicatorType.material => materialIndicator,
-                    _IndicatorType.adaptive =>
-                      (Theme.of(context).platform == TargetPlatform.iOS ||
-                              Theme.of(context).platform == TargetPlatform.macOS)
-                          ? cupertinoIndicator
-                          : materialIndicator,
-                    _IndicatorType.noSpinner => const SizedBox.shrink(),
-                  };
+                  final Widget indicatorWidget =
+                      switch (widget._indicatorType) {
+                        _IndicatorType.material => materialIndicator,
+                        _IndicatorType.adaptive =>
+                          (Theme.of(context).platform == TargetPlatform.iOS ||
+                                  Theme.of(context).platform ==
+                                      TargetPlatform.macOS)
+                              ? cupertinoIndicator
+                              : materialIndicator,
+                        _IndicatorType.noSpinner => const SizedBox.shrink(),
+                      };
 
                   final double translationY =
                       (_isIndicatorAtTop! ? 1.0 : -1.0) *

@@ -614,7 +614,14 @@ void main() {
       await tester.tap(find.byIcon(Icons.tune_rounded));
       await tester.pumpAndSettle();
       final wheel = find.byKey(const ValueKey('playback_speed_wheel'));
-      final controller = tester.widget<ListWheelScrollView>(wheel).controller!;
+      final controller = tester
+          .widget<ListWheelScrollView>(
+            find.descendant(
+              of: wheel,
+              matching: find.byType(ListWheelScrollView),
+            ),
+          )
+          .controller!;
       await tester.tap(
         find.descendant(of: wheel, matching: find.text(formatSpeedValue(1.25))),
       );
@@ -981,7 +988,7 @@ void main() {
             );
             expect(
               find.descendant(of: credits, matching: find.text('--')),
-              findsOneWidget,
+              findsNothing,
             );
           }
           expect(tester.takeException(), isNull);
@@ -4881,7 +4888,9 @@ void main() {
     expect(tabTaps, findsNWidgets(6));
     expect(
       tester.widget<InkWell>(tabTaps.at(0)).borderRadius,
-      BorderRadius.circular(15),
+      BorderRadius.circular(
+        AppDesignTokens.of(tester.element(header)).radiusCapsule,
+      ),
     );
     final firstTabRect = tester.getRect(tabTaps.at(0));
     final secondTabRect = tester.getRect(tabTaps.at(1));
@@ -7694,7 +7703,7 @@ void main() {
       queueTrack.displayName,
     );
     expect(firstTrackName.style?.fontSize, 14);
-    expect(firstTrackName.style?.fontWeight, FontWeight.w800);
+    expect(firstTrackName.style?.fontWeight, FontWeight.w700);
     expect(firstTrackName.style?.height, 1.2);
     expect(firstTrackName.maxLines, 2);
     expect(
@@ -8075,7 +8084,7 @@ void main() {
       expect(channelText, findsOneWidget);
       expect(
         tester.widget<Text>(channelText).style?.color,
-        colorPanelThemeCs.primary,
+        colorPanelThemeCs.onSurfaceVariant,
       );
       expect(
         find.ancestor(
@@ -9675,7 +9684,7 @@ void main() {
           : tester.view.physicalSize.width;
       expect(tester.getCenter(emptyQueue).dx, addedSectionRight / 2);
       expect(find.byType(HeaderFloatingSurface), findsNWidgets(4));
-      expect(find.byType(Divider), findsNothing);
+      expect(find.byType(Divider), isWindows ? findsNothing : findsOneWidget);
       expect(
         find.byType(VerticalDivider),
         isWindows ? findsOneWidget : findsNothing,
@@ -12725,7 +12734,7 @@ void main() {
         ),
       );
       expect(volumeLabel.style!.fontSize, 11);
-      expect(volumeLabel.style!.fontWeight, FontWeight.w900);
+      expect(volumeLabel.style!.fontWeight, FontWeight.w700);
       expect(volumeLabel.style!.color, theme.textTheme.labelSmall!.color);
       expect(volumeLabel.style!.decoration, TextDecoration.underline);
       expect(tester.takeException(), isNull);
@@ -13570,8 +13579,8 @@ void main() {
       final fadeMask = tester.widget<ShaderMask>(edgeFade);
       expect(fadeMask.blendMode, BlendMode.dstIn);
       final fadeAlpha = await _subtitleEdgeAlpha(tester);
-      expect(fadeAlpha[0], 255);
-      expect(fadeAlpha[1], 255);
+      expect(fadeAlpha[0], lessThan(10));
+      expect(fadeAlpha[1], inInclusiveRange(225, 240));
       expect(fadeAlpha[2], 255);
       expect(fadeAlpha[3], inInclusiveRange(120, 140));
       expect(fadeAlpha[4], lessThan(10));
@@ -13622,7 +13631,7 @@ void main() {
       );
       await tester.tap(cue2);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
       expect(textAlphaFor(cue2), closeTo(1.0, 0.01));
       expect(
         tester.getCenter(cue2).dy,
@@ -13635,7 +13644,7 @@ void main() {
       );
       await tester.tap(cue1);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
       expect(textAlphaFor(cue1), closeTo(1.0, 0.01));
       expect(
         find.byKey(const ValueKey('subtitle_timeline_seek_button')),
@@ -13653,7 +13662,9 @@ void main() {
       await gesture.up();
       await tester.pump();
       // Measure after the focused cue's scale and snap animations finish.
-      await tester.pump(const Duration(milliseconds: 260));
+      for (var frame = 0; frame < 25; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(textAlphaFor(cue2), closeTo(1.0, 0.01));
       expect(
         tester.getCenter(cue2).dy,
@@ -13703,7 +13714,9 @@ void main() {
       await tester.pump();
       expect(textAlphaFor(cue1), closeTo(1.0, 0.01));
       expect(tester.getCenter(cue1), draggedCueCenter);
-      await playingGesture.moveBy(const Offset(0, -36));
+      await playingGesture.moveBy(
+        Offset(0, tester.getCenter(viewport).dy - tester.getCenter(cue2).dy),
+      );
       await playingGesture.up();
       await tester.pump();
       expect(textAlphaFor(cue2), closeTo(1.0, 0.01));
@@ -13958,6 +13971,7 @@ void main() {
           start: Duration.zero,
           end: Duration(seconds: 5),
           text: subtitleText,
+          originalText: 'Original line',
         ),
       ],
     );
@@ -13975,6 +13989,13 @@ void main() {
       find.byKey(const ValueKey<String>('subtitle_timeline_text_0')),
     );
 
+    final original = tester.widget<Text>(find.text('Original line'));
+    expect(original.style?.fontSize, text.style!.fontSize! - 1.5);
+    expect(original.style?.color?.a, closeTo(0.78, 0.01));
+    expect(
+      tester.getBottomLeft(find.text('Original line')).dy,
+      lessThanOrEqualTo(tester.getBottomLeft(cue).dy),
+    );
     expect(text.maxLines, isNull);
     expect(text.overflow, isNull);
     expect(tester.getSize(cue).height, greaterThan(96));
@@ -15297,14 +15318,13 @@ void main() {
           );
           final compactHeight = bounds.height < 520;
           final expectedCoverToProgressGap = compactHeight ? 10.0 : 18.0;
-          final expectedCoverScale = platform == TargetPlatform.android
-              ? 0.78
-              : 0.76;
+          final expectedCoverScale = compactHeight ? 0.86 : 0.88;
           final expectedRailGap = compactHeight ? 12.0 : 24.0;
           final expectedMainWidth =
               bounds.width - secondaryRect.width - expectedRailGap;
-          final expectedGap =
-              (compactHeight || expectedMainWidth < 640) ? 20.0 : 32.0;
+          final expectedGap = (compactHeight || expectedMainWidth < 640)
+              ? 20.0
+              : 32.0;
           final expectedCloseTop = platform == TargetPlatform.windows
               ? WindowsWindowTitleBar.height + 6.0
               : 6.0;
@@ -15316,11 +15336,16 @@ void main() {
               : 16.0;
           expect(closeRect.left, closeTo(expectedCloseLeft, 0.5));
           expect(closeRect.top, closeTo(expectedCloseTop, 0.5));
-          expect(progress.left, closeTo(bounds.left, 0.5));
-          expect(cover.left, greaterThan(progress.left));
-          expect(cover.right, lessThan(progress.right));
-          expect(cover.center.dx, closeTo(progress.center.dx, 0.5));
-          expect(cover.width, closeTo(progress.width * expectedCoverScale, 0.5));
+          expect(
+            progress.left,
+            closeTo(
+              bounds.left + progress.width * (1 / expectedCoverScale - 1) / 2,
+              0.5,
+            ),
+          );
+          expect(cover.left, closeTo(progress.left, 0.5));
+          expect(cover.right, closeTo(progress.right, 0.5));
+          expect(cover.width, closeTo(progress.width, 0.5));
           expect(cover.top, greaterThan(bounds.top + minTopClearance));
           expect(cover.width / cover.height, closeTo(4 / 3, 0.001));
           expect(cover.center.dx, closeTo(left.center.dx, 0.5));
@@ -15336,14 +15361,15 @@ void main() {
             lessThanOrEqualTo(progress.top - expectedCoverToProgressGap + 0.5),
           );
           expect(progress.center.dy, closeTo(primary.center.dy, 0.5));
-          expect(right.left - progress.right, closeTo(expectedGap, 0.5));
+          expect(
+            right.left - progress.right,
+            closeTo(expectedGap + progress.left - bounds.left, 0.5),
+          );
           expect(right.left - cover.right, greaterThan(expectedGap));
           final title = tester.getRect(titleFinder);
-          final credits = tester.getRect(creditsFinder);
           expect(title.right, closeTo(secondaryRect.right, 0.5));
-          expect(credits.right, closeTo(secondaryRect.right, 0.5));
-          expect(credits.bottom, lessThan(right.top));
-          expect(credits.bottom, lessThan(secondaryRect.top));
+          expect(creditsFinder, findsNothing);
+          expect(title.bottom, lessThan(right.top));
           expect(
             secondaryRect.left - right.right,
             closeTo(expectedRailGap, 0.5),
@@ -15446,9 +15472,13 @@ void main() {
         final expectedRailGap = compactHeight ? 12.0 : 24.0;
         final expectedMainWidth =
             boundsRect.width - secondaryRect.width - expectedRailGap;
-        final expectedGap =
-            (compactHeight || expectedMainWidth < 640) ? 20.0 : 32.0;
-        expect(rightRect.left - progressRect.right, closeTo(expectedGap, 0.5));
+        final expectedGap = (compactHeight || expectedMainWidth < 640)
+            ? 20.0
+            : 32.0;
+        expect(
+          rightRect.left - progressRect.right,
+          closeTo(expectedGap + progressRect.left - boundsRect.left, 0.5),
+        );
         expect(rightRect.left - leftRect.right, greaterThan(expectedGap));
         expect(
           secondaryRect.left - rightRect.right,
@@ -15484,7 +15514,10 @@ void main() {
           final resizedProgress = tester.getRect(
             find.byType(SessionProgressBar),
           );
-          expect(resizedRight.left - resizedProgress.right, closeTo(20, 0.5));
+          expect(
+            resizedRight.left - resizedProgress.right,
+            closeTo(20 + resizedProgress.left - resizedBounds.left, 0.5),
+          );
           expect(resizedRight.left - resizedLeft.right, greaterThan(20));
           expect(
             tester.getRect(secondary).right,
@@ -15533,11 +15566,15 @@ void main() {
             final resizedRailGap = resizedCompact ? 12.0 : 24.0;
             final resizedMainWidth =
                 resizedBounds.width - resizedSecondary.width - resizedRailGap;
-            final resizedGap =
-                (resizedCompact || resizedMainWidth < 640) ? 20.0 : 32.0;
+            final resizedGap = (resizedCompact || resizedMainWidth < 640)
+                ? 20.0
+                : 32.0;
             expect(
               resizedRight.left - resizedProgress.right,
-              closeTo(resizedGap, 0.5),
+              closeTo(
+                resizedGap + resizedProgress.left - resizedBounds.left,
+                0.5,
+              ),
             );
             expect(
               resizedRight.left - resizedLeft.right,
@@ -15605,10 +15642,10 @@ void main() {
       );
       expect(rightSideFinder, findsWidgets);
       final rightRect = tester.getRect(rightSideFinder);
-      expect(leftRect.left, greaterThan(progressRect.left));
-      expect(leftRect.right, lessThan(progressRect.right));
+      expect(leftRect.left, closeTo(progressRect.left, 0.5));
+      expect(leftRect.right, closeTo(progressRect.right, 0.5));
       expect(leftRect.center.dx, closeTo(progressRect.center.dx, 0.5));
-      expect(rightRect.left - progressRect.right, closeTo(20, 0.5));
+      expect(rightRect.left - progressRect.right, greaterThanOrEqualTo(20));
 
       final subtitleInRightSide = find.descendant(
         of: rightSideFinder,
@@ -15671,14 +15708,9 @@ void main() {
         final speed = find.byIcon(Icons.speed_rounded);
         final swap = find.byIcon(Icons.swap_horiz_rounded);
         final swapBounds = tester.getRect(swap);
-        double opacity(IconData icon) => tester
-            .widget<Opacity>(
-              find.descendant(
-                of: find.byKey(ValueKey(icon)),
-                matching: find.byType(Opacity),
-              ),
-            )
-            .opacity;
+        double opacity(IconData icon) =>
+            tester.widget<Icon>(find.byIcon(icon)).color!.a /
+            tester.widget<Icon>(swap).color!.a;
         expect(speed, findsNothing);
         await playback.setSessionSpeed(sessionId, 0.75, persist: false);
         await tester.pump();
@@ -15773,15 +15805,13 @@ void main() {
               of: button,
               matching: find.byType(HeaderFloatingButton),
             ),
-            findsNothing,
+            isPortrait ? findsNothing : findsOneWidget,
           );
           final buttonRect = tester.getRect(button);
           final expectedLeft = platform == TargetPlatform.windows
               ? AppSpacing.xl
               : isPortrait
               ? AppSpacing.xl
-              : isTabletLandscape
-              ? AppSpacing.lg
               : 16.0;
           expect(
             buttonRect.left,
@@ -15876,60 +15906,77 @@ void main() {
             matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
           );
           expect(arrow, findsOneWidget);
-          expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
-          expect(IconTheme.of(tester.element(arrow)).size, 32);
-          final buttonStyle = tester
-              .widget<IconButton>(
-                find.descendant(of: button, matching: find.byType(IconButton)),
-              )
-              .style!;
-          expect(
-            buttonStyle.overlayColor!.resolve({WidgetState.hovered}),
-            Colors.transparent,
-          );
-          final pointer = await tester.createGesture(
-            kind: ui.PointerDeviceKind.mouse,
-          );
-          await pointer.addPointer(location: Offset.zero);
-          await pointer.moveTo(buttonRect.center);
-          await tester.pumpAndSettle();
-          final closeIconButton = tester.widget<IconButton>(
-            find.descendant(of: button, matching: find.byType(IconButton)),
-          );
-          final closeMaterial = tester.widget<Material>(
-            find.descendant(of: button, matching: find.byType(Material)).last,
-          );
-          expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
-          expect(
-            closeMaterial.color,
-            Theme.of(tester.element(button)).platform == TargetPlatform.windows
-                ? Colors.black.withValues(alpha: 0.32)
-                : Colors.transparent,
-          );
-          expect(
-            closeIconButton.style!.shape!.resolve(const {}),
-            isA<CircleBorder>(),
-          );
-          final iconScale = tester
-              .widgetList<Transform>(
-                find.ancestor(of: arrow, matching: find.byType(Transform)),
-              )
-              .where((transform) => !transform.transformHitTests)
-              .fold<double>(1.0, (scale, t) => scale * t.transform.entry(0, 0));
-          expect(iconScale, 1.0);
-          await pointer.removePointer();
-          await tester.pumpAndSettle();
-          expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
-          expect(
-            tester
-                .widget<Material>(
-                  find
-                      .descendant(of: button, matching: find.byType(Material))
-                      .last,
+          if (!isPortrait) {
+            expect(
+              tester.widget<IconButton>(button).color,
+              sessionDetailForeground(
+                Theme.of(tester.element(button)).colorScheme,
+                SessionDetailForegroundLevel.strong,
+              ),
+            );
+          } else {
+            expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
+            expect(IconTheme.of(tester.element(arrow)).size, 32);
+            final buttonStyle = tester
+                .widget<IconButton>(
+                  find.descendant(
+                    of: button,
+                    matching: find.byType(IconButton),
+                  ),
                 )
-                .color,
-            Colors.transparent,
-          );
+                .style!;
+            expect(
+              buttonStyle.overlayColor!.resolve({WidgetState.hovered}),
+              Colors.transparent,
+            );
+            final pointer = await tester.createGesture(
+              kind: ui.PointerDeviceKind.mouse,
+            );
+            await pointer.addPointer(location: Offset.zero);
+            await pointer.moveTo(buttonRect.center);
+            await tester.pumpAndSettle();
+            final closeIconButton = tester.widget<IconButton>(
+              find.descendant(of: button, matching: find.byType(IconButton)),
+            );
+            final closeMaterial = tester.widget<Material>(
+              find.descendant(of: button, matching: find.byType(Material)).last,
+            );
+            expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
+            expect(
+              closeMaterial.color,
+              Theme.of(tester.element(button)).platform ==
+                      TargetPlatform.windows
+                  ? Colors.black.withValues(alpha: 0.32)
+                  : Colors.transparent,
+            );
+            expect(
+              closeIconButton.style!.shape!.resolve(const {}),
+              isA<CircleBorder>(),
+            );
+            final iconScale = tester
+                .widgetList<Transform>(
+                  find.ancestor(of: arrow, matching: find.byType(Transform)),
+                )
+                .where((transform) => !transform.transformHitTests)
+                .fold<double>(
+                  1.0,
+                  (scale, t) => scale * t.transform.entry(0, 0),
+                );
+            expect(iconScale, 1.0);
+            await pointer.removePointer();
+            await tester.pumpAndSettle();
+            expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
+            expect(
+              tester
+                  .widget<Material>(
+                    find
+                        .descendant(of: button, matching: find.byType(Material))
+                        .last,
+                  )
+                  .color,
+              Colors.transparent,
+            );
+          }
           if (isPortrait) {
             final artwork = find.byKey(
               const ValueKey('artwork_subtitle-session'),
@@ -15943,9 +15990,14 @@ void main() {
             final expandedTitleRect = tester.getRect(
               find.byKey(const ValueKey('title_marquee_subtitle-session')),
             );
+            expect(expandedTitleRect.left, greaterThan(buttonRect.right));
+            expect(expandedTitleRect.top, lessThan(buttonRect.bottom));
             expect(
-              expandedTitleRect.top,
-              greaterThanOrEqualTo(buttonRect.bottom),
+              find.ancestor(
+                of: button,
+                matching: find.byType(HeaderFloatingButton),
+              ),
+              findsOneWidget,
             );
             await tester.tap(
               find.byKey(const ValueKey<String>('close_console_panel')),
@@ -15961,13 +16013,15 @@ void main() {
             final menuHeaderRect = tester.getRect(
               find.byType(SegmentPanelPageHeader),
             );
-            expect(menuHeaderRect.top, closeTo(titleRect.top, 0.5));
+            expect(menuHeaderRect.top, greaterThan(titleRect.top));
+            expect(menuHeaderRect.overlaps(buttonRect), isFalse);
+            expect(button.hitTestable(), findsOneWidget);
             await tester.tap(
               find.byKey(const ValueKey<String>('close_console_panel')),
             );
             await tester.pumpAndSettle();
           }
-          await tester.tapAt(buttonRect.topLeft + const Offset(1, 1));
+          await tester.tap(button);
           await pumpUntilNotFound(tester, find.byType(SessionDetailPage));
           expect(find.byType(PlaylistTab), findsOneWidget);
         } finally {
@@ -16405,7 +16459,7 @@ void main() {
       expect(panelBlur, findsNothing);
       expect(
         tester.widget<AppGlassSurface>(panelGlass).backgroundColor,
-        colors.surfaceContainerHigh.withValues(alpha: 0.9),
+        colors.surfaceContainerHigh,
       );
       expect(decoration.color, isNull);
       expect(
@@ -16420,9 +16474,11 @@ void main() {
       );
       expect(headerRect.top, closeTo(surfaceRect.top, 1));
       expect(tester.getRect(find.byType(SessionProgressBar)), progressRect);
-      expect(surfaceRect.top, closeTo(titleRect.top, 0.5));
-      expect(surfaceRect.left, closeTo(progressRect.left, 0.5));
-      expect(surfaceRect.right, closeTo(progressRect.right, 0.5));
+      expect(surfaceRect.top, greaterThan(titleRect.top));
+      expect(surfaceRect.overlaps(tester.getRect(closeButton)), isFalse);
+      expect(closeButton.hitTestable(), findsOneWidget);
+      expect(surfaceRect.left, lessThan(progressRect.left));
+      expect(surfaceRect.right, greaterThan(progressRect.right));
       expect(surfaceRect.right, greaterThan(coverRect.right));
       expect(progressRect.top - surfaceRect.bottom, closeTo(8, 0.5));
       expect(surfaceRect.contains(headerRect.center), isTrue);
@@ -16607,8 +16663,8 @@ void main() {
       );
       final secondaryRect = tester.getRect(secondaryControlsFinder);
       expect(progressRect.top, greaterThan(coverRect.bottom));
-      expect(coverRect.left, greaterThan(progressRect.left));
-      expect(coverRect.right, lessThan(progressRect.right));
+      expect(coverRect.left, closeTo(progressRect.left, 0.5));
+      expect(coverRect.right, closeTo(progressRect.right, 0.5));
       expect(coverRect.center.dx, closeTo(progressRect.center.dx, 0.5));
       expect(progressRect.center.dy, closeTo(primaryRect.center.dy, 0.5));
       expect(primaryRect.top, greaterThan(rightColumnRect.bottom));

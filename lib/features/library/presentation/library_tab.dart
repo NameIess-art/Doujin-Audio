@@ -1153,7 +1153,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                 ? Icons.library_music_rounded
                                 : (selectedRemoteSource.isLan
                                       ? Icons.desktop_windows_rounded
-                                      : Icons.cloud_outlined),
+                                      : Icons.cloud_rounded),
                             collapseController: _scrollControllerForSourceId(
                               selectedRemoteSource?.id,
                               localEmpty: localRawTree.isEmpty,

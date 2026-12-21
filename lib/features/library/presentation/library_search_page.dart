@@ -35,6 +35,7 @@ import '../domain/remote_media_source.dart';
 import 'library_card_artwork.dart' show LibraryCardRenderScope;
 import 'library_providers.dart';
 import 'library_search_all_results.dart';
+import 'library_tab_empty_scan.dart';
 import 'library_tab_ui_helpers.dart';
 import 'library_view_models.dart';
 import 'remote_source_sheets.dart';
@@ -795,17 +796,21 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final hasActiveFilters = _filters != emptySearchFilters;
+    if (!results.hasValue && !results.hasError) {
+      return LibraryLoadingSkeleton(
+        topInset: topInset,
+        bottomInset: AppSearchPageScaffold.contentBottomInset(context),
+      );
+    }
     if (!results.hasValue) {
       return Center(
         child: Padding(
           padding: EdgeInsets.only(top: topInset),
-          child: results.hasError
-              ? AppOperationFeedback(
-                  message: i18n.tr('operation_failed_retry'),
-                  actionLabel: i18n.tr('retry'),
-                  onAction: onRetry,
-                )
-              : const CircularProgressIndicator(),
+          child: AppOperationFeedback(
+            message: i18n.tr('operation_failed_retry'),
+            actionLabel: i18n.tr('retry'),
+            onAction: onRetry,
+          ),
         ),
       );
     }
@@ -849,31 +854,21 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 alignment: WrapAlignment.center,
                 children: [
                   if (hasActiveFilters)
-                    AppPillButton(
+                    AppPrimaryButton(
+                      expanded: false,
                       key: const ValueKey<String>(
                         'library_search_clear_filters_button',
                       ),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(112, 0),
-                      ),
                       onPressed: _clearFilters,
-                      child: Text(i18n.tr('clear_filters')),
+                      label: i18n.tr('clear_filters'),
                     ),
-                  AppPillButton(
+                  AppSecondaryButton(
+                    expanded: false,
                     key: const ValueKey<String>(
                       'library_search_edit_search_button',
                     ),
                     onPressed: _editSearch,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(112, 0),
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.secondaryContainer,
-                      foregroundColor: Theme.of(
-                        context,
-                      ).colorScheme.onSecondaryContainer,
-                    ),
-                    child: Text(i18n.tr('edit_search')),
+                    label: i18n.tr('edit_search'),
                   ),
                 ],
               ),
@@ -935,7 +930,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                     'remote_library_search_results_all',
                   ),
                   controller: _resultsScrollController,
-                  cacheExtent: 160,
+                  cacheExtent: 480,
                   physics: _resultsScrollPhysics,
                   slivers: [
                     SliverPadding(

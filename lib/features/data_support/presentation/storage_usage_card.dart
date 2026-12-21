@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/presentation/app_settings_group_card.dart';
+import '../../../core/widgets/shimmer_loading.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
@@ -139,26 +141,11 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final needsBorder =
-        tokens.highContrast ||
-        tokens.pureBlack ||
-        MediaQuery.highContrastOf(context);
-    return Card(
+    return AppSettingsCard(
       key: const ValueKey('data-support-storage-unavailable'),
-      shape: needsBorder
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radiusCard),
-              side: BorderSide(
-                color: cs.outlineVariant.withValues(
-                  alpha: tokens.standardBorderAlpha,
-                ),
-              ),
-            )
-          : null,
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Icon(Icons.sd_storage_outlined, color: cs.onSurface),
+        leading: Icon(Icons.sd_storage_rounded, color: cs.primary),
         title: Text(i18n.tr('storage_usage_title')),
         subtitle: Text(i18n.tr('storage_usage_unavailable')),
         trailing: IconButton(
@@ -192,22 +179,27 @@ class _StorageUsageCard extends StatelessWidget {
     final warningHsl = HSLColor.fromColor(tokens.warning);
     final isAchromaticTheme = primaryHsl.saturation < 0.14;
     final warningClashesWithPrimary =
-        !isAchromaticTheme &&
-        _hueDistance(primaryHsl.hue, warningHsl.hue) < 38;
+        !isAchromaticTheme && _hueDistance(primaryHsl.hue, warningHsl.hue) < 38;
     final cacheColor = warningClashesWithPrimary
         ? tokens.textFileColor
         : tokens.warning;
     final otherCandidate = isAchromaticTheme
         ? tokens.textFileColor
         : cs.tertiary;
+    final cacheHue = HSLColor.fromColor(cacheColor).hue;
     final otherColor =
-        _hueDistance(
-              HSLColor.fromColor(otherCandidate).hue,
-              HSLColor.fromColor(cacheColor).hue,
-            ) <
-            28
-        ? tokens.success
-        : otherCandidate;
+        [
+          otherCandidate,
+          tokens.success,
+          tokens.textFileColor,
+          cs.error,
+          warningHsl.withHue((cacheHue + 120) % 360).toColor(),
+          warningHsl.withHue((cacheHue + 240) % 360).toColor(),
+        ].firstWhere((color) {
+          final hue = HSLColor.fromColor(color).hue;
+          return _hueDistance(hue, cacheHue) >= 28 &&
+              (isAchromaticTheme || _hueDistance(hue, primaryHsl.hue) >= 28);
+        });
     final availableColor = Color.alphaBlend(
       cs.outlineVariant.withValues(alpha: isDark ? 0.55 : 0.72),
       cs.surfaceContainerLow,
@@ -244,21 +236,7 @@ class _StorageUsageCard extends StatelessWidget {
       availableSegment,
     ];
 
-    final needsBorder =
-        tokens.highContrast ||
-        tokens.pureBlack ||
-        MediaQuery.highContrastOf(context);
-    return Card(
-      shape: needsBorder
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radiusCard),
-              side: BorderSide(
-                color: cs.outlineVariant.withValues(
-                  alpha: tokens.standardBorderAlpha,
-                ),
-              ),
-            )
-          : null,
+    return AppSettingsCard(
       child: Padding(
         key: ValueKey(
           isLoaded
@@ -271,7 +249,7 @@ class _StorageUsageCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.sd_storage_rounded, color: cs.onSurface),
+                Icon(Icons.sd_storage_rounded, color: cs.primary),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -291,48 +269,55 @@ class _StorageUsageCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Text(
-                  isLoaded
-                      ? AppCacheService.formatBytes(current.totalBytes)
-                      : '--',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                if (!isLoaded)
+                  const ShimmerLoader(
+                    child: ShimmerContainer(width: 72, height: 20),
+                  )
+                else
+                  Text(
+                    AppCacheService.formatBytes(current.totalBytes),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                key: const ValueKey('data-support-storage-bar'),
-                height: 12,
-                child: ColoredBox(
-                  color: cs.surfaceContainerHighest,
-                  child: SizedBox.expand(
-                    child: isLoaded && current.totalBytes > 0
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final segment in segments)
-                                if (segment.bytes > 0)
-                                  Expanded(
-                                    key: ValueKey(
-                                      'data-support-storage-segment-${segment.key}',
+            if (!isLoaded)
+              const ShimmerLoader(child: ShimmerContainer(height: 12))
+            else
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  key: const ValueKey('data-support-storage-bar'),
+                  height: 12,
+                  child: ColoredBox(
+                    color: cs.surfaceContainerLow,
+                    child: SizedBox.expand(
+                      child: current.totalBytes > 0
+                          ? Row(
+                              spacing: 1.5,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final segment in segments)
+                                  if (segment.bytes > 0)
+                                    Expanded(
+                                      key: ValueKey(
+                                        'data-support-storage-segment-${segment.key}',
+                                      ),
+                                      flex: _storageSegmentFlex(
+                                        segment.bytes,
+                                        current.totalBytes,
+                                      ),
+                                      child: ColoredBox(color: segment.color),
                                     ),
-                                    flex: _storageSegmentFlex(
-                                      segment.bytes,
-                                      current.totalBytes,
-                                    ),
-                                    child: ColoredBox(color: segment.color),
-                                  ),
-                            ],
-                          )
-                        : null,
+                              ],
+                            )
+                          : null,
+                    ),
                   ),
                 ),
               ),
-            ),
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -343,7 +328,7 @@ class _StorageUsageCard extends StatelessWidget {
                   label: segment.label,
                   value: isLoaded
                       ? AppCacheService.formatBytes(segment.bytes)
-                      : '--',
+                      : null,
                 );
                 if (constraints.maxWidth >= 480) {
                   return Column(
@@ -386,7 +371,7 @@ class _StorageUsageCard extends StatelessWidget {
   }
 
   int _storageSegmentFlex(int bytes, int totalBytes) {
-    return ((bytes / totalBytes) * 10000).round().clamp(1, 10000);
+    return ((bytes / totalBytes) * 10000).round().clamp(200, 10000);
   }
 
   static double _hueDistance(double first, double second) {
@@ -404,7 +389,7 @@ class _StorageUsageLegendRow extends StatelessWidget {
 
   final Color color;
   final String label;
-  final String value;
+  final String? value;
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +415,10 @@ class _StorageUsageLegendRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(value, style: textStyle?.copyWith(fontWeight: FontWeight.w600)),
+        if (value == null)
+          const ShimmerLoader(child: ShimmerContainer(width: 56, height: 14))
+        else
+          Text(value!, style: textStyle?.copyWith(fontWeight: FontWeight.w600)),
       ],
     );
   }

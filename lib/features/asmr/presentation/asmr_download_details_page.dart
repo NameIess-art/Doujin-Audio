@@ -875,6 +875,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
               ? task?.estimateFileTotalBytes(node.relativePath)
               : null,
           downloaded: downloaded,
+          completed: completed,
           fraction: completed
               ? 1.0
               : task?.fileProgressFractions[node.relativePath],
@@ -900,10 +901,14 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
     final isManualRetrying = state.retrying;
     final canRetryFile = onRetryFile != null && state.canRetry;
     final cs = Theme.of(context).colorScheme;
-    final primaryColor = Theme.of(context).colorScheme.primary;
-    final progressColor = isFileFailed && !isManualRetrying
-        ? cs.error
-        : primaryColor;
+    final tokens = AppDesignTokens.of(context);
+    final progressColor = switch (state) {
+      _ when state.completed => tokens.success,
+      _ when isManualRetrying || retryAttempt != null => tokens.warning,
+      _ when isFileFailed => cs.error,
+      _ when state.paused => tokens.warning,
+      _ => cs.primary,
+    };
     final progress =
         state.fraction ??
         (total > 0 ? (downloaded / total).clamp(0.0, 1.0) : 0.0);
@@ -930,10 +935,11 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       ),
       subtitleWidget: Row(
         children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+          Flexible(
+            child: SizedBox(
+              width: math.min(availableWidth * 0.2, 104.0),
               child: LinearProgressIndicator(
+                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
                 value: progress,
                 minHeight: 4,
                 color: progressColor,
@@ -942,7 +948,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Flexible(
+          Expanded(
             flex: 2,
             child: Text(
               retryAttempt == null
@@ -959,9 +965,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: isFileFailed && retryAttempt == null && !isManualRetrying
-                    ? cs.error
-                    : cs.onSurfaceVariant,
+                color: progressColor,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -979,7 +983,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
                   dimension: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: primaryColor,
+                    color: progressColor,
                   ),
                 ),
               ),

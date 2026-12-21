@@ -546,8 +546,9 @@ Future<T?> _showMenu<T>({
         valueListenable: route.menus,
         builder: (context, menus, _) {
           final current = menus.lastOrNull ?? page;
+          final isWindows = Theme.of(context).platform == TargetPlatform.windows;
           final desktop =
-              Theme.of(context).platform == TargetPlatform.windows ||
+              isWindows ||
               MediaQuery.sizeOf(context).width >= 760 ||
               MediaQuery.orientationOf(context) == Orientation.landscape;
           final outerPadding = current.desktopMaxWidth != null && desktop
@@ -572,7 +573,7 @@ Future<T?> _showMenu<T>({
                 child: ScrollConfiguration(
                   behavior: ScrollConfiguration.of(
                     context,
-                  ).copyWith(scrollbars: false),
+                  ).copyWith(scrollbars: isWindows),
                   child: _MenuStack(
                     pages: [page, ...menus],
                     desktop: desktop,

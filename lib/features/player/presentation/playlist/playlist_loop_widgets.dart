@@ -170,102 +170,120 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
                                 ? Duration.zero
                                 : kAppFadeDuration,
                             opacity: _single ? 0.38 : 1.0,
-                            child: IgnorePointer(
-                              ignoring: _single,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const SizedBox(height: 12),
-                                  SegmentedButton<bool>(
-                                    key: const ValueKey(
-                                      'loop_mode_pause_after_round_row',
-                                    ),
-                                    segments: [
-                                      ButtonSegment<bool>(
-                                        value: true,
-                                        icon: const Icon(
-                                          Icons.pause_circle_outline_rounded,
+                            child: ExcludeFocus(
+                              excluding: _single,
+                              child: ExcludeSemantics(
+                                excluding: _single,
+                                child: IgnorePointer(
+                                  ignoring: _single,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      const SizedBox(height: 12),
+                                      SegmentedButton<bool>(
+                                        key: const ValueKey(
+                                          'loop_mode_pause_after_round_row',
                                         ),
-                                        label: Text(
-                                          i18n.tr('pause_after_playback'),
+                                        segments: [
+                                          ButtonSegment<bool>(
+                                            value: true,
+                                            icon: const Icon(
+                                              Icons
+                                                  .pause_circle_outline_rounded,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('pause_after_playback'),
+                                            ),
+                                          ),
+                                        ],
+                                        emptySelectionAllowed: true,
+                                        selected: _pauseAfterPlay
+                                            ? const <bool>{true}
+                                            : const <bool>{},
+                                        onSelectionChanged: (selected) {
+                                          _triggerSelectionFeedback();
+                                          setState(() {
+                                            _pauseAfterPlay =
+                                                selected.isNotEmpty;
+                                          });
+                                        },
+                                      ),
+                                      const SizedBox(height: 12),
+                                      SegmentedButton<bool>(
+                                        key: const ValueKey(
+                                          'loop_mode_scope_row',
                                         ),
+                                        segments: [
+                                          ButtonSegment<bool>(
+                                            value: false,
+                                            icon: const Icon(
+                                              Icons.folder_rounded,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('current_folder'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          ButtonSegment<bool>(
+                                            value: true,
+                                            icon: const Icon(
+                                              Icons.folder_copy_rounded,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('cross_folder'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                        selected: {_crossFolder},
+                                        onSelectionChanged: (selected) {
+                                          _triggerSelectionFeedback();
+                                          setState(() {
+                                            _crossFolder = selected.first;
+                                          });
+                                        },
+                                        expandedInsets: EdgeInsets.zero,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      SegmentedButton<_PlaybackOption>(
+                                        key: const ValueKey(
+                                          'loop_mode_playback_row',
+                                        ),
+                                        segments: [
+                                          ButtonSegment<_PlaybackOption>(
+                                            value: _PlaybackOption.loop,
+                                            icon: const Icon(
+                                              Icons.repeat_rounded,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('loop_playback'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          ButtonSegment<_PlaybackOption>(
+                                            value: _PlaybackOption.shuffle,
+                                            icon: const Icon(
+                                              Icons.shuffle_rounded,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('shuffle_playback'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                        selected: _playbackOptions,
+                                        onSelectionChanged:
+                                            _selectPlaybackOptions,
+                                        expandedInsets: EdgeInsets.zero,
                                       ),
                                     ],
-                                    emptySelectionAllowed: true,
-                                    selected: _pauseAfterPlay
-                                        ? const <bool>{true}
-                                        : const <bool>{},
-                                    onSelectionChanged: (selected) {
-                                      _triggerSelectionFeedback();
-                                      setState(() {
-                                        _pauseAfterPlay = selected.isNotEmpty;
-                                      });
-                                    },
                                   ),
-                                  const SizedBox(height: 12),
-                                  SegmentedButton<bool>(
-                                    key: const ValueKey('loop_mode_scope_row'),
-                                    segments: [
-                                      ButtonSegment<bool>(
-                                        value: false,
-                                        icon: const Icon(Icons.folder_rounded),
-                                        label: Text(
-                                          i18n.tr('current_folder'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      ButtonSegment<bool>(
-                                        value: true,
-                                        icon: const Icon(
-                                          Icons.folder_copy_rounded,
-                                        ),
-                                        label: Text(
-                                          i18n.tr('cross_folder'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ],
-                                    selected: {_crossFolder},
-                                    onSelectionChanged: (selected) {
-                                      _triggerSelectionFeedback();
-                                      setState(() {
-                                        _crossFolder = selected.first;
-                                      });
-                                    },
-                                    expandedInsets: EdgeInsets.zero,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  SegmentedButton<_PlaybackOption>(
-                                    key: const ValueKey(
-                                      'loop_mode_playback_row',
-                                    ),
-                                    segments: [
-                                      ButtonSegment<_PlaybackOption>(
-                                        value: _PlaybackOption.loop,
-                                        icon: const Icon(Icons.repeat_rounded),
-                                        label: Text(
-                                          i18n.tr('loop_playback'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      ButtonSegment<_PlaybackOption>(
-                                        value: _PlaybackOption.shuffle,
-                                        icon: const Icon(Icons.shuffle_rounded),
-                                        label: Text(
-                                          i18n.tr('shuffle_playback'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ],
-                                    selected: _playbackOptions,
-                                    onSelectionChanged: _selectPlaybackOptions,
-                                    expandedInsets: EdgeInsets.zero,
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -336,28 +354,43 @@ class SessionLoopModeButton extends ConsumerWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned.fill(
-            child: Opacity(
-              opacity: 0.28,
-              child: Icon(
-                _scopeIcon(mode),
-                size: 20,
-                color: cs.onSurfaceVariant,
+          Center(
+            child: Icon(
+              _orderIcon(mode),
+              size: 19,
+              color: sessionDetailForeground(
+                cs,
+                SessionDetailForegroundLevel.strong,
               ),
             ),
           ),
-          Center(
-            child: Icon(_orderIcon(mode), size: 13, color: cs.onSurfaceVariant),
+          Positioned(
+            right: -4,
+            bottom: -4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: cs.surface,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(1),
+                child: Icon(
+                  _scopeIcon(mode),
+                  size: 11,
+                  color: sessionDetailForeground(
+                    cs,
+                    SessionDetailForegroundLevel.medium,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  String _modeSummary(
-    AppLanguageProvider i18n,
-    SessionLoopMode mode,
-  ) {
+  String _modeSummary(AppLanguageProvider i18n, SessionLoopMode mode) {
     if (mode == SessionLoopMode.single) {
       return i18n.tr('single_loop');
     }

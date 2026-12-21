@@ -383,7 +383,9 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
         (!requiresPortraitRestore || _portraitRestoreTimedOut)) {
       final didPop = super.didPop(result);
       if (didPop && _dismissBackdrop.value > 0) {
-        _dismissBackdrop.parent = animation!;
+        _dismissBackdrop.parent = animation!.drive(
+          Tween<double>(begin: 0, end: _dismissBackdrop.value),
+        );
       }
       return didPop;
     }
@@ -449,7 +451,9 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
     return _buildMotion(page);
   }
 
-  Widget _buildMotion(Widget child) => ValueListenableBuilder<SessionCoverFlight?>(
+  Widget _buildMotion(
+    Widget child,
+  ) => ValueListenableBuilder<SessionCoverFlight?>(
     valueListenable: _flight,
     child: AppPreparedFadeTransition(
       key: _fadeKey,

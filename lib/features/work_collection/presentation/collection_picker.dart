@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_search_page.dart';
+import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/library_like_cards.dart';
@@ -51,7 +53,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
   final _field = TextEditingController();
   final _focus = FocusNode();
   final _selected = <String, CollectionWork>{};
-  final _scroll = ScrollController();
+  final _scroll = WindowsSmoothScrollController();
   static const _category = AsmrCategoryType.collected;
   AsmrLibraryController? _online;
   List<CollectionWork> _allLocal = const [];
@@ -108,7 +110,9 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
             if (key.namespace == 'library') key.id,
         };
         _allLocal = localCollectionWorks(library)
-            .where((work) => !hiddenLibraryPaths.contains(work.target!.targetPath))
+            .where(
+              (work) => !hiddenLibraryPaths.contains(work.target!.targetPath),
+            )
             .toList(growable: false);
         _allLocalSearchKeys = [
           for (final work in _allLocal)
@@ -169,7 +173,8 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
   }
 
   void _filterLocal(String value) {
-    final needle = value.trim().toLowerCase();
+    _query = value.trim();
+    final needle = _query.toLowerCase();
     if (needle.isEmpty) {
       _visible = _allLocal;
     } else {
@@ -223,7 +228,14 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
     final showConfirm = _selected.isNotEmpty;
     final content = _visible.isEmpty
         ? _busy
-              ? const Center(child: CircularProgressIndicator())
+              ? LibrarySkeletonListView(
+                  topInset: AppSearchPageScaffold.controlsTopInset(
+                    context,
+                    hasSecondRow: false,
+                  ),
+                  bottomInset: inset,
+                  displayMode: displayMode,
+                )
               : AppEmptyState(
                   icon: _failed
                       ? Icons.error_outline_rounded
@@ -334,10 +346,15 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      for (var col = 0; col < columns; col++) ...[
+                                      for (
+                                        var col = 0;
+                                        col < columns;
+                                        col++
+                                      ) ...[
                                         if (col > 0)
                                           const SizedBox(
-                                            width: kResponsiveLibraryCardSpacing,
+                                            width:
+                                                kResponsiveLibraryCardSpacing,
                                           ),
                                         Expanded(
                                           child: start + col < _visible.length
@@ -363,21 +380,29 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                             inset + (showConfirm ? 64 : 0),
                           ),
                           sliver: SliverToBoxAdapter(
-                            child: _busy
-                                ? const LinearProgressIndicator()
-                                : TextButton(
-                                    onPressed: () =>
-                                        _load(more: _more, retry: _failed),
-                                    child: Text(
-                                      language.tr(
-                                        _failed ? 'retry' : 'my_load_more',
+                            child: Center(
+                              child: _busy
+                                  ? const SizedBox.square(
+                                      dimension: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                      ),
+                                    )
+                                  : TextButton(
+                                      style: appTextButtonStyle(),
+                                      onPressed: () =>
+                                          _load(more: _more, retry: _failed),
+                                      child: Text(
+                                        language.tr(
+                                          _failed ? 'retry' : 'my_load_more',
+                                        ),
                                       ),
                                     ),
-                                  ),
+                            ),
                           ),
                         ),
                     ],
-                  ).withWindowsSmoothScroll(),
+                  ),
                 ),
               );
             },
@@ -386,7 +411,9 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
       controller: _field,
       focusNode: _focus,
       requestInitialFocus: false,
-      hintText: language.tr('asmr_search_hint'),
+      hintText: language.tr(
+        widget.local ? 'search_audio_placeholder' : 'asmr_search_hint',
+      ),
       translate: language.tr,
       onChanged: (value) {
         if (widget.local) {
@@ -410,11 +437,12 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          content,
-          if (showConfirm)
-            Positioned(
-              right: MediaQuery.paddingOf(context).right + AppSpacing.lg,
-              bottom: inset,
+          SearchHighlightScope(query: _query, child: content),
+          Positioned(
+            right: MediaQuery.paddingOf(context).right + AppSpacing.lg,
+            bottom: inset,
+            child: AppDeferredFade(
+              visible: showConfirm,
               child: HeaderFloatingActionPill(
                 icon: Icons.check_rounded,
                 label: language.tr('collection_pick_count', {
@@ -423,6 +451,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                 onTap: () => Navigator.pop(context, _selected.values.toList()),
               ),
             ),
+          ),
         ],
       ),
     );

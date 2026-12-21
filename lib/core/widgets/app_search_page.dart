@@ -339,6 +339,8 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       shape: HeaderFloatingButton.highlightShape,
                     ),
+                    null,
+                    fill == null,
                   ),
                 ),
               ),
@@ -573,13 +575,15 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                               SizedBox(height: 6 - inset),
                               Align(
                                 alignment: Alignment.centerLeft,
-                                child: SizedBox(
+                                child: ConstrainedBox(
                                   key: const ValueKey<String>(
                                     'app_search_category_shell',
                                   ),
-                                  height: 38,
+                                  constraints: const BoxConstraints(
+                                    minHeight: 38,
+                                  ),
                                   child: _SearchFloatingCapsule(
-                                    radius: 19,
+                                    radius: AppRadius.pill,
                                     child: SegmentedCategoryPillStrip<T>(
                                       scrollViewKey: const ValueKey<String>(
                                         'app_search_categories',
@@ -769,53 +773,67 @@ class AppSearchCapsule extends StatelessWidget {
     return SizedBox(
       key: const ValueKey<String>('app_search_field_shell'),
       height: AppPageHeaderMetrics.contentHeight,
-      child: _SearchFloatingCapsule(
-        radius: 19,
-        child:
-            content ??
-            TextSelectionTheme(
-              data: TextSelectionThemeData(
-                cursorColor: accent,
-                selectionColor: accent.withValues(alpha: 0.24),
-                selectionHandleColor: accent,
-              ),
-              child: TextField(
-                contextMenuBuilder: buildAppEditableTextMenu,
-                key: const ValueKey<String>('app_search_field'),
-                controller: controller,
-                focusNode: focusNode,
-                cursorColor: accent,
-                textInputAction: TextInputAction.search,
-                textAlignVertical: TextAlignVertical.center,
-                onChanged: onChanged,
-                onSubmitted: onSubmitted,
-                style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
-                decoration: InputDecoration(
-                  filled: false,
-                  fillColor: Colors.transparent,
-                  prefixIcon: Icon(
-                    Icons.search_rounded,
-                    color: cs.onSurfaceVariant,
-                    size: 20,
+      child: ListenableBuilder(
+        listenable: focusNode,
+        builder: (context, child) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(
+              side: focusNode.hasFocus
+                  ? BorderSide(color: accent, width: 2)
+                  : BorderSide.none,
+            ),
+          ),
+          child: child,
+        ),
+        child: _SearchFloatingCapsule(
+          radius: 19,
+          child:
+              content ??
+              TextSelectionTheme(
+                data: TextSelectionThemeData(
+                  cursorColor: accent,
+                  selectionColor: accent.withValues(alpha: 0.24),
+                  selectionHandleColor: accent,
+                ),
+                child: TextField(
+                  contextMenuBuilder: buildAppEditableTextMenu,
+                  key: const ValueKey<String>('app_search_field'),
+                  controller: controller,
+                  focusNode: focusNode,
+                  cursorColor: accent,
+                  textInputAction: TextInputAction.search,
+                  textAlignVertical: TextAlignVertical.center,
+                  onChanged: onChanged,
+                  onSubmitted: onSubmitted,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                  decoration: InputDecoration(
+                    filled: false,
+                    fillColor: Colors.transparent,
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: cs.onSurfaceVariant,
+                      size: 20,
+                    ),
+                    prefixIconConstraints: const BoxConstraints.tightFor(
+                      width: 38,
+                      height: 38,
+                    ),
+                    hintText: hintText,
+                    suffixIcon: suffixIcon,
+                    hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontSize: 14,
+                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.only(right: 10),
                   ),
-                  prefixIconConstraints: const BoxConstraints.tightFor(
-                    width: 38,
-                    height: 38,
-                  ),
-                  hintText: hintText,
-                  suffixIcon: suffixIcon,
-                  hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontSize: 14,
-                  ),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.only(right: 10),
                 ),
               ),
-            ),
+        ),
       ),
     );
   }

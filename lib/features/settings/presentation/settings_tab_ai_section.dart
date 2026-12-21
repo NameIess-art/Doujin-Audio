@@ -295,17 +295,17 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
-    ref.listen(appLanguageStateProvider.select((state) => state.value?.language), (
-      previous,
-      next,
-    ) {
-      _clearTestOutcome();
-      if (next != null &&
-          _prompt.text.trim().isNotEmpty &&
-          normalizeCustomTranslationPrompt(_prompt.text).isEmpty) {
-        _prompt.text = defaultAsmrTranslationPrompt(next);
-      }
-    });
+    ref.listen(
+      appLanguageStateProvider.select((state) => state.value?.language),
+      (previous, next) {
+        _clearTestOutcome();
+        if (next != null &&
+            _prompt.text.trim().isNotEmpty &&
+            normalizeCustomTranslationPrompt(_prompt.text).isEmpty) {
+          _prompt.text = defaultAsmrTranslationPrompt(next);
+        }
+      },
+    );
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final (savedTranslation, selectedAsrId) = ref.watch(
       settingsStateProvider.select(
@@ -353,22 +353,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
       Widget child, {
       EdgeInsets padding = const EdgeInsets.all(16),
     }) {
-      final padded = Padding(padding: padding, child: child);
-      if (!needsSurfaceBorder) {
-        return ColoredBox(color: cs.surfaceContainerLow, child: padded);
-      }
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: AppRadius.borderSmall,
-          border: Border.all(
-            color: cs.outlineVariant.withValues(
-              alpha: tokens.standardBorderAlpha,
-            ),
-          ),
-        ),
-        child: padded,
-      );
+      return Padding(padding: padding, child: child);
     }
 
     bool isEndpointInvalid() =>
@@ -384,27 +369,21 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
             key: const ValueKey('translation_provider_tile'),
             leading: _settingsIcon(Icons.translate_rounded, cs.primary),
             title: _settingsDropdownRow(
-              label: _settingsTitle(
-                i18n.tr('settings_group_translation_service'),
-              ),
+              label: _settingsTitle(i18n.tr('translation_provider')),
               dropdown: _settingsDropdown<TranslationProviderKind>(
                 value: _provider,
                 onChanged: _saving
                     ? null
                     : (value) {
                         if (value != null) {
-                          unawaited(
-                            _selectProvider(value, savedTranslation),
-                          );
+                          unawaited(_selectProvider(value, savedTranslation));
                         }
                       },
                 items: [
                   for (final provider in TranslationProviderKind.values)
                     DropdownMenuItem<TranslationProviderKind>(
                       value: provider,
-                      child: _settingsDropdownText(
-                        providerLabels[provider]!,
-                      ),
+                      child: _settingsDropdownText(providerLabels[provider]!),
                     ),
                 ],
               ),
@@ -568,12 +547,15 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.tonal(
-                        key: const ValueKey(
-                          'translation_fetch_models_button',
-                        ),
-                        style: _aiCompactTonalButtonStyle(
+                        key: const ValueKey('translation_fetch_models_button'),
+                        style: _settingsCompactTonalButtonStyle(
                           context,
-                          height: tokens.minimumTapTarget,
+                          height:
+                              theme
+                                  .inputDecorationTheme
+                                  .constraints
+                                  ?.minHeight ??
+                              44,
                         ),
                         onPressed: _saving || _fetchingModels
                             ? null
@@ -949,7 +931,8 @@ class _LocalSubtitleModelManageTileState
       return;
     }
     setState(() {
-      if (!progress.active && (_progress.active || revision != _modelRevision)) {
+      if (!progress.active &&
+          (_progress.active || revision != _modelRevision)) {
         _statusFuture = _store.bundleStatus(widget.specs);
       }
       _modelRevision = revision;
@@ -1019,6 +1002,7 @@ class _LocalSubtitleModelManageTileState
   Widget build(BuildContext context) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final description = widget.description?.trim() ?? '';
     final progress = _progress;
     final inUse = _inUse;
@@ -1036,7 +1020,11 @@ class _LocalSubtitleModelManageTileState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 6),
-              LinearProgressIndicator(value: progress.fraction),
+              LinearProgressIndicator(
+                value: progress.fraction,
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+              ),
               const SizedBox(height: 4),
               Text(
                 i18n.tr('subtitle_model_download_progress', {
@@ -1046,10 +1034,6 @@ class _LocalSubtitleModelManageTileState
               ),
             ],
           );
-        } else if (inUse) {
-          statusSubtitle = Text(i18n.tr('ai_model_status_in_use'));
-        } else if (description.isNotEmpty) {
-          statusSubtitle = Text(description);
         } else if (checking || snapshot.hasError) {
           statusSubtitle = const SizedBox.shrink();
         } else {
@@ -1060,8 +1044,14 @@ class _LocalSubtitleModelManageTileState
           final sizeMiB = (totalBytes / 1048576).ceil();
           statusSubtitle = Text(
             i18n.tr(
-              ready ? 'ai_model_status_ready' : 'ai_model_status_not_downloaded',
+              ready
+                  ? 'ai_model_status_ready'
+                  : 'ai_model_status_not_downloaded',
               {'size': '$sizeMiB MiB'},
+            ),
+            style: TextStyle(
+              color: ready ? tokens.success : cs.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           );
         }
@@ -1110,7 +1100,7 @@ class _LocalSubtitleModelManageTileState
         } else {
           trailing = FilledButton.tonal(
             key: ValueKey('${widget.tileKey}_download'),
-            style: _aiCompactTonalButtonStyle(context, height: 40),
+            style: _settingsCompactTonalButtonStyle(context, height: 40),
             onPressed: widget.unavailable || _deleting ? null : _startDownload,
             child: Text(i18n.tr('asmr_download_action')),
           );
@@ -1121,36 +1111,22 @@ class _LocalSubtitleModelManageTileState
           leading: _settingsIcon(widget.icon, cs.primary),
           title: _SettingsTitleBlock(
             title: widget.title,
-            subtitle: statusSubtitle,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                statusSubtitle,
+                if (inUse) Text(i18n.tr('ai_model_status_in_use')),
+                if (description.isNotEmpty) Text(description),
+              ],
+            ),
           ),
           trailing: trailing,
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
+            horizontal: 16,
             vertical: 4,
           ),
         );
       },
     );
   }
-}
-
-ButtonStyle _aiCompactTonalButtonStyle(
-  BuildContext context, {
-  required double height,
-}) {
-  final theme = Theme.of(context);
-  final cs = theme.colorScheme;
-  return appSurfaceButtonStyle(
-    style: FilledButton.styleFrom(
-      minimumSize: Size(64, height),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: appPillPadding,
-    ),
-    colorScheme: cs,
-    platform: theme.platform,
-    defaultBackgroundColor: cs.secondaryContainer,
-    animationDuration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 130),
-  );
 }

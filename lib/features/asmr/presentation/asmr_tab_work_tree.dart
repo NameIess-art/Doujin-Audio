@@ -70,8 +70,6 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
     }
   }
 
-  static void _noopSwipeAction() {}
-
   @override
   Widget build(BuildContext context) {
     final renderScope = LibraryCardRenderScope.maybeOf(context);
@@ -113,8 +111,6 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       color: Colors.transparent,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      // The tap surface sits inside the card so its ink highlight and ripple
-      // paint above the card's closed background.
       child: AppEntryInkWell(
         customBorder: cardShape,
         excludeMarkedRegions: true,
@@ -135,8 +131,8 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       ),
     );
 
-    return SwipeRevealCard(
-      buildMenu: () => asmrWorkActions(
+    return UnifiedContextMenuRegion(
+      buildEntries: () => asmrWorkActions(
         context,
         ref,
         widget.work,
@@ -145,14 +141,14 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       ),
       shape: cardShape,
       enabled: !widget.isSelectionMode,
-      closedColor: cs.surface,
-      destructive: false,
-      swipeEnabled: false,
-      actionLabel: '',
-      removeTooltip: '',
-      primaryActionIcon: Icons.star_border_rounded,
-      onRemove: _noopSwipeAction,
-      child: cardContent,
+      skipTraversal: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: cardShape.borderRadius,
+        ),
+        child: cardContent,
+      ),
     );
   }
 }

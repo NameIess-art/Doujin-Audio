@@ -28,7 +28,9 @@ class WorkImageEntryThumbnail extends StatelessWidget {
     final isRemote = PathMatcher.isRemoteUri(path);
     return SizedBox.square(
       dimension: size,
-      child: ClipRRect(
+      child: CoverArtworkFrame(
+        showBorder: true,
+        showShadow: false,
         borderRadius: BorderRadius.circular(_radius),
         clipBehavior: Clip.hardEdge,
         child: isRemote

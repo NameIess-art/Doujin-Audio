@@ -666,6 +666,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
+    final locateInvalid = _dirty && !_cuesValid && !_saving;
     final safePadding = MediaQuery.paddingOf(context);
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
     final bottomInset = safePadding.bottom + MobileOverlayInset.of(context);
@@ -757,13 +758,14 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                       textAlign: TextAlign.center,
                                     ),
                                     const SizedBox(height: 16),
-                                    FilledButton.icon(
+                                    AppPrimaryButton(
+                                      expanded: false,
                                       key: const ValueKey(
                                         'subtitle_empty_add_button',
                                       ),
                                       onPressed: _saving ? null : _appendCue,
-                                      icon: const Icon(Icons.add_rounded),
-                                      label: Text(i18n.tr('subtitle_add_cue')),
+                                      icon: Icons.add_rounded,
+                                      label: i18n.tr('subtitle_add_cue'),
                                     ),
                                   ],
                                 ),
@@ -779,238 +781,341 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                   contentRight,
                                   78 + bottomInset,
                                 ),
-                            itemCount: cues.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final cue = cues[index];
-                              final needsText = cue.text.trim().isEmpty;
-                              final needsTime = cue.end <= cue.start;
-                              final hasOverlap =
-                                  !_hasSameTiming &&
-                                  index > 0 &&
-                                  cue.start < cues[index - 1].end;
-                              final isInvalid =
-                                  needsText ||
-                                  needsTime ||
-                                  cue.start < Duration.zero ||
-                                  hasOverlap;
-                              final showErrorHighlight =
-                                  isInvalid &&
-                                  (_highlightInvalid || hasOverlap);
-                              return SwipeRevealCard(
-                                key: ObjectKey(cue),
-                                buildMenu: () => resolveItemActions(i18n, {
-                                  ItemAction.insertBelow: () =>
-                                      _insertAfter(index, cue),
-                                  ItemAction.insertAbove: () =>
-                                      _insertBefore(index, cue),
-                                  ItemAction.deleteCue: () =>
-                                      _deleteCue(index, cue),
-                                }),
-                                enabled: !_saving,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                closedColor: cs.surfaceContainerLow,
-                                onRemove: () => _deleteCue(index, cue),
-                                actionLabel: i18n.tr('subtitle_delete_cue'),
-                                removeTooltip: i18n.tr('subtitle_delete_cue'),
-                                onLeadingAction: () => _insertAfter(index, cue),
-                                leadingActionLabel: i18n.tr(
-                                  'subtitle_add_below',
-                                ),
-                                leadingActionTooltip: i18n.tr(
-                                  'subtitle_add_below',
-                                ),
-                                leadingActionIcon: Icons.add_rounded,
-                                onSecondaryLeadingAction: () =>
-                                    _insertBefore(index, cue),
-                                secondaryLeadingActionLabel: i18n.tr(
-                                  'subtitle_add_above',
-                                ),
-                                secondaryLeadingActionTooltip: i18n.tr(
-                                  'subtitle_add_above',
-                                ),
-                                secondaryLeadingActionIcon:
-                                    Icons.playlist_add_rounded,
-                                child: Material(
-                                  color: cs.surfaceContainerLow,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: showErrorHighlight
-                                        ? BorderSide(
-                                            color: cs.error.withValues(
-                                              alpha: 0.75,
-                                            ),
-                                            width: 1.5,
-                                          )
-                                        : BorderSide.none,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
+                                itemCount: cues.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (context, index) {
+                                  final cue = cues[index];
+                                  final needsText = cue.text.trim().isEmpty;
+                                  final needsTime = cue.end <= cue.start;
+                                  final hasOverlap =
+                                      !_hasSameTiming &&
+                                      index > 0 &&
+                                      cue.start < cues[index - 1].end;
+                                  final isInvalid =
+                                      needsText ||
+                                      needsTime ||
+                                      cue.start < Duration.zero ||
+                                      hasOverlap;
+                                  final showErrorHighlight =
+                                      isInvalid &&
+                                      (_highlightInvalid || hasOverlap);
+                                  return SwipeRevealCard(
+                                    key: ObjectKey(cue),
+                                    buildMenu: () => resolveItemActions(i18n, {
+                                      ItemAction.insertBelow: () =>
+                                          _insertAfter(index, cue),
+                                      ItemAction.insertAbove: () =>
+                                          _insertBefore(index, cue),
+                                      ItemAction.deleteCue: () =>
+                                          _deleteCue(index, cue),
+                                    }),
+                                    enabled: !_saving,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        tokens.radiusCard,
+                                      ),
+                                    ),
+                                    closedColor: cs.surfaceContainerLow,
+                                    onRemove: () => _deleteCue(index, cue),
+                                    actionLabel: i18n.tr('subtitle_delete_cue'),
+                                    removeTooltip: i18n.tr(
+                                      'subtitle_delete_cue',
+                                    ),
+                                    onLeadingAction: () =>
+                                        _insertAfter(index, cue),
+                                    leadingActionLabel: i18n.tr(
+                                      'subtitle_add_below',
+                                    ),
+                                    leadingActionTooltip: i18n.tr(
+                                      'subtitle_add_below',
+                                    ),
+                                    leadingActionIcon: Icons.add_rounded,
+                                    onSecondaryLeadingAction: () =>
+                                        _insertBefore(index, cue),
+                                    secondaryLeadingActionLabel: i18n.tr(
+                                      'subtitle_add_above',
+                                    ),
+                                    secondaryLeadingActionTooltip: i18n.tr(
+                                      'subtitle_add_above',
+                                    ),
+                                    secondaryLeadingActionIcon:
+                                        Icons.playlist_add_rounded,
+                                    child: Material(
+                                      color: cs.surfaceContainerLow,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          tokens.radiusCard,
+                                        ),
+                                        side: showErrorHighlight
+                                            ? BorderSide(
+                                                color: cs.error.withValues(
+                                                  alpha: 0.75,
+                                                ),
+                                                width: 1.5,
+                                              )
+                                            : BorderSide(
+                                                color: appOverlayBorderColor(
+                                                  cs,
+                                                  tokens,
+                                                ),
+                                              ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(
-                                            child: AppEntryInkWell(
-                                              key: ValueKey(
-                                                'subtitle_text_$index',
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              onTap: _saving
-                                                  ? null
-                                                  : () => _editText(index, cue),
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(
-                                                  14,
-                                                ),
-                                                child: Text(
-                                                  needsText
-                                                      ? i18n.tr(
-                                                          'subtitle_new_text',
-                                                        )
-                                                      : cue.text,
-                                                  style: needsText
-                                                      ? TextStyle(
-                                                          color:
-                                                              showErrorHighlight
-                                                              ? cs.error
-                                                              : cs.onSurfaceVariant,
-                                                        )
-                                                      : null,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          AppEntryInkWell(
-                                            key: ValueKey(
-                                              'subtitle_time_$index',
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            onTap: _saving
-                                                ? null
-                                                : () => _editTime(index, cue),
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(12),
-                                              child: needsTime
-                                                  ? Text(
-                                                      i18n.tr(
-                                                        'subtitle_new_time',
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: AppEntryInkWell(
+                                                  key: ValueKey(
+                                                    'subtitle_text_$index',
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        tokens.radiusCard,
                                                       ),
-                                                      style: showErrorHighlight
-                                                          ? TextStyle(
-                                                              color: cs.error,
-                                                            )
-                                                          : null,
-                                                    )
-                                                  : Column(
+                                                  onTap: _saving
+                                                      ? null
+                                                      : () => _editText(
+                                                          index,
+                                                          cue,
+                                                        ),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                          14,
+                                                        ),
+                                                    child: Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
                                                       crossAxisAlignment:
                                                           CrossAxisAlignment
-                                                              .end,
+                                                              .start,
                                                       children: [
                                                         Text(
-                                                          _formatTime(
-                                                            cue.start,
-                                                          ),
-                                                          style: hasOverlap
+                                                          needsText
+                                                              ? i18n.tr(
+                                                                  'subtitle_new_text',
+                                                                )
+                                                              : cue.text,
+                                                          style: needsText
                                                               ? TextStyle(
                                                                   color:
-                                                                      cs.error,
+                                                                      showErrorHighlight
+                                                                      ? cs.error
+                                                                      : cs.onSurfaceVariant,
                                                                 )
                                                               : null,
                                                         ),
-                                                        Text(
-                                                          _formatTime(cue.end),
-                                                        ),
+                                                        if (cue.originalText
+                                                            case final original?
+                                                            when original
+                                                                    .trim()
+                                                                    .isNotEmpty &&
+                                                                original
+                                                                        .trim() !=
+                                                                    cue.text
+                                                                        .trim()) ...[
+                                                          const SizedBox(
+                                                            height: 4,
+                                                          ),
+                                                          Text(
+                                                            original,
+                                                            style: Theme.of(context)
+                                                                .textTheme
+                                                                .bodyMedium
+                                                                ?.copyWith(
+                                                                  fontSize:
+                                                                      (Theme.of(
+                                                                            context,
+                                                                          ).textTheme.bodyMedium?.fontSize ??
+                                                                          14) -
+                                                                      1.5,
+                                                                  color: cs
+                                                                      .onSurface
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.78,
+                                                                      ),
+                                                                ),
+                                                          ),
+                                                        ],
                                                       ],
                                                     ),
-                                            ),
+                                                  ),
+                                                ),
+                                              ),
+                                              AppEntryInkWell(
+                                                key: ValueKey(
+                                                  'subtitle_time_$index',
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      tokens.radiusCard,
+                                                    ),
+                                                onTap: _saving
+                                                    ? null
+                                                    : () =>
+                                                          _editTime(index, cue),
+                                                child: Container(
+                                                  margin: const EdgeInsets.all(
+                                                    6,
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 12,
+                                                        vertical: 6,
+                                                      ),
+                                                  decoration: ShapeDecoration(
+                                                    shape:
+                                                        const StadiumBorder(),
+                                                    color: cs
+                                                        .surfaceContainerHighest,
+                                                  ),
+                                                  child: DefaultTextStyle.merge(
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall!
+                                                        .copyWith(
+                                                          color: cs
+                                                              .onSurfaceVariant,
+                                                          fontFeatures: const [
+                                                            FontFeature.tabularFigures(),
+                                                          ],
+                                                        ),
+                                                    child: needsTime
+                                                        ? Text(
+                                                            i18n.tr(
+                                                              'subtitle_new_time',
+                                                            ),
+                                                            style:
+                                                                showErrorHighlight
+                                                                ? TextStyle(
+                                                                    color: cs
+                                                                        .error,
+                                                                  )
+                                                                : null,
+                                                          )
+                                                        : Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .end,
+                                                            children: [
+                                                              Text(
+                                                                _formatTime(
+                                                                  cue.start,
+                                                                ),
+                                                                style:
+                                                                    hasOverlap
+                                                                    ? TextStyle(
+                                                                        color: cs
+                                                                            .error,
+                                                                      )
+                                                                    : null,
+                                                              ),
+                                                              Text(
+                                                                _formatTime(
+                                                                  cue.end,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
+                                          if (needsText ||
+                                              needsTime ||
+                                              hasOverlap)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                    14,
+                                                    0,
+                                                    14,
+                                                    12,
+                                                  ),
+                                              child: Text(
+                                                hasOverlap
+                                                    ? i18n.tr(
+                                                        'subtitle_overlap_error',
+                                                      )
+                                                    : i18n.tr(
+                                                        'subtitle_complete_cue',
+                                                      ),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: showErrorHighlight
+                                                          ? cs.error
+                                                          : cs.onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ),
                                         ],
                                       ),
-                                      if (needsText || needsTime || hasOverlap)
-                                        Padding(
-                                          padding: const EdgeInsets.fromLTRB(
-                                            14,
-                                            0,
-                                            14,
-                                            12,
-                                          ),
-                                          child: Text(
-                                            hasOverlap
-                                                ? i18n.tr(
-                                                    'subtitle_overlap_error',
-                                                  )
-                                                : i18n.tr(
-                                                    'subtitle_complete_cue',
-                                                  ),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                  color: showErrorHighlight
-                                                      ? cs.error
-                                                      : cs.onSurfaceVariant,
-                                                ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                ),
-              ),
-            ),
-            Positioned(
-              right: contentRight,
-              bottom: 16 + bottomInset,
-              child: AppPageContentTransition(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: (_dirty && !_cuesValid && !_saving)
-                      ? _scrollToFirstInvalidCue
-                      : null,
-                  child: HeaderFloatingActionPill(
-                    key: const ValueKey('subtitle_save_button'),
-                    icon: Icons.check_rounded,
-                    label: i18n.tr('save'),
-                    loading: _saving,
-                    onTap: _canSave ? _save : null,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: TopPageHeader(
-                icon: Icons.edit_note_rounded,
-                title: i18n.tr('subtitle_edit'),
-                leading: AppHeaderBackButton(
-                  enabled: !_saving,
-                  onPressed: _requestExit,
-                ),
-                trailing: HeaderFloatingButton(
-                  child: IconButton(
-                    key: const ValueKey('subtitle_add_button'),
-                    tooltip: i18n.tr('subtitle_add_cue'),
-                    onPressed: (_saving || cues == null) ? null : _appendCue,
-                    icon: const Icon(Icons.add_rounded),
+                Positioned(
+                  right: contentRight,
+                  bottom: 16 + bottomInset,
+                  child: AppPageContentTransition(
+                    child: HeaderFloatingActionPill(
+                      key: const ValueKey('subtitle_save_button'),
+                      icon: locateInvalid
+                          ? Icons.error_outline_rounded
+                          : Icons.check_rounded,
+                      foregroundColor: locateInvalid ? tokens.warning : null,
+                      backgroundColor: locateInvalid
+                          ? tokens.warningContainer
+                          : null,
+                      label: i18n.tr(
+                        locateInvalid ? 'subtitle_locate_invalid' : 'save',
+                      ),
+                      loading: _saving,
+                      onTap: locateInvalid
+                          ? _scrollToFirstInvalidCue
+                          : _canSave
+                          ? _save
+                          : null,
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
-        );
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TopPageHeader(
+                    icon: Icons.edit_note_rounded,
+                    title: i18n.tr('subtitle_edit'),
+                    leading: AppHeaderBackButton(
+                      enabled: !_saving,
+                      onPressed: _requestExit,
+                    ),
+                    trailing: HeaderFloatingButton(
+                      child: IconButton(
+                        key: const ValueKey('subtitle_add_button'),
+                        tooltip: i18n.tr('subtitle_add_cue'),
+                        onPressed: (_saving || cues == null)
+                            ? null
+                            : _appendCue,
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
           },
         ),
       ),

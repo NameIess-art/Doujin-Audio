@@ -133,7 +133,7 @@ void main() {
             ? 'about_feedback_page_open_failed'
             : 'about_feedback_open_failed';
         expect(
-          find.text('${i18n.tr(failureKey)} $email'),
+          find.text(i18n.tr(failureKey, {'email': email})),
           openResult ? findsNothing : findsOneWidget,
         );
       },
@@ -203,7 +203,10 @@ void main() {
         final glyph = tester.widget<Icon>(icon);
         expect(
           glyph.size,
-          AppDesignTokens.opticalIconSize(glyph.icon, SettingsTileTheme.iconSize),
+          AppDesignTokens.opticalIconSize(
+            glyph.icon,
+            SettingsTileTheme.iconSize,
+          ),
         );
         expect(
           tester.getSize(find.byWidget(tile)).height,
@@ -227,8 +230,16 @@ void main() {
           .ancestor(of: appTitle, matching: find.byType(Card))
           .first;
       final aboutCard = tester.widget<Card>(aboutCardFinder);
-      expect(aboutCard.color, isNull);
-      expect(aboutCard.shape, isNull);
+      expect(
+        aboutCard.color,
+        Theme.of(appTitleContext).colorScheme.surfaceContainerLow,
+      );
+      expect(
+        aboutCard.shape,
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+        ),
+      );
       expect(
         CardTheme.of(appTitleContext).color,
         Theme.of(appTitleContext).colorScheme.surfaceContainerLow,

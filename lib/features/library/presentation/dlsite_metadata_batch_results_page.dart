@@ -1,3 +1,5 @@
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../app/presentation/item_actions.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -187,6 +189,10 @@ class _DlsiteMetadataBatchResultsPageState
     );
 
     final mediaPadding = MediaQuery.paddingOf(context);
+    final gutter =
+        (MediaQuery.sizeOf(context).width -
+            AppDesignTokens.of(context).readableContentMaxWidth) /
+        2;
     final bottomSafeInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
@@ -197,6 +203,23 @@ class _DlsiteMetadataBatchResultsPageState
     final confirmed = session.confirmedCount + session.appliedCount;
     final colorScheme = Theme.of(context).colorScheme;
     final visibleIndices = session.filteredIndices(_filter);
+    final actions = <Widget>[
+      IconButton(
+        key: const ValueKey<String>('batch_metadata_confirm_found'),
+        icon: const Icon(Icons.done_all_rounded),
+        tooltip: i18n.tr('batch_results_confirm_found'),
+        onPressed: _savingAll || session.exactMatchFoundCount == 0
+            ? null
+            : session.confirmAllMatched,
+      ),
+      if (session.failedLookupCount > 0)
+        IconButton(
+          key: const ValueKey<String>('batch_metadata_retry_failed'),
+          icon: const Icon(Icons.refresh_rounded),
+          tooltip: i18n.tr('batch_results_retry_failed'),
+          onPressed: _savingAll ? null : session.retryAllFailed,
+        ),
+    ];
     final canPopNow =
         _allowPop || (!_savingAll && !widget.session.hasUnappliedWork);
     return PopScope<void>(
@@ -227,6 +250,20 @@ class _DlsiteMetadataBatchResultsPageState
                         mediaPadding.right + 16.0,
                         centeredPadding,
                       );
+                      if ((visibleIndices?.length ?? total) == 0) {
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            leftPadding,
+                            topInset,
+                            rightPadding,
+                            78 + bottomSafeInset,
+                          ),
+                          child: AppEmptyState(
+                            icon: Icons.filter_list_off_rounded,
+                            title: i18n.tr('no_results_found'),
+                          ),
+                        );
+                      }
                       return ListView.builder(
                         key: const ValueKey<String>(
                           'batch_metadata_results_list',
@@ -307,9 +344,20 @@ class _DlsiteMetadataBatchResultsPageState
                                       onPressed: _savingAll
                                           ? null
                                           : toggleExcluded,
+                                      style: appIconButtonStyle(
+                                        IconButton.styleFrom(
+                                          foregroundColor: isExcluded
+                                              ? null
+                                              : colorScheme.error,
+                                          fixedSize: const Size.square(44),
+                                          padding: EdgeInsets.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                      ),
                                       icon: Icon(
                                         isExcluded
-                                            ? Icons.undo_rounded
+                                            ? Icons.restore_rounded
                                             : Icons.block_rounded,
                                       ),
                                     ),
@@ -365,7 +413,7 @@ class _DlsiteMetadataBatchResultsPageState
                             closedColor: cs.surface,
                             destructive: !isExcluded,
                             primaryActionIcon: isExcluded
-                                ? Icons.undo_rounded
+                                ? Icons.restore_rounded
                                 : Icons.block_rounded,
                             actionLabel: actionLabel,
                             removeTooltip: actionLabel,
@@ -380,8 +428,8 @@ class _DlsiteMetadataBatchResultsPageState
               ),
               Positioned(
                 top: 0,
-                left: mediaPadding.left,
-                right: mediaPadding.right,
+                left: math.max(mediaPadding.left, gutter - 16),
+                right: math.max(mediaPadding.right, gutter - 16),
                 child: TopPageHeader(
                   key: const ValueKey<String>('batch_metadata_results_header'),
                   topCapsuleChild: Row(
@@ -406,7 +454,7 @@ class _DlsiteMetadataBatchResultsPageState
                             'total': '$total',
                             'confirmed': '$confirmed',
                           }),
-                          compactData: '$done/$total·$confirmed',
+                          compactData: '$done / $total · $confirmed',
                         ),
                       ),
                     ],
@@ -421,42 +469,29 @@ class _DlsiteMetadataBatchResultsPageState
                             i18n.tr('batch_filter_${filter.name}'),
                         accentColor: colorScheme.primary,
                       ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: AppPageHeaderMetrics.buttonSpacing,
-                    children: [
-                      HeaderFloatingButton(
-                        child: IconButton(
-                          key: const ValueKey<String>(
-                            'batch_metadata_confirm_found',
+                  additionalChild: session.hasPendingLookups && total > 0
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: LinearProgressIndicator(
+                            value: done / total,
+                            minHeight: 2,
                           ),
-                          icon: const Icon(Icons.done_all_rounded),
-                          tooltip: i18n.tr('batch_results_confirm_found'),
-                          onPressed:
-                              _savingAll || session.exactMatchFoundCount == 0
-                              ? null
-                              : session.confirmAllMatched,
+                        )
+                      : null,
+                  trailing: Theme.of(context).platform == TargetPlatform.windows
+                      ? HeaderActionPill(children: actions)
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: AppPageHeaderMetrics.buttonSpacing,
+                          children: [
+                            for (final action in actions)
+                              HeaderFloatingButton(child: action),
+                          ],
                         ),
-                      ),
-                      if (session.failedLookupCount > 0)
-                        HeaderFloatingButton(
-                          child: IconButton(
-                            key: const ValueKey<String>(
-                              'batch_metadata_retry_failed',
-                            ),
-                            icon: const Icon(Icons.refresh_rounded),
-                            tooltip: i18n.tr('batch_results_retry_failed'),
-                            onPressed: _savingAll
-                                ? null
-                                : session.retryAllFailed,
-                          ),
-                        ),
-                    ],
-                  ),
                 ),
               ),
               Positioned(
-                right: mediaPadding.right + 16,
+                right: math.max(mediaPadding.right + 16, gutter),
                 bottom: 16 + bottomSafeInset,
                 child: AppPageContentTransition(
                   child: HeaderFloatingActionPill(
@@ -604,9 +639,7 @@ class _RotatingBatchMetadataStatusIconState
 
   void _syncAnimation() {
     final shouldRun =
-        _tickerEnabled &&
-        !_disableAnimations &&
-        !(_scrolling?.value ?? false);
+        _tickerEnabled && !_disableAnimations && !(_scrolling?.value ?? false);
     if (shouldRun) {
       if (!_controller.isAnimating) _controller.repeat();
     } else if (_controller.isAnimating) {

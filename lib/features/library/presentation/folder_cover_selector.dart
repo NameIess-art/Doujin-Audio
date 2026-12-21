@@ -11,7 +11,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
-import '../../../app/theme/app_styles.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/visual_settings_providers.dart';
@@ -321,7 +320,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
       icon: Icon(icon, size: 22),
       tooltip: enabled ? tooltip : '',
       onPressed: enabled ? onPressed : null,
-      buttonSize: 40,
+      buttonSize: transparent ? 38 : 40,
     );
     return AnimatedOpacity(
       duration: MediaQuery.disableAnimationsOf(context)
@@ -333,7 +332,9 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
           ? button
           : DecoratedBox(
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: enabled ? 0.58 : 0.28),
+                color: Theme.of(
+                  context,
+                ).colorScheme.scrim.withValues(alpha: enabled ? 0.58 : 0.28),
                 shape: BoxShape.circle,
               ),
               child: button,
@@ -399,7 +400,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
     return DecoratedBox(
       key: const ValueKey<String>('audio_detail_cover_navigation_capsule'),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.62),
+        color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.62),
         borderRadius: BorderRadius.circular(tokens.radiusCapsule),
       ),
       child: Row(
@@ -414,7 +415,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
             transparent: true,
           ),
           Text(
-            '${_currentIndex + 1}/${_images.length}',
+            '${_currentIndex + 1} / ${_images.length}',
             key: const ValueKey<String>('audio_detail_cover_position'),
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: Colors.white,
@@ -450,7 +451,9 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
       enabled: enabled,
       builder: (context, _) => Material(
         key: const ValueKey<String>('audio_detail_cover_action_capsule'),
-        color: Colors.black.withValues(alpha: isCurrent ? 0.42 : 0.62),
+        color: Theme.of(
+          context,
+        ).colorScheme.scrim.withValues(alpha: isCurrent ? 0.42 : 0.62),
         borderRadius: borderRadius,
         child: AppEntryInkWell(
           borderRadius: borderRadius,
@@ -528,15 +531,10 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
             Text(i18n.tr('audio_detail_cover_image'), style: labelStyle),
             const SizedBox(height: 10),
           ],
-          Card(
+          CoverArtworkFrame(
             key: const ValueKey('audio_detail_cover_placeholder'),
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            color: cs.surfaceContainer,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radiusSection),
-              side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
-            ),
+            showBorder: true,
+            borderRadius: BorderRadius.circular(tokens.radiusSection),
             child: const AspectRatio(
               aspectRatio: kStandardCoverAspectRatio,
               child: CoverFallbackArtwork(),
@@ -563,172 +561,170 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
         ],
         CoverArtworkFrame(
           key: const ValueKey('audio_detail_cover_content'),
+          showBorder: true,
           borderRadius: BorderRadius.circular(tokens.radiusSection),
           child: AspectRatio(
-              aspectRatio: kStandardCoverAspectRatio,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest,
+            aspectRatio: kStandardCoverAspectRatio,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(color: cs.surfaceContainerHighest),
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context).copyWith(
+                      dragDevices: {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.mouse,
+                        PointerDeviceKind.trackpad,
+                        PointerDeviceKind.stylus,
+                      },
                     ),
-                    child: ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(context).copyWith(
-                        dragDevices: {
-                          PointerDeviceKind.touch,
-                          PointerDeviceKind.mouse,
-                          PointerDeviceKind.trackpad,
-                          PointerDeviceKind.stylus,
-                        },
+                    child: _CoverWheelInterceptor(
+                      onPointerSignal: _handleWindowsWheel,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _handlePageScroll,
+                        child: PageView.builder(
+                          // Candidate discovery replaces the preview controller;
+                          // recreate its viewport so it uses the loop's initial page.
+                          key: ObjectKey(_pageController),
+                          controller: _pageController,
+                          itemCount: _images.length > 1 ? null : _images.length,
+                          physics: _images.length > 1
+                              ? const PageScrollPhysics()
+                              : const NeverScrollableScrollPhysics(),
+                          onPageChanged: _handlePageChanged,
+                          itemBuilder: (context, page) {
+                            final index = _indexForPage(page, _images.length);
+                            return RetryingFileImage(
+                              key: ValueKey<String>(
+                                'cover_item_${_images[index]}_$page',
+                              ),
+                              path: _images[index],
+                              fit: BoxFit.cover,
+                              cacheWidth: coverCacheWidth,
+                              useDefaultCacheWidth: coverCacheWidth != null,
+                              deferLoadDuringInteraction: true,
+                              fallbackBuilder: (_) =>
+                                  const CoverFallbackArtwork(),
+                            );
+                          },
+                        ),
                       ),
-                      child: _CoverWheelInterceptor(
-                        onPointerSignal: _handleWindowsWheel,
-                        child: NotificationListener<ScrollNotification>(
-                          onNotification: _handlePageScroll,
-                          child: PageView.builder(
-                            // Candidate discovery replaces the preview controller;
-                            // recreate its viewport so it uses the loop's initial page.
-                            key: ObjectKey(_pageController),
-                            controller: _pageController,
-                            itemCount: _images.length > 1
-                                ? null
-                                : _images.length,
-                            physics: _images.length > 1
-                                ? const PageScrollPhysics()
-                                : const NeverScrollableScrollPhysics(),
-                            onPageChanged: _handlePageChanged,
-                            itemBuilder: (context, page) {
-                              final index = _indexForPage(page, _images.length);
-                              return RetryingFileImage(
-                                key: ValueKey<String>(
-                                  'cover_item_${_images[index]}_$page',
-                                ),
-                                path: _images[index],
-                                fit: BoxFit.cover,
-                                cacheWidth: coverCacheWidth,
-                                useDefaultCacheWidth: coverCacheWidth != null,
-                                deferLoadDuringInteraction: true,
-                                fallbackBuilder: (_) =>
-                                    const CoverFallbackArtwork(),
-                              );
-                            },
+                    ),
+                  ),
+                ),
+                if (widget.compactNavigation) ...[
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(child: _buildCompactCoverAction(i18n)),
+                        const SizedBox(width: 8),
+                        _buildCompactNavigation(i18n),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  if (defaultTargetPlatform == TargetPlatform.windows &&
+                      _images.length > 1) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: _buildNavButton(
+                          key: const ValueKey<String>(
+                            'audio_detail_cover_prev_button',
+                          ),
+                          icon: Icons.chevron_left_rounded,
+                          tooltip: i18n.tr('previous'),
+                          enabled: _images.length > 1 && !_saving,
+                          onPressed: _goToPrevious,
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _buildNavButton(
+                          key: const ValueKey<String>(
+                            'audio_detail_cover_next_button',
+                          ),
+                          icon: Icons.chevron_right_rounded,
+                          tooltip: i18n.tr('next'),
+                          enabled: _images.length > 1 && !_saving,
+                          onPressed: _goToNext,
+                        ),
+                      ),
+                    ),
+                  ],
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _CoverCaption(
+                          text: '${_currentIndex + 1} / ${_images.length}',
+                        ),
+                        if (_images.length > 1)
+                          Flexible(
+                            child: _CoverCaption(
+                              text: i18n.tr('audio_detail_cover_swipe_hint'),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (!widget.compactNavigation)
+                  Positioned(
+                    right: 12,
+                    top: 12,
+                    child: AnimatedOpacity(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : kAppFadeDuration,
+                      curve: kAppFadeCurve,
+                      opacity: _saving ? 1 : 0,
+                      child: TickerMode(
+                        enabled: _saving,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.scrim.withValues(alpha: 0.58),
+                            borderRadius: BorderRadius.circular(
+                              AppDesignTokens.of(context).radiusCapsule,
+                            ),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                  if (widget.compactNavigation) ...[
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(child: _buildCompactCoverAction(i18n)),
-                          const SizedBox(width: 8),
-                          _buildCompactNavigation(i18n),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    if (defaultTargetPlatform == TargetPlatform.windows &&
-                        _images.length > 1) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: _buildNavButton(
-                            key: const ValueKey<String>(
-                              'audio_detail_cover_prev_button',
-                            ),
-                            icon: Icons.chevron_left_rounded,
-                            tooltip: i18n.tr('previous'),
-                            enabled: _images.length > 1 && !_saving,
-                            onPressed: _goToPrevious,
-                          ),
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _buildNavButton(
-                            key: const ValueKey<String>(
-                              'audio_detail_cover_next_button',
-                            ),
-                            icon: Icons.chevron_right_rounded,
-                            tooltip: i18n.tr('next'),
-                            enabled: _images.length > 1 && !_saving,
-                            onPressed: _goToNext,
-                          ),
-                        ),
-                      ),
-                    ],
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: 12,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _CoverCaption(
-                            text: '${_currentIndex + 1} / ${_images.length}',
-                          ),
-                          if (_images.length > 1)
-                            Flexible(
-                              child: _CoverCaption(
-                                text: i18n.tr('audio_detail_cover_swipe_hint'),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (!widget.compactNavigation)
-                    Positioned(
-                      right: 12,
-                      top: 12,
-                      child: AnimatedOpacity(
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : kAppFadeDuration,
-                        curve: kAppFadeCurve,
-                        opacity: _saving ? 1 : 0,
-                        child: TickerMode(
-                          enabled: _saving,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.58),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Padding(
-                              padding: EdgeInsets.all(8),
-                              child: SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
+        ),
         if (!widget.compactNavigation) ...[
           const SizedBox(height: 12),
           Center(
-            child: _sameOptionalPath(
-                  _currentCoverPath,
-                  _images[_currentIndex],
-                )
+            child: _sameOptionalPath(_currentCoverPath, _images[_currentIndex])
                 ? AppLabelledButton(
                     TextButton.icon,
                     onPressed: null,
@@ -758,8 +754,10 @@ class _CoverCaption extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.58),
-        borderRadius: BorderRadius.circular(999),
+        color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.58),
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusCapsule,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

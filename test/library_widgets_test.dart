@@ -609,7 +609,9 @@ void main() {
                         builder: (context) => Theme(
                           data: Theme.of(context).copyWith(
                             colorScheme: const ColorScheme.light(
-                              surfaceContainer: Color(0xFFB0B0B0),
+                              // Keep the shimmer highlight equal to the base while checking continuity.
+ surfaceContainerLowest: Color(0xFFB0B0B0),
+ surfaceContainer: Color(0xFFB0B0B0),
                               surfaceContainerHighest: Color(0xFFB0B0B0),
                             ),
                           ),
@@ -4857,10 +4859,7 @@ void main() {
       );
       initial.completeError(StateError('disk snapshot failed'));
       await tester.pump();
-      final retryButton = find.widgetWithText(
-        FilledButton,
-        fixture.languageProvider.tr('retry'),
-      );
+      final retryButton = find.text(fixture.languageProvider.tr('retry'));
       await _waitForLibraryProjection(
         tester,
         () => retryButton.evaluate().isNotEmpty,
@@ -6711,7 +6710,10 @@ void main() {
           final titleRect = tester.getRect(trackFinder);
           final selectionRect = tester.getRect(selectionBadge);
           expect(selectionRect.left, lessThanOrEqualTo(titleRect.left));
-          expect(selectionRect.top, greaterThanOrEqualTo(titleRect.bottom));
+          if(kind=='plain'){
+ expect(selectionRect.right,lessThanOrEqualTo(titleRect.left));
+ if(pinned){expect(selectionRect.overlaps(tester.getRect(pinBadge)),isFalse);}
+ }else{expect(selectionRect.top,greaterThanOrEqualTo(titleRect.bottom));}
           final dynamic inkController = Material.of(
             tester.element(find.ancestor(
               of: trackFinder,
@@ -6738,7 +6740,7 @@ void main() {
             final pinRect = tester.getRect(pinBadge);
             if (kind == 'plain') {
               expect(pinRect.right, lessThan(titleRect.left));
-              expect(pinRect.top, titleRect.top - 2);
+              expect(pinRect.top, titleRect.top);
             } else {
               final position = tester.widget<Positioned>(
                 find

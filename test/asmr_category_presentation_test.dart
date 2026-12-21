@@ -13,7 +13,7 @@ import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
-import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
@@ -228,10 +228,10 @@ void main() {
         await tester.pumpAndSettle();
         final card = find.ancestor(
           of: title,
-          matching: find.byType(SwipeRevealCard),
+          matching: find.byType(UnifiedContextMenuRegion),
         );
         bool cardActionsEnabled() =>
-            tester.widget<SwipeRevealCard>(card).enabled;
+            tester.widget<UnifiedContextMenuRegion>(card).enabled;
         final isWindows = defaultTargetPlatform == TargetPlatform.windows;
         final pointer = isWindows
             ? PointerDeviceKind.mouse
@@ -851,10 +851,16 @@ void main() {
           Theme.of(tester.element(cards.first)).brightness,
           Brightness.dark,
         );
+        final region = tester.widget<UnifiedContextMenuRegion>(
+          find
+              .ancestor(
+                of: cards.first,
+                matching: find.byType(UnifiedContextMenuRegion),
+              )
+              .first,
+        );
         expect(
-          tester
-              .widget<SwipeRevealCard>(find.byType(SwipeRevealCard).first)
-              .closedColor,
+          ((region.child as DecoratedBox).decoration as BoxDecoration).color,
           ThemeData.dark().colorScheme.surface,
         );
         tester.view.physicalSize = const Size(1280, 650);
@@ -1197,19 +1203,19 @@ void main() {
         expect(titleRect.top, contentRect.top);
         final before = contentRect;
 
-        final swipe = find.ancestor(
+        final menuRegion = find.ancestor(
           of: contentFinder.first,
-          matching: find.byType(SwipeRevealCard),
+          matching: find.byType(UnifiedContextMenuRegion),
         );
-        expect(swipe, findsOneWidget);
-        final shell = tester.widget<SwipeRevealCard>(swipe);
-        expect(shell.primaryActionIcon, Icons.star_border_rounded);
-        expect(shell.buildMenu, isNotNull);
+        expect(menuRegion, findsOneWidget);
+        final shell = tester.widget<UnifiedContextMenuRegion>(menuRegion);
+        expect(shell.enabled, isTrue);
+        expect(await shell.buildEntries(), isNotEmpty);
         final favoriteLabel = fixture.languageProvider.tr('collection_choose');
         final favoriteMenuAction = find.text(favoriteLabel).hitTestable();
         final downloadLabel = fixture.languageProvider.tr('download');
         if (platform == TargetPlatform.android) {
-          await tester.drag(swipe, const Offset(-150, 0));
+          await tester.drag(menuRegion, const Offset(-150, 0));
         } else {
           await tester.tap(
             find.text('Published work'),
@@ -2431,7 +2437,7 @@ void main() {
           find.ancestor(of: cards, matching: find.byType(PhysicalShape)),
           findsNothing,
           reason:
-              'Rounded card clipping belongs to the swipe shell; '
+              'The rounded card background is painted without clipping; '
               'each visible row must avoid a second shaped physical surface.',
         );
         for (final card in cards.evaluate()) {

@@ -15,10 +15,7 @@ import '../../../../core/ui/ui_interaction_coordinator.dart';
 
 typedef SessionDetailCoverRevision = ({String scope, int epoch, int revision});
 
-typedef _CoverSeedKey = ({
-  String path,
-  SessionDetailCoverRevision revision,
-});
+typedef _CoverSeedKey = ({String path, SessionDetailCoverRevision revision});
 
 typedef _CoverSchemeKey = ({
   String path,
@@ -90,7 +87,8 @@ int _selectSeedColorFromRgba(Uint8List rgba) {
   }
 
   final huePopulation = List<int>.filled(360, 0);
-  final candidates = <({int argb, int count, int hue, double sat, double val})>[];
+  final candidates =
+      <({int argb, int count, int hue, double sat, double val})>[];
   var dominantCount = -1;
   var dominantArgb = _kFallbackSeedArgb;
 
@@ -124,13 +122,7 @@ int _selectSeedColorFromRgba(Uint8List rgba) {
     final hue = hueDeg.round() % 360;
     if (sat >= 0.12 && val >= 0.12 && val <= 0.96) {
       huePopulation[hue] += count;
-      candidates.add((
-        argb: argb,
-        count: count,
-        hue: hue,
-        sat: sat,
-        val: val,
-      ));
+      candidates.add((argb: argb, count: count, hue: hue, sat: sat, val: val));
     }
   }
 
@@ -217,9 +209,7 @@ Future<Color> _loadCoverSeedColor(_CoverSeedKey key) {
           byteData.lengthInBytes,
         ),
       );
-      final seedArgb = await Isolate.run(
-        () => _selectSeedColorFromRgba(rgba),
-      );
+      final seedArgb = await Isolate.run(() => _selectSeedColorFromRgba(rgba));
       final seedColor = Color(seedArgb);
       _coverSeedColors[key] = seedColor;
       if (_coverSeedColors.length > 64) {
@@ -298,13 +288,28 @@ Future<void> prewarmSessionDetailCoverPalette({
   }
 }
 
-ColorScheme _detailCoverScheme(ColorScheme scheme, bool pureBlack, bool highContrast) =>
-    applyAppSurfaceRamp(
-      scheme,
-      seedColor: scheme.primary,
-      pureBlack: pureBlack && scheme.brightness == Brightness.dark,
-      highContrast: highContrast,
-    );
+ColorScheme _detailCoverScheme(
+  ColorScheme scheme,
+  bool pureBlack,
+  bool highContrast,
+) {
+  final ramp = applyAppSurfaceRamp(
+    scheme,
+    seedColor: scheme.primary,
+    pureBlack: pureBlack && scheme.brightness == Brightness.dark,
+    highContrast: highContrast,
+  );
+  final accent = appReadableAccentColor(
+    ramp.primary,
+    ramp.surface,
+    targetContrast: highContrast ? 4.5 : 3.5,
+  );
+  return ramp.copyWith(
+    primary: accent,
+    onPrimary: appReadableOnColor(accent),
+    surfaceTint: accent,
+  );
+}
 
 Future<ColorScheme> sessionDetailCoverScheme({
   required String path,
@@ -620,7 +625,8 @@ class _SessionDetailThemeState extends State<SessionDetailTheme>
       color: _surface!,
       child: AnimatedBuilder(
         animation: _themeProgress,
-        builder: (context, child) => Theme(data: _currentTheme(), child: child!),
+        builder: (context, child) =>
+            Theme(data: _currentTheme(), child: child!),
         child: widget.child,
       ),
     );
@@ -634,10 +640,8 @@ class _SessionDetailThemeTween {
     required this.end,
   });
 
-  // Keep the background veil smooth at native refresh rate via _DetailSurface
-  // while limiting full-tree ThemeData rebuilds to a single midpoint step plus
-  // the final destination theme.
-  static const int _interpolationSteps = 2;
+  // Keep the veil continuous while bounding full-tree ThemeData rebuilds.
+  static const int _interpolationSteps = 6;
 
   final ThemeData base;
   final ThemeData begin;
@@ -684,12 +688,17 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
     focusColor: scheme.primary.withValues(alpha: 0.12),
     splashColor: appPressedTint(scheme),
     switchTheme: appSwitchTheme(scheme),
-    textTheme: applyAppTextThemeColors(base.textTheme, scheme),
+    textTheme: applyAppTextThemeColors(
+      base.textTheme,
+      scheme,
+      highContrast: base.extension<AppDesignTokens>()?.highContrast ?? false,
+    ),
     tooltipTheme: appTooltipTheme(
       base: base.tooltipTheme,
       colorScheme: scheme,
       textTheme: base.textTheme,
-      tokens: base.extension<AppDesignTokens>() ??
+      tokens:
+          base.extension<AppDesignTokens>() ??
           (scheme.brightness == Brightness.dark
               ? AppDesignTokens.dark
               : AppDesignTokens.light),
@@ -863,7 +872,9 @@ SliderThemeData sessionDetailVolumeSliderTheme(
   overlayShape: const RoundSliderOverlayShape(
     overlayRadius: sessionDetailVolumeTrackInset,
   ),
-  activeTrackColor: isBoosted ? Theme.of(context).colorScheme.primary : null,
+  activeTrackColor: isBoosted
+      ? AppDesignTokens.of(context).warning
+      : Theme.of(context).colorScheme.primary,
 );
 
 BoxDecoration sessionDetailPlayButtonDecoration(
@@ -898,7 +909,8 @@ ThemeData createPlaybackQueueSessionDetailTheme(
   bool highContrast = false,
 }) {
   final effectiveHighContrast =
-      highContrast || (base.extension<AppDesignTokens>()?.highContrast ?? false);
+      highContrast ||
+      (base.extension<AppDesignTokens>()?.highContrast ?? false);
   final generated = ColorScheme.fromSeed(
     seedColor: queueColor,
     brightness: base.brightness,

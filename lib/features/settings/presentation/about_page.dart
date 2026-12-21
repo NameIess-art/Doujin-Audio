@@ -11,6 +11,7 @@ import '../../../core/widgets/app_transitions.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_brand_icon.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -61,7 +62,7 @@ class AboutPage extends ConsumerWidget {
         : 'about_feedback_open_failed';
     showAppSnackBar(
       context,
-      '${i18n.tr(failureKey)} $_feedbackEmail',
+      i18n.tr(failureKey, {'email': _feedbackEmail}),
       tone: AppFeedbackTone.warning,
       icon: Icons.mail_outline_rounded,
     );
@@ -179,7 +180,7 @@ class AboutPage extends ConsumerWidget {
                                 const SizedBox(height: AppSpacing.xs),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.xs,
+                                    horizontal: 16,
                                   ),
                                   child: AppLabelledButton(
                                     OutlinedButton.icon,
@@ -226,24 +227,7 @@ class _AboutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppDesignTokens.of(context);
-    final needsBorder =
-        tokens.highContrast ||
-        tokens.pureBlack ||
-        MediaQuery.highContrastOf(context);
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      shape: needsBorder
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radiusCard),
-              side: BorderSide(
-                color: cs.outlineVariant.withValues(
-                  alpha: tokens.standardBorderAlpha,
-                ),
-              ),
-            )
-          : null,
+    return AppSettingsCard(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.sm),
         child: SettingsTileTheme(child: Column(children: children)),

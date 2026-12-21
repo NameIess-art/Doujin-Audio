@@ -21,11 +21,17 @@ Color _tintDarkSurface(Color base, Color accent, double amount) =>
 
 /// Applies the app's 3-level readable text hierarchy (title / body / supporting)
 /// while keeping tabular figures and platform typography metrics intact.
-TextTheme applyAppTextThemeColors(TextTheme base, ColorScheme scheme) {
-  final bodyColor = Color.alphaBlend(
-    scheme.onSurface.withValues(alpha: 0.88),
-    scheme.surface,
-  );
+TextTheme applyAppTextThemeColors(
+  TextTheme base,
+  ColorScheme scheme, {
+  bool highContrast = false,
+}) {
+  final bodyColor = highContrast
+      ? scheme.onSurface
+      : Color.alphaBlend(
+          scheme.onSurface.withValues(alpha: 0.88),
+          scheme.surface,
+        );
   return base.copyWith(
     displayLarge: base.displayLarge?.copyWith(color: scheme.onSurface),
     displayMedium: base.displayMedium?.copyWith(color: scheme.onSurface),
@@ -357,6 +363,26 @@ const _tabularTextTheme = TextTheme(
 );
 
 const _windowsTextTheme = TextTheme(
+  displayLarge: TextStyle(
+    fontSize: 56,
+    fontWeight: FontWeight.w600,
+    height: 1.15,
+  ),
+  displayMedium: TextStyle(
+    fontSize: 44,
+    fontWeight: FontWeight.w600,
+    height: 1.15,
+  ),
+  displaySmall: TextStyle(
+    fontSize: 38,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  ),
+  headlineLarge: TextStyle(
+    fontSize: 34,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  ),
   headlineMedium: TextStyle(
     fontSize: 30,
     fontWeight: FontWeight.w600,
@@ -369,12 +395,12 @@ const _windowsTextTheme = TextTheme(
   ),
   titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, height: 1.3),
   titleMedium: TextStyle(
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: FontWeight.w600,
     height: 1.4,
   ),
   titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.4),
-  bodyLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w400, height: 1.5),
+  bodyLarge: TextStyle(fontSize: 15, fontWeight: FontWeight.w400, height: 1.5),
   bodyMedium: TextStyle(
     fontSize: 14,
     fontWeight: FontWeight.w400,
@@ -1270,10 +1296,30 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ? _tabularTextTheme
         : _buildTabularTextTheme(tabularDigits);
     const mobileText = TextTheme(
+      displayLarge: TextStyle(
+        fontSize: 57,
+        fontWeight: FontWeight.w700,
+        height: 1.15,
+      ),
+      displayMedium: TextStyle(
+        fontSize: 45,
+        fontWeight: FontWeight.w700,
+        height: 1.15,
+      ),
+      displaySmall: TextStyle(
+        fontSize: 38,
+        fontWeight: FontWeight.w700,
+        height: 1.2,
+      ),
+      headlineLarge: TextStyle(
+        fontSize: 34,
+        fontWeight: FontWeight.w800,
+        height: 1.2,
+      ),
       bodyMedium: TextStyle(fontSize: 14, height: 1.5),
       bodyLarge: TextStyle(fontSize: 15, height: 1.5),
       labelLarge: TextStyle(
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.1,
       ),
@@ -1294,7 +1340,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       headlineMedium: TextStyle(
         fontWeight: FontWeight.w800,
         fontSize: 31,
-        height: 1.05,
+        height: 1.2,
       ),
       headlineSmall: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
     );
@@ -1318,6 +1364,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     final textTheme = applyAppTextThemeColors(
       bodyText,
       scheme,
+      highContrast: highContrast,
     ).merge(tabularTextTheme);
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(tokens.radiusControl),
@@ -1664,6 +1711,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusSection),
+          side: overlayBorder,
         ),
       ),
       scrollbarTheme: ScrollbarThemeData(
@@ -1672,7 +1720,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
               states.contains(WidgetState.hovered)) {
             return 8;
           }
-          return 4;
+          return highContrast ? 5 : 4;
         }),
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.dragged)) {
@@ -1681,7 +1729,13 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           if (states.contains(WidgetState.hovered)) {
             return scheme.primary.withValues(alpha: 0.7);
           }
-          return scheme.outlineVariant.withValues(alpha: 0.5);
+          return scheme.onSurfaceVariant.withValues(
+            alpha: highContrast
+                ? 0.85
+                : scheme.brightness == Brightness.dark
+                ? 0.58
+                : 0.45,
+          );
         }),
         trackColor: WidgetStateProperty.all(Colors.transparent),
         crossAxisMargin: 4,

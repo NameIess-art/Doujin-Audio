@@ -69,7 +69,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  if (desktop_) {
+  // Use the full client area even before the Flutter engine and its desktop
+  // integration exist, so the initial swap chain has the correct dimensions.
+  if (!desktop_ && message == WM_NCCALCSIZE) return 0;
+  if (desktop_ && message != WM_DPICHANGED) {
     if (auto handled = desktop_->HandleMessage(message,wparam,lparam)) return *handled;
   } else if (message == DesktopIntegration::kActivate) {
     if (destroying_) return 0;
@@ -91,6 +94,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_DPICHANGED: {
+      const auto result = Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+      if (desktop_) desktop_->HandleMessage(message, wparam, lparam);
+      return result;
+    }
     case WM_SIZE:
       if (wparam != SIZE_MINIMIZED && desktop_ &&
           desktop_->LayoutFloatingContent()) {

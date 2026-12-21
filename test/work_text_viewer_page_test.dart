@@ -234,7 +234,7 @@ void main() {
       await tester.tap(find.byTooltip(language.tr('next_text_file')));
       await tester.pumpAndSettle();
       expect(service.reads, 2);
-      expect(find.text('2/2'), findsOneWidget);
+      expect(find.text('2 / 2'), findsOneWidget);
       expect(find.text(file2.displayName), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -632,12 +632,12 @@ void main() {
       expect(find.text('01_トラック台本'), findsOneWidget);
       expect(find.text('01_トラック台本.txt'), findsNothing);
 
-      // Bottom-right switcher displays 1/3
-      expect(find.text('1/3'), findsOneWidget);
+      // Bottom-right switcher displays 1 / 3
+      expect(find.text('1 / 3'), findsOneWidget);
       expect(
         find.descendant(
           of: find.ancestor(
-            of: find.text('1/3'),
+            of: find.text('1 / 3'),
             matching: find.byType(HeaderFloatingSurface),
           ),
           matching: find.byType(BackdropFilter),
@@ -668,7 +668,7 @@ void main() {
       // Title updates to file 2 display name
       expect(find.text('02_特典台本'), findsOneWidget);
       expect(find.text('02_特典台本.txt'), findsNothing);
-      expect(find.text('2/3'), findsOneWidget);
+      expect(find.text('2 / 3'), findsOneWidget);
 
       // Both prev and next are enabled at index 1.
       expect(tester.widget<IconButton>(prevBtnFinder).onPressed, isNotNull);
@@ -680,20 +680,31 @@ void main() {
 
       expect(find.text('readme'), findsOneWidget);
       expect(find.text('readme.txt'), findsNothing);
-      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('3 / 3'), findsOneWidget);
       expect(tester.widget<IconButton>(nextBtnFinder).onPressed, isNotNull);
 
       // Next wraps from the last file back to the first.
       await tester.tap(nextBtnFinder);
       await tester.pumpAndSettle();
       expect(find.text('01_トラック台本'), findsOneWidget);
-      expect(find.text('1/3'), findsOneWidget);
+      expect(find.text('1 / 3'), findsOneWidget);
 
       // Previous wraps from the first file to the last.
       await tester.tap(prevBtnFinder);
       await tester.pumpAndSettle();
       expect(find.text('readme'), findsOneWidget);
-      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('3 / 3'), findsOneWidget);
+
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(find.text('1 / 3'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await tester.pumpAndSettle();
+        expect(find.text('3 / 3'), findsOneWidget);
+      }
 
       // Test exit button in title bar
       final backButton = find.widgetWithIcon(
@@ -705,6 +716,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(popped, isTrue);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets(
@@ -955,7 +970,7 @@ void main() {
 
       expect(find.text('01_台本'), findsOneWidget);
       expect(find.text('普通纯文本台本'), findsOneWidget);
-      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
 
       // Switch to .md file
       final nextBtnFinder = find.widgetWithIcon(
@@ -967,7 +982,7 @@ void main() {
 
       expect(find.text('特典'), findsOneWidget);
       expect(find.text('特典.md'), findsNothing);
-      expect(find.text('2/2'), findsOneWidget);
+      expect(find.text('2 / 2'), findsOneWidget);
       expect(find.textContaining('特典剧本'), findsOneWidget);
     },
   );
@@ -1341,6 +1356,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('work_text_font_increase')));
       await tester.pumpAndSettle();
       expect(find.text('115%'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('work_text_font_reset')));
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('work_text_encoding_shiftJis')),
@@ -1380,7 +1398,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Line 3 content'), findsOneWidget);
-      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('3 / 3'), findsOneWidget);
     },
     variant: kBothPlatforms,
   );

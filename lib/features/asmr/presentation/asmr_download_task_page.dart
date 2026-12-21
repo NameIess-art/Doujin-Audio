@@ -128,7 +128,6 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                                 child: AppEmptyState(
                                   icon: Icons.download_done_rounded,
                                   title: i18n.tr('asmr_download_no_tasks'),
-                                  message: i18n.tr('asmr_download_task_title'),
                                 ),
                               ),
                             )
@@ -142,7 +141,7 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                                 itemBuilder: (context, index) {
                                   final maxWidth = AppDesignTokens.of(
                                     context,
-                                  ).readableContentMaxWidth;
+                                  ).compactContentMaxWidth;
                                   return Center(
                                     child: ConstrainedBox(
                                       constraints: BoxConstraints(
@@ -362,6 +361,8 @@ class _DownloadTaskProgressView extends ConsumerWidget {
                 estimatedTotalBytes: task.estimatedTotalBytes,
                 retryAttempt: AsmrDownloadTaskCard.highestRetryAttempt(task),
                 automaticFileRetryCount: task.automaticFileRetryCount,
+                completedFiles: task.completedFiles,
+                totalFiles: task.totalFiles,
                 failedFiles: task.failedFiles,
                 error: task.error,
               ),
@@ -377,6 +378,8 @@ class _DownloadTaskProgressView extends ConsumerWidget {
       estimatedTotalBytes: state.estimatedTotalBytes,
       retryAttempt: state.retryAttempt,
       automaticFileRetryCount: state.automaticFileRetryCount,
+      completedFiles: state.completedFiles,
+      totalFiles: state.totalFiles,
       failedFiles: state.failedFiles,
       errorMessage: state.error,
       i18n: i18n,

@@ -128,11 +128,6 @@ class _NetworkSettingsControlsState
       },
     );
     final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final needsSurfaceBorder =
-        tokens.highContrast ||
-        tokens.pureBlack ||
-        MediaQuery.highContrastOf(context);
     bool isHostInvalid() =>
         NetworkRouteSettings.normalizeHost(_host.text) == null;
     bool isPortInvalid() {
@@ -184,27 +179,8 @@ class _NetworkSettingsControlsState
       );
     }
 
-    Widget inset(Widget child) {
-      final content = Material(
-        type: MaterialType.transparency,
-        child: Padding(padding: const EdgeInsets.all(16), child: child),
-      );
-      if (!needsSurfaceBorder) {
-        return ColoredBox(color: cs.surfaceContainerLow, child: content);
-      }
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: AppRadius.borderSmall,
-          border: Border.all(
-            color: cs.outlineVariant.withValues(
-              alpha: tokens.standardBorderAlpha,
-            ),
-          ),
-        ),
-        child: content,
-      );
-    }
+    Widget inset(Widget child) =>
+        Padding(padding: const EdgeInsets.all(16), child: child);
     String modeLabel(AppProxyMode mode) => switch (mode) {
       AppProxyMode.system => i18n.tr('network_system_vpn'),
       AppProxyMode.http => 'HTTP',
@@ -323,7 +299,7 @@ class _NetworkSettingsControlsState
                         isInvalid: isPortInvalid,
                       ),
                       SwitchListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                        contentPadding: EdgeInsets.zero,
                         title: Text(i18n.tr('network_proxy_authentication')),
                         value: _authentication,
                         onChanged: _saving
@@ -469,8 +445,9 @@ class _NetworkSettingsControlsState
                             ? null
                             : () => _applyDns(reset: true),
                         style: ButtonStyle(
-                          minimumSize:
-                              FilledButtonTheme.of(context).style?.minimumSize,
+                          minimumSize: FilledButtonTheme.of(
+                            context,
+                          ).style?.minimumSize,
                         ),
                         child: Text(i18n.tr('network_reset_dns')),
                       ),
@@ -526,7 +503,12 @@ class _NetworkSettingsControlsState
           : 240.0;
       return ListTile(
         minTileHeight: SettingsTileTheme.minTileHeight,
-        title: title,
+        leading: _settingsIcon(
+          key == 'asmr' ? Icons.cloud_rounded : Icons.public_rounded,
+          Theme.of(context).colorScheme.primary,
+        ),
+        title: key == 'asmr' ? Text(i18n.tr('network_asmr_domain')) : title,
+        subtitle: key == 'asmr' ? title : null,
         trailing: _probeAction(i18n, key, uri, maxWidth: maxTrailingWidth),
       );
     },
@@ -585,18 +567,7 @@ class _NetworkSettingsControlsState
           ),
           const SizedBox(width: 8),
           FilledButton.tonal(
-            style: appSurfaceButtonStyle(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(64, 40),
-                padding: appPillPadding,
-              ),
-              colorScheme: cs,
-              platform: theme.platform,
-              defaultBackgroundColor: cs.secondaryContainer,
-              animationDuration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 130),
-            ),
+            style: _settingsCompactTonalButtonStyle(context, height: 40),
             onPressed: enabled ? () => _probe.test(key, uri) : null,
             child: Text(i18n.tr('network_test')),
           ),
@@ -671,14 +642,16 @@ class _LanServerSettingsCardState
     final server = ref.watch(lanMediaServerServiceProvider);
     final cfg = server.settings;
     final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final needsSurfaceBorder =
-        tokens.highContrast ||
-        tokens.pureBlack ||
-        MediaQuery.highContrastOf(context);
+    Future<void> switchSetting(Future<void> Function() save) {
+      unawaited(
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+      );
+      return _update(save);
+    }
+
     final activePort = server.boundPort ?? cfg.port;
 
-    final content = Material(
+    return Material(
       type: MaterialType.transparency,
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -687,7 +660,7 @@ class _LanServerSettingsCardState
           children: [
             SwitchListTile(
               key: const ValueKey('lan-server-enable-switch'),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              contentPadding: EdgeInsets.zero,
               title: Text(i18n.tr('lan_server_enable')),
               subtitle: Text(
                 i18n.tr('lan_server_subtitle'),
@@ -696,10 +669,9 @@ class _LanServerSettingsCardState
               value: cfg.enabled,
               onChanged: _busy
                   ? null
-                  : (enabled) => _update(
-                      () => server.updateSettings(
-                        cfg.copyWith(enabled: enabled),
-                      ),
+                  : (enabled) => switchSetting(
+                      () =>
+                          server.updateSettings(cfg.copyWith(enabled: enabled)),
                     ),
             ),
             const SizedBox(height: 12),
@@ -730,21 +702,20 @@ class _LanServerSettingsCardState
                       }
                       unawaited(
                         _update(
-                          () => server.updateSettings(
-                            cfg.copyWith(port: parsed),
-                          ),
+                          () =>
+                              server.updateSettings(cfg.copyWith(port: parsed)),
                         ),
                       );
                     },
               child: Text(i18n.tr('confirm')),
             ),
             SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              contentPadding: EdgeInsets.zero,
               title: Text(i18n.tr('lan_server_require_pin')),
               value: cfg.requireAccessCode,
               onChanged: _busy
                   ? null
-                  : (v) => _update(
+                  : (v) => switchSetting(
                       () => server.updateSettings(
                         cfg.copyWith(requireAccessCode: v),
                       ),
@@ -752,7 +723,7 @@ class _LanServerSettingsCardState
             ),
             if (server.accessCode.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -803,24 +774,24 @@ class _LanServerSettingsCardState
                 ),
               ),
             SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              contentPadding: EdgeInsets.zero,
               title: Text(i18n.tr('lan_server_allow_sync')),
               value: cfg.allowSync,
               onChanged: _busy
                   ? null
-                  : (v) => _update(
+                  : (v) => switchSetting(
                       () => server.updateSettings(cfg.copyWith(allowSync: v)),
                     ),
             ),
             if (defaultTargetPlatform == TargetPlatform.windows)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-edit-switch'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                contentPadding: EdgeInsets.zero,
                 title: Text(i18n.tr('lan_server_allow_edit')),
                 value: cfg.allowRemoteEdit,
                 onChanged: _busy
                     ? null
-                    : (v) => _update(
+                    : (v) => switchSetting(
                         () => server.updateSettings(
                           cfg.copyWith(allowRemoteEdit: v),
                         ),
@@ -829,12 +800,12 @@ class _LanServerSettingsCardState
             else if (defaultTargetPlatform == TargetPlatform.android)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-metadata-edit-switch'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                contentPadding: EdgeInsets.zero,
                 title: Text(i18n.tr('lan_server_allow_metadata_edit')),
                 value: cfg.allowRemoteMetadataEdit,
                 onChanged: _busy
                     ? null
-                    : (v) => _update(
+                    : (v) => switchSetting(
                         () => server.updateSettings(
                           cfg.copyWith(allowRemoteMetadataEdit: v),
                         ),
@@ -877,19 +848,6 @@ class _LanServerSettingsCardState
           ],
         ),
       ),
-    );
-    if (!needsSurfaceBorder) {
-      return ColoredBox(color: cs.surfaceContainerLow, child: content);
-    }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: AppRadius.borderSmall,
-        border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: tokens.standardBorderAlpha),
-        ),
-      ),
-      child: content,
     );
   }
 }

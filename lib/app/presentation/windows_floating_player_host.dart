@@ -34,55 +34,68 @@ Future<void> openWindowsFloatingPlayer(
   }
 }
 
-class WindowsFloatingPlayerHost extends StatelessWidget {
+class WindowsFloatingPlayerHost extends StatefulWidget {
   const WindowsFloatingPlayerHost({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<WindowsFloatingPlayerHost> createState() =>
+      _WindowsFloatingPlayerHostState();
+}
+
+class _WindowsFloatingPlayerHostState extends State<WindowsFloatingPlayerHost> {
+  Size? _desktopSize;
+  @override
   Widget build(BuildContext context) {
     final desktop = windowsFloatingPlayerControls;
     return ValueListenableBuilder<bool>(
       valueListenable: desktop.floatingPlayer,
-      child: child,
-      builder: (context, floating, mainWindow) => Stack(
-        fit: StackFit.expand,
-        children: [
-          Offstage(
-            offstage: floating,
-            child: TickerMode(
-              enabled: !floating,
-              child: ExcludeFocus(
-                excluding: floating,
-                // The native window shrinks around the same Flutter view.
-                // Keep the hidden navigator and its routes laid out at desktop size.
-                child: OverflowBox(
-                  alignment: Alignment.topLeft,
-                  minWidth: floating ? 960 : null,
-                  maxWidth: floating ? 960 : null,
-                  minHeight: floating ? 600 : null,
-                  maxHeight: floating ? 600 : null,
-                  child: mainWindow,
+      child: widget.child,
+      builder: (context, floating, mainWindow) => LayoutBuilder(
+        builder: (context, constraints) {
+          if (!floating) _desktopSize = constraints.biggest;
+          final size = floating ? _desktopSize : null;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: floating,
+                child: TickerMode(
+                  enabled: !floating,
+                  child: ExcludeFocus(
+                    excluding: floating,
+                    // The native window shrinks around the same Flutter view.
+                    // Keep the hidden navigator and its routes laid out at desktop size.
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: size?.width,
+                      maxWidth: size?.width,
+                      minHeight: size?.height,
+                      maxHeight: size?.height,
+                      child: mainWindow,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          if (floating)
-            FloatingPlaybackPanel(
-              dragArea: (child) =>
-                  WindowsWindowDragArea(allowMaximize: false, child: child),
-              restore: () => _runFloatingWindowAction(
-                () => desktop.setFloatingPlayer(false),
-              ),
-              close: () => _runFloatingWindowAction(
-                () => desktop.runWindowCommand(WindowsWindowCommand.close),
-              ),
-              dragging: desktop.floatingPlayerDragging,
-              resize: (height) => _runFloatingWindowAction(
-                () => desktop.setFloatingPlayerHeight(height),
-              ),
-            ),
-        ],
+              if (floating)
+                FloatingPlaybackPanel(
+                  dragArea: (child) =>
+                      WindowsWindowDragArea(allowMaximize: false, child: child),
+                  restore: () => _runFloatingWindowAction(
+                    () => desktop.setFloatingPlayer(false),
+                  ),
+                  close: () => _runFloatingWindowAction(
+                    () => desktop.runWindowCommand(WindowsWindowCommand.close),
+                  ),
+                  dragging: desktop.floatingPlayerDragging,
+                  resize: (height) => _runFloatingWindowAction(
+                    () => desktop.setFloatingPlayerHeight(height),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }

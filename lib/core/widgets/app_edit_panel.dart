@@ -123,11 +123,10 @@ class AppEditPanel extends StatelessWidget {
             child: builder(context, editHeight, inputHeight),
           ),
         );
-        if (reducedMotion || keyboardHeight > 0) {
-          return Padding(padding: EdgeInsets.only(top: top), child: content);
-        }
         return AnimatedPadding(
-          duration: kAppMotionFast,
+          duration: reducedMotion || keyboardHeight > 0
+              ? Duration.zero
+              : kAppMotionFast,
           curve: kAppSpringCurve,
           padding: EdgeInsets.only(top: top),
           child: content,

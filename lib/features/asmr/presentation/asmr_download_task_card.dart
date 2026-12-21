@@ -147,6 +147,8 @@ class AsmrDownloadTaskCard extends StatelessWidget {
                     estimatedTotalBytes: task.estimatedTotalBytes,
                     retryAttempt: highestRetryAttempt(task),
                     automaticFileRetryCount: task.automaticFileRetryCount,
+                    completedFiles: task.completedFiles,
+                    totalFiles: task.totalFiles,
                     failedFiles: task.failedFiles,
                     errorMessage: task.error,
                     i18n: i18n,
@@ -195,6 +197,8 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
     required this.estimatedTotalBytes,
     required this.retryAttempt,
     required this.automaticFileRetryCount,
+    required this.completedFiles,
+    required this.totalFiles,
     this.failedFiles = 0,
     this.errorMessage,
     required this.i18n,
@@ -208,6 +212,8 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
   final int? estimatedTotalBytes;
   final int? retryAttempt;
   final int automaticFileRetryCount;
+  final int completedFiles;
+  final int totalFiles;
   final int failedFiles;
   final String? errorMessage;
   final AppLanguageProvider i18n;
@@ -216,7 +222,18 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isFailed = status == AsmrDownloadTaskStatus.failed;
-    final indicatorColor = isFailed ? cs.error : cs.primary;
+    final tokens = AppDesignTokens.of(context);
+    final indicatorColor = switch (status) {
+      AsmrDownloadTaskStatus.failed => cs.error,
+      AsmrDownloadTaskStatus.completed => tokens.success,
+      AsmrDownloadTaskStatus.paused => tokens.warning,
+      _ when retryAttempt != null => tokens.warning,
+      _ => cs.primary,
+    };
+    final progressStyle = Theme.of(context).textTheme.labelMedium?.copyWith(
+      color: indicatorColor,
+      fontWeight: FontWeight.w600,
+    );
     final trimmedError = errorMessage?.trim();
     final failedSummary = isFailed
         ? <String>[
@@ -234,7 +251,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
     final Widget indicator = progress == null
         ? LinearProgressIndicator(
             minHeight: 6,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(tokens.radiusCapsule),
             color: indicatorColor,
             backgroundColor: indicatorColor.withValues(alpha: 0.2),
           )
@@ -247,7 +264,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
             builder: (context, animatedProgress, _) => LinearProgressIndicator(
               value: animatedProgress,
               minHeight: 6,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(tokens.radiusCapsule),
               color: indicatorColor,
               backgroundColor: indicatorColor.withValues(alpha: 0.2),
             ),
@@ -276,18 +293,31 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
               spacing: 8,
               runSpacing: 4,
               children: [
-                Text(
-                  retryAttempt == null
-                      ? _statusText(i18n, status)
-                      : i18n.tr('asmr_download_status_retrying', {
-                          'attempt': retryAttempt,
-                          'max': automaticFileRetryCount,
-                        }),
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: isFailed ? cs.error : cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 7, color: indicatorColor),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        retryAttempt == null
+                            ? _statusText(i18n, status)
+                            : i18n.tr('asmr_download_status_retrying', {
+                                'attempt': retryAttempt,
+                                'max': automaticFileRetryCount,
+                              }),
+                        style: progressStyle,
+                      ),
+                    ),
+                  ],
                 ),
+                if (progress case final fraction?)
+                  Text(
+                    '${(fraction.clamp(0.0, 1.0) * 100).toStringAsFixed(1)}%',
+                    style: progressStyle,
+                  ),
+                if (totalFiles > 1)
+                  Text('$completedFiles / $totalFiles', style: progressStyle),
                 Text(
                   '${formatMediaFileSize(downloadedBytes)} / ${formatAsmrDownloadTotalSize(total: totalBytes, unknown: hasUnknownFileSizes, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: estimatedTotalBytes)}',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(

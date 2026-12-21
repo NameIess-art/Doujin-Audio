@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/state/app_runtime_providers.dart';
-import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/search_query_utils.dart';
@@ -517,30 +516,19 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   }
 
   Widget _groups(List<WorkGroup> groups, double topInset, double bottomInset) {
-    final emptyPlaceholder = controller.groups.isEmpty
-        ? Padding(
-            key: const ValueKey<String>('collection_groups_empty'),
-            padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(lang.tr('collection_empty')),
-                  const SizedBox(height: AppSpacing.md),
-                  AppPrimaryButton(
-                    label: lang.tr('collection_new'),
-                    icon: Icons.add_rounded,
-                    onPressed: () => editGroupName(context, ref),
-                  ),
-                ],
-              ),
-            ),
-          )
-        : Padding(
-            key: const ValueKey<String>('collection_groups_no_results'),
-            padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
-            child: Center(child: Text(lang.tr('collection_no_results'))),
-          );
+    final empty = controller.groups.isEmpty;
+    final emptyPlaceholder = Padding(
+      key: ValueKey(
+        empty ? 'collection_groups_empty' : 'collection_groups_no_results',
+      ),
+      padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+      child: AppEmptyState(
+        icon: empty ? Icons.folder_special_rounded : Icons.search_off_rounded,
+        title: lang.tr(empty ? 'collection_empty' : 'collection_no_results'),
+        actionLabel: empty ? lang.tr('collection_new') : null,
+        onAction: empty ? () => editGroupName(context, ref) : null,
+      ),
+    );
     final groupOrder = [for (final g in groups) g.id];
     final groupIndices = {
       for (var i = 0; i < groups.length; i++)
@@ -613,7 +601,8 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
                                           groups.length
                                       ? RepaintBoundary(
                                           child: _groupCard(
-                                            groups[rowIndex * columnCount + col],
+                                            groups[rowIndex * columnCount +
+                                                col],
                                             animateSize: false,
                                           ),
                                         )
@@ -630,7 +619,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
               ),
             ),
           );
-          return renderScope;
+          return SearchHighlightScope(query: _query, child: renderScope);
         },
       ),
     );
@@ -757,9 +746,16 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       _appearingGroupIds.retainWhere(allGroupIds.contains);
     }
     if (disableAnimations) _appearingGroupIds.clear();
+    final current = state?.group(widget.groupId ?? '');
+    final detail = widget.groupId != null;
+    final singleRow =
+        detail &&
+        (current == null || state?.ready != true || state?.error != null);
     final topInset = AppPageHeaderMetrics.contentTopInset(
       context,
-      contentHeight: AppPageHeaderMetrics.expandedContentHeight,
+      contentHeight: singleRow
+          ? AppPageHeaderMetrics.contentHeight
+          : AppPageHeaderMetrics.expandedContentHeight,
     );
     final bottomInset =
         math.max(
@@ -806,8 +802,6 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
             for (final g in groups)
               if (!_removingGroupIds.contains(g.id)) g,
           ];
-    final current = state?.group(widget.groupId ?? '');
-    final detail = widget.groupId != null;
     if (_selectedGroups.isNotEmpty) {
       _selectedGroups.retainAll(activeGroups.map((group) => group.id));
     }
@@ -837,8 +831,15 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
                 topInset: topInset,
                 child: Stack(
                   children: [
-                    Positioned.fill(child: AppPageContentTransition(child: body)),
-                    Positioned(top: 0, left: 0, right: 0, child: resolvedHeader),
+                    Positioned.fill(
+                      child: AppPageContentTransition(child: body),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: AppHeaderTransition(child: resolvedHeader),
+                    ),
                   ],
                 ),
               ),
@@ -866,7 +867,6 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
                 ),
               ],
             ),
-            titleWidget: const SizedBox.shrink(),
           )
         : _buildGroupsHeader(context, state, activeGroups);
 
@@ -874,11 +874,12 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       return scaffold(
         Padding(
           padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
-          child: Center(
-            child: TextButton(
-              onPressed: state?.retry,
-              child: Text(lang.tr('retry')),
-            ),
+          child: AppEmptyState(
+            icon: Icons.error_outline_rounded,
+            title: lang.tr('operation_failed_retry'),
+            actionLabel: lang.tr('retry'),
+            actionIcon: Icons.refresh_rounded,
+            onAction: state?.retry,
           ),
         ),
         defaultHeader,
@@ -887,7 +888,13 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     }
     if (!state.ready) {
       return scaffold(
-        LibrarySkeletonListView(topInset: topInset, bottomInset: bottomInset),
+        LibrarySkeletonListView(
+          topInset: topInset,
+          bottomInset: bottomInset,
+          displayMode: detail
+              ? ref.watch(workLibraryDisplayModeProvider)
+              : WorkLibraryDisplayMode.list,
+        ),
         defaultHeader,
         null,
       );
@@ -897,7 +904,10 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         detail
             ? Padding(
                 padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
-                child: Center(child: Text(lang.tr('collection_empty'))),
+                child: AppEmptyState(
+                  icon: Icons.folder_special_rounded,
+                  title: lang.tr('collection_empty'),
+                ),
               )
             : _groups(groups, topInset, bottomInset),
         defaultHeader,
@@ -996,24 +1006,58 @@ class _GroupArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final height = width / kStandardCoverAspectRatio;
     final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
+    Widget artwork(int index, {bool quarter = false}) {
+      // Full-height halves crop horizontally and need the full decode height.
+      return collectionCover(
+        covers[index],
+        quarter ? (width - 1) / 2 : width,
+        artworkOnly: true,
+      );
+    }
+
+    Widget half(int first, [int? second]) {
+      return Expanded(
+        child: second == null
+            ? artwork(first)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: artwork(first, quarter: true)),
+                  const SizedBox(height: 1),
+                  Expanded(child: artwork(second, quarter: true)),
+                ],
+              ),
+      );
+    }
+
     return SizedBox(
       width: width,
       height: height,
       child: CoverArtworkFrame(
         showShadow: false,
         showBorder: true,
-        borderColor: appOverlayBorderColor(cs, tokens),
         borderRadius: BorderRadius.circular(LibraryLikeCardMetrics.coverRadius),
-        child: covers.isEmpty
-            ? Icon(Icons.folder_special_rounded, color: cs.primary)
-            : covers.length == 1
-            ? collectionCover(covers.first, width)
-            : Wrap(
-                children: [
-                  for (final work in covers) collectionCover(work, width / 2),
-                ],
-              ),
+        child: switch (covers.length) {
+          0 => ColoredBox(
+            color: cs.primaryContainer,
+            child: Icon(
+              Icons.folder_special_rounded,
+              color: cs.onPrimaryContainer,
+            ),
+          ),
+          1 => artwork(0),
+          _ => ColoredBox(
+            color: cs.surface,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                half(0, covers.length == 4 ? 2 : null),
+                const SizedBox(width: 1),
+                half(1, covers.length >= 3 ? covers.length - 1 : null),
+              ],
+            ),
+          ),
+        },
       ),
     );
   }

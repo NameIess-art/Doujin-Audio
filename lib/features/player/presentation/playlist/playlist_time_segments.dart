@@ -1,3 +1,4 @@
+import '../../../../core/ui/color_contrast.dart';
 import '../../../../app/presentation/item_actions.dart';
 import 'dart:math';
 
@@ -243,7 +244,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
       key: const ValueKey<String>('playback_expanded_control_panel'),
       child: AppGlassSurface(
         enabled: tokens.barGlassEnabled,
-        backgroundColor: cs.surfaceContainerHigh.withValues(alpha: 0.9),
+        backgroundColor: cs.surfaceContainerHigh.withValues(
+          alpha: tokens.barGlassEnabled ? 0.9 : 1.0,
+        ),
         borderRadius: panelRadius,
         child: DecoratedBox(
           key: const ValueKey<String>(
@@ -303,6 +306,13 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                             strokeWidth: 2,
                             color: cs.primary,
                           ),
+                        ),
+                      )
+                    : widget.labels.isEmpty
+                    ? Text(
+                        i18n.tr('segment_empty_hint'),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
                         ),
                       )
                     : WindowsHorizontalWheelScroll(
@@ -532,8 +542,11 @@ class TimeSegmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Color(label.colorValue);
     final cs = Theme.of(context).colorScheme;
+    final color = appReadableAccentColor(
+      Color(label.colorValue),
+      cs.surfaceContainerHigh,
+    );
     return appNoPointerInkTheme(
       context: context,
       androidPressHighlight: true,
@@ -602,12 +615,28 @@ class SegmentTimeRow extends StatelessWidget {
                 constraints: const BoxConstraints(minHeight: 52),
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                 alignment: Alignment.center,
-                child: Text(
-                  value == null ? '--:--' : formatDurationCompact(value!),
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: value == null ? cs.onSurfaceVariant : cs.onSurface,
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        value == null ? '--:--' : formatDurationCompact(value!),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: value == null
+                              ? cs.onSurfaceVariant
+                              : cs.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.edit_rounded,
+                      size: 14,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ],
                 ),
               ),
             ),

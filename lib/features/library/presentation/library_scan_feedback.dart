@@ -56,9 +56,7 @@ abstract final class LibraryScanPresentationMapper {
       LibraryScanOutcomeCode.refreshAdded => i18n.tr('refresh_done_added', {
         'count': outcome.addedCount,
       }),
-      LibraryScanOutcomeCode.refreshNoChanges => i18n.tr(
-        'refresh_done_no_new',
-      ),
+      LibraryScanOutcomeCode.refreshNoChanges => i18n.tr('refresh_done_no_new'),
       LibraryScanOutcomeCode.importAdded => i18n.tr('import_done_added', {
         'count': outcome.addedCount,
       }),
@@ -80,7 +78,7 @@ abstract final class LibraryScanPresentationMapper {
     final baseIcon = isFailure
         ? Icons.error_outline_rounded
         : isCancelled
-        ? Icons.cancel_outlined
+        ? Icons.cancel_rounded
         : isInfo
         ? Icons.info_outline_rounded
         : Icons.check_circle_outline_rounded;

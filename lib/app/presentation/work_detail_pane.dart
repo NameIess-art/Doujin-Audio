@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_styles.dart';
+import '../theme/app_design_tokens.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';
@@ -296,16 +297,21 @@ class WorkDetailPane extends StatelessWidget {
                           child: CustomPaint(
                             key: const ValueKey('content_pane_outline'),
                             painter: _ContentPaneOutlinePainter(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.outlineVariant,
+                              color: roundCorners
+                                  ? Theme.of(context).colorScheme.outlineVariant
+                                  : appOverlayBorderColor(
+                                      Theme.of(context).colorScheme,
+                                      AppDesignTokens.of(context),
+                                    ),
                               sidebarWidth: sidebarWidth,
                               sidebarWidthListenable: sidebarWidthListenable,
                               isOpen: isOpen,
                               paneWidthFor: paneWidthFor,
                               coveringAnimation: navigation.coveringAnimation,
                               roundCorners: roundCorners,
-                              pixelRatio: MediaQuery.devicePixelRatioOf(context),
+                              pixelRatio: MediaQuery.devicePixelRatioOf(
+                                context,
+                              ),
                               repaint: outlineAnimation,
                             ),
                           ),

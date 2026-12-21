@@ -401,10 +401,15 @@ class _SettingsCategoryTile extends StatelessWidget {
     final cs = theme.colorScheme;
     final listTileTheme = ListTileTheme.of(context);
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderSmall,
+      borderRadius: BorderRadius.circular(AppDesignTokens.of(context).radiusCard),
       onTap: onTap,
       child: ListTile(
         leading: _settingsIcon(category.icon, cs.primary),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: cs.onSurfaceVariant,
+          size: 20,
+        ),
         title: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -496,7 +501,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
                 child: TopPageHeader(
                   icon: widget.category.icon,
                   title: i18n.tr(
-                    widget.category.labelKeyFor(defaultTargetPlatform),
+                    widget.category.labelKeyFor(Theme.of(context).platform),
                   ),
                   leading: const AppHeaderBackButton(),
                 ),

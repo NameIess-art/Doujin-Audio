@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/app_orientation_controller.dart';
 import '../../../app/presentation/windows_window_title_bar.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
@@ -16,6 +17,8 @@ import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/top_page_header.dart';
@@ -83,6 +86,8 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
   final GlobalKey _viewerKey = GlobalKey();
   final OverlayPortalController _fullscreenController =
       OverlayPortalController();
+  Future<AppVideoFullscreenLease>? _fullscreenLease;
+  final _zoomRequests = StreamController<double>.broadcast(sync: true);
   double _headerHeight = 0;
   double _switcherHeight = 0;
   bool _layoutMeasurementScheduled = false;
@@ -217,6 +222,8 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     UiInteractionCoordinator.instance.cancelInteraction(_dragDismissInteraction);
     WidgetsBinding.instance.removeObserver(this);
     _chromeListenable.removeListener(_syncEffectiveChromeOpacity);
+    _releaseFullscreen();
+    unawaited(_zoomRequests.close());
     _pageController.dispose();
     _viewerOpacity.dispose();
     _chromeOpacity.dispose();
@@ -603,6 +610,12 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     );
   }
 
+  void _releaseFullscreen() {
+    final lease = _fullscreenLease;
+    _fullscreenLease = null;
+    if (lease != null) unawaited(lease.then((value) => value.release()));
+  }
+
   void _toggleFullscreen() {
     _fullscreenTarget = !_fullscreenTarget;
     unawaited(_moveFullscreen());
@@ -643,8 +656,14 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
             setState(() {
               if (_fullscreenTarget) {
                 _fullscreenController.show();
+                if (defaultTargetPlatform == TargetPlatform.android) {
+                  _fullscreenLease = ref
+                      .read(appOrientationControllerProvider)
+                      .enterVideoFullscreen(deferPlatformSetup: true);
+                }
               } else {
                 _fullscreenController.hide();
+                _releaseFullscreen();
               }
             });
           }
@@ -670,13 +689,9 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
           children: [
             Positioned.fill(
               child: AppPageContentTransition(
-                child: Center(
-                  child: Text(
-                    i18n.tr('no_images'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
+                child: AppEmptyState(
+                  icon: Icons.image_rounded,
+                  title: i18n.tr('no_images'),
                 ),
               ),
             ),
@@ -809,6 +824,8 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                         ? page == _currentPage
                         : index == _currentIndex,
                     onToggleChrome: _toggleChrome,
+                    zoomRequests: _zoomRequests.stream,
+                    resetLabel: i18n.tr('reset_to_100_percent'),
                     onZoomChanged: (zoomed) => _isCurrentZoomed.value = zoomed,
                     child: _buildImage(
                       img,
@@ -868,7 +885,12 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                       1.0,
                     );
                     return ColoredBox(
-                      color: cs.surface.withValues(alpha: backdropOpacity),
+                      color:
+                          (theme.brightness == Brightness.dark ||
+                                      _fullscreenController.isShowing
+                                  ? Colors.black
+                                  : cs.surfaceContainerHighest)
+                              .withValues(alpha: backdropOpacity),
                     );
                   },
                 ),
@@ -930,22 +952,27 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                               ? SizedBox.square(
                                   dimension: 20,
                                   child: Stack(
+                                    clipBehavior: Clip.none,
                                     children: [
-                                      const Icon(
-                                        Icons.photo_size_select_actual_outlined,
-                                      ),
+                                      const Icon(Icons.image_rounded),
                                       Positioned(
-                                        right: 0,
-                                        bottom: 0,
+                                        right: -3,
+                                        bottom: -3,
                                         child: DecoratedBox(
                                           decoration: BoxDecoration(
-                                            color: cs.surface,
+                                            color:
+                                                HeaderFloatingSurface.backgroundColorFor(
+                                                  cs,
+                                                ),
                                             shape: BoxShape.circle,
                                           ),
-                                          child: Icon(
-                                            Icons.check_circle_rounded,
-                                            size: 11,
-                                            color: cs.primary,
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(1),
+                                            child: Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 12,
+                                              color: cs.primary,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -960,9 +987,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                                     color: cs.primary,
                                   ),
                                 )
-                              : const Icon(
-                                  Icons.photo_size_select_actual_outlined,
-                                ),
+                              : const Icon(Icons.image_rounded),
                         )
                       : null,
                 ),
@@ -1036,11 +1061,10 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                             padding: const EdgeInsets.symmetric(horizontal: 6),
                             child: Text(
                               '${_currentIndex + 1} / ${widget.images.length}',
-                              style: Theme.of(context).textTheme.titleSmall
+                              style: Theme.of(context).textTheme.labelLarge
                                   ?.copyWith(
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.5,
-                                    fontSize: 12.5,
                                     color: Theme.of(
                                       context,
                                     ).colorScheme.onSurface,
@@ -1073,6 +1097,30 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     );
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
+        if (defaultTargetPlatform == TargetPlatform.windows) ...{
+          for (final key in [
+            LogicalKeyboardKey.equal,
+            LogicalKeyboardKey.add,
+            LogicalKeyboardKey.numpadAdd,
+          ])
+            SingleActivator(key, control: true): () => _zoomRequests.add(1.25),
+          const SingleActivator(
+            LogicalKeyboardKey.equal,
+            control: true,
+            shift: true,
+          ): () =>
+              _zoomRequests.add(1.25),
+          for (final key in [
+            LogicalKeyboardKey.minus,
+            LogicalKeyboardKey.numpadSubtract,
+          ])
+            SingleActivator(key, control: true): () => _zoomRequests.add(0.8),
+          for (final key in [
+            LogicalKeyboardKey.digit0,
+            LogicalKeyboardKey.numpad0,
+          ])
+            SingleActivator(key, control: true): () => _zoomRequests.add(0),
+        },
         const SingleActivator(LogicalKeyboardKey.arrowLeft): _goToPrevious,
         const SingleActivator(LogicalKeyboardKey.arrowRight): _goToNext,
         const SingleActivator(LogicalKeyboardKey.escape): _handleEscapeShortcut,
@@ -1099,7 +1147,7 @@ class _ImageLoadErrorView extends ConsumerWidget {
       key: const ValueKey<String>('work_image_load_error'),
       active: isActive,
       message: i18n.tr('image_load_failed'),
-      icon: Icons.broken_image_outlined,
+      icon: Icons.broken_image_rounded,
       actionLabel: i18n.tr('retry'),
       onAction: onRetry,
     );
@@ -1189,12 +1237,16 @@ class _WorkImageViewerItem extends StatefulWidget {
     super.key,
     required this.isActive,
     required this.onToggleChrome,
+    required this.zoomRequests,
+    required this.resetLabel,
     required this.onZoomChanged,
     required this.child,
   });
 
   final bool isActive;
   final VoidCallback onToggleChrome;
+  final Stream<double> zoomRequests;
+  final String resetLabel;
   final ValueChanged<bool> onZoomChanged;
   final Widget child;
 
@@ -1209,10 +1261,36 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
   Animation<Matrix4>? _zoomAnimation;
   TapDownDetails? _doubleTapDetails;
   bool _isZoomed = false;
+  late final StreamSubscription<double> _zoomSubscription;
+  final _zoomPercent = ValueNotifier<int?>(null);
+  Timer? _hidePercent;
+
+  void _zoomBy(double factor) {
+    if (!widget.isActive) return;
+    _zoomController.stop();
+    final current = _controller.value.getMaxScaleOnAxis();
+    final scale = (current * factor).clamp(1.0, 4.0);
+    final size = context.size!;
+    final center = size.center(Offset.zero);
+    final focalPoint = _controller.toScene(center);
+    // Keep the scene point under the center fixed, clamping at image edges.
+    final dx = (center.dx - focalPoint.dx * scale).clamp(
+      size.width * (1 - scale),
+      0.0,
+    );
+    final dy = (center.dy - focalPoint.dy * scale).clamp(
+      size.height * (1 - scale),
+      0.0,
+    );
+    _controller.value = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
 
   @override
   void initState() {
     super.initState();
+    _zoomSubscription = widget.zoomRequests.listen(_zoomBy);
     _controller.addListener(_onTransformationChanged);
     _zoomController =
         AnimationController(vsync: this, duration: kAppMotionStandard)
@@ -1227,7 +1305,9 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
   @override
   void didUpdateWidget(covariant _WorkImageViewerItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.isActive && oldWidget.isActive && _isZoomed) {
+    if (!widget.isActive && oldWidget.isActive) {
+      _hidePercent?.cancel();
+      _zoomPercent.value = null;
       _zoomController.stop();
       _controller.value = Matrix4.identity();
     }
@@ -1235,6 +1315,9 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
 
   @override
   void dispose() {
+    _hidePercent?.cancel();
+    _zoomPercent.dispose();
+    unawaited(_zoomSubscription.cancel());
     _zoomController.dispose();
     _controller.removeListener(_onTransformationChanged);
     _controller.dispose();
@@ -1243,6 +1326,17 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
 
   void _onTransformationChanged() {
     final scale = _controller.value.getMaxScaleOnAxis();
+    if (widget.isActive && defaultTargetPlatform == TargetPlatform.windows) {
+      final percent = (scale * 100).round();
+      if (_zoomPercent.value != percent) {
+        _zoomPercent.value = percent;
+        _hidePercent?.cancel();
+        _hidePercent = Timer(
+          const Duration(seconds: 2),
+          () => _zoomPercent.value = null,
+        );
+      }
+    }
     final isZoomed = (scale - 1.0).abs() > 0.05;
     if (isZoomed != _isZoomed) {
       setState(() => _isZoomed = isZoomed);
@@ -1280,7 +1374,7 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final viewer = GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: widget.onToggleChrome,
       onDoubleTapDown: (details) => _doubleTapDetails = details,
@@ -1295,6 +1389,39 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
         onInteractionStart: (_) => _zoomController.stop(),
         child: SizedBox.expand(child: widget.child),
       ),
+    );
+    if (defaultTargetPlatform != TargetPlatform.windows) return viewer;
+    return Stack(
+      clipBehavior: Clip.none,
+      fit: StackFit.expand,
+      children: [
+        viewer,
+        Positioned(
+          bottom: 12,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: ValueListenableBuilder<int?>(
+              valueListenable: _zoomPercent,
+              builder: (context, percent, _) => percent == null
+                  ? const SizedBox.shrink()
+                  : HeaderFloatingSurface(
+                      followBarGlass: true,
+                      child: TextButton.icon(
+                        key: const ValueKey('work_image_zoom_reset'),
+                        style: appTextButtonStyle(),
+                        onPressed: () => _zoomBy(0),
+                        icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                        label: Text(
+                          '$percent%',
+                          semanticsLabel: '$percent% · ${widget.resetLabel}',
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -92,8 +92,7 @@ void main() {
     ) async {
       await pumpChart(tester, textScale: textScale);
       final dateHeight = tester.getSize(selector).height;
-      expect(dateHeight, greaterThanOrEqualTo(32));
-      expect(dateHeight, lessThan(36));
+      expect(dateHeight, greaterThanOrEqualTo(kMinInteractiveDimension));
       final durationBounds = tester.getRect(
         find.byKey(const ValueKey('listening-duration')),
       );
@@ -189,7 +188,11 @@ void main() {
         expect(ink.splashFactory, NoSplash.splashFactory);
         final fill = find.descendant(
           of: period,
-          matching: find.byType(DecoratedBox),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.position == DecorationPosition.background,
+          ),
         );
         final bar = tester.getRect(fill);
         Color barColor() {

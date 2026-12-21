@@ -11,10 +11,13 @@ Color landscapeNavigationBackground(ColorScheme colors) {
   return colors.surfaceContainerLow;
 }
 
-/// Elevated surface color shared by floating chrome and overlays (header pills,
-/// dock, menus, snackbars, dialogs). Dark mode lifts above the canvas via
-/// [ColorScheme.surfaceBright]; light mode uses [ColorScheme.surfaceContainerLowest]
-/// so floating chrome stays crisp and luminous above the tinted page background.
+/// Persistent controls and transient toasts use a tinted surface over content.
+Color appFloatingChromeColor(ColorScheme colors) =>
+    colors.brightness == Brightness.dark
+        ? colors.surfaceBright
+        : colors.surfaceContainerHigh;
+
+/// Modal dialogs and menus use the brightest elevated surface.
 Color appFloatingSurfaceColor(ColorScheme colors) {
   if (colors.brightness == Brightness.dark) {
     return colors.surfaceBright;
@@ -145,7 +148,8 @@ class AppSpacing {
 class AppRadius {
   AppRadius._();
 
-  static const double small = 6.0;
+  static const double micro = 4.0;
+  static const double small = 8.0;
   static const double medium = 10.0;
   static const double card = 12.0;
   static const double section = 16.0;

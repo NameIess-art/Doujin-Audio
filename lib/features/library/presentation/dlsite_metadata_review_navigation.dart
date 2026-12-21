@@ -100,7 +100,7 @@ class ReviewWorkNavigation extends StatelessWidget {
                           Opacity(
                             opacity: 0,
                             child: Text(
-                              '$batchIndex/$batchTotal',
+                              '$batchIndex / $batchTotal',
                               style: labelStyle,
                             ),
                           ),
@@ -112,7 +112,7 @@ class ReviewWorkNavigation extends StatelessWidget {
                           ),
                         ],
                       )
-                    : Text('$batchIndex/$batchTotal', style: labelStyle),
+                    : Text('$batchIndex / $batchTotal', style: labelStyle),
               ),
             navigationButton(
               key: ValueKey<String>(

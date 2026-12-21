@@ -1,3 +1,6 @@
+import '../../../app/theme/app_styles.dart';
+import '../../../app/theme/app_design_tokens.dart';
+import '../../../core/ui/color_contrast.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -60,6 +63,7 @@ Future<void> choosePlaybackQueue(
         icon: Icons.playlist_add_rounded,
         emptyLabel: targets.isEmpty ? lang.tr('no_queue_targets') : null,
         createButton: TextButton.icon(
+          style: appTextButtonStyle(),
           key: const ValueKey('queue_target_new'),
           icon: const Icon(Icons.playlist_add_rounded),
           label: Text(lang.tr('new_playback_queue')),
@@ -78,7 +82,12 @@ Future<void> choosePlaybackQueue(
                 key: ValueKey('queue_target_${target.key}'),
                 value: target.key,
                 controlAffinity: ListTileControlAffinity.trailing,
-                activeColor: color == null ? null : Color(color),
+                activeColor: color == null
+                    ? null
+                    : appReadableAccentColor(
+                        Color(color),
+                        appFloatingSurfaceColor(Theme.of(context).colorScheme),
+                      ),
                 title: Text(
                   target.value.name,
                   maxLines: 1,
@@ -216,7 +225,12 @@ class _QueuePreparationState<T> extends State<QueuePreparation<T>> {
       'total': widget.total,
     }),
     icon: Icons.queue_music_rounded,
-    content: LinearProgressIndicator(value: _done / widget.total),
+    content: LinearProgressIndicator(
+      value: widget.total <= 0 ? 0 : (_done / widget.total).clamp(0.0, 1.0),
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCapsule,
+      ),
+    ),
     actions: AppDialogActions(
       children: [
         AppSecondaryButton(

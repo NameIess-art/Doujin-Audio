@@ -12,6 +12,7 @@ import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_edit_panel.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../asmr/presentation/asmr_providers.dart';
@@ -231,15 +232,21 @@ Future<CollectionQueueOptions?> _chooseQueue(
               TextFormField(
                 contextMenuBuilder: buildAppEditableTextMenu,
                 initialValue: initialName,
+                decoration: InputDecoration(
+                  labelText: language.tr('edit_queue_name'),
+                ),
                 autofocus: true,
                 onChanged: (value) => refresh(() => name = value),
                 onFieldSubmitted: (_) => submit(),
               ),
-              CheckboxListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                title: Text(language.tr('collection_autoplay')),
-                value: autoPlay,
-                onChanged: (value) => refresh(() => autoPlay = value == true),
+              Theme(
+                data: AppEntryInkWell.entryTheme(context),
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(language.tr('collection_autoplay')),
+                  value: autoPlay,
+                  onChanged: (value) => refresh(() => autoPlay = value == true),
+                ),
               ),
             ],
           ),

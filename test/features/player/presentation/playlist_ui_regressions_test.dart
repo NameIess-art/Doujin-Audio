@@ -59,7 +59,6 @@ void main() {
           fixture.build(
             TimelineSubtitleView(
               cues: const <SubtitleCue>[],
-              playbackSubtitleIndex: 0,
               onSeek: (_) async {},
             ),
           ),
@@ -183,7 +182,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         'Middle line',
         'Late sign',
       ]);
-      expect(timeline.playbackSubtitleIndex, 1);
+      expect(timeline.playbackSubtitleIndexListenable!.value, 1);
     });
   });
 
@@ -277,7 +276,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 
   group('VolumeBalancePage narrow sound-field pad (#70)', () {
     testWidgets(
-      'dragging sound-field pad with zero usable height does not throw NaN error',
+      'large text keeps the sound-field pad usable without overflow',
       (tester) async {
         final fixture = AppRuntimeWidgetTestFixture();
         addTearDown(fixture.dispose);
@@ -292,15 +291,11 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         addTearDown(session.shutdown);
         fixture.playback.publishSessionState(session.id);
 
-        // Constrain height and scale button text so the pad receives <= 24 px
-        // height (matching _thumbSize == 24 -> usable height <= 0).
         await tester.pumpWidget(
           fixture.build(
             Center(
               child: MediaQuery(
-                data: const MediaQueryData(
-                  textScaler: TextScaler.linear(4.6),
-                ),
+                data: const MediaQueryData(textScaler: TextScaler.linear(4.6)),
                 child: SizedBox(
                   width: 320,
                   height: 200,
@@ -318,7 +313,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final pad = find.byKey(const ValueKey('sound_field_pad'));
         expect(pad, findsOneWidget);
         final padSize = tester.getSize(pad);
-        expect(padSize.height, lessThanOrEqualTo(24));
+        expect(padSize.height, greaterThan(24));
+        await tester.ensureVisible(pad);
+        await tester.pumpAndSettle();
 
         final center = tester.getCenter(pad);
         final gesture = await tester.startGesture(center);
@@ -1183,7 +1180,6 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
               height: 220,
               child: TimelineSubtitleView(
                 cues: cues,
-                playbackSubtitleIndex: 0,
                 onSeek: (position) async => seeks.add(position),
               ),
             ),
@@ -1331,9 +1327,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
 
         final rects = [for (final key in keys) tester.getRect(find.byKey(key))];
-        // All four mini capsules sit on one horizontal row and stay compact.
+        // Keep the four actions on one row with full touch targets.
         for (var i = 0; i < rects.length; i++) {
-          expect(rects[i].height, lessThan(36));
+          expect(rects[i].height, greaterThanOrEqualTo(44));
           if (i > 0) {
             expect(rects[i].center.dy, closeTo(rects[0].center.dy, 0.5));
             expect(rects[i].left, greaterThan(rects[i - 1].right));

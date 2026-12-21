@@ -47,7 +47,6 @@ Future<bool> _setFavoriteWithFeedback(
   final shouldFavorite =
       favorite ?? works.any((work) => !controller.isFavorite(work.workKey));
   final i18n = container.read(appLanguageProviderInstanceProvider);
-  final accent = Theme.of(context).colorScheme.primary;
 
   // Reserve all selected works before saving so card and batch actions cannot
   // race while the shared controller persists the same favorites.
@@ -80,7 +79,6 @@ Future<bool> _setFavoriteWithFeedback(
     icon: shouldFavorite
         ? Icons.favorite_rounded
         : Icons.favorite_border_rounded,
-    iconColor: accent,
     actionLabel: shouldFavorite ? null : i18n.tr('undo'),
     onAction: shouldFavorite
         ? null

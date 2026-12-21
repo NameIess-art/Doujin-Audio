@@ -269,7 +269,7 @@ void main() {
     await tester.pumpAndSettle();
     final selectAll = find.byIcon(Icons.select_all_rounded);
     final row = find.ancestor(of: selectAll, matching: find.byType(AppEntryInkWell));
-    expect(tester.getSize(row), const Size(236, 48));
+    expect(tester.getSize(row), const Size(236, 34));
     expect(find.byType(AppModalBackground), findsNothing);
     await tester.tap(selectAll);
     await tester.pumpAndSettle();
@@ -461,17 +461,17 @@ void main() {
         final corner = Offset(atLeft ? 0 : box.size.width, box.size.height);
         final pinnedPoint = box.localToGlobal(corner);
         var scale = box.getTransformTo(null).entry(0, 0);
-        expect(scale, 0.75);
+        expect(scale, 1.0);
         for (var frame = 0; frame < 14; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           final nextScale = box.getTransformTo(null).entry(0, 0);
-          expect(nextScale, 0.75);
+          expect(nextScale, 1.0);
           final cornerInViewport = box.localToGlobal(corner);
           expect(cornerInViewport.dx, closeTo(pinnedPoint.dx, 0.001));
           expect(cornerInViewport.dy, closeTo(pinnedPoint.dy, 0.001));
           scale = nextScale;
         }
-        expect(scale, 0.75);
+        expect(scale, 1.0);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(await result, isNull);
@@ -638,8 +638,8 @@ void main() {
           final lastRow = tester.getRect(rows.last);
           expect(firstRow.top, cardBounds.top);
           expect(lastRow.bottom, cardBounds.bottom);
-          final menuScale = mode == 'button' ? 1.0 : 0.75;
-          final rowHeight = 48 * menuScale;
+          final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+          final rowHeight = isWindows ? 34.0 : 48.0;
           expect(firstRow.height, closeTo(rowHeight, 0.01));
           expect(lastRow.height, closeTo(rowHeight, 0.01));
           expect(
@@ -668,7 +668,7 @@ void main() {
 
           final short = glyphBounds('Short');
           final long = glyphBounds('Long option');
-          expect(cardBounds.width, closeTo(long.width + 61 * menuScale, 1));
+          expect(cardBounds.width, closeTo(long.width + (isWindows ? 58 : 60), 1));
           expect(short.left, closeTo(long.left, 0.01));
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
@@ -751,23 +751,24 @@ void main() {
           );
           final textStyle = tester.widget<Text>(label).style;
           final text = tester.renderObject<RenderParagraph>(label);
-          final menuScale = mode == 'add' ? 1.0 : 0.75;
-          expect(tester.getRect(row).height, closeTo(48 * menuScale, 0.01));
+          final isWindows = theme.platform == TargetPlatform.windows;
+          final iconSize = isWindows ? 18.0 : 20.0;
+          expect(tester.getRect(row).height, closeTo(isWindows ? 34 : 48, 0.01));
           expect(
             tester.getRect(row).width,
-            closeTo((text.getMaxIntrinsicWidth(double.infinity) + 61) * menuScale, 1),
+            closeTo(text.getMaxIntrinsicWidth(double.infinity) + 40 + iconSize, 1),
           );
           expect(
             textStyle,
             Theme.of(tester.element(label)).textTheme.bodyMedium!.copyWith(
               color: theme.colorScheme.onSurface,
-              fontWeight: FontWeight.w700,
+              fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
             ),
           );
-          expect(iconTheme.size, 21);
+          expect(iconTheme.size, iconSize);
           expect(
             tester.getRect(find.byIcon(Icons.folder)).width,
-            closeTo(21 * menuScale, 0.01),
+            closeTo(iconSize, 0.01),
           );
           expect(iconTheme.color, theme.colorScheme.onSurface);
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -966,8 +967,8 @@ void main() {
         }
 
         expect(isHighlighted(first), isFalse);
-        expect(tester.getCenter(first).dy, closeTo(218, 0.01));
-        expect(tester.getCenter(second).dy, closeTo(254, 0.01));
+        expect(tester.getCenter(first).dy, closeTo(217, 0.01));
+        expect(tester.getCenter(second).dy, closeTo(251, 0.01));
 
         await mouse.moveTo(tester.getCenter(first));
         await tester.pumpAndSettle();
@@ -2035,7 +2036,7 @@ void main() {
               (widget.decoration as BoxDecoration).border != null,
         ),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     final shadow = find.byWidgetPredicate(
       (widget) =>

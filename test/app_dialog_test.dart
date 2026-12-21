@@ -221,7 +221,7 @@ void main() {
 
   for (final usePanel in [false, true]) {
     testWidgets(
-      '${usePanel ? 'Overlay panel' : 'Dialog'} scrolls without a scrollbar',
+      '${usePanel ? 'Overlay panel' : 'Dialog'} shows its own scrollbar only on Windows',
       (tester) async {
         const menuKey = ValueKey('scrollable_menu');
         await tester.pumpWidget(
@@ -266,7 +266,7 @@ void main() {
         expect(scrollbar, findsOneWidget);
         await tester.tap(find.text('Open menu'));
         await tester.pumpAndSettle();
-        expect(scrollbar, findsOneWidget);
+        expect(scrollbar, findsNWidgets(defaultTargetPlatform == TargetPlatform.windows ? 2 : 1));
         final menu = find.byKey(menuKey);
         if (defaultTargetPlatform == TargetPlatform.windows) {
           await tester.sendEventToBinding(
@@ -287,7 +287,7 @@ void main() {
           tester.state<ScrollableState>(scrollable).position.pixels,
           greaterThan(0),
         );
-        expect(scrollbar, findsOneWidget);
+        expect(scrollbar, findsNWidgets(defaultTargetPlatform == TargetPlatform.windows ? 2 : 1));
       },
       variant: kBothPlatforms,
     );

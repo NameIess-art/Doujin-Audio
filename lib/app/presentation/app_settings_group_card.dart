@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_design_tokens.dart';
-import '../theme/app_styles.dart';
 
 class AppSettingsGroupCard extends StatelessWidget {
-  const AppSettingsGroupCard({
-    super.key,
-    required this.children,
-  });
+  const AppSettingsGroupCard({super.key, required this.children});
 
   final List<Widget> children;
 
@@ -17,9 +13,7 @@ class AppSettingsGroupCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 3,
-      children: [
-        for (final child in children) AppSettingsCard(child: child),
-      ],
+      children: [for (final child in children) AppSettingsCard(child: child)],
     );
   }
 }
@@ -37,24 +31,26 @@ class AppSettingsCard extends StatelessWidget {
         tokens.highContrast ||
         tokens.pureBlack ||
         MediaQuery.highContrastOf(context);
+    final tileShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(tokens.radiusCard),
+    );
     final shape = needsBorder
-        ? RoundedRectangleBorder(
-            borderRadius: AppRadius.borderSmall,
+        ? tileShape.copyWith(
             side: BorderSide(
               color: theme.colorScheme.outlineVariant.withValues(
-                alpha: tokens.subtleBorderAlpha,
+                alpha: tokens.standardBorderAlpha,
               ),
             ),
           )
-        : const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
+        : tileShape;
     return Card(
       clipBehavior: Clip.antiAlias,
-      color: Colors.transparent,
+      color: theme.colorScheme.surfaceContainerLow,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: shape,
-      child: ListTileTheme.merge(shape: shape, child: child),
+      child: ListTileTheme.merge(shape: tileShape, child: child),
     );
   }
 }

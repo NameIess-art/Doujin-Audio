@@ -70,7 +70,9 @@ class SubtitleWindowVisual extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(settings.fontSize * 1.2),
+        borderRadius: BorderRadius.circular(
+          (settings.fontSize * 0.9).clamp(0.0, 24.0),
+        ),
         border: borderWidth > 0
             ? Border.all(color: const Color(0x40FFFFFF), width: borderWidth)
             : null,

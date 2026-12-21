@@ -222,33 +222,39 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final color = cs.onSurface;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     Widget buildLabel(BuildContext context, int rawIndex) {
       if (widget.itemCount <= 0) return const SizedBox.shrink();
       final index = widget.looping
           ? ((rawIndex % widget.itemCount) + widget.itemCount) %
                 widget.itemCount
           : rawIndex;
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          _focusNode.requestFocus();
-          _selectIndex(index);
-        },
-        child: Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              widget.labelAt(index),
-              style: TextStyle(
-                fontSize: widget.fontSize,
-                fontWeight: FontWeight.w700,
-                color: color,
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            _focusNode.requestFocus();
+            _selectIndex(index);
+          },
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                widget.labelAt(index),
+                style: TextStyle(
+                  fontSize: widget.fontSize,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
+                  color: color,
+                ),
               ),
             ),
           ),
         ),
       );
     }
+
     return Focus(
       focusNode: _focusNode,
       onFocusChange: (focused) {
@@ -258,32 +264,17 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (widget.selectionColor case final selectionColor?)
-            Container(
-              height: widget.itemExtent,
-              margin: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: selectionColor,
-                borderRadius: BorderRadius.circular(16),
-                border: _focused
-                    ? Border.all(
-                        color: cs.primary.withValues(alpha: 0.7),
-                        width: 1.5,
-                      )
-                    : null,
-              ),
-            )
-          else if (_focused)
+          if (widget.selectionColor != null || (isWindows && _focused))
             IgnorePointer(
               child: Container(
                 height: widget.itemExtent,
                 margin: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
+                  color: widget.selectionColor,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: cs.primary.withValues(alpha: 0.5),
-                    width: 1.5,
-                  ),
+                  border: isWindows && _focused
+                      ? Border.all(color: cs.primary, width: 2)
+                      : null,
                 ),
               ),
             ),

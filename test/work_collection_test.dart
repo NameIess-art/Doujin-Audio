@@ -758,7 +758,9 @@ void main() {
       await tester.pumpAndSettle();
       for (final action in ['play', 'add', 'queue']) {
         expect(
-          find.byKey(ValueKey('collection_works_batch_${action}_button')).hitTestable(),
+          find
+              .byKey(ValueKey('collection_works_batch_${action}_button'))
+              .hitTestable(),
           findsOneWidget,
         );
       }
@@ -856,7 +858,9 @@ void main() {
     );
     expect(groupRemovalTransition.hidden, isTrue);
     expect(
-      tester.widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule)).dataCount,
+      tester
+          .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule).hitTestable())
+          .dataCount,
       1,
     );
     // Undo via the feedback banner restores the group smoothly before deletion commits.
@@ -909,7 +913,9 @@ void main() {
     );
     expect(memberRemovalTransition.hidden, isTrue);
     expect(
-      tester.widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule)).dataCount,
+      tester
+          .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule).hitTestable())
+          .dataCount,
       1,
     );
 
@@ -1128,9 +1134,15 @@ void main() {
         final controller = container.read(collectionControllerProvider)!;
         final removalService = fixture.undoableRemovalService;
         final tr = fixture.languageProvider.tr;
-        final finderA = find.byKey(ValueKey<String>('collection_group:$groupA'));
-        final finderB = find.byKey(ValueKey<String>('collection_group:$groupB'));
-        final finderC = find.byKey(ValueKey<String>('collection_group:$groupC'));
+        final finderA = find.byKey(
+          ValueKey<String>('collection_group:$groupA'),
+        );
+        final finderB = find.byKey(
+          ValueKey<String>('collection_group:$groupB'),
+        );
+        final finderC = find.byKey(
+          ValueKey<String>('collection_group:$groupC'),
+        );
 
         // On Windows, right-click single delete also skips confirmation and shows undo feedback.
         if (desktop) {
@@ -1197,7 +1209,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
         expect(find.byType(Dialog), findsNothing);
-        expect(find.byType(LibrarySelectionHeader), findsNothing);
+        // The outgoing header stays mounted during the cross-fade.
+        expect(batchDeleteButton.hitTestable(), findsNothing);
         expect(
           find.text(tr('items_removed_count', {'count': 2})),
           findsOneWidget,
@@ -1237,13 +1250,17 @@ void main() {
         );
         expect(
           tester
-              .widget<HeaderTopCapsule>(find.byType(HeaderTopCapsule))
+              .widget<HeaderTopCapsule>(
+                find.byType(HeaderTopCapsule).hitTestable(),
+              )
               .dataCount,
           1,
         );
 
         // Undo restores both selected groups.
-        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pump(kAppFadeDuration);
+        await tester.pump();
+        expect(find.byType(LibrarySelectionHeader), findsNothing);
         await tester.tap(find.textContaining(tr('undo')));
         await tester.pumpAndSettle();
         expect(controller.group(groupA), isNotNull);

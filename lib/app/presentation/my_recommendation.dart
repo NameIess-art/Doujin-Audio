@@ -143,8 +143,10 @@ class _RecommendationState extends ConsumerState<_Recommendation>
                     loading: _busy,
                     child: Text(
                       i18n.tr('my_random'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -152,7 +154,8 @@ class _RecommendationState extends ConsumerState<_Recommendation>
                 IconButton(
                   style: appIconButtonStyle(
                     IconButton.styleFrom(
-                      minimumSize: const Size.square(48),
+                      fixedSize: const Size.square(44),
+                      minimumSize: const Size.square(44),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -432,7 +435,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
             : Icon(
                 icon,
                 size: primary ? 40 : 22,
-                color: primary && action != null
+                color: (primary || icon == Icons.star_rounded) && action != null
                     ? Theme.of(context).colorScheme.primary
                     : null,
               ),
@@ -511,10 +514,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
                       ),
@@ -656,8 +656,8 @@ class _BannerWorkProgressState extends ConsumerState<_BannerWorkProgress> {
     final track = widget.track;
 
     Widget buildContent(Duration rawPosition, Duration? sessionDuration) {
-      final length = (sessionDuration ?? track?.duration ?? Duration.zero)
-          .inMilliseconds;
+      final length =
+          (sessionDuration ?? track?.duration ?? Duration.zero).inMilliseconds;
       final clampedLength = math.max(0, length);
       final sliderMax = math.max(1, length).toDouble();
       return ValueListenableBuilder<double?>(
@@ -676,6 +676,7 @@ class _BannerWorkProgressState extends ConsumerState<_BannerWorkProgress> {
                   Theme.of(context).colorScheme.primary,
                 ),
                 child: Slider(
+                  padding: EdgeInsets.zero,
                   value: position.toDouble().clamp(0.0, sliderMax),
                   max: sliderMax,
                   onChangeStart: sessionId == null || length <= 0

@@ -264,68 +264,90 @@ class _DockHoverState extends State<_DockHover>
         final radius = BorderRadius.circular(height / 2);
         return OverlayPortal(
           controller: _portal,
-          overlayChildBuilder: (context) => Align(
-            alignment: Alignment.topLeft,
-            child: CompositedTransformFollower(
-              link: _link,
-              showWhenUnlinked: false,
-              targetAnchor: Alignment.bottomLeft,
-              followerAnchor: Alignment.bottomLeft,
-              child: SizeTransition(
-                axis: narrow ? Axis.horizontal : Axis.vertical,
-                axisAlignment: narrow ? -1 : 1,
-                fixedCrossAxisSizeFactor: 1,
-                sizeFactor: _sizeAnimation,
-                child: ClipPath(
-                  clipper: _DockExtensionClipper(width),
-                  child: Focus(
-                    focusNode: _controlsFocusNode,
-                    canRequestFocus: false,
-                    onFocusChange: (hasFocus) {
-                      if (_controlsFocused == hasFocus) return;
-                      _controlsFocused = hasFocus;
-                      if (hasFocus) {
-                        _dismissedByEscape = false;
-                        _suppressReopenOnCardFocus = false;
-                      }
-                      _update();
-                    },
-                    child: MouseRegion(
-                      onEnter: (_) {
-                        _dismissedByEscape = false;
-                        _overControls = true;
-                        _update();
-                      },
-                      onExit: (_) {
-                        _overControls = false;
-                        _update();
-                      },
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: radius,
-                          boxShadow: [
-                            BoxShadow(
-                              color: cs.shadow.withValues(
-                                alpha: isDark ? 0.28 : 0.12,
-                              ),
-                              blurRadius: 18,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
+          overlayChildBuilder: (overlayContext) {
+            final viewport = MediaQuery.sizeOf(overlayContext).width;
+            final box =
+                _cardFocusNode.context?.findRenderObject() as RenderBox?;
+            final x = box?.localToGlobal(Offset.zero).dx ?? 0;
+            final expandSide =
+                narrow && (viewport - x - width >= 228 || x >= 228);
+            final expandLeft = expandSide && viewport - x - width < 228;
+            final expandedWidth =
+                (expandSide ? width + 228 : width.clamp(240.0, double.infinity))
+                    .clamp(0.0, viewport);
+            final shift = expandLeft
+                ? width - expandedWidth
+                : x.clamp(0.0, viewport - expandedWidth) - x;
+            return Align(
+              alignment: Alignment.topLeft,
+              child: CompositedTransformFollower(
+                link: _link,
+                showWhenUnlinked: false,
+                targetAnchor: expandLeft
+                    ? Alignment.bottomRight
+                    : Alignment.bottomLeft,
+                followerAnchor: expandLeft
+                    ? Alignment.bottomRight
+                    : Alignment.bottomLeft,
+                offset: Offset(expandLeft ? 0 : shift, 0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    boxShadow: [
+                      BoxShadow(
+                        color: cs.shadow.withValues(
+                          alpha: isDark ? 0.28 : 0.12,
                         ),
-                        child: SizedBox(
-                          width: narrow ? width + 228 : width,
-                          height: narrow ? height : height + 48,
-                          child: AppDockPanel(
-                            radius: height / 2,
-                            showTopHighlight: false,
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                left: narrow ? width + 4 : 10,
-                                right: 10,
-                                bottom: narrow ? 0 : height,
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: SizeTransition(
+                    axis: expandSide ? Axis.horizontal : Axis.vertical,
+                    axisAlignment: expandSide && !expandLeft ? -1 : 1,
+                    fixedCrossAxisSizeFactor: 1,
+                    sizeFactor: _sizeAnimation,
+                    child: ClipPath(
+                      clipper: _DockExtensionClipper(width, -shift),
+                      child: Focus(
+                        focusNode: _controlsFocusNode,
+                        canRequestFocus: false,
+                        onFocusChange: (hasFocus) {
+                          if (_controlsFocused == hasFocus) return;
+                          _controlsFocused = hasFocus;
+                          if (hasFocus) {
+                            _dismissedByEscape = false;
+                            _suppressReopenOnCardFocus = false;
+                          }
+                          _update();
+                        },
+                        child: MouseRegion(
+                          onEnter: (_) {
+                            _dismissedByEscape = false;
+                            _overControls = true;
+                            _update();
+                          },
+                          onExit: (_) {
+                            _overControls = false;
+                            _update();
+                          },
+                          child: SizedBox(
+                            width: expandedWidth,
+                            height: expandSide ? height : height + 48,
+                            child: AppDockPanel(
+                              radius: height / 2,
+                              showTopHighlight: false,
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  left: expandSide && !expandLeft
+                                      ? width + 4
+                                      : 10,
+                                  right: expandLeft ? width + 4 : 10,
+                                  bottom: expandSide ? 0 : height,
+                                ),
+                                child: Center(child: _buildControls()),
                               ),
-                              child: Center(child: _buildControls()),
                             ),
                           ),
                         ),
@@ -334,8 +356,8 @@ class _DockHoverState extends State<_DockHover>
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
           child: CompositedTransformTarget(
             link: _link,
             child: Focus(
@@ -393,13 +415,14 @@ class _DockHoverState extends State<_DockHover>
 
 // Leave the original capsule visible and interactive, including its carousel.
 class _DockExtensionClipper extends CustomClipper<Path> {
-  const _DockExtensionClipper(this.width);
+  const _DockExtensionClipper(this.width, this.left);
+  final double left;
   final double width;
 
   @override
   Path getClip(Size size) {
     const height = kActiveSessionCarouselDockHeight;
-    final card = Rect.fromLTWH(0, size.height - height, width, height);
+    final card = Rect.fromLTWH(left, size.height - height, width, height);
     return Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
@@ -410,5 +433,5 @@ class _DockExtensionClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_DockExtensionClipper oldClipper) =>
-      oldClipper.width != width;
+      oldClipper.width != width || oldClipper.left != left;
 }

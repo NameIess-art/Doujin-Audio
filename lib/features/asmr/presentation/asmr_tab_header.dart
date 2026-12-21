@@ -10,8 +10,7 @@ class _AsmrDownloadProgressInlineButton extends ConsumerWidget {
     final state =
         ref.watch(asmrDownloadButtonViewStateProvider).value ??
         const AsmrDownloadButtonViewState(visible: false, progress: null);
-    final reducedMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return AnimatedSize(
       duration: reducedMotion ? Duration.zero : kAppMotionFast,
       curve: kAppSpringCurve,
@@ -22,14 +21,19 @@ class _AsmrDownloadProgressInlineButton extends ConsumerWidget {
         fadeInDuration: kAppMotionFast,
         fadeOutDuration: const Duration(milliseconds: 160),
         child: Padding(
-          padding: const EdgeInsets.only(left: AppPageHeaderMetrics.buttonSpacing),
+          padding: const EdgeInsets.only(
+            left: AppPageHeaderMetrics.buttonSpacing,
+          ),
           child: HeaderFloatingButton(
             child: IconButton(
               icon: RepaintBoundary(
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    const Icon(Icons.downloading_rounded),
+                    if (state.progress == null)
+                      const Icon(Icons.downloading_rounded)
+                    else
+                      const Icon(Icons.arrow_downward_rounded, size: 16),
                     if (state.progress != null)
                       SizedBox(
                         width: 24,
@@ -44,6 +48,9 @@ class _AsmrDownloadProgressInlineButton extends ConsumerWidget {
                               CircularProgressIndicator(
                                 value: value,
                                 strokeWidth: 2,
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.primary.withValues(alpha: 0.18),
                                 color: Theme.of(context).colorScheme.primary,
                               ),
                         ),

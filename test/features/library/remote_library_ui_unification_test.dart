@@ -775,18 +775,20 @@ void main() {
                   onPressed: () => showAddOrEditRemoteSourceDialog(
                     context,
                     existing: existing,
-                    discoverLan: () async => ++scans == 1 ? [] : [
-                      if (isWindows)
-                        const LanDiscoveredServer(
-                          serverId: 'local-pc',
-                          name: 'This PC',
-                          host: '192.168.0.1',
-                          port: 42871,
-                          authRequired: false,
-                          allowSync: true,
-                        ),
-                      ...servers,
-                    ],
+                    discoverLan: () async => ++scans == 1
+                        ? []
+                        : [
+                            if (isWindows)
+                              const LanDiscoveredServer(
+                                serverId: 'local-pc',
+                                name: 'This PC',
+                                host: '192.168.0.1',
+                                port: 42871,
+                                authRequired: false,
+                                allowSync: true,
+                              ),
+                            ...servers,
+                          ],
                   ),
                   child: Text(i18n.tr('remote_source_add')),
                 ),
@@ -803,6 +805,18 @@ void main() {
         i18n.tr('remote_source_discover'),
       );
       final fields = find.byType(TextField);
+      void expectUrlActions(bool enabled) {
+        final test = tester.widget<AppConnectionTestButton>(
+          find.byType(AppConnectionTestButton),
+        );
+        final confirm = tester.widget<AppPrimaryButton>(
+          find.byType(AppPrimaryButton),
+        );
+        expect(test.onPressed != null, enabled);
+        expect(confirm.onPressed != null, enabled);
+      }
+
+      expectUrlActions(false);
       final scanLeft = tester.getTopLeft(scan).dx;
       expect(scanLeft, tester.getTopLeft(fields.first).dx);
       expect(scans, 1);
@@ -819,9 +833,12 @@ void main() {
       final secondResult = tester.getRect(results.last);
       final scanRect = tester.getRect(scan);
       expect(scanRect.left, scanLeft);
-      expect(firstResult.left, greaterThan(scanRect.right));
-      expect(firstResult.left, secondResult.left);
-      expect(secondResult.top, greaterThan(firstResult.bottom));
+      expect(firstResult.top, greaterThanOrEqualTo(scanRect.bottom));
+      expect(
+        firstResult.left,
+        greaterThanOrEqualTo(tester.getRect(fields.first).left),
+      );
+      expect(firstResult.overlaps(secondResult), isFalse);
       expect(
         secondResult.right,
         lessThanOrEqualTo(tester.getRect(fields.first).right),
@@ -836,6 +853,7 @@ void main() {
 
       await tester.tap(results.last);
       await tester.pumpAndSettle();
+      expectUrlActions(true);
 
       expect(
         tester.widget<TextField>(fields.at(0)).controller!.text,
@@ -846,6 +864,9 @@ void main() {
         servers.last.baseUrl,
       );
 
+      await tester.enterText(fields.at(1), '   ');
+      await tester.pump();
+      expectUrlActions(false);
       await tester.tap(find.text(i18n.tr('cancel')));
       await tester.pumpAndSettle();
       existing = RemoteMediaSource(

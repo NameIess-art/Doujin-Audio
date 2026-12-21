@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <algorithm>
 
 #include "resource.h"
 
@@ -34,12 +35,6 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
-
-// Scale helper to convert logical scaler values to physical using passed in
-// scale factor
-int Scale(int source, double scale_factor) {
-  return static_cast<int>(source * scale_factor);
-}
 
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
 // This API is only needed for PerMonitor V1 awareness mode.
@@ -126,27 +121,25 @@ Win32Window::~Win32Window() {
   Destroy();
 }
 
-bool Win32Window::Create(const std::wstring& title,
-                         const Point& origin,
-                         const Size& size) {
+bool Win32Window::Create(const std::wstring& title, const Size& size) {
   Destroy();
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
 
-  const POINT target_point = {static_cast<LONG>(origin.x),
-                              static_cast<LONG>(origin.y)};
-  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
+  const HMONITOR monitor = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO info{sizeof(info)};
+  if (!GetMonitorInfoW(monitor, &info)) return false;
+  const RECT& work = info.rcWork;
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  double scale_factor = dpi / 96.0;
-
-  RECT outer{0,0,Scale(size.width,scale_factor),Scale(size.height,scale_factor)};
-  AdjustFrameRect(outer, dpi);
+  if (!dpi) dpi = GetDpiForSystem();
+  const LONG width = std::min<LONG>(work.right - work.left, MulDiv(size.width, dpi, 96));
+  const LONG height = std::min<LONG>(work.bottom - work.top, MulDiv(size.height, dpi, 96));
 
   HWND window = CreateWindow(
       window_class, title.c_str(), kMainWindowStyle,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      outer.right-outer.left, outer.bottom-outer.top,
+      work.left + (work.right - work.left - width) / 2,
+      work.top + (work.bottom - work.top - height) / 2, width, height,
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {

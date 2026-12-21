@@ -1500,8 +1500,7 @@ class AppFeedbackSurface extends StatelessWidget {
     final chipBackground = accent.withValues(alpha: 0.14);
     final resolvedBorderRadius = borderRadius ?? tokens.radiusCapsule;
 
-    final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor = isDark ? cs.surfaceBright : cs.surfaceContainerHigh;
+    final surfaceColor = appFloatingChromeColor(cs);
 
     final displayMessage = remainingSeconds != null
         ? '$message (${remainingSeconds}s)'

@@ -22,7 +22,7 @@ final asmrLibraryControllerProvider = Provider<AsmrLibraryController?>((ref) {
   if (source.source == AsmrCatalogSource.japaneseAsmr) {
     final uri = Uri.tryParse(source.pageUrl);
     return (
-      label: 'JP ASMR',
+      label: 'Japanese ASMR',
       uri:
           uri?.scheme == 'https' &&
               (uri?.host == 'japaneseasmr.com' ||

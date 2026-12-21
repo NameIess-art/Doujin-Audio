@@ -20,6 +20,7 @@ import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
@@ -283,9 +284,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                   return Semantics(
                     selected: selected,
                     child: FileTreeRow(
-                      key: ValueKey<String>(
-                        'work_text_file_list_item_$index',
-                      ),
+                      key: ValueKey<String>('work_text_file_list_item_$index'),
                       title: item.displayName,
                       emphasized: selected,
                       titleColor: selected ? cs.primary : null,
@@ -294,9 +293,9 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                           : null,
                       leading: Icon(
                         item.isPdf
-                            ? Icons.picture_as_pdf_outlined
+                            ? Icons.picture_as_pdf_rounded
                             : AppDesignTokens.textFileIcon,
-                        color: cs.primary,
+                        color: AppDesignTokens.of(itemContext).textFileColor,
                         size: AppDesignTokens.fileEntryIconSize,
                       ),
                       trailing: selected
@@ -329,159 +328,167 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       context: context,
       builder: (sheetContext) => StatefulBuilder(
         builder: (innerContext, setSheetState) {
-            final theme = Theme.of(innerContext);
-            final cs = theme.colorScheme;
-            final encodings = <WorkTextEncoding?>[
-              null,
-              WorkTextEncoding.utf8,
-              WorkTextEncoding.shiftJis,
-              WorkTextEncoding.gbk,
-            ];
-            final options = SingleChildScrollView(
-              padding: AppBottomSheet.contentPadding.copyWith(top: 0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
+          final theme = Theme.of(innerContext);
+          final cs = theme.colorScheme;
+          final encodings = <WorkTextEncoding?>[
+            null,
+            WorkTextEncoding.utf8,
+            WorkTextEncoding.shiftJis,
+            WorkTextEncoding.gbk,
+          ];
+          final options = SingleChildScrollView(
+            padding: AppBottomSheet.contentPadding.copyWith(top: 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        i18n.tr('text_font_size'),
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>('work_text_font_decrease'),
+                      tooltip: 'A-',
+                      onPressed: _fontScale <= 0.8
+                          ? null
+                          : () {
+                              _adjustFontScale(-0.15);
+                              setSheetState(() {});
+                            },
+                      icon: const Icon(Icons.text_decrease_rounded),
+                    ),
+                    SizedBox(
+                      width: 48,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
                         child: Text(
-                          i18n.tr('text_font_size'),
-                          style: theme.textTheme.titleSmall,
+                          '${(_fontScale * 100).round()}%',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      IconButton(
-                        key: const ValueKey<String>('work_text_font_decrease'),
-                        tooltip: 'A-',
-                        onPressed: _fontScale <= 0.8
-                            ? null
-                            : () {
-                                setState(() {
-                                  _fontScale = (_fontScale - 0.15).clamp(
-                                    0.8,
-                                    1.8,
-                                  );
-                                });
-                                setSheetState(() {});
-                              },
-                        icon: const Icon(Icons.text_decrease_rounded),
-                      ),
-                      Text(
-                        '${(_fontScale * 100).round()}%',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>('work_text_font_increase'),
+                      tooltip: 'A+',
+                      onPressed: _fontScale >= 1.8
+                          ? null
+                          : () {
+                              _adjustFontScale(0.15);
+                              setSheetState(() {});
+                            },
+                      icon: const Icon(Icons.text_increase_rounded),
+                    ),
+                    IconButton(
+                      key: const ValueKey('work_text_font_reset'),
+                      tooltip: i18n.tr('reset_to_100_percent'),
+                      onPressed: _fontScale == 1.0
+                          ? null
+                          : () {
+                              _resetFontScale();
+                              setSheetState(() {});
+                            },
+                      icon: const Icon(Icons.restart_alt_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  i18n.tr('text_encoding'),
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final encoding in encodings)
+                      ChoiceChip(
+                        showCheckmark: false,
+                        key: ValueKey<String>(
+                          'work_text_encoding_${encoding?.name ?? 'auto'}',
                         ),
+                        label: Text(
+                          encoding?.label ?? i18n.tr('text_encoding_auto'),
+                        ),
+                        selected: _encodingOverride == encoding,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          Navigator.of(sheetContext).pop();
+                          _setEncodingOverride(encoding);
+                        },
                       ),
-                      IconButton(
-                        key: const ValueKey<String>('work_text_font_increase'),
-                        tooltip: 'A+',
-                        onPressed: _fontScale >= 1.8
-                            ? null
-                            : () {
-                                setState(() {
-                                  _fontScale = (_fontScale + 0.15).clamp(
-                                    0.8,
-                                    1.8,
-                                  );
-                                });
-                                setSheetState(() {});
-                              },
-                        icon: const Icon(Icons.text_increase_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    i18n.tr('text_encoding'),
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Divider(
+                  height: 1,
+                  color: cs.outlineVariant.withValues(alpha: 0.4),
+                ),
+                Theme(
+                  data: AppEntryInkWell.entryTheme(innerContext),
+                  child: Column(
                     children: [
-                      for (final encoding in encodings)
-                        ChoiceChip(
-                          key: ValueKey<String>(
-                            'work_text_encoding_${encoding?.name ?? 'auto'}',
+                      ListTile(
+                        key: const ValueKey<String>(
+                          'work_text_copy_all_action',
+                        ),
+                        leading: const Icon(Icons.content_copy_rounded),
+                        iconColor: cs.primary,
+                        title: Text(i18n.tr('copy_all')),
+                        enabled: _document?.isEmpty == false,
+                        onTap: _document?.isEmpty == false
+                            ? () {
+                                Navigator.of(sheetContext).pop();
+                                unawaited(_copyAllText());
+                              }
+                            : null,
+                      ),
+                      if (widget.files.length > 2)
+                        ListTile(
+                          key: const ValueKey<String>(
+                            'work_text_file_list_action',
                           ),
-                          label: Text(
-                            encoding?.label ?? i18n.tr('text_encoding_auto'),
+                          leading: const Icon(Icons.list_rounded),
+                          iconColor: cs.primary,
+                          title: Text(i18n.tr('text_file_list')),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 20,
+                            color: cs.onSurfaceVariant,
                           ),
-                          selected: _encodingOverride == encoding,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (_) {
+                          onTap: () {
                             Navigator.of(sheetContext).pop();
-                            _setEncodingOverride(encoding);
+                            unawaited(_showFileListSheet(context));
                           },
                         ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Divider(
-                    height: 1,
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                  Theme(
-                    data: AppEntryInkWell.entryTheme(innerContext),
-                    child: Column(
-                      children: [
-                        ListTile(
-                          key: const ValueKey<String>(
-                            'work_text_copy_all_action',
-                          ),
-                          leading: const Icon(Icons.content_copy_rounded),
-                          iconColor: cs.primary,
-                          title: Text(i18n.tr('copy_all')),
-                          enabled: _document?.isEmpty == false,
-                          onTap: _document?.isEmpty == false
-                              ? () {
-                                  Navigator.of(sheetContext).pop();
-                                  unawaited(_copyAllText());
-                                }
-                              : null,
-                        ),
-                        if (widget.files.length > 2)
-                          ListTile(
-                            key: const ValueKey<String>(
-                              'work_text_file_list_action',
-                            ),
-                            leading: const Icon(Icons.list_rounded),
-                            iconColor: cs.primary,
-                            title: Text(i18n.tr('text_file_list')),
-                            trailing: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 20,
-                              color: cs.onSurfaceVariant,
-                            ),
-                            onTap: () {
-                              Navigator.of(sheetContext).pop();
-                              unawaited(_showFileListSheet(context));
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: AppBottomSheet.headerPadding,
-                  child: AppBottomSheetHeader(
-                    title: i18n.tr('more_actions'),
-                    icon: Icons.tune_rounded,
-                  ),
                 ),
-                Flexible(child: options),
               ],
-            );
-          },
-        ),
+            ),
+          );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: AppBottomSheet.headerPadding,
+                child: AppBottomSheetHeader(
+                  title: i18n.tr('more_actions'),
+                  icon: Icons.tune_rounded,
+                ),
+              ),
+              Flexible(child: options),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -507,6 +514,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     final cs = theme.colorScheme;
     final file = _currentFile;
     final hasMultipleFiles = widget.files.length > 1;
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     final canTranslate =
         !_loading &&
         !_loadFailed &&
@@ -520,6 +528,18 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       MobileOverlayInset.of(context),
     );
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
+
+    final translation = WorkPageTranslationButton(
+      buttonKey: 'work_text_translation',
+      enabled: canTranslate,
+      grouped: isWindows,
+    );
+    final options = IconButton(
+      key: const ValueKey<String>('work_text_options_button'),
+      tooltip: i18n.tr('more_actions'),
+      icon: const Icon(Icons.more_vert_rounded, size: 20),
+      onPressed: () => _showReadingOptionsSheet(context),
+    );
 
     Widget page = Scaffold(
       backgroundColor: cs.surface,
@@ -548,30 +568,19 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                 iconColor: AppDesignTokens.of(context).textFileColor,
                 title: file?.displayName ?? i18n.tr('script_text_viewer_title'),
                 trailing: file != null && !file.isPdf
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          WorkPageTranslationButton(
-                            buttonKey: 'work_text_translation',
-                            enabled: canTranslate,
-                          ),
-                          TopPageHeader.buttonGap,
-                          HeaderFloatingButton(
-                            child: IconButton(
-                              key: const ValueKey<String>(
-                                'work_text_options_button',
-                              ),
-                              tooltip: i18n.tr('more_actions'),
-                              icon: const Icon(
-                                Icons.more_vert_rounded,
-                                size: 20,
-                              ),
-                              onPressed: () =>
-                                  _showReadingOptionsSheet(context),
-                            ),
-                          ),
-                        ],
-                      )
+                    ? isWindows
+                          ? HeaderActionPill(
+                              forceStandardButtons: true,
+                              children: [translation, options],
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                translation,
+                                TopPageHeader.buttonGap,
+                                HeaderFloatingButton(child: options),
+                              ],
+                            )
                     : widget.files.length > 2
                     ? HeaderFloatingButton(
                         child: IconButton(
@@ -599,9 +608,21 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         ),
       ),
     );
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    if (isWindows) {
       page = CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
+          if (hasMultipleFiles) ...{
+            const SingleActivator(
+              LogicalKeyboardKey.arrowLeft,
+              alt: true,
+            ): () =>
+                _onSwitchFile(_currentIndex - 1),
+            const SingleActivator(
+              LogicalKeyboardKey.arrowRight,
+              alt: true,
+            ): () =>
+                _onSwitchFile(_currentIndex + 1),
+          },
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               unawaited(Navigator.of(context).maybePop()),
           const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
@@ -610,17 +631,22 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             LogicalKeyboardKey.equal,
             control: true,
             shift: true,
-          ): () => _adjustFontScale(0.15),
+          ): () =>
+              _adjustFontScale(0.15),
           const SingleActivator(LogicalKeyboardKey.add, control: true): () =>
               _adjustFontScale(0.15),
-          const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true):
-              () => _adjustFontScale(0.15),
+          const SingleActivator(
+            LogicalKeyboardKey.numpadAdd,
+            control: true,
+          ): () =>
+              _adjustFontScale(0.15),
           const SingleActivator(LogicalKeyboardKey.minus, control: true): () =>
               _adjustFontScale(-0.15),
           const SingleActivator(
             LogicalKeyboardKey.numpadSubtract,
             control: true,
-          ): () => _adjustFontScale(-0.15),
+          ): () =>
+              _adjustFontScale(-0.15),
           const SingleActivator(LogicalKeyboardKey.digit0, control: true):
               _resetFontScale,
           const SingleActivator(LogicalKeyboardKey.numpad0, control: true):
@@ -656,7 +682,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     if (_loading) {
       content = const Center(
         key: ValueKey('text_loading'),
-        child: CircularProgressIndicator.adaptive(),
+        child: CircularProgressIndicator(),
       );
     } else if (_loadFailed) {
       content = AppOperationFeedback(
@@ -668,14 +694,10 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     } else {
       final file = _currentFile;
       if (file == null) {
-        content = Center(
+        content = AppEmptyState(
           key: const ValueKey('text_empty_file'),
-          child: Text(
-            i18n.tr('empty_file'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-          ),
+          icon: AppDesignTokens.textFileIcon,
+          title: i18n.tr('empty_file'),
         );
       } else if (file.isPdf) {
         content = _WorkPdfContent(
@@ -690,14 +712,10 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           bottomPadding: bottomPadding,
         );
       } else if (_document?.isEmpty != false) {
-        content = Center(
+        content = AppEmptyState(
           key: const ValueKey('text_empty_doc'),
-          child: Text(
-            i18n.tr('empty_file'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-          ),
+          icon: AppDesignTokens.textFileIcon,
+          title: i18n.tr('empty_file'),
         );
       } else {
         content = KeyedSubtree(
@@ -741,7 +759,12 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           theme.textTheme.bodyLarge?.fontFamilyFallback ??
           const ['Noto Sans CJK SC', 'Noto Sans CJK JP', 'sans-serif'],
     );
-    final markdownStyle = MarkdownStyleSheet.fromTheme(theme).copyWith(
+    final base = MarkdownStyleSheet.fromTheme(theme);
+    TextStyle scaled(TextStyle? style) => (style ?? const TextStyle()).copyWith(
+      fontSize: (style?.fontSize ?? baseFontSize) * _fontScale,
+    );
+    final tokens = AppDesignTokens.of(context);
+    final markdownStyle = base.copyWith(
       p: textStyle,
       h1: theme.textTheme.headlineMedium?.copyWith(
         fontSize: (theme.textTheme.headlineMedium?.fontSize ?? 28) * _fontScale,
@@ -758,7 +781,29 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         fontWeight: FontWeight.w700,
         color: cs.onSurface,
       ),
+      h4: scaled(base.h4),
+      h5: scaled(base.h5),
+      h6: scaled(base.h6),
+      blockquote: scaled(base.blockquote).copyWith(color: cs.onSurfaceVariant),
+      blockquoteDecoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        border: Border(left: BorderSide(width: 3, color: cs.primary)),
+      ),
+      blockquotePadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 12,
+      ),
+      listBullet: scaled(base.listBullet),
+      tableHead: scaled(base.tableHead),
+      tableBody: scaled(base.tableBody),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: appOverlayBorderColor(cs, tokens)),
+        ),
+      ),
+      codeblockPadding: const EdgeInsets.all(12),
       code: theme.textTheme.bodyMedium?.copyWith(
+        color: cs.onSurface,
         fontSize: (theme.textTheme.bodyMedium?.fontSize ?? 14) * _fontScale,
         fontFamily: 'monospace',
         backgroundColor: cs.surfaceContainerHighest,
@@ -801,9 +846,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                   itemBuilder: (context, index) => Padding(
                     key: ValueKey('work_document_${_loadGeneration}_$index'),
                     padding: EdgeInsets.only(
-                      bottom: markdown
-                          ? (markdownStyle.blockSpacing ?? 8)
-                          : 0,
+                      bottom: markdown ? (markdownStyle.blockSpacing ?? 8) : 0,
                     ),
                     child: markdown
                         ? TranslatedMarkdownBody(
@@ -873,11 +916,10 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Text(
-                  '${_currentIndex + 1}/${widget.files.length}',
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  '${_currentIndex + 1} / ${widget.files.length}',
+                  style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.5,
-                    fontSize: 12.5,
                     color: cs.onSurface,
                   ),
                 ),
@@ -1012,7 +1054,7 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
     const builders = PdfViewBuilders<DefaultBuilderOptions>(
       options: DefaultBuilderOptions(),
     );
-    const loader = Center(child: CircularProgressIndicator.adaptive());
+    const loader = Center(child: CircularProgressIndicator());
 
     return FutureBuilder<PdfController?>(
       future: _opening,
@@ -1083,10 +1125,9 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
                     child: Center(
                       child: Text(
                         '$page / $pages',
-                        style: theme.textTheme.titleSmall?.copyWith(
+                        style: theme.textTheme.labelLarge?.copyWith(
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.5,
-                          fontSize: 12.5,
                           color: cs.onSurface,
                         ),
                       ),

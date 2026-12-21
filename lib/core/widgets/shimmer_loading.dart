@@ -35,7 +35,7 @@ class _ShimmerLoaderState extends State<ShimmerLoader> {
         : cs.surfaceContainerHighest;
     final highlightColor = isDark
         ? Color.lerp(baseColor, cs.onSurface, pureBlack ? 0.14 : 0.08)!
-        : cs.surfaceContainer;
+        : cs.surfaceContainerLowest;
     // Keep the placeholder colors when the route enables the shader.
     final clear = highlightColor.withValues(alpha: 0);
     final gradient = LinearGradient(

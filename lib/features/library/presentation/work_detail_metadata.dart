@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -44,7 +46,7 @@ class WorkDetailMetadata extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
         ],
 
         // Tags row
@@ -189,7 +191,6 @@ class WorkDetailMetadata extends StatelessWidget {
       context,
       keyPrefix: 'tag',
       items: tags,
-      gap: 6,
       itemBuilder: (tag) => _buildTagCapsule(context, cs, tag),
     );
   }
@@ -203,7 +204,6 @@ class WorkDetailMetadata extends StatelessWidget {
       context,
       keyPrefix: 'voice_actor',
       items: voiceActors,
-      gap: 8,
       itemBuilder: (voiceActor) =>
           _buildVoiceActorCapsule(context, cs, voiceActor),
     );
@@ -213,12 +213,14 @@ class WorkDetailMetadata extends StatelessWidget {
     BuildContext context, {
     required String keyPrefix,
     required List<String> items,
-    required double gap,
     required Widget Function(String) itemBuilder,
   }) {
     final lineHeight = Theme.of(context).textTheme.bodyMedium?.height ?? 1.5;
     final height =
-        MediaQuery.textScalerOf(context).scale(12) * lineHeight +
+        math.max(
+          MediaQuery.textScalerOf(context).scale(12) * lineHeight,
+          16.0,
+        ) +
         _workMetadataChipPadding.vertical +
         2;
     return HorizontalEdgeFadeScroll(
@@ -232,9 +234,7 @@ class WorkDetailMetadata extends StatelessWidget {
           padding: EdgeInsets.zero,
           itemCount: items.length,
           itemBuilder: (context, index) => Padding(
-            padding: EdgeInsets.only(
-              right: index == items.length - 1 ? 0 : gap,
-            ),
+            padding: EdgeInsets.only(right: index == items.length - 1 ? 0 : 8),
             child: itemBuilder(items[index]),
           ),
         ),

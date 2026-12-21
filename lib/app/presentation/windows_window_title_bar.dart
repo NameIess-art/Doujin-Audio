@@ -16,6 +16,7 @@ import '../localization/app_language_ja.dart';
 import '../localization/app_language_provider.dart';
 import '../localization/app_language_zh.dart';
 import '../theme/app_styles.dart';
+import '../theme/app_design_tokens.dart';
 
 Future<void> _runWindowCommand(
   Future<void> Function(WindowsWindowCommand) runCommand,
@@ -270,8 +271,8 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
           ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
     Widget button(
       WindowsWindowCommand command,
-      String label,
-      IconData icon, {
+      String label, {
+      bool restore = false,
       String? nativeState,
     }) {
       final isClose = command == WindowsWindowCommand.close;
@@ -288,7 +289,18 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
       return IconButton(
         onPressed: () => unawaited(_runWindowCommand(runCommand, command)),
         tooltip: translate(label),
-        icon: Icon(icon, size: 16, semanticLabel: translate(label)),
+        key: ValueKey(command),
+        icon: Builder(
+          builder: (context) => CustomPaint(
+            size: const Size.square(16),
+            painter: _CaptionPainter(
+              command,
+              restore,
+              IconTheme.of(context).color ?? colors.onSurface,
+              MediaQuery.devicePixelRatioOf(context),
+            ),
+          ),
+        ),
         style: appIconButtonStyle(
           IconButton.styleFrom(
             padding: EdgeInsets.zero,
@@ -330,17 +342,18 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
     }
 
     final titleBarColor = landscapeNavigationBackground(colors);
-    final showPureBlackDivider = isDark && titleBarColor == colors.surface;
+    final tokens = AppDesignTokens.of(context);
+    final showDivider = tokens.highContrast || tokens.pureBlack;
     return SizedBox(
       height: WindowsWindowTitleBar.height,
       child: Material(
         color: titleBarColor,
         child: DecoratedBox(
-          decoration: showPureBlackDivider
+          decoration: showDivider
               ? BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
-                      color: colors.outlineVariant.withValues(alpha: 0.22),
+                      color: appOverlayBorderColor(colors, tokens),
                     ),
                   ),
                 )
@@ -376,11 +389,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  button(
-                    WindowsWindowCommand.minimize,
-                    'window_minimize',
-                    Icons.remove,
-                  ),
+                  button(WindowsWindowCommand.minimize, 'window_minimize'),
                   ValueListenableBuilder<bool>(
                     valueListenable: maximized,
                     builder: (context, isMaximized, _) =>
@@ -389,12 +398,12 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
                           builder: (context, nativeState, _) => button(
                             WindowsWindowCommand.toggleMaximized,
                             isMaximized ? 'window_restore' : 'window_maximize',
-                            isMaximized ? Icons.filter_none : Icons.crop_square,
+                            restore: isMaximized,
                             nativeState: nativeState,
                           ),
                         ),
                   ),
-                  button(WindowsWindowCommand.close, 'close', Icons.close),
+                  button(WindowsWindowCommand.close, 'close'),
                 ],
               ),
             ],
@@ -403,6 +412,68 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
       ),
     );
   }
+}
+
+class _CaptionPainter extends CustomPainter {
+  const _CaptionPainter(this.command, this.restore, this.color, this.dpr);
+
+  final WindowsWindowCommand command;
+  final bool restore;
+  final Color color;
+  final double dpr;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Stroke on physical pixel centers, including fractional Windows scaling.
+    final extent = (10 * dpr).roundToDouble() - 1;
+    final x = ((size.width * dpr - extent - 1) / 2).roundToDouble() + 0.5;
+    final y = ((size.height * dpr - extent - 1) / 2).roundToDouble() + 0.5;
+    final bounds = Rect.fromLTWH(x, y, extent, extent);
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+    canvas.save();
+    canvas.scale(1 / dpr);
+    switch (command) {
+      case WindowsWindowCommand.minimize:
+        final center = bounds.center.dy.floorToDouble() + 0.5;
+        canvas.drawLine(Offset(x, center), Offset(bounds.right, center), paint);
+      case WindowsWindowCommand.close:
+        canvas.drawLine(bounds.topLeft, bounds.bottomRight, paint);
+        canvas.drawLine(bounds.bottomLeft, bounds.topRight, paint);
+      case WindowsWindowCommand.toggleMaximized:
+        if (restore) {
+          final gap = (2 * dpr).roundToDouble();
+          canvas.drawRect(
+            Rect.fromLTRB(x, y + gap, bounds.right - gap, bounds.bottom),
+            paint,
+          );
+          canvas.drawPath(
+            Path()
+              ..moveTo(x + gap, y + gap)
+              ..lineTo(x + gap, y)
+              ..lineTo(bounds.right, y)
+              ..lineTo(bounds.right, bounds.bottom - gap)
+              ..lineTo(bounds.right - gap, bounds.bottom - gap),
+            paint,
+          );
+        } else {
+          canvas.drawRect(bounds, paint);
+        }
+      default:
+        break;
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_CaptionPainter oldDelegate) =>
+      oldDelegate.command != command ||
+      oldDelegate.restore != restore ||
+      oldDelegate.color != color ||
+      oldDelegate.dpr != dpr;
 }
 
 /// Hosts [WindowsWindowTitleBar] above a [Navigator] subtree while giving its

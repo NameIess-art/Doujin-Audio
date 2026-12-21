@@ -182,6 +182,11 @@ void main() {
         expect(asrChecking, findsNothing);
         expect(asrDownload, findsNothing);
         expect(asrDelete, findsOneWidget);
+        expect(
+          find.descendant(of: asrTile, matching: find.textContaining('MiB')),
+          findsOneWidget,
+        );
+        expect(find.text(i18n.tr('translation_provider')), findsOneWidget);
 
         expect(
           find.text(i18n.tr('settings_group_translation_service')),

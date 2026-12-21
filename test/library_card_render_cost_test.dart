@@ -377,7 +377,7 @@ void main() {
           await mouse.addPointer(location: Offset.zero);
           addTearDown(mouse.removePointer);
           await mouse.moveTo(tester.getCenter(find.byTooltip('Voice')));
-          await tester.pump(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 600));
           expect(find.text('Voice'), findsOneWidget);
           await mouse.moveTo(Offset.zero);
           await tester.pump();

@@ -124,7 +124,7 @@ int SubtitleWindow::VerticalPadding(double scale) const {
   return static_cast<int>(std::lround((10.0 + border_depth_ * 4.0) * scale));
 }
 int SubtitleWindow::SourceHorizontalInset(double scale) const {
-  const double radius = font_size_ * 1.2 * scale;
+  const double radius = std::min(font_size_ * 0.9, 24.0) * scale;
   const double pad_x = HorizontalPadding(scale);
   if (radius <= pad_x) return 0;
   return static_cast<int>(std::lround((radius - pad_x) * 0.45));
@@ -224,7 +224,8 @@ void SubtitleWindow::Show(bool visible) {
 }
 void SubtitleWindow::Update(std::vector<Entry> entries) {
   for (auto& entry : entries) {
-    if (!entry.source.empty()) entry.source += L"：";
+    const auto end = entry.source.find_last_not_of(L" ：:\t");
+    entry.source.erase(end == std::wstring::npos ? 0 : end + 1);
   }
   if (entries_ == entries) return;
   entries_ = std::move(entries);
@@ -399,7 +400,7 @@ int SubtitleWindow::MeasureText(HDC dc, int width, int source_width, UINT dpi) {
 }
 
 bool SubtitleWindow::EnsureFont(UINT dpi) {
-  const int height = static_cast<int>(font_size_ * dpi / 96.0);
+  const int height = static_cast<int>(std::lround(font_size_ * dpi / 96.0));
   if (font_ && height == font_height_ && family_ == font_family_) return true;
   const auto create_font = [this](int pixel_height) {
     return CreateFontW(-pixel_height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
@@ -571,7 +572,7 @@ void SubtitleWindow::SyncHoverState() {
   }
   if (hovered_ != inside) {
     hovered_ = inside;
-    if (opacity_ == 0 && border_depth_ <= 0.0 && IsWindowVisible(window_)) {
+    if (IsWindowVisible(window_)) {
       background_dirty_ = true;
       content_dirty_ = true;
       InvalidateRect(window_, nullptr, FALSE);
@@ -599,13 +600,13 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
       | ((64 + Div255(green * 191)) << 8)
       | (64 + Div255(blue * 191)));
   const double half_width = width / 2.0, half_height = rows / 2.0;
-  const double unclamped_radius = font_size_ * 1.2 * scale;
+  const double unclamped_radius = std::min(font_size_ * 0.9, 24.0) * scale;
   const double radius = std::min({unclamped_radius, half_width, half_height});
   const double hover_outer_width = std::max(1.0 * scale, 1.0);
   const double hover_inner_width = std::max(1.5 * scale, 1.0);
   const double border = fully_transparent_hover
       ? (hover_outer_width + hover_inner_width)
-      : border_depth_ * 4 * scale;
+      : std::max(hovered_ ? 1.0 : 0.0, border_depth_ * 4 * scale);
   const int edge_span = static_cast<int>(std::ceil(std::max(radius, border + 0.5)));
   const int side_columns = std::min(width / 2, edge_span);
   const int top_rows = std::min(rows / 2, edge_span);
@@ -671,7 +672,9 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
       const double inner_cov = border > 0.0
           ? std::clamp(edge - border + 0.5, 0.0, 1.0)
           : 1.0;
-      return BlendAndScalePremul(frame, background, inner_cov, outer_cov);
+      const DWORD outline = hovered_ && edge < 1.0
+          ? BlendAndScalePremul(frame, 0xFFFFFFFFu, 0.2, 1.0) : frame;
+      return BlendAndScalePremul(outline, background, inner_cov, outer_cov);
     };
     // The coverage in the middle of the row is constant. Only the side
     // strips can vary, and the right strip mirrors the left one.
@@ -805,7 +808,6 @@ void SubtitleWindow::Paint(HDC screen) {
           }
           auto previous = SelectObject(mask_dc_, font_);
           SetBkMode(mask_dc_, TRANSPARENT);
-          SetTextColor(mask_dc_, RGB(255, 255, 255));
           TEXTMETRICW main_metrics{};
           const LONG main_line_h = GetTextMetricsW(mask_dc_, &main_metrics)
               ? std::max<LONG>(1, main_metrics.tmHeight + main_metrics.tmExternalLeading)
@@ -827,6 +829,8 @@ void SubtitleWindow::Paint(HDC screen) {
             RECT box{inset_x, local_rect.top, std::max<LONG>(inset_x + 1, text_w - inset_x),
                 local_rect.top + draw_h};
             SelectObject(mask_dc_, font);
+            SetTextColor(mask_dc_, font == source_font_ ? RGB(191, 191, 191) : RGB(255, 255, 255));
+            if (draw_h < height) flags |= DT_END_ELLIPSIS;
             DrawTextW(mask_dc_, value.c_str(), -1, &box, flags);
             local_rect.top = box.bottom;
           };
@@ -874,7 +878,7 @@ void SubtitleWindow::Paint(HDC screen) {
         const DWORD red = GetRValue(text_color_), green = GetGValue(text_color_);
         const DWORD blue = GetBValue(text_color_);
         const int shadow_dy = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
-        const int blur_r = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
+        const int blur_r = std::max(1, static_cast<int>(std::lround(4.5 * scale)));
         const int blur_spread = blur_r * 2;
         if (!IsRectEmpty(&glyph_bounds)) {
           painted_text_bounds_.left = std::max<LONG>(0, text_rect.left + glyph_bounds.left - blur_spread);
@@ -1134,7 +1138,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
       self->hovered_ = true;
       TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE | TME_NONCLIENT, hwnd, 0};
       TrackMouseEvent(&tme);
-      if (self->opacity_ == 0 && self->border_depth_ <= 0.0 && IsWindowVisible(hwnd)) {
+      if (IsWindowVisible(hwnd)) {
         self->background_dirty_ = true;
         self->content_dirty_ = true;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1144,7 +1148,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
   if (message == WM_NCMOUSELEAVE) {
     if (self->hovered_) {
       self->hovered_ = false;
-      if (self->opacity_ == 0 && self->border_depth_ <= 0.0 && IsWindowVisible(hwnd)) {
+      if (IsWindowVisible(hwnd)) {
         self->background_dirty_ = true;
         self->content_dirty_ = true;
         InvalidateRect(hwnd, nullptr, FALSE);

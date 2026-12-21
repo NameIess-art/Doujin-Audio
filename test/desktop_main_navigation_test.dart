@@ -95,9 +95,7 @@ void main() {
         );
         if (platform == TargetPlatform.windows) {
           final navMenu = find.byTooltip(
-            MaterialLocalizations.of(
-              tester.element(floatingPlayer),
-            ).drawerLabel,
+            i18n.tr('sidebar_collapse'),
           );
           expect(
             tester.getCenter(floatingPlayer).dx,
@@ -107,9 +105,10 @@ void main() {
           await tester.tapAt(
             tester.getTopLeft(floatingPlayer) + const Offset(2, 2),
           );
-          expect(floatingRequests, 0);
-          await tester.tap(floatingPlayer);
           expect(floatingRequests, 1);
+          expect(find.text(i18n.tr('open_floating_player')), findsOneWidget);
+          await tester.tap(floatingPlayer);
+          expect(floatingRequests, 2);
         } else {
           expect(floatingPlayer, findsNothing);
         }
@@ -436,14 +435,24 @@ void main() {
         expect(tester.getRect(labelFinder), labelRect);
         expect(activePage.value, 0);
         final labelHover = await capsulePixels();
-        expect(labelHover, idlePixels);
+        if (platform == TargetPlatform.windows) {
+          expect(labelHover.take(2), isNot(equals(idlePixels.take(2))));
+          expect(labelHover.skip(2), idlePixels.skip(2));
+        } else {
+          expect(labelHover, idlePixels);
+        }
         expect(iconScale(), 1.0);
         await mouse.down(
           tester.getCenter(find.byWidget(rail.destinations[1].label)),
         );
         await tester.pumpAndSettle();
         final labelPress = await capsulePixels();
-        expect(labelPress, idlePixels);
+        if (platform == TargetPlatform.windows) {
+          expect(labelPress.take(2), isNot(equals(idlePixels.take(2))));
+          expect(labelPress.skip(2), idlePixels.skip(2));
+        } else {
+          expect(labelPress, idlePixels);
+        }
         expect(iconScale(), 1.0);
         expect(labelColor(), primary);
         expect(labelScale(), 1.0);
@@ -854,7 +863,7 @@ void main() {
       final initialElement = playlistIconButtonElement();
       await mouse.moveTo(playlistLabelCenter);
       await tester.pumpAndSettle();
-      expect(playlistColor(), cs.onSurfaceVariant);
+      expect(playlistColor(), cs.primary);
 
       await mouse.down(playlistLabelCenter);
       await tester.pump();

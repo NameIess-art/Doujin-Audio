@@ -281,9 +281,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   AppDesignTokens lerp(covariant AppDesignTokens? other, double t) {
     if (other == null) return this;
     return AppDesignTokens(
-      barGlassEnabled: other.barGlassEnabled,
-      pureBlack: other.pureBlack,
-      highContrast: other.highContrast,
+      barGlassEnabled: t < 0.5 ? barGlassEnabled : other.barGlassEnabled,
+      pureBlack: t < 0.5 ? pureBlack : other.pureBlack,
+      highContrast: t < 0.5 ? highContrast : other.highContrast,
       subtleBorderAlpha: lerpDouble(
         subtleBorderAlpha,
         other.subtleBorderAlpha,

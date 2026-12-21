@@ -404,7 +404,12 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.23)),
+          border: Border.all(
+            color: appOverlayBorderColor(
+              Theme.of(context).colorScheme,
+              AppDesignTokens.of(context),
+            ),
+          ),
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
@@ -1043,19 +1048,11 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               : null,
         ),
         DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: hasCurrentTrack
-                ? [
-                    BoxShadow(
-                      color: colors.primary.withValues(
-                        alpha: isDark ? 0.26 : 0.18,
-                      ),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
+          decoration: sessionDetailPlayButtonDecoration(
+            context,
+            colors.primary,
+            enabled: hasCurrentTrack,
+            compactShadow: true,
           ),
           child: SizedBox.square(
             dimension: 46,
@@ -1067,11 +1064,8 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: IconButton.filled(
                 padding: EdgeInsets.zero,
-                style: appSurfaceButtonStyle(
-                  colorScheme: colors,
-                  platform: theme.platform,
-                  defaultBackgroundColor: colors.primary,
-                  style: IconButton.styleFrom(
+                style: appTransportIconButtonStyle(
+                  IconButton.styleFrom(
                     backgroundColor: colors.primary,
                     foregroundColor: colors.onPrimary,
                     disabledBackgroundColor: colors.surfaceContainerHighest,
@@ -1165,13 +1159,19 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 ? _volumeBar(volume, colors)
                 : Row(
                     children: [
-                      TextButton.icon(
-                        style: _toolStyle(colors),
-                        onPressed: canSwitch && !_openingTrackSwitcher
-                            ? () => unawaited(_switchAudio(context))
-                            : null,
-                        icon: const Icon(Icons.queue_music_rounded, size: 17),
-                        label: Text(i18n.tr('floating_tracks')),
+                      Flexible(
+                        child: TextButton.icon(
+                          style: _toolStyle(colors),
+                          onPressed: canSwitch && !_openingTrackSwitcher
+                              ? () => unawaited(_switchAudio(context))
+                              : null,
+                          icon: const Icon(Icons.queue_music_rounded, size: 17),
+                          label: Text(
+                            i18n.tr('floating_tracks'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
                       if (widget.sessions.length > 1)
                         Expanded(
@@ -1185,7 +1185,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                                     ? null
                                     : _showSessions,
                                 icon: const Icon(
-                                  Icons.layers_outlined,
+                                  Icons.layers_rounded,
                                   size: 16,
                                 ),
                                 label: Text(
@@ -1230,7 +1230,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                             ),
                             icon: expanded
                                 ? Icons.subtitles_rounded
-                                : Icons.subtitles_outlined,
+                                : Icons.subtitles_rounded,
                             active: expanded,
                             onPressed: available
                                 ? widget.onToggleSubtitles
@@ -1332,7 +1332,9 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                   child: Center(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: appFloatingSurfaceColor(colors),
+                        color: tokens.pureBlack && isDark
+                            ? colors.surface
+                            : appFloatingSurfaceColor(colors),
                         borderRadius: BorderRadius.circular(
                           tokens.radiusCapsule,
                         ),
@@ -1360,7 +1362,9 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                         ),
                         child: Text(
                           "${i18n.tr('volume')} $_hint%",
-                          style: _floatingTitleStyle(colors),
+                          style: _floatingTitleStyle(colors).copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
@@ -1593,7 +1597,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           ),
           Positioned(
             left: 60,
-            right: 16,
+            right: 12,
             bottom: 5,
             child: ValueListenableBuilder<bool>(
               valueListenable: _showCompactProgress,

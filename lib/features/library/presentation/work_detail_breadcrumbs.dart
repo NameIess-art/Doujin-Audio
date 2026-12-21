@@ -67,15 +67,14 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
               builder: (scrollController) => SingleChildScrollView(
                 controller: scrollController,
                 scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AppEntryInkWell(
                       borderRadius: itemRadius,
-                      onTap: () => widget.onNavigate(-1),
+                      onTap: widget.segments.isEmpty
+                          ? null
+                          : () => widget.onNavigate(-1),
                       child: Ink(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -115,7 +114,9 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
                       ),
                       AppEntryInkWell(
                         borderRadius: itemRadius,
-                        onTap: () => widget.onNavigate(i),
+                        onTap: i == widget.segments.length - 1
+                            ? null
+                            : () => widget.onNavigate(i),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,

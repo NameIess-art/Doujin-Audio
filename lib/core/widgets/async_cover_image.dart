@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../media/music_track.dart' show MusicTrack;
 import '../media/cover_image_resolution.dart';
 import '../media/path_matcher.dart';
+import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import '../ui/visual_settings_providers.dart';
 import '../ui/cover_image_retention.dart';
 import '../ui/ui_interaction_coordinator.dart';
@@ -243,24 +245,25 @@ class CoverArtworkFrame extends StatelessWidget {
       clipBehavior: clipBehavior,
       child: child,
     );
-    if (!showShadow) {
-      if (!showBorder) return clipped;
-      return DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          border: Border.all(
-            color:
-                borderColor ??
-                Theme.of(
-                  context,
-                ).colorScheme.outlineVariant.withValues(alpha: 0.32),
-            width: 0.75,
-          ),
-        ),
-        child: clipped,
-      );
-    }
+    final framed = !showBorder
+        ? clipped
+        : DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: Border.all(
+                color:
+                    borderColor ??
+                    appOverlayBorderColor(
+                      Theme.of(context).colorScheme,
+                      AppDesignTokens.of(context),
+                    ),
+                width: 0.75,
+              ),
+            ),
+            child: clipped,
+          );
+    if (!showShadow) return framed;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
@@ -274,7 +277,7 @@ class CoverArtworkFrame extends StatelessWidget {
           ),
         ],
       ),
-      child: clipped,
+      child: framed,
     );
   }
 }

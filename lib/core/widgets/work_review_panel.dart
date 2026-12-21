@@ -58,6 +58,7 @@ class WorkUserReviewSection extends StatelessWidget {
         14;
 
     final ratingStars = _InteractiveStarBar(
+      starLabel: translate('work_user_rating_stars'),
       rating: userRating,
       starSize: 20,
       flushStart: true,
@@ -95,7 +96,7 @@ class WorkUserReviewSection extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                hasNote ? Icons.edit_note_rounded : Icons.note_add_outlined,
+                hasNote ? Icons.edit_note_rounded : Icons.note_add_rounded,
                 size: 16,
                 color: cs.primary,
               ),
@@ -207,12 +208,20 @@ class WorkUserReviewSection extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: isDark
-                          ? cs.surfaceContainerHighest.withValues(alpha: 0.42)
-                          : cs.surfaceContainerHigh.withValues(alpha: 0.56),
+                          ? cs.surfaceContainerHighest.withValues(
+                              alpha: tokens.highContrast ? 1 : 0.42,
+                            )
+                          : cs.surfaceContainerHigh.withValues(
+                              alpha: tokens.highContrast ? 1 : 0.56,
+                            ),
                       borderRadius: cardRadius,
                       border: Border.all(
                         color: cs.outlineVariant.withValues(
-                          alpha: isDark ? 0.28 : 0.36,
+                          alpha: tokens.highContrast
+                              ? 1
+                              : isDark
+                              ? 0.28
+                              : 0.36,
                         ),
                         width: 0.8,
                       ),
@@ -377,6 +386,7 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
           Row(
             children: [
               _InteractiveStarBar(
+                starLabel: widget.translate('work_user_rating_stars'),
                 rating: _rating,
                 starSize: 24,
                 keyPrefix: 'work_review_panel_star',
@@ -470,13 +480,20 @@ class _StatusCapsule extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final bg = selected
+    final highContrast = AppDesignTokens.of(context).highContrast;
+    final bg = highContrast
+        ? (selected ? cs.primaryContainer : cs.surfaceContainerHighest)
+        : selected
         ? cs.primary.withValues(alpha: isDark ? 0.24 : 0.14)
         : (isDark
               ? cs.surfaceContainerHighest.withValues(alpha: 0.45)
               : cs.surfaceContainerHigh.withValues(alpha: 0.60));
-    final fg = selected ? cs.primary : cs.onSurfaceVariant;
-    final border = selected
+    final fg = selected
+        ? (highContrast ? cs.onPrimaryContainer : cs.primary)
+        : cs.onSurfaceVariant;
+    final border = highContrast
+        ? (selected ? cs.primary : cs.outline)
+        : selected
         ? cs.primary.withValues(alpha: 0.55)
         : cs.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.38);
 
@@ -496,11 +513,7 @@ class _StatusCapsule extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                workListenStatusIcon(status),
-                size: 13,
-                color: fg,
-              ),
+              Icon(workListenStatusIcon(status), size: 13, color: fg),
               const SizedBox(width: 4),
               Text(
                 label,
@@ -522,6 +535,7 @@ class _InteractiveStarBar extends StatelessWidget {
   const _InteractiveStarBar({
     required this.rating,
     required this.starSize,
+    required this.starLabel,
     required this.keyPrefix,
     required this.onChanged,
     this.flushStart = false,
@@ -529,6 +543,7 @@ class _InteractiveStarBar extends StatelessWidget {
 
   final int? rating;
   final double starSize;
+  final String starLabel;
   final String keyPrefix;
   final ValueChanged<int?> onChanged;
   final bool flushStart;
@@ -537,29 +552,42 @@ class _InteractiveStarBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final current = rating ?? 0;
+    final highContrast = AppDesignTokens.of(context).highContrast;
+    String label(int star) => starLabel.replaceAll('{count}', '$star');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var star = 1; star <= 5; star++)
-          AppEntryInkWell(
-            key: ValueKey<String>('${keyPrefix}_$star'),
-            onTap: () => onChanged(current == star ? null : star),
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(
-                flushStart && star == 1 ? 0 : 3,
-                6,
-                3,
-                6,
-              ),
-              child: Icon(
-                star <= current
-                    ? Icons.star_rounded
-                    : Icons.star_outline_rounded,
-                size: starSize,
-                color: star <= current
-                    ? cs.primary
-                    : cs.onSurfaceVariant.withValues(alpha: 0.65),
+          Semantics(
+            button: true,
+            selected: current == star,
+            label: label(star),
+            child: Tooltip(
+              message: label(star),
+              excludeFromSemantics: true,
+              child: AppEntryInkWell(
+                key: ValueKey<String>('${keyPrefix}_$star'),
+                onTap: () => onChanged(current == star ? null : star),
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    flushStart && star == 1 ? 0 : 3,
+                    6,
+                    3,
+                    6,
+                  ),
+                  child: Icon(
+                    star <= current
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    size: starSize,
+                    color: star <= current
+                        ? cs.primary
+                        : cs.onSurfaceVariant.withValues(
+                            alpha: highContrast ? 1 : 0.65,
+                          ),
+                  ),
+                ),
               ),
             ),
           ),

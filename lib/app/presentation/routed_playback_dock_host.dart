@@ -19,6 +19,7 @@ import '../../features/player/presentation/active_session_carousel.dart';
 import '../../features/player/presentation/playlist_tab.dart';
 import '../../features/work_collection/presentation/collection_actions.dart'
     show workCollectionRouteName;
+import '../../core/widgets/app_edge_fade_mask.dart';
 import '../theme/app_styles.dart' show AppSpacing;
 
 const _playbackDockRouteNames = {
@@ -964,9 +965,11 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
           if (hasRaisedBackdrop) {
             final backdropOpacity = disableAnimations
                 ? 1.0
-                : const Interval(0, 0.25, curve: Curves.easeInOut).transform(
-                    Curves.easeInOutCubic.transform(animation.value),
-                  );
+                : const Interval(
+                    0,
+                    0.25,
+                    curve: Curves.easeInOut,
+                  ).transform(Curves.easeInOutCubic.transform(animation.value));
             // The home panel is already behind the card as it lands.
             // Modulate blur and tint directly to avoid wrapping BackdropFilter
             // inside an OpacityLayer (FadeTransition) saveLayer.
@@ -1002,6 +1005,18 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
           return Stack(
             fit: StackFit.expand,
             children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: target.height + bottom + 2,
+                child: const IgnorePointer(
+                  child: AppEdgeFadeMask(
+                    direction: AppEdgeFadeDirection.towardBottom,
+                  ),
+                ),
+              ),
+              // Reserve only the dock band. The fade above it passes taps through.
               Positioned(
                 left: 0,
                 right: 0,

@@ -21,7 +21,7 @@ import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/ui_operation_service.dart';
 import 'package:doujin_audio/core/widgets/duration_overlay.dart';
-import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
@@ -290,13 +290,14 @@ void main() {
           return !excluded.contains(widget.url) &&
               tester.getRect(find.byWidget(widget)).overlaps(viewport);
         }).toList();
-        covers.sort((left, right) {
-          final leftRect = tester.getRect(find.byWidget(left.widget));
-          final rightRect = tester.getRect(find.byWidget(right.widget));
-          return (leftRect.center - viewport.center).distance.compareTo(
-            (rightRect.center - viewport.center).distance,
-          );
-        });
+        // Match the queue's distance buckets so ties keep their request order.
+        int priority(Element element) {
+          final center = tester.getRect(find.byWidget(element.widget)).center;
+          return ((center - viewport.center).distance * 1000 / viewport.longestSide)
+              .round();
+        }
+
+        covers.sort((left, right) => priority(left).compareTo(priority(right)));
         expect(covers, isNotEmpty);
         return covers
             .map((element) => (element.widget as AsyncRemoteCoverImage).url)
@@ -1473,7 +1474,7 @@ void main() {
         expect(find.text('Work ${count - 1}'), findsNothing);
 
         final mountedCardCount = find
-            .byType(SwipeRevealCard, skipOffstage: false)
+            .byType(AsmrWorkCardContent, skipOffstage: false)
             .evaluate()
             .length;
         controller.updateFavorites(<AsmrWork>[
@@ -1698,7 +1699,10 @@ void main() {
       expect(downloadButtonFinder, findsOneWidget);
 
       final collect = find.byKey(const ValueKey('work_detail_collect'));
-      expect(tester.getRect(collect).left, tester.getRect(downloadButtonFinder).right);
+      expect(
+        tester.getRect(collect).left,
+        tester.getRect(downloadButtonFinder).right + 1,
+      );
       await tester.tap(collect);
       await tester.pumpAndSettle();
       expect(find.text(fixture.languageProvider.tr('collection_choose')), findsOneWidget);
@@ -1717,7 +1721,7 @@ void main() {
 
       expect(controller.isFavorite(work.workKey), isFalse);
 
-      expect(find.text('已取消想听。'), findsOneWidget);
+      expect(find.text('已取消想听'), findsOneWidget);
       final undoButtonFinder = find.text('撤销 (5s)');
       expect(undoButtonFinder, findsOneWidget);
 
@@ -1888,20 +1892,18 @@ void main() {
         ValueKey<String>('asmr-work-${_work(id: 201).workKey}'),
       );
       expect(card, findsOneWidget);
-      final swipeCard = find.descendant(
+      final menuRegion = find.descendant(
         of: card,
-        matching: find.byType(SwipeRevealCard),
+        matching: find.byType(UnifiedContextMenuRegion),
       );
-      expect(swipeCard, findsOneWidget);
-      // The card tap surface must live inside the swipe card surface. An
-      // InkWell outside of it paints its highlight and ripple below the opaque
-      // closed background, so presses looked different from playlist rows.
+      expect(menuRegion, findsOneWidget);
+      // Paint ink above the opaque card background.
       expect(
-        find.ancestor(of: swipeCard, matching: find.bySubtype<InkWell>()),
+        find.ancestor(of: menuRegion, matching: find.bySubtype<InkWell>()),
         findsNothing,
       );
       expect(
-        find.descendant(of: swipeCard, matching: find.bySubtype<InkWell>()),
+        find.descendant(of: menuRegion, matching: find.bySubtype<InkWell>()),
         findsWidgets,
       );
 
@@ -2317,7 +2319,7 @@ void main() {
         find.text(fixture.languageProvider.tr('collection_new')),
         findsOneWidget,
       );
-      expect(find.text('已取消想听。'), findsNothing);
+      expect(find.text('已取消想听'), findsNothing);
       expect(controller.favoriteWorks.map((work) => work.id), contains(302));
     });
   }

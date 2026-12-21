@@ -51,7 +51,9 @@ class _CountdownCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusOverlay,
+        ),
         color: cs.surfaceContainerLow,
       ),
       child: Padding(
@@ -73,7 +75,9 @@ class _CountdownCard extends ConsumerWidget {
                           : waitingTrigger
                           ? cs.surfaceContainerHighest
                           : cs.primaryContainer,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusCard,
+                      ),
                     ),
                     child: Icon(
                       showAutoResumeCountdown
@@ -93,7 +97,7 @@ class _CountdownCard extends ConsumerWidget {
                       title,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         color: cs.onSurface,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -151,14 +155,12 @@ class _CountdownCard extends ConsumerWidget {
                     final radius = BorderRadius.circular(999);
                     const adjustments = [-15, -5, 5, 15];
                     final chipSpacing = compact ? 6.0 : 8.0;
-                    return FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (var i = 0; i < adjustments.length; i++) ...[
-                            if (i > 0) SizedBox(width: chipSpacing),
-                            Builder(
+                    return Row(
+                      children: [
+                        for (var i = 0; i < adjustments.length; i++) ...[
+                          if (i > 0) SizedBox(width: chipSpacing),
+                          Expanded(
+                            child: Builder(
                               builder: (context) {
                                 final minutes = adjustments[i];
                                 final enabled = switch (minutes) {
@@ -200,26 +202,37 @@ class _CountdownCard extends ConsumerWidget {
                                                   );
                                             }
                                           : null,
-                                      child: Padding(
+                                      child: Container(
+                                        alignment: Alignment.center,
+                                        constraints: BoxConstraints(
+                                          minHeight:
+                                              Theme.of(context).platform ==
+                                                  TargetPlatform.android
+                                              ? 44
+                                              : 0,
+                                        ),
                                         padding: EdgeInsets.symmetric(
                                           horizontal: compact ? 10 : 12,
                                           vertical: compact ? 5 : 6,
                                         ),
-                                        child: Text(
-                                          label,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelMedium
-                                              ?.copyWith(
-                                                color: cs.onSurfaceVariant
-                                                    .withValues(alpha: alpha),
-                                                fontWeight: FontWeight.w700,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            label,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelMedium
+                                                ?.copyWith(
+                                                  color: cs.onSurfaceVariant
+                                                      .withValues(alpha: alpha),
+                                                  fontWeight: FontWeight.w700,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -227,9 +240,9 @@ class _CountdownCard extends ConsumerWidget {
                                 );
                               },
                             ),
-                          ],
+                          ),
                         ],
-                      ),
+                      ],
                     );
                   },
                 ),
@@ -325,8 +338,16 @@ class _DurationPicker extends ConsumerWidget {
                 Container(
                   height: 140,
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(16),
+                    color: cs.surfaceContainer,
+                    border: Border.all(
+                      color: appOverlayBorderColor(
+                        cs,
+                        AppDesignTokens.of(context),
+                      ),
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCard,
+                    ),
                   ),
                   child: AppFixedExtentWheel(
                     value: value,
@@ -339,7 +360,13 @@ class _DurationPicker extends ConsumerWidget {
                 ),
                 if (showLabels) ...[
                   const SizedBox(height: 8),
-                  _TimerFieldLabel(icon: Icons.timelapse_rounded, text: label),
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -367,12 +394,7 @@ class _DurationPicker extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            picker(
-              i18n.tr('hour'),
-              hours,
-              12,
-              (v) => onChanged(hours: v),
-            ),
+            picker(i18n.tr('hour'), hours, 12, (v) => onChanged(hours: v)),
             separator(),
             picker(
               i18n.tr('minute'),

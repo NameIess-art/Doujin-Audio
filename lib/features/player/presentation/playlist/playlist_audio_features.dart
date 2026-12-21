@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_slider_themes.dart';
 import '../../../settings/presentation/settings_providers.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -5,7 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/app_tap_highlight.dart';
+import '../../../../core/widgets/app_buttons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -46,7 +47,11 @@ Future<void> _stageEqualizerPresetRemoval(
     ),
   );
   if (staged && context.mounted) {
-    showPlaybackRemovalFeedback(context, service, icon: Icons.equalizer_rounded);
+    showPlaybackRemovalFeedback(
+      context,
+      service,
+      icon: Icons.equalizer_rounded,
+    );
   } else if (staged) {
     await service.commitPending();
   }
@@ -294,7 +299,9 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
       fit: StackFit.expand,
       children: [
         Center(child: Divider(height: 1, thickness: 1, color: axisColor)),
-        Center(child: VerticalDivider(width: 1, thickness: 1, color: axisColor)),
+        Center(
+          child: VerticalDivider(width: 1, thickness: 1, color: axisColor),
+        ),
       ],
     );
     final thumb = SizedBox.square(
@@ -462,6 +469,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
       ];
       return parts.isEmpty ? centeredLabel : parts.join(', ');
     }
+
     const buttonHeight = 48.0;
 
     Widget direction(String label, LogicalKeyboardKey key, {String? glyph}) {
@@ -475,8 +483,10 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                 );
                 _commit(next);
               },
-        style: TextButton.styleFrom(
-          minimumSize: const Size(buttonHeight, buttonHeight),
+        style: appTextButtonStyle(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(buttonHeight, buttonHeight),
+          ),
         ),
         child: Text(glyph ?? label, semanticsLabel: label),
       );
@@ -485,13 +495,46 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         child: SizedBox(
-          height: constraints.maxHeight.isFinite
-              ? math.max(280.0, constraints.maxHeight)
-              : 280.0,
+          height: math.max(
+            constraints.hasBoundedHeight ? constraints.maxHeight : 280.0,
+            280.0 +
+                math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14) *
+                    4,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 8),
+              Center(
+                child: ValueListenableBuilder<Offset?>(
+                  valueListenable: _dragPosition,
+                  builder: (context, value, _) {
+                    final p = value ?? current;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      decoration: ShapeDecoration(
+                        shape: const StadiumBorder(),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest,
+                      ),
+                      child: Text(
+                        '${(p.dx * 100).round()}%  /  ${(p.dy * 100).round()}%',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                      ),
+                    );
+                  },
+                ),
+              ),
               Center(child: direction(front, LogicalKeyboardKey.arrowUp)),
               Expanded(
                 child: Row(
@@ -554,7 +597,8 @@ class EqualizerPage extends ConsumerWidget {
           state?.audioEffects.eqPresetId,
           state?.eqCapabilities,
           Object.hashAll(
-            (state?.audioEffects.eqBandLevels ?? session.audioEffects.eqBandLevels)
+            (state?.audioEffects.eqBandLevels ??
+                    session.audioEffects.eqBandLevels)
                 .keys
                 .where((freq) => !eqBandFrequencies.contains(freq)),
           ),
@@ -564,9 +608,8 @@ class EqualizerPage extends ConsumerWidget {
     final eqEnabled = header.$1 ?? session.audioEffects.eqEnabled;
     final eqPresetValue = header.$2;
     final eqCapabilities = header.$3 ?? session.eqCapabilities;
-    final initialEffects = ref
-        .read(sessionDetailTransportProvider(session.id))
-        ?.audioEffects ??
+    final initialEffects =
+        ref.read(sessionDetailTransportProvider(session.id))?.audioEffects ??
         session.audioEffects;
     // Keep the editor's frequencies stable before and after native preparation.
     // Android maps these gains to its supported bands when applying the effects.
@@ -591,8 +634,7 @@ class EqualizerPage extends ConsumerWidget {
             )
             .toList(growable: false);
     final presets = <EqPreset>[...builtInEqPresets, ...customPresets];
-    final selectedPresetId =
-        presets.any((preset) => preset.id == eqPresetValue)
+    final selectedPresetId = presets.any((preset) => preset.id == eqPresetValue)
         ? eqPresetValue
         : null;
 
@@ -600,23 +642,34 @@ class EqualizerPage extends ConsumerWidget {
       (preset) => preset.id == selectedPresetId,
     );
 
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     return ListView(
       padding: EdgeInsets.only(top: topInset + 2),
       children: [
-        SwitchListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-          title: Text(
-            i18n.tr('equalizer'),
-            style: const TextStyle(fontWeight: FontWeight.w900),
+        Material(
+          color: cs.surfaceContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusCard),
+            side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
           ),
-          value: eqEnabled,
-          onChanged: (value) {
-            AppInteractionFeedback.trigger(
-              AppInteractionFeedbackType.selection,
-            );
-            unawaited(playback.setSessionEqEnabled(session.id, value));
-          },
+          clipBehavior: Clip.antiAlias,
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            title: Text(
+              i18n.tr('equalizer'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            value: eqEnabled,
+            onChanged: (value) {
+              AppInteractionFeedback.trigger(
+                AppInteractionFeedbackType.selection,
+              );
+              unawaited(playback.setSessionEqEnabled(session.id, value));
+            },
+          ),
         ),
+        const SizedBox(height: 12),
         UnifiedDropdownButtonFormField<String>(
           initialValue: selectedPresetId,
           expandWidth: true,
@@ -736,9 +789,7 @@ class EqualizerPage extends ConsumerWidget {
                 : (hasAdjustedEqBands
                       ? () => _showSavePresetDialog(
                           context,
-                          commands: ref.read(
-                            settingsCommandControllerProvider,
-                          ),
+                          commands: ref.read(settingsCommandControllerProvider),
                           session: session,
                         )
                       : null);
@@ -886,59 +937,66 @@ class _EqBandSliderState extends State<EqBandSlider> {
             widget.label,
             style: Theme.of(
               context,
-            ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w800),
+            ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
           ),
         ),
         Expanded(
-          child: Slider(
-            value: activeValue,
-            min: widget.min,
-            max: widget.max,
-            divisions: divisions,
-            label: '${activeValue.toStringAsFixed(1)} dB',
-            onChangeStart: widget.onChanged == null
-                ? null
-                : (_) => _dragging = true,
-            onChanged: widget.onChanged == null
-                ? null
-                : (nextValue) {
-                    final prev = _dragValue ?? widget.value;
-                    if ((prev < 0 && nextValue >= 0) ||
-                        (prev > 0 && nextValue <= 0)) {
-                      unawaited(
-                        AppInteractionFeedback.trigger(
-                          AppInteractionFeedbackType.selection,
-                        ),
-                      );
-                    }
-                    setState(() => _dragValue = nextValue);
-                    widget.onChanged!(nextValue);
-                  },
-            onChangeEnd: widget.onChanged == null
-                ? null
-                : (nextValue) {
-                    _dragging = false;
-                    setState(() => _dragValue = nextValue);
-                    widget.onChangeEnd?.call(nextValue);
-                  },
+          child: SliderTheme(
+            data: appPrecisionSliderTheme(context),
+            child: Slider(
+              value: activeValue,
+              min: widget.min,
+              max: widget.max,
+              divisions: divisions,
+              label: '${activeValue.toStringAsFixed(1)} dB',
+              onChangeStart: widget.onChanged == null
+                  ? null
+                  : (_) => _dragging = true,
+              onChanged: widget.onChanged == null
+                  ? null
+                  : (nextValue) {
+                      final prev = _dragValue ?? widget.value;
+                      if ((prev < 0 && nextValue >= 0) ||
+                          (prev > 0 && nextValue <= 0)) {
+                        unawaited(
+                          AppInteractionFeedback.trigger(
+                            AppInteractionFeedbackType.selection,
+                          ),
+                        );
+                      }
+                      setState(() => _dragValue = nextValue);
+                      widget.onChanged!(nextValue);
+                    },
+              onChangeEnd: widget.onChanged == null
+                  ? null
+                  : (nextValue) {
+                      _dragging = false;
+                      setState(() => _dragValue = nextValue);
+                      widget.onChangeEnd?.call(nextValue);
+                    },
+            ),
           ),
         ),
         Tooltip(
           message: widget.onChanged == null ? '' : (widget.resetTooltip ?? ''),
           child: Material(
             type: MaterialType.transparency,
-            child: InkWell(
-              mouseCursor: WidgetStateMouseCursor.clickable,
+            child: AppEntryInkWell(
               customBorder: const StadiumBorder(),
-              splashFactory: AppTapHighlightFactory.button,
               onTap: widget.onChanged == null ? null : _resetToZero,
-              child: SizedBox(
-                width: 54,
-                child: Text(
-                  '${activeValue.toStringAsFixed(1)} dB',
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(
-                    fontFeatures: [FontFeature.tabularFigures()],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 10,
+                ),
+                child: SizedBox(
+                  width: 54,
+                  child: Text(
+                    '${activeValue.toStringAsFixed(1)} dB',
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),

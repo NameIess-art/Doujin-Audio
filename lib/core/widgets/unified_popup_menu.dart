@@ -23,58 +23,46 @@ import 'mobile_overlay_inset.dart';
 import 'scroll_activity_gate.dart';
 import 'windows_smooth_scroll_controller.dart';
 
-const _entryMenuScale = 0.75;
 const _textSelectionMenuWidth = 236.0;
 const _windowsMenuBackdropCurve = Curves.easeInOut;
 
 class _AnchoredMenuScale extends SingleChildRenderObjectWidget {
   const _AnchoredMenuScale({
     required this.scale,
-    required this.layoutScale,
     required this.anchorInMenu,
     required super.child,
   });
 
   final Animation<double> scale;
-  final double layoutScale;
   final Offset Function(Size) anchorInMenu;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderAnchoredMenuScale(scale, layoutScale, anchorInMenu);
+      _RenderAnchoredMenuScale(scale, anchorInMenu);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderAnchoredMenuScale renderObject,
   ) {
-    renderObject.update(scale, layoutScale, anchorInMenu);
+    renderObject.update(scale, anchorInMenu);
   }
 }
 
 class _RenderAnchoredMenuScale extends RenderTransform {
-  _RenderAnchoredMenuScale(this._scale, this._layoutScale, this._anchorInMenu)
+  _RenderAnchoredMenuScale(this._scale, this._anchorInMenu)
     : super(transform: Matrix4.identity());
 
   Animation<double> _scale;
-  double _layoutScale;
   Offset Function(Size) _anchorInMenu;
 
-  void update(
-    Animation<double> scale,
-    double layoutScale,
-    Offset Function(Size) anchorInMenu,
-  ) {
+  void update(Animation<double> scale, Offset Function(Size) anchorInMenu) {
     if (scale != _scale) {
       if (attached) _scale.removeListener(_updateTransform);
       _scale = scale;
       if (attached) _scale.addListener(_updateTransform);
     }
     _anchorInMenu = anchorInMenu;
-    if (_layoutScale != layoutScale) {
-      _layoutScale = layoutScale;
-      markNeedsLayout();
-    }
     if (hasSize) _updateTransform();
   }
 
@@ -91,17 +79,8 @@ class _RenderAnchoredMenuScale extends RenderTransform {
   }
 
   @override
-  Size computeDryLayout(BoxConstraints constraints) => constraints.constrain(
-    super.computeDryLayout(constraints / _layoutScale) * _layoutScale,
-  );
-
-  @override
   void performLayout() {
-    final childConstraints = constraints / _layoutScale;
-    child?.layout(childConstraints, parentUsesSize: true);
-    size = constraints.constrain(
-      (child?.size ?? childConstraints.smallest) * _layoutScale,
-    );
+    super.performLayout();
     _updateTransform();
   }
 
@@ -115,8 +94,7 @@ class _RenderAnchoredMenuScale extends RenderTransform {
     // The layout already uses the resting size. Only the animation moves its pivot.
     final animationScale = _scale.value;
     final offset = pivot * (1 - animationScale);
-    final value = _layoutScale * animationScale;
-    transform = Matrix4.diagonal3Values(value, value, 1)
+    transform = Matrix4.diagonal3Values(animationScale, animationScale, 1)
       ..setTranslationRaw(offset.dx, offset.dy, 0);
   }
 }
@@ -504,7 +482,6 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
     required this.onSelected,
     this.backdropClipper,
     this.menuInsets = EdgeInsets.zero,
-    this.layoutScale = 1,
     this.pointerAnchored = false,
     this.openBelow = false,
     this.onTrailingSelected,
@@ -516,7 +493,6 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
   final List<UnifiedMenuEntry<T>> entries;
   final CustomClipper<Path>? backdropClipper;
   final EdgeInsets menuInsets;
-  final double layoutScale;
   final bool hoverEnabled;
   final bool isWindows;
   final bool pointerAnchored;
@@ -685,7 +661,6 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                                 widget.anchorRect.center -
                                 layout.getPositionForChild(size, menuSize),
                             scale: _scale,
-                            layoutScale: widget.layoutScale,
                             child: ValueListenableBuilder<bool>(
                               valueListenable: _reversing,
                               child: _UnifiedPopupMenuCard<T>(
@@ -891,14 +866,25 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
                     ),
                   ))
             .withWindowsSmoothScroll();
-    final content = ScrollConfiguration(
-      // Page overscroll effects would stretch the menu's hit bounds.
-      behavior: ScrollConfiguration.of(context).copyWith(
-        overscroll: false,
-        scrollbars: compact ? false : null,
-        physics: const ClampingScrollPhysics(),
+    final content = DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        border: Border.all(
+          color: appOverlayBorderColor(cs, tokens, elevated: true),
+        ),
       ),
-      child: compact ? _CompactVerticalEdgeFade(child: scrollable) : scrollable,
+      child: ScrollConfiguration(
+        // Page overscroll effects would stretch the menu's hit bounds.
+        behavior: ScrollConfiguration.of(context).copyWith(
+          overscroll: false,
+          scrollbars: compact ? false : null,
+          physics: const ClampingScrollPhysics(),
+        ),
+        child: compact
+            ? _CompactVerticalEdgeFade(child: scrollable)
+            : scrollable,
+      ),
     );
 
     final shadow = BoxDecoration(
@@ -1226,10 +1212,12 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
     final effectiveColor = entry.enabled
         ? foreground
         : cs.onSurface.withValues(alpha: 0.38);
-    final iconSize = compact ? 16.0 : 21.0;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final iconSize = isWindows ? 18.0 : 20.0;
+    final opticalSize = AppDesignTokens.opticalIconSize(entry.icon, iconSize);
     final icon = entry.iconWidget ?? Icon(entry.icon);
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: compact ? 30 : 48),
+      constraints: BoxConstraints(minHeight: isWindows ? 34 : 48),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
         child: Row(
@@ -1238,11 +1226,20 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
                 entry.icon != null ||
                 entry.iconWidget != null) ...[
               IconTheme(
-                data: IconThemeData(size: iconSize, color: effectiveColor),
+                data: IconThemeData(
+                  size: opticalSize,
+                  color: effectiveColor,
+                ),
                 child: reserveIconSpace
                     ? SizedBox.square(
                         dimension: iconSize,
-                        child: Center(child: icon),
+                        child: OverflowBox(
+                          minWidth: 0,
+                          minHeight: 0,
+                          maxWidth: opticalSize,
+                          maxHeight: opticalSize,
+                          child: icon,
+                        ),
                       )
                     : icon,
               ),
@@ -1251,12 +1248,12 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
             Expanded(
               child: Text(
                 entry.label,
-                textAlign: TextAlign.left,
+                textAlign: TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: effectiveColor,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
                 ),
               ),
             ),
@@ -1792,7 +1789,6 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
                 ),
                 entries: widget.entries,
                 isWindows: Theme.of(context).platform == TargetPlatform.windows,
-                layoutScale: _entryMenuScale,
                 hoverEnabled: widget.hoverEnabled,
                 pointerAnchored: widget.pointerAnchored,
                 compact: widget.compact,

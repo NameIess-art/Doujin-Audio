@@ -169,13 +169,8 @@ void main() {
           final card = find
               .ancestor(of: control, matching: find.byType(Card))
               .first;
-          final fill = find.descendant(
-            of: card,
-            matching: find.byType(ColoredBox),
-          );
-          expect(fill, findsOneWidget);
           expect(
-            tester.widget<ColoredBox>(fill).color,
+            tester.widget<Card>(card).color,
             Theme.of(tester.element(card)).colorScheme.surfaceContainerLow,
           );
           expect(

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/app_bootstrap_controller.dart';
 import '../state/app_runtime_providers.dart';
+import '../../core/widgets/app_brand_icon.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 import '../../core/persistence/app_preferences.dart';
@@ -56,8 +57,7 @@ class _OnboardingGateState extends ConsumerState<OnboardingGate> {
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return AnimatedSwitcher(
       duration: reducedMotion ? Duration.zero : kAppMotionStandard,
       switchInCurve: kAppSpringCurve,
@@ -152,21 +152,21 @@ class OnboardingPage extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Spacer(),
-                          Container(
-                            width: 72,
-                            height: 72,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: cs.primaryContainer,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Icon(
-                              Icons.graphic_eq_rounded,
-                              size: 38,
-                              color: cs.onPrimaryContainer,
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Container(
+                              width: 72,
+                              height: 72,
+                              decoration: BoxDecoration(
+                                color: cs.primaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.section,
+                                ),
+                              ),
+                              child: const AppBrandIcon(size: 72),
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: AppSpacing.lg),
                           Semantics(
                             header: true,
                             child: Text(
@@ -174,13 +174,13 @@ class OnboardingPage extends ConsumerWidget {
                               style: Theme.of(context).textTheme.headlineMedium,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.xs),
                           Text(
                             i18n.tr('onboarding_subtitle'),
                             style: Theme.of(context).textTheme.bodyLarge
                                 ?.copyWith(color: cs.onSurfaceVariant),
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: AppSpacing.xl),
                           _TrustPoint(
                             icon: Icons.folder_copy_outlined,
                             text: i18n.tr('onboarding_local'),
@@ -194,21 +194,21 @@ class OnboardingPage extends ConsumerWidget {
                             text: i18n.tr('onboarding_permissions'),
                           ),
                           const Spacer(flex: 2),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: AppSpacing.md),
                           AppPrimaryButton(
                             onPressed: isCompleting ? null : onComplete,
                             isLoading: isCompleting,
                             label: i18n.tr('onboarding_start'),
                           ),
-                          const SizedBox(height: 8),
-                          TextButton(
+                          const SizedBox(height: AppSpacing.xs),
+                          AppSecondaryButton(
                             onPressed: () => Navigator.of(context).push(
                               buildAppPageRoute<void>(
                                 context: context,
                                 child: const PrivacySummaryPage(),
                               ),
                             ),
-                            child: Text(i18n.tr('privacy_summary_action')),
+                            label: i18n.tr('privacy_summary_action'),
                           ),
                         ],
                       ),

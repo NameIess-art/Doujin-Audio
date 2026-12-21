@@ -2,6 +2,7 @@ import 'package:doujin_audio/features/library/presentation/work_detail_page.dart
     show WorkDetailPage;
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart'
     show AsmrWorkInfo, AsmrWorkEdition;
+import 'package:doujin_audio/core/ui/app_design_tokens.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
@@ -327,7 +328,7 @@ void main() {
       final placeholder = find.byKey(const ValueKey('my-banner-placeholder'));
       final refresh = find.byTooltip(tr('my_refresh'));
       final banner = find.ancestor(of: refresh, matching: find.byType(Card));
-      expect(tester.getSize(refresh).shortestSide, greaterThanOrEqualTo(48));
+      expect(tester.getSize(refresh), const Size.square(44));
       expect(
         find.descendant(of: placeholder, matching: find.byType(Slider)),
         findsNothing,
@@ -655,9 +656,8 @@ void main() {
             .widget<Material>(
               find.ancestor(of: last, matching: find.byType(Material)).first,
             )
-            .color!
-            .a,
-        inInclusiveRange(.07, .15),
+            .color,
+        AppDesignTokens.of(tester.element(last)).warningContainer,
       );
       for (final language in [AppLanguage.en, AppLanguage.ja, AppLanguage.zh]) {
         await fixture.languageProvider.setLanguage(language);

@@ -18,19 +18,6 @@ class Win32Window {
   static constexpr DWORD kMainWindowStyle =
       WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 
-  // DesktopIntegration extends the client through the top resize frame.
-  static void AdjustFrameRect(RECT& rect, UINT dpi) {
-    const LONG client_top = rect.top;
-    AdjustWindowRectExForDpi(&rect, kMainWindowStyle, FALSE, 0, dpi);
-    rect.top = client_top;
-  }
-
-  struct Point {
-    unsigned int x;
-    unsigned int y;
-    Point(unsigned int x, unsigned int y) : x(x), y(y) {}
-  };
-
   struct Size {
     unsigned int width;
     unsigned int height;
@@ -41,11 +28,9 @@ class Win32Window {
   Win32Window();
   virtual ~Win32Window();
 
-  // Creates a win32 window with |title| that is positioned and sized using
-  // |origin| and |size|. Input coordinates use logical pixels and are scaled to
-  // the target monitor's DPI. DesktopIntegration controls when the window
-  // becomes visible. Returns true if the window was created successfully.
-  bool Create(const std::wstring& title, const Point& origin, const Size& size);
+  // Center the logical client size in the primary work area until a saved
+  // placement is restored by DesktopIntegration.
+  bool Create(const std::wstring& title, const Size& size);
 
   // Release OS resources associated with window.
   void Destroy();

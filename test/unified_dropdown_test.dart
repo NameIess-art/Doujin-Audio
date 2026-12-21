@@ -51,9 +51,12 @@ void main() {
     expect(blur, findsNothing);
     final scrim = find.descendant(
       of: background,
-      matching: find.byType(ColoredBox),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.painter is ModalScrimPainter,
+      ),
     );
-    expect(tester.widget<ColoredBox>(scrim).color.a, 0);
+    final painter = tester.widget<CustomPaint>(scrim).painter! as ModalScrimPainter;
+    expect(painter.animation.value, 0);
     await tester.pumpAndSettle();
     expect(background, findsNothing);
   });
@@ -431,7 +434,7 @@ void main() {
         final trigger = isFormField
             ? find.byType(UnifiedDropdownButtonFormField<String>)
             : find.byType(UnifiedDropdownButton<String>);
-        final arrowFinder = find.byIcon(Icons.arrow_drop_down);
+        final arrowFinder = find.byIcon(Icons.arrow_drop_down_rounded);
         final bounds = tester.getRect(trigger);
         final initialIconColor = IconTheme.of(
           tester.element(arrowFinder),

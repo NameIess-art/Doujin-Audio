@@ -414,7 +414,8 @@ class _SessionDetailBackgroundVeil extends StatelessWidget {
     final pureBlack = tokens.pureBlack && isDark == true;
     final highContrast =
         tokens.highContrast || MediaQuery.highContrastOf(context);
-    final color = SessionDetailTheme.surfaceOf(context) ??
+    final color =
+        SessionDetailTheme.surfaceOf(context) ??
         AlwaysStoppedAnimation<Color?>(Theme.of(context).colorScheme.surface);
     return RepaintBoundary(
       child: CustomPaint(
@@ -458,7 +459,7 @@ class _SurfacePainter extends CustomPainter {
         ? 0.90
         : highContrast
         ? 0.88
-        : (dark ? 0.62 : 0.68);
+        : (dark ? 0.76 : 0.82);
     paint.color = surface.withValues(alpha: baseAlpha);
     canvas.drawRect(bounds, paint);
     paint.color = Colors.white;

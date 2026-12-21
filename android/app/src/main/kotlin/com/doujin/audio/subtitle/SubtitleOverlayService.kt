@@ -130,6 +130,7 @@ class SubtitleOverlayService : Service() {
             fontFeatureSettings = "'tnum'"
             setTextColor(Color.WHITE)
             textSize = 16f
+            setShadowLayer(dp(4f), 0f, dp(2f), Color.parseColor("#80000000"))
             setPadding(dpInt(22f), dpInt(12f), dpInt(22f), dpInt(12f))
             gravity = Gravity.CENTER
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
@@ -137,7 +138,7 @@ class SubtitleOverlayService : Service() {
             
             // Initial style
             val shape = GradientDrawable().apply {
-                cornerRadius = dp(16f * 1.2f)
+                cornerRadius = dp(16f * 0.9f)
                 setColor(Color.parseColor("#33000000"))
             }
             background = shape
@@ -320,7 +321,7 @@ class SubtitleOverlayService : Service() {
                 view.setTextColor(Color.parseColor(textColor))
                 
                 val shape = GradientDrawable().apply {
-                    cornerRadius = dp(fontSize * 1.2f)
+                    cornerRadius = dp(minOf(fontSize * 0.9f, 24f))
                     setColor(Color.parseColor(backgroundColor))
                     if (borderDepth > 0) {
                         setStroke(dpInt(borderDepth * 4).coerceAtLeast(1), Color.parseColor("#40FFFFFF"))

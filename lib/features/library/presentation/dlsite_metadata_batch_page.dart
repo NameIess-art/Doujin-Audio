@@ -1,3 +1,5 @@
+import '../../../app/theme/app_design_tokens.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import 'library_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import 'dart:async';
@@ -6,7 +8,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_buttons.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -110,6 +111,7 @@ class _DlsiteMetadataBatchPageState
       }
     });
   }
+
   bool _loading = false;
 
   List<AudioLibraryCategoryEntry> get _selectedEntries => switch (_scope) {
@@ -354,6 +356,10 @@ class _DlsiteMetadataBatchPageState
     final canStart = !_loading && _selectedEntries.isNotEmpty;
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
+    final gutter =
+        (MediaQuery.sizeOf(context).width -
+            AppDesignTokens.of(context).readableContentMaxWidth) /
+        2;
     final shortHeight = mediaSize.height < 480;
     _scheduleHeaderMeasurement((
       _error != null,
@@ -386,7 +392,13 @@ class _DlsiteMetadataBatchPageState
                 child: _error != null
                     ? Padding(
                         padding: EdgeInsets.only(top: contentTopInset),
-                        child: _BatchMetadataErrorView(onRetry: _load),
+                        child: AppEmptyState(
+                          icon: Icons.cloud_off_rounded,
+                          title: i18n.tr('batch_metadata_load_failed'),
+                          actionIcon: Icons.refresh_rounded,
+                          actionLabel: i18n.tr('retry'),
+                          onAction: _load,
+                        ),
                       )
                     : BatchMetadataSetupView(
                         topInset: contentTopInset,
@@ -411,8 +423,8 @@ class _DlsiteMetadataBatchPageState
             ),
             Positioned(
               top: 0,
-              left: mediaPadding.left,
-              right: mediaPadding.right,
+              left: math.max(mediaPadding.left, gutter - 16),
+              right: math.max(mediaPadding.right, gutter - 16),
               child: TopPageHeader(
                 key: _headerKey,
                 icon: Icons.cloud_download_rounded,
@@ -451,7 +463,7 @@ class _DlsiteMetadataBatchPageState
             ),
             if (_error == null)
               Positioned(
-                right: mediaPadding.right + 16,
+                right: math.max(mediaPadding.right + 16, gutter),
                 bottom: 16 + bottomInset,
                 child: AppPageContentTransition(
                   child: HeaderFloatingActionPill(
@@ -462,42 +474,6 @@ class _DlsiteMetadataBatchPageState
                   ),
                 ),
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BatchMetadataErrorView extends StatelessWidget {
-  const _BatchMetadataErrorView({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              i18n.tr('batch_metadata_load_failed'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            const SizedBox(height: 16),
-            AppLabelledButton(
-              FilledButton.icon,
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: Text(i18n.tr('retry')),
-            ),
           ],
         ),
       ),

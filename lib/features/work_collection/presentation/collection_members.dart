@@ -26,29 +26,23 @@ Widget _addMenu(BuildContext context, WidgetRef ref, WorkGroup group) {
     }
   }
 
-  return HeaderFloatingButton(
-    child: _menu(
-      lang.tr('add'),
-      [
-        _action(
-          Icons.folder_rounded,
-          lang.tr('collection_from_local'),
-          () => add(local: true),
-        ),
-        _action(
-          Icons.public_rounded,
-          lang.tr('collection_from_online'),
-          () => add(local: false),
-        ),
-        _action(
-          Icons.search_rounded,
-          lang.tr('collection_by_code'),
-          () => add(),
-        ),
-      ],
-      key: const ValueKey('collection_member_add_button'),
-      icon: Icons.add_rounded,
-    ),
+  return _menu(
+    lang.tr('add'),
+    [
+      _action(
+        Icons.folder_rounded,
+        lang.tr('collection_from_local'),
+        () => add(local: true),
+      ),
+      _action(
+        Icons.public_rounded,
+        lang.tr('collection_from_online'),
+        () => add(local: false),
+      ),
+      _action(Icons.search_rounded, lang.tr('collection_by_code'), () => add()),
+    ],
+    key: const ValueKey('collection_member_add_button'),
+    icon: Icons.add_rounded,
   );
 }
 
@@ -133,7 +127,11 @@ class _MembersState extends ConsumerState<_Members> {
     );
     if (!mounted || picked.isEmpty) return;
     if (controller.contains(picked.first)) {
-      showAppSnackBar(context, lang.tr('collection_duplicate'));
+      showAppSnackBar(
+        context,
+        lang.tr('collection_duplicate'),
+        tone: AppFeedbackTone.warning,
+      );
       return;
     }
     await runCollectionEdit(
@@ -187,8 +185,9 @@ class _MembersState extends ConsumerState<_Members> {
             addLabel: lang.tr('add'),
             playLabel: lang.tr('play'),
             onAdd: canPlay
-                ? () =>
-                      unawaited(addCollectionWorksToPlaylist(context, ref, [work]))
+                ? () => unawaited(
+                    addCollectionWorksToPlaylist(context, ref, [work]),
+                  )
                 : null,
             onPlay: canPlay
                 ? () => unawaited(
@@ -196,7 +195,9 @@ class _MembersState extends ConsumerState<_Members> {
                       context,
                       ref,
                       [work],
-                      name: work.displayTitle(ref.read(workNameDisplayProvider)),
+                      name: work.displayTitle(
+                        ref.read(workNameDisplayProvider),
+                      ),
                     ),
                   )
                 : null,
@@ -280,7 +281,9 @@ class _MembersState extends ConsumerState<_Members> {
         ? ref.watch(workNameDisplayProvider)
         : null;
     final List<Member> items;
-    if (_filter == 'all' && _sort.criterion == 'collection_added' && !_sort.ascending) {
+    if (_filter == 'all' &&
+        _sort.criterion == 'collection_added' &&
+        !_sort.ascending) {
       // The controller already publishes newest first, with ID tie-breaking.
       items = all;
     } else if (identical(_sortedSourceItems, all) &&
@@ -384,7 +387,21 @@ class _MembersState extends ConsumerState<_Members> {
       onSelected: (v) => setState(() => _filter = v),
       labelBuilder: (key) => lang.tr('collection_$key'),
     );
-    final addButton = _addMenu(context, ref, group);
+    final actions = [
+      IconButton(
+        key: const ValueKey('collection_member_search_button'),
+        tooltip: lang.tr('search'),
+        icon: const Icon(Icons.search_rounded),
+        onPressed: _openSearchPage,
+      ),
+      _addMenu(context, ref, group),
+      IconButton(
+        key: const ValueKey('collection_member_sort_button'),
+        tooltip: lang.tr('sort_by'),
+        icon: const Icon(Icons.sort_rounded),
+        onPressed: _pickSort,
+      ),
+    ];
     final cs = Theme.of(context).colorScheme;
     final header = TopPageHeader(
       topCapsuleChild: Row(
@@ -453,30 +470,17 @@ class _MembersState extends ConsumerState<_Members> {
         ],
       ),
       titleWidget: categoryBar,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          HeaderFloatingButton(
-            child: IconButton(
-              key: const ValueKey('collection_member_search_button'),
-              tooltip: lang.tr('search'),
-              icon: const Icon(Icons.search_rounded),
-              onPressed: _openSearchPage,
+      trailing: Theme.of(context).platform == TargetPlatform.windows
+          ? HeaderActionPill(children: actions)
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, action) in actions.indexed) ...[
+                  if (index > 0) TopPageHeader.buttonGap,
+                  HeaderFloatingButton(child: action),
+                ],
+              ],
             ),
-          ),
-          TopPageHeader.buttonGap,
-          addButton,
-          TopPageHeader.buttonGap,
-          HeaderFloatingButton(
-            child: IconButton(
-              key: const ValueKey('collection_member_sort_button'),
-              tooltip: lang.tr('sort_by'),
-              icon: const Icon(Icons.sort_rounded),
-              onPressed: _pickSort,
-            ),
-          ),
-        ],
-      ),
     );
     final itemOrder = [for (final item in items) item.work.id];
     final itemIndices = {
@@ -491,11 +495,12 @@ class _MembersState extends ConsumerState<_Members> {
           top: widget.topInset,
           bottom: widget.bottomInset,
         ),
-        child: Center(
-          child: Text(
-            lang.tr(
-              all.isEmpty ? 'collection_empty_items' : 'collection_no_results',
-            ),
+        child: AppEmptyState(
+          icon: all.isEmpty
+              ? Icons.folder_special_rounded
+              : Icons.filter_alt_off_rounded,
+          title: lang.tr(
+            all.isEmpty ? 'collection_empty_items' : 'collection_no_results',
           ),
         ),
       ),

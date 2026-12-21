@@ -505,7 +505,7 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
       LibraryLikeInfoLineData(
         circleLabel,
         circle,
-        icon: Icons.storefront_outlined,
+        icon: Icons.storefront_rounded,
         trailingText: workCode,
       ),
     );
@@ -749,6 +749,8 @@ class _CardTextContext {
 
   late final bool isWindows = theme.platform == TargetPlatform.windows;
   late final ColorScheme colorScheme = theme.colorScheme;
+  late final bool highContrast =
+      theme.extension<AppDesignTokens>()?.highContrast ?? false;
 
   late final TextStyle listTitleStyle = theme.textTheme.titleMedium!.copyWith(
     fontWeight: isWindows ? null : FontWeight.w800,
@@ -761,7 +763,7 @@ class _CardTextContext {
   late final TextStyle listInfoStyle = theme.textTheme.labelSmall!.copyWith(
     fontWeight: isWindows ? null : FontWeight.w700,
     fontSize: isWindows ? null : 11,
-    color: colorScheme.onSurface.withValues(alpha: 0.82),
+    color: colorScheme.onSurface.withValues(alpha: highContrast ? 1 : 0.82),
   );
   late final TextStyle listInfoFixedStyle = _libraryLikeFixedLineStyle(
     listInfoStyle,
@@ -773,7 +775,7 @@ class _CardTextContext {
     listInfoStyle.copyWith(
       color: Color.lerp(
         listInfoStyle.color,
-        colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+        colorScheme.onSurfaceVariant.withValues(alpha: highContrast ? 1 : 0.6),
         0.5,
       ),
     ),
@@ -785,7 +787,7 @@ class _CardTextContext {
     color: colorScheme.onSurfaceVariant,
   );
   late final Color listSecondaryColor = colorScheme.onSurfaceVariant.withValues(
-    alpha: 0.80,
+    alpha: highContrast ? 1 : 0.80,
   );
   late final TextStyle listSecondaryStyle = isWindows
       ? theme.textTheme.bodySmall!.copyWith(
@@ -811,17 +813,17 @@ class _CardTextContext {
     fontWeight: isWindows ? FontWeight.w500 : FontWeight.w600,
     fontSize: 11.5,
     height: 1.32,
-    color: colorScheme.onSurface.withValues(alpha: 0.84),
+    color: colorScheme.onSurface.withValues(alpha: highContrast ? 1 : 0.84),
   );
   late final TextStyle gridTagStyle = gridInfoStyle.copyWith(
     color: Color.lerp(
       gridInfoStyle.color,
-      colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+      colorScheme.onSurfaceVariant.withValues(alpha: highContrast ? 1 : 0.65),
       0.45,
     ),
   );
   late final Color gridFooterColor = colorScheme.onSurfaceVariant.withValues(
-    alpha: 0.84,
+    alpha: highContrast ? 1 : 0.84,
   );
   late final TextStyle gridFooterStyle =
       (isWindows ? theme.textTheme.bodySmall! : const TextStyle()).copyWith(
@@ -1279,7 +1281,14 @@ class _RenderFastGlyphIcon extends RenderBox {
     Color color,
     TextDirection direction,
   ) {
-    final key = (icon.codePoint, icon.fontFamily, icon.fontPackage, size, color.toARGB32(), direction);
+    final key = (
+      icon.codePoint,
+      icon.fontFamily,
+      icon.fontPackage,
+      size,
+      color.toARGB32(),
+      direction,
+    );
     final cached = _painterCache[key];
     if (cached != null) return cached;
     if (_painterCache.length >= 128) {
@@ -1609,8 +1618,10 @@ Widget _libraryLikeElementSequence(
     ],
   );
 
-  final textDirection = textContext?.textDirection ?? Directionality.of(context);
-  final textScaler = textContext?.textScaler ?? MediaQuery.textScalerOf(context);
+  final textDirection =
+      textContext?.textDirection ?? Directionality.of(context);
+  final textScaler =
+      textContext?.textScaler ?? MediaQuery.textScalerOf(context);
   final maxRowWidth = textContext?.listTagLineMaxWidth;
   if (!hasSearchTerms &&
       textContext != null &&
@@ -1703,7 +1714,10 @@ class _InlineElementRowParentData extends ContainerBoxParentData<RenderBox> {
 class _RenderInlineElementSequenceRow extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _InlineElementRowParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _InlineElementRowParentData> {
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          _InlineElementRowParentData
+        > {
   _RenderInlineElementSequenceRow({
     required String separator,
     required TextStyle style,
@@ -2101,7 +2115,9 @@ class _LibraryLikeCardInfo extends StatelessWidget {
       }
     }
     final textScaler = textContext.textScaler;
-    final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
+    final hasSearchTerms = SearchHighlightScope.lowerTermsOf(
+      context,
+    ).isNotEmpty;
     final info = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2120,7 +2136,12 @@ class _LibraryLikeCardInfo extends StatelessWidget {
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    titleLeading!,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxHeight: _libraryLikeInfoLineHeight,
+                      ),
+                      child: titleLeading!,
+                    ),
                     Expanded(
                       child: LibraryLikeCardText(
                         text: title,
@@ -2208,11 +2229,16 @@ Widget _libraryLikeSecondaryInfo(
   final showSearchHighlight =
       hasSearchTerms ?? SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
   final theme = textContext?.theme ?? Theme.of(context);
-  final isWindows = textContext?.isWindows ?? (theme.platform == TargetPlatform.windows);
+  final isWindows =
+      textContext?.isWindows ?? (theme.platform == TargetPlatform.windows);
   final textDirection = textContext?.textDirection ?? TextDirection.ltr;
   final color =
       textContext?.listSecondaryColor ??
-      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.80);
+      theme.colorScheme.onSurfaceVariant.withValues(
+        alpha: theme.extension<AppDesignTokens>()?.highContrast == true
+            ? 1
+            : 0.80,
+      );
   final highlightColor = accentColor ?? theme.colorScheme.primary;
   final style =
       textContext?.listSecondaryStyle ??
@@ -2375,8 +2401,18 @@ class LibraryLikeCardActions extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      _LibraryLikeCardAction(Icons.add_circle_rounded, addLabel, onAdd, compact),
-      _LibraryLikeCardAction(Icons.play_arrow_rounded, playLabel, onPlay, compact),
+      _LibraryLikeCardAction(
+        Icons.add_circle_rounded,
+        addLabel,
+        onAdd,
+        compact,
+      ),
+      _LibraryLikeCardAction(
+        Icons.play_arrow_rounded,
+        playLabel,
+        onPlay,
+        compact,
+      ),
     ],
   );
 }
@@ -2480,7 +2516,9 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
     final platform = scope?.platform ?? Theme.of(context).platform;
     final colorScheme = scope?.colorScheme ?? Theme.of(context).colorScheme;
     final textDirection =
-        scope?.textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr;
+        scope?.textDirection ??
+        Directionality.maybeOf(context) ??
+        TextDirection.ltr;
     final isWindows = platform == TargetPlatform.windows;
     final motion = _motion;
     final baseColor = _baseColor(colorScheme);
@@ -2504,11 +2542,7 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
             scale == 1.0 ||
             !AppInteractionEffects.of(context).animateDecorativeScale
         ? glyph
-        : Transform.scale(
-            scale: scale,
-            transformHitTests: false,
-            child: glyph,
-          );
+        : Transform.scale(scale: scale, transformHitTests: false, child: glyph);
     return _LazyCardTooltip(
       message: widget.label,
       includeSemantics: false,
@@ -2841,10 +2875,7 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
     if (outline != null && !size.isEmpty) {
       final inset = (offset & size).deflate(0.9);
       context.canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          inset,
-          Radius.circular(inset.shortestSide / 2),
-        ),
+        RRect.fromRectAndRadius(inset, Radius.circular(inset.shortestSide / 2)),
         Paint()
           ..color = outline
           ..style = PaintingStyle.stroke
@@ -3255,11 +3286,12 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
         (hasUserRating ? 1 : 0) +
         (hasReviewNote ? 1 : 0) +
         (durationText.isNotEmpty ? 1 : 0);
-    final hasFooter =
-        !loading && (hasLeftFooter || releaseDateText.isNotEmpty);
+    final hasFooter = !loading && (hasLeftFooter || releaseDateText.isNotEmpty);
 
     final infoLineHeight = textContext.gridInfoLineHeight;
-    final hasSearchTerms = SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
+    final hasSearchTerms = SearchHighlightScope.lowerTermsOf(
+      context,
+    ).isNotEmpty;
 
     Widget buildForWidth(double cardWidth) {
       final titleWidget = _libraryLikeText(
@@ -3305,7 +3337,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                     message: circleLabel,
                     textDirection: textDirection,
                     child: _CompactCardIcon(
-                      Icons.storefront_outlined,
+                      Icons.storefront_rounded,
                       size: 12,
                       color: resolvedAccent,
                       textDirection: textDirection,
@@ -3586,9 +3618,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                   const SizedBox(width: 6),
                 if (hasFooter && releaseDateText.isNotEmpty)
                   Expanded(
-                    flex: hasLeftFooter
-                        ? (leftFooterItemCount > 1 ? 4 : 3)
-                        : 2,
+                    flex: hasLeftFooter ? (leftFooterItemCount > 1 ? 4 : 3) : 2,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,
@@ -3739,7 +3769,13 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
                 ? style.copyWith(
                     color: Color.lerp(
                       style.color,
-                      cs.onSurfaceVariant.withValues(alpha: 0.6),
+                      cs.onSurfaceVariant.withValues(
+                        alpha:
+                            (textContext?.highContrast ??
+                                AppDesignTokens.of(context).highContrast)
+                            ? 1
+                            : 0.6,
+                      ),
                       0.5,
                     ),
                   )
@@ -4042,7 +4078,7 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
     _cancelTimers();
     final wait =
         TooltipTheme.of(context).waitDuration ??
-        const Duration(milliseconds: 400);
+        const Duration(milliseconds: 600);
     _showTimer = Timer(wait, () {
       _showTimer = null;
       if (mounted && _hovered) {
@@ -4298,15 +4334,14 @@ class _LazyTooltipPositionDelegate extends SingleChildLayoutDelegate {
       constraints.loosen();
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) =>
-      positionDependentBox(
-        size: size,
-        childSize: childSize,
-        target: target,
-        verticalOffset: verticalOffset,
-        preferBelow: preferBelow,
-        margin: margin,
-      );
+  Offset getPositionForChild(Size size, Size childSize) => positionDependentBox(
+    size: size,
+    childSize: childSize,
+    target: target,
+    verticalOffset: verticalOffset,
+    preferBelow: preferBelow,
+    margin: margin,
+  );
 
   @override
   bool shouldRelayout(_LazyTooltipPositionDelegate oldDelegate) =>

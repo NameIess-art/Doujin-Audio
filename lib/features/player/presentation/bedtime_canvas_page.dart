@@ -30,7 +30,16 @@ class BedtimeCanvasPage extends ConsumerStatefulWidget {
       Navigator.of(context, rootNavigator: true).push(
         buildBedtimeCanvasRoute(
           context: context,
-          child: const BedtimeCanvasPage(),
+          child: Theme(
+            data: ThemeData.dark().copyWith(
+              scaffoldBackgroundColor: Colors.black,
+              colorScheme: const ColorScheme.dark(
+                surface: Colors.black,
+                primary: _bedtimeWarmForeground,
+              ),
+            ),
+            child: const BedtimeCanvasPage(),
+          ),
         ),
       );
 
@@ -244,7 +253,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
       message: i18n.tr('bedtime_exit_confirm'),
       cancelLabel: i18n.tr('cancel'),
       confirmLabel: i18n.tr('bedtime_exit'),
-      icon: Icons.bedtime_outlined,
+      icon: Icons.bedtime_rounded,
       isDestructive: false,
     );
     if (confirmed && mounted && ModalRoute.isCurrentOf(context) == true) {
@@ -407,7 +416,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
       onTap: _confirmExit,
       child: AnimatedOpacity(
         key: const ValueKey<String>('bedtime_bottom_hint_fade'),
-        opacity: _showBackBlockedHint ? 1.0 : (_isIdleDimmed ? 0.25 : 1.0),
+        opacity: _showBackBlockedHint ? 1.0 : (_isIdleDimmed ? 0.5 : 1.0),
         duration: _disableAnimations == true
             ? Duration.zero
             : const Duration(milliseconds: 900),
@@ -432,7 +441,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
               i18n.tr('bedtime_controls_hint'),
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: _bedtimeWarmForeground.withValues(alpha: 0.18),
+                color: _bedtimeWarmForeground.withValues(alpha: 0.36),
                 fontSize: 12,
                 letterSpacing: 0.5,
               ),
@@ -443,7 +452,9 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
     );
     final clock = RepaintBoundary(
       child: FadeTransition(
-        opacity: _breathingAnimation,
+        opacity: _disableAnimations == true
+            ? AlwaysStoppedAnimation(_isIdleDimmed ? 0.20 : 0.36)
+            : _breathingAnimation,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -603,8 +614,20 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                               );
 
                           return Positioned(
-                            left: pos.dx - 40,
-                            top: pos.dy - 40,
+                            left: (pos.dx - 40).clamp(
+                              safePadding.left,
+                              math.max(
+                                safePadding.left,
+                                constraints.maxWidth - safePadding.right - 80,
+                              ),
+                            ),
+                            top: (pos.dy - 96).clamp(
+                              safePadding.top,
+                              math.max(
+                                safePadding.top,
+                                constraints.maxHeight - safePadding.bottom - 80,
+                              ),
+                            ),
                             child: IgnorePointer(
                               child: RepaintBoundary(
                                 child: SizedBox(
@@ -614,6 +637,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                                     alignment: Alignment.center,
                                     children: [
                                       CircularProgressIndicator(
+                                        strokeCap: StrokeCap.round,
                                         value: progress,
                                         strokeWidth: 3,
                                         valueColor:
@@ -759,7 +783,7 @@ class _BedtimeTimerStatus extends ConsumerWidget {
         }
         if (timer.active && hasRemaining) {
           return (
-            Icons.timer_outlined,
+            Icons.timer_rounded,
             'sleep_countdown',
             showCountdown ? remaining : null,
             null,
@@ -783,7 +807,7 @@ class _BedtimeTimerStatus extends ConsumerWidget {
             null,
           );
         }
-        return (Icons.nights_stay_outlined, 'no_timer_set', null, null);
+        return (Icons.nights_stay_rounded, 'no_timer_set', null, null);
       }),
     );
     final label = i18n.tr(labelKey);

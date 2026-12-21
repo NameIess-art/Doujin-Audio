@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/element_action_menu.dart';
@@ -146,19 +147,19 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         children: [
           _buildRjCode(context),
           const SizedBox(width: 8),
-          Text(
-            '|',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontSize: 13,
-              color: Theme.of(
-                context,
-              ).colorScheme.outlineVariant.withValues(alpha: 0.8),
-              fontWeight: FontWeight.w300,
+          VerticalDivider(
+            width: 1,
+            thickness: 1,
+            indent: 12,
+            endIndent: 12,
+            color: appOverlayBorderColor(
+              Theme.of(context).colorScheme,
+              AppDesignTokens.of(context),
             ),
           ),
           const SizedBox(width: 8),
           Icon(
-            Icons.storefront_outlined,
+            Icons.storefront_rounded,
             size: 14,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -246,6 +247,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
+    final framed = coverLeftInset > 0 || coverRightInset > 0;
     final currentCoverHeight =
         coverMaxHeight -
         (shrinkOffset).clamp(0.0, coverMaxHeight - coverMinHeight);
@@ -295,8 +297,16 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
             // Paint after the metadata row so its opaque surface does not
             // cover the shadow along the full-width artwork's bottom edge.
             child: CoverArtworkFrame(
-              borderRadius: BorderRadius.zero,
-              clipBehavior: Clip.hardEdge,
+              borderRadius: framed
+                  ? BorderRadius.vertical(
+                      bottom: Radius.circular(
+                        AppDesignTokens.of(context).radiusCard,
+                      ),
+                    )
+                  : BorderRadius.zero,
+              showBorder: framed,
+              showShadow: !framed,
+              clipBehavior: framed ? Clip.antiAlias : Clip.hardEdge,
               child: Stack(
                 fit: StackFit.expand,
                 children: [

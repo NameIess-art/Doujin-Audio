@@ -7,7 +7,7 @@ class SessionFeatureIconRow extends StatelessWidget {
     super.key,
     required this.featureIcons,
     required this.color,
-    this.iconSize = 10,
+    this.iconSize = 12,
     this.spacing = 2,
     this.runSpacing = 1,
     this.maxWidth,
@@ -72,36 +72,30 @@ class SessionFeatureBadgeStack extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = splitSessionFeatureBadgeIcons(featureIcons);
     return SizedBox(
-      width: width,
       height: height,
-      child: Stack(
-        alignment: Alignment.center,
-        clipBehavior: Clip.none,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Positioned(
-            top: -2,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: SessionFeatureIconRow(
-                  featureIcons: rows.top,
-                  color: color,
-                  maxWidth: width,
-                ),
+          if (featureIcons.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (rows.top.isNotEmpty) ...[
+                    SessionFeatureIconRow(featureIcons: rows.top, color: color),
+                    const SizedBox(height: 3),
+                  ],
+                  SessionFeatureIconRow(
+                    featureIcons: rows.bottom,
+                    color: color,
+                  ),
+                ],
               ),
             ),
-          ),
-          Center(child: child),
-          Positioned(
-            bottom: -2,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: SessionFeatureIconRow(
-                  featureIcons: rows.bottom,
-                  color: color,
-                  maxWidth: width,
-                ),
-              ),
-            ),
+          SizedBox(
+            width: width,
+            child: Center(child: child),
           ),
         ],
       ),

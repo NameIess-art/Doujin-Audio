@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_buttons.dart';
+import '../../../../core/widgets/app_slider_themes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -107,6 +109,16 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Text(
                   hexCode,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -117,6 +129,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                 ),
                 const SizedBox(width: 4),
                 IconButton(
+                  style: appIconButtonStyle(IconButton.styleFrom()),
                   key: const ValueKey('playback_queue_color_back'),
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                   visualDensity: VisualDensity.compact,
@@ -198,16 +211,18 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
               alignment: Alignment.centerRight,
               child: TextButton(
                 style: appEditPanelActionStyle(),
-                onPressed: () {
-                  _isDragging = false;
-                  UiInteractionCoordinator.instance.cancelThrottledCommit(
-                    _throttleKey,
-                  );
-                  setState(() {
-                    _draggingColorValue = null;
-                  });
-                  widget.onColorChanged(null);
-                },
+                onPressed: value == null
+                    ? null
+                    : () {
+                        _isDragging = false;
+                        UiInteractionCoordinator.instance.cancelThrottledCommit(
+                          _throttleKey,
+                        );
+                        setState(() {
+                          _draggingColorValue = null;
+                        });
+                        widget.onColorChanged(null);
+                      },
                 child: Text(i18n.tr('reset_to_default')),
               ),
             ),
@@ -226,51 +241,56 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
     final isSelected =
         (currentColor.toARGB32() & 0xFFFFFF) ==
         (presetColor.toARGB32() & 0xFFFFFF);
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: presetColor.withValues(alpha: 0.45),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
+    final hex =
+        '#${(presetColor.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    return Tooltip(
+      message: hex,
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: presetColor.withValues(alpha: 0.45),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: SizedBox.square(
+            dimension: 36,
+            child: Material(
+              color: presetColor,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: AppEntryInkWell(
+                onTap: () => _commitImmediateColor(presetColor.toARGB32()),
+                customBorder: const CircleBorder(),
+                child: AnimatedContainer(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isSelected
+                          ? cs.onSurface
+                          : cs.outlineVariant.withValues(alpha: 0.4),
+                      width: isSelected ? 2.5 : 1,
+                    ),
                   ),
-                ]
-              : null,
-        ),
-        child: SizedBox.square(
-          dimension: 36,
-          child: Material(
-            color: presetColor,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: AppEntryInkWell(
-              onTap: () => _commitImmediateColor(presetColor.toARGB32()),
-              customBorder: const CircleBorder(),
-              child: AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isSelected
-                        ? cs.onSurface
-                        : cs.outlineVariant.withValues(alpha: 0.4),
-                    width: isSelected ? 2.5 : 1,
-                  ),
+                  child: isSelected
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 18,
+                          color: appReadableOnColor(presetColor),
+                        )
+                      : null,
                 ),
-                child: isSelected
-                    ? Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: appReadableOnColor(presetColor),
-                      )
-                    : null,
               ),
             ),
           ),
@@ -309,21 +329,17 @@ class _QueueColorSlider extends StatelessWidget {
             child: Text(
               label,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w900,
-                color: cs.primary,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                activeTrackColor: color,
-                thumbColor: color,
-              ),
+              data: appPrecisionSliderTheme(
+                context,
+              ).copyWith(activeTrackColor: color, thumbColor: color),
               child: Slider(
                 max: 255,
                 value: value.toDouble(),

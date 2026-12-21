@@ -136,7 +136,7 @@ void main() {
     );
 
     testWidgets(
-      'Session detail keeps the scrim stable during drag and fades it on exit',
+      'Session detail fades the scrim continuously during drag and exit',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 820);
@@ -277,27 +277,29 @@ void main() {
           tester.element(timeline),
           1,
         );
-        for (final (index, color) in [Colors.black, Colors.white].indexed) {
-          final expected =
-              Color.alphaBlend(
-                Colors.black.withValues(alpha: 0.28),
-                Color.alphaBlend(scrim, color),
-              ).r *
-              255;
-          expect(smallPull[index], closeTo(expected, 2));
+        void expectDragScrim(List<int> pixels) {
+          final content = find.byKey(const ValueKey('session_detail_content_cache'));
+          final distance = tester.getTopLeft(content).dy;
+          final tint = scrim.withValues(alpha: scrim.a * (1 - distance / 320));
+          for (final (index, color) in [Colors.black, Colors.white].indexed) {
+            expect(pixels[index], closeTo(Color.alphaBlend(tint, color).r * 255, 2));
+          }
         }
+        expectDragScrim(smallPull);
         expect(blur, findsNothing);
 
         await pull.moveBy(const Offset(0, 40));
         await tester.pump(const Duration(milliseconds: 16));
         expect(tester.getTopLeft(timeline).dy, greaterThan(originalTop));
         expectStableSubtitle();
-        expect(await backgroundRed(), smallPull);
+        final deeperPull = await backgroundRed();
+        expectDragScrim(deeperPull);
+        expect(deeperPull.last, greaterThan(smallPull.last));
         expect(blur, findsNothing);
         await pull.up();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 32));
-        expect(await backgroundRed(), smallPull);
+        expectDragScrim(await backgroundRed());
         await tester.pumpAndSettle();
         expectStableSubtitle();
         expect(blur, findsNothing);
@@ -313,7 +315,7 @@ void main() {
         await dismiss.moveBy(const Offset(0, 156));
         await tester.pump(const Duration(milliseconds: 16));
         expectStableSubtitle();
-        expect(await backgroundRed(), smallPull);
+        expectDragScrim(await backgroundRed());
         expect(blur, findsNothing);
         final releaseTop = tester.getTopLeft(timeline).dy;
         await dismiss.up();

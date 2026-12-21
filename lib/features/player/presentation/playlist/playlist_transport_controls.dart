@@ -1,3 +1,4 @@
+import '../../../../core/ui/color_contrast.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -234,7 +235,8 @@ class _PrimaryPlaybackControlsState
   void _startSeekRepeat(Duration offset) {
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
     if (_seekRepeatTimer != null ||
-        (lifecycleState != null && lifecycleState != AppLifecycleState.resumed) ||
+        (lifecycleState != null &&
+            lifecycleState != AppLifecycleState.resumed) ||
         ModalRoute.isCurrentOf(context) == false) {
       return;
     }
@@ -321,7 +323,11 @@ class _PrimaryPlaybackControlsState
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final playPauseLabel = i18n.tr(
-      hasError ? 'retry_playback' : showPauseIcon ? 'pause' : 'play',
+      hasError
+          ? 'retry_playback'
+          : showPauseIcon
+          ? 'pause'
+          : 'play',
     );
     final enabled = session.currentTrackPath.isNotEmpty;
     final primaryColor = cs.primary;
@@ -353,8 +359,10 @@ class _PrimaryPlaybackControlsState
           final double playButtonSize;
           if (widget.dock) {
             skipIconSize = 20;
-            sideButtonSize = 32;
-            playButtonSize = 36;
+            sideButtonSize =
+                Theme.of(context).platform == TargetPlatform.android ? 44 : 32;
+            playButtonSize =
+                Theme.of(context).platform == TargetPlatform.android ? 44 : 36;
             playIconSize = 32;
           } else if (isLandscape) {
             final ultraTight = constraints.maxWidth < 216;
@@ -364,11 +372,14 @@ class _PrimaryPlaybackControlsState
                 : tight
                 ? 24.0
                 : 26.0;
-            sideButtonSize = ultraTight
-                ? max(28.0, (constraints.maxWidth - 44.0) / 4)
+            sideButtonSize =
+                Theme.of(context).platform == TargetPlatform.android
+                ? 44
+                : ultraTight
+                ? max(28.0, (constraints.maxWidth - 44) / 4)
                 : tight
-                ? 40.0
-                : 44.0;
+                ? 40
+                : 44;
             playButtonSize = ultraTight
                 ? 44.0
                 : tight
@@ -390,7 +401,7 @@ class _PrimaryPlaybackControlsState
             height: sideButtonSize,
           );
 
-          return Row(
+          final buttons = Row(
             mainAxisAlignment: isLandscape
                 ? MainAxisAlignment.spaceBetween
                 : MainAxisAlignment.spaceEvenly,
@@ -518,6 +529,16 @@ class _PrimaryPlaybackControlsState
               ),
             ],
           );
+          if (isLandscape &&
+              Theme.of(context).platform == TargetPlatform.android &&
+              constraints.maxWidth <
+                  playButtonSize + sideButtonSize * (widget.dock ? 2 : 4)) {
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: buttons,
+            );
+          }
+          return buttons;
         },
       ),
     );
@@ -651,7 +672,8 @@ class _PlaybackSecondaryControlsState
           0,
           position.target.dx -
               position.targetSize.width / 2 -
-              position.tooltipSize.width,
+              position.tooltipSize.width -
+              8,
         ),
         (position.target.dy - position.tooltipSize.height / 2).clamp(
           0.0,
@@ -665,16 +687,14 @@ class _PlaybackSecondaryControlsState
           opacity: animation,
           child: Container(
             constraints: BoxConstraints(minHeight: desktop ? 24 : 32),
-            padding: tooltipTheme.padding ??
-                EdgeInsets.symmetric(
-                  horizontal: desktop ? 8 : 16,
-                  vertical: 4,
-                ),
-            decoration: tooltipTheme.decoration ??
+            padding:
+                tooltipTheme.padding ??
+                EdgeInsets.symmetric(horizontal: desktop ? 8 : 16, vertical: 4),
+            decoration:
+                tooltipTheme.decoration ??
                 BoxDecoration(
-                  color: (dark ? Colors.white : Colors.grey.shade700).withValues(
-                    alpha: 0.9,
-                  ),
+                  color: (dark ? Colors.white : Colors.grey.shade700)
+                      .withValues(alpha: 0.9),
                   borderRadius: const BorderRadius.all(Radius.circular(4)),
                 ),
             child: Center(
@@ -682,7 +702,8 @@ class _PlaybackSecondaryControlsState
               heightFactor: 1,
               child: Text(
                 message,
-                style: tooltipTheme.textStyle ??
+                style:
+                    tooltipTheme.textStyle ??
                     theme.textTheme.bodyMedium?.copyWith(
                       color: dark ? Colors.black : Colors.white,
                       fontSize: desktop ? 12 : 14,
@@ -721,9 +742,9 @@ class _PlaybackSecondaryControlsState
     ).read(appLanguageProviderInstanceProvider);
 
     ref.watch(
-      sessionDetailTransportProvider(
-        widget.session.id,
-      ).select((state) => state == null ? null : sessionVolumeIcon(state.volume)),
+      sessionDetailTransportProvider(widget.session.id).select(
+        (state) => state == null ? null : sessionVolumeIcon(state.volume),
+      ),
     );
 
     final axis = widget.isLandscape ? Axis.vertical : Axis.horizontal;
@@ -868,7 +889,8 @@ class _PlaybackSecondaryControlsState
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  for (final button in buttons) _buildSecondaryControlSlot(button),
+                  for (final button in buttons)
+                    _buildSecondaryControlSlot(button),
                 ],
               ),
             ),
@@ -1078,7 +1100,12 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
         header: AppEditPanelHeader(
           icon: Icons.volume_up_rounded,
           title: i18n.tr('volume'),
-          accentColor: queueColor == null ? null : Color(queueColor),
+          accentColor: queueColor == null
+              ? null
+              : appReadableAccentColor(
+                  Color(queueColor),
+                  appFloatingSurfaceColor(Theme.of(context).colorScheme),
+                ),
         ),
         surfaceKey: const ValueKey('session_volume_input_surface'),
         inputKey: const ValueKey('session_volume_input'),
@@ -1121,7 +1148,8 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
         final displayVolume = sessionVolumeDisplayValueFromGain(gain);
         final isBoosted = gain > 1;
         final labelStyle = theme.textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.w900,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          fontWeight: FontWeight.w700,
           fontSize: 11,
           color: isBoosted ? cs.primary : null,
           decoration: TextDecoration.underline,
@@ -1167,7 +1195,9 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final trackSpan =
-                    (isVertical ? constraints.maxHeight : constraints.maxWidth) -
+                    (isVertical
+                        ? constraints.maxHeight
+                        : constraints.maxWidth) -
                     2 * sessionDetailVolumeTrackInset;
                 final isRtl = Directionality.of(context) == TextDirection.rtl;
 
@@ -1175,7 +1205,9 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
                   if (widget.volumePreview.value != null || trackSpan <= 0) {
                     return;
                   }
-                  final coord = isVertical ? localPosition.dy : localPosition.dx;
+                  final coord = isVertical
+                      ? localPosition.dy
+                      : localPosition.dx;
                   final raw =
                       ((coord - sessionDetailVolumeTrackInset) / trackSpan)
                           .clamp(0.0, 1.0);
@@ -1407,7 +1439,8 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
                   }
                 }
               : null,
-          icon: widget.nudgeX == 0 ||
+          icon:
+              widget.nudgeX == 0 ||
                   !AppInteractionEffects.of(context).animateDecorativeScale
               ? iconWidget
               : AnimatedBuilder(

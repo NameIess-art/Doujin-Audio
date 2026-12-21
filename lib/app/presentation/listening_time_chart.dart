@@ -11,6 +11,7 @@ import '../../features/player/domain/listening_activity.dart';
 import '../../features/settings/application/settings_state.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/windows_horizontal_wheel_scroll.dart';
+import '../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../core/widgets/shimmer_loading.dart';
 import '../localization/app_language_provider.dart';
 import '../theme/theme_provider.dart';
@@ -121,13 +122,17 @@ String listeningDurationText(AppLanguageProvider i18n, Duration duration) =>
       'seconds': duration.inSeconds.remainder(60),
     });
 
-String _compactAxisDuration(Duration duration) {
+String _compactAxisDuration(AppLanguageProvider i18n, Duration duration) {
   final hours = duration.inHours;
   final minutes = duration.inMinutes.remainder(60);
   final seconds = duration.inSeconds.remainder(60);
-  if (hours > 0) return minutes > 0 ? '${hours}h ${minutes}m' : '${hours}h';
-  if (minutes > 0) return '${minutes}m';
-  return '${seconds}s';
+  if (hours == 0 && minutes == 0) {
+    return i18n.tr('my_axis_seconds', {'count': seconds});
+  }
+  return [
+    if (hours > 0) i18n.tr('my_axis_hours', {'count': hours}),
+    if (minutes > 0) i18n.tr('my_axis_minutes', {'count': minutes}),
+  ].join(' ');
 }
 
 class ListeningTimeChart extends StatefulWidget {
@@ -361,7 +366,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     final localizations = MaterialLocalizations.of(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     _syncFormatCaches(localizations, interval, i18n.locale);
-    final labelStyle = Theme.of(context).textTheme.labelSmall!;
+    final theme = Theme.of(context);
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final labelStyle = theme.textTheme.labelSmall!;
     final labelHeight =
         MediaQuery.textScalerOf(context).scale(labelStyle.fontSize!) *
         (labelStyle.height ?? 1.2);
@@ -411,7 +418,8 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
         ListeningInterval.day ||
         ListeningInterval.week => '${date.month}/${date.day}',
         ListeningInterval.month => '$year/${date.month}',
-        ListeningInterval.quarter => '$year Q${(date.month - 1) ~/ 3 + 1}',
+        ListeningInterval.quarter =>
+          "$year ${i18n.tr('my_axis_quarter', {'quarter': (date.month - 1) ~/ 3 + 1})}",
         ListeningInterval.year => year,
       };
     }
@@ -436,7 +444,25 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
             splashFactory: NoSplash.splashFactory,
             onTap: () => setState(() => _selected = period.start),
             borderRadius: BorderRadius.circular(radius),
-            child: ExcludeSemantics(child: child),
+            child: ExcludeSemantics(
+              child: isWindows
+                  ? Builder(
+                      builder: (context) => DecoratedBox(
+                        position: DecorationPosition.foreground,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(radius),
+                          border: Focus.of(context).hasFocus
+                              ? Border.all(
+                                  color: theme.colorScheme.primary,
+                                  width: 2,
+                                )
+                              : null,
+                        ),
+                        child: child,
+                      ),
+                    )
+                  : child,
+            ),
           ),
         ),
       );
@@ -650,7 +676,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       ),
     );
 
-    final theme = Theme.of(context);
+    final dateHeight = isWindows ? 32.0 : 48.0;
     final summary = listeningDurationText(i18n, selected.duration);
     final styles = Row(
       mainAxisSize: MainAxisSize.min,
@@ -672,11 +698,11 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                     padding: EdgeInsets.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     backgroundColor: widget.style == style
-                        ? Theme.of(context).colorScheme.secondaryContainer
+                        ? colors.secondaryContainer
                         : Colors.transparent,
-                    foregroundColor: Theme.of(
-                      context,
-                    ).colorScheme.onSurfaceVariant,
+                    foregroundColor: widget.style == style
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
                   ),
                 ),
                 icon: Icon(
@@ -729,34 +755,36 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
               ),
             ),
             const SizedBox(width: 8),
-            placeholderFor(
-              AppLabelledButton(
-                TextButton.icon,
-                key: const ValueKey('listening-date-selector'),
-                onPressed: () => _selectDate(periods, selected),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  alignment: Alignment.centerRight,
-                  foregroundColor: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant,
-                  textStyle: Theme.of(context).textTheme.bodySmall,
-                ),
-                icon: const Icon(Icons.calendar_month_outlined, size: 16),
-                label: SizedBox(
-                  width: 92,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: Text(range(selected), maxLines: 1),
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: placeholderFor(
+                  AppLabelledButton(
+                    TextButton.icon,
+                    key: const ValueKey('listening-date-selector'),
+                    onPressed: () => _selectDate(periods, selected),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      minimumSize: Size(0, dateHeight),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      alignment: AlignmentDirectional.centerEnd,
+                      foregroundColor: colors.onSurfaceVariant,
+                      textStyle: theme.textTheme.bodySmall,
+                    ),
+                    icon: const Icon(Icons.calendar_month_outlined, size: 16),
+                    label: Text(
+                      interval == ListeningInterval.day
+                          ? range(selected)
+                          : '${localizations.formatShortDate(selected.start)} – ${localizations.formatShortDate(DateUtils.addDaysToDate(selected.end, -1))}',
+                      textAlign: TextAlign.end,
+                    ),
                   ),
+                  width: 132,
+                  height: dateHeight,
+                  alignment: Alignment.centerRight,
                 ),
               ),
-              width: 132,
-              height: 32,
-              alignment: Alignment.centerRight,
             ),
           ],
         ),
@@ -862,6 +890,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                         labelStyle: labelStyle,
                         colors: colors,
                         labelFor: label,
+                        i18n: i18n,
                         wrapPeriod: selectablePeriod,
                         wrapPlaceholder: (child) => placeholderFor(
                           child,
@@ -881,54 +910,49 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
         SizedBox(
           width: double.infinity,
           child: _ListeningChartFooter(
-            intervals: WindowsHorizontalWheelScroll(
-              builder: (controller) => ScrollConfiguration(
-                behavior: ScrollConfiguration.of(
-                  context,
-                ).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
-                child: SingleChildScrollView(
-                  key: const ValueKey('listening-chart-intervals'),
-                  controller: controller,
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      for (final interval in ListeningInterval.values)
-                        placeholderFor(
-                          appNoPointerInkTheme(
-                            context: context,
-                            androidPressHighlight: true,
-                            child: ChoiceChip(
-                              mouseCursor: WidgetStateMouseCursor.clickable,
-                              showCheckmark: false,
-                              visualDensity: VisualDensity.compact,
-                              // Keep the interval selector's original compact
-                              // label spacing independent of the global chip
-                              // label alignment.
-                              labelPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              label: Text(
-                                i18n.tr('my_interval_${interval.name}'),
-                              ),
-                              selected: _interval == interval,
-                              onSelected: (_) {
-                                if (_interval != interval) {
-                                  AppInteractionFeedback.trigger(
-                                    AppInteractionFeedbackType.selection,
-                                  );
-                                }
-                                setState(() => _interval = interval);
-                                _revealSelection();
-                              },
+            intervals: HorizontalEdgeFadeScroll(
+              builder: (controller) => SingleChildScrollView(
+                key: const ValueKey('listening-chart-intervals'),
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    for (final interval in ListeningInterval.values)
+                      placeholderFor(
+                        appNoPointerInkTheme(
+                          context: context,
+                          androidPressHighlight: true,
+                          child: ChoiceChip(
+                            mouseCursor: WidgetStateMouseCursor.clickable,
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            // Keep the interval selector's original compact
+                            // label spacing independent of the global chip
+                            // label alignment.
+                            labelPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
                             ),
+                            label: Text(
+                              i18n.tr('my_interval_${interval.name}'),
+                            ),
+                            selected: _interval == interval,
+                            onSelected: (_) {
+                              if (_interval != interval) {
+                                AppInteractionFeedback.trigger(
+                                  AppInteractionFeedbackType.selection,
+                                );
+                              }
+                              setState(() => _interval = interval);
+                              _revealSelection();
+                            },
                           ),
-                          radius: 12,
-                          height: 32,
-                          alignment: Alignment.center,
                         ),
-                    ],
-                  ),
+                        radius: 12,
+                        height: 32,
+                        alignment: Alignment.center,
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -972,13 +996,18 @@ class _ListeningChartFooter extends MultiChildRenderObjectWidget {
 
   @override
   RenderWrap createRenderObject(BuildContext context) =>
-      _RenderListeningChartFooter();
+      _RenderListeningChartFooter(Directionality.of(context));
+
+  @override
+  void updateRenderObject(BuildContext context, RenderWrap renderObject) {
+    renderObject.textDirection = Directionality.of(context);
+  }
 }
 
 class _RenderListeningChartFooter extends RenderWrap {
-  _RenderListeningChartFooter()
+  _RenderListeningChartFooter(TextDirection direction)
     : super(
-        textDirection: TextDirection.ltr,
+        textDirection: direction,
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
       );
@@ -986,10 +1015,13 @@ class _RenderListeningChartFooter extends RenderWrap {
   @override
   void performLayout() {
     super.performLayout();
-    // The interval buttons start each run on the left; only the legend moves.
+    // The interval buttons start each run at the leading edge; only the legend moves.
     final legend = lastChild!;
     final data = legend.parentData! as WrapParentData;
-    data.offset = Offset(size.width - legend.size.width, data.offset.dy);
+    data.offset = Offset(
+      textDirection == TextDirection.rtl ? 0 : size.width - legend.size.width,
+      data.offset.dy,
+    );
   }
 }
 
@@ -1008,10 +1040,12 @@ class _BarListeningChart extends StatefulWidget {
     required this.labelStyle,
     required this.colors,
     required this.labelFor,
+    required this.i18n,
     required this.wrapPeriod,
     required this.wrapPlaceholder,
   });
 
+  final AppLanguageProvider i18n;
   final Key listKey;
   final ScrollController controller;
   final List<ListeningPeriod> periods;
@@ -1201,6 +1235,7 @@ class _BarListeningChartState extends State<_BarListeningChart>
                       Text(
                         key: const ValueKey('listening-chart-window-max'),
                         _compactAxisDuration(
+                          widget.i18n,
                           Duration(milliseconds: windowMaxMs),
                         ),
                         style: widget.labelStyle.copyWith(
@@ -1414,9 +1449,12 @@ class _HeatmapPeriodCell extends StatefulWidget {
 
 class _HeatmapPeriodCellState extends State<_HeatmapPeriodCell> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isWindows = theme.platform == TargetPlatform.windows;
     return Tooltip(
       message: widget.description,
       child: Semantics(
@@ -1427,6 +1465,9 @@ class _HeatmapPeriodCellState extends State<_HeatmapPeriodCell> {
           key: widget.periodKey,
           mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: widget.onTap,
+          onFocusChange: isWindows
+              ? (value) => setState(() => _focused = value)
+              : null,
           onHover: (hovering) {
             if (_hovered != hovering) setState(() => _hovered = hovering);
           },
@@ -1436,7 +1477,9 @@ class _HeatmapPeriodCellState extends State<_HeatmapPeriodCell> {
               decoration: BoxDecoration(
                 color: widget.fillColor,
                 borderRadius: BorderRadius.circular(3),
-                border: widget.selected || _hovered
+                border: isWindows && _focused
+                    ? Border.all(color: theme.colorScheme.primary, width: 2)
+                    : widget.selected || _hovered
                     ? Border.all(color: widget.borderColor, width: 1.5)
                     : null,
               ),

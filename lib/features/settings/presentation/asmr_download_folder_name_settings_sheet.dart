@@ -136,7 +136,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
               Padding(
                 padding: AppBottomSheet.headerPadding,
                 child: AppBottomSheetHeader(
-                  icon: Icons.drive_file_rename_outline,
+                  icon: Icons.drive_file_rename_outline_rounded,
                   iconKey: const ValueKey(
                     'asmr_download_folder_name_header_icon',
                   ),

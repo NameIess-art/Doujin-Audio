@@ -80,6 +80,7 @@ import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
@@ -1058,11 +1059,11 @@ void main() {
 
     final minimizeBtn = find.descendant(
       of: titleBar,
-      matching: find.widgetWithIcon(IconButton, Icons.remove),
+      matching: find.byKey(const ValueKey(WindowsWindowCommand.minimize)),
     );
     final closeBtn = find.descendant(
       of: titleBar,
-      matching: find.widgetWithIcon(IconButton, Icons.close),
+      matching: find.byKey(const ValueKey(WindowsWindowCommand.close)),
     );
     final titleMouse = await tester.createGesture(
       kind: ui.PointerDeviceKind.mouse,
@@ -1095,7 +1096,7 @@ void main() {
     );
     expect(
       IconTheme.of(
-        tester.element(find.descendant(of: closeBtn, matching: find.byType(Icon))),
+        tester.element(find.descendant(of: closeBtn, matching: find.byType(CustomPaint)).last),
       ).color,
       Colors.white,
     );
@@ -3070,7 +3071,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   });
 
-  testWidgets('capsule dock blocks its full band and releases it in tiny mode', (
+  testWidgets('capsule fade passes pointer input through and hides in tiny mode', (
     tester,
   ) async {
     _setLogicalTestViewSize(tester, const Size(390, 820));
@@ -3081,11 +3082,12 @@ void main() {
     final listener = find.ancestor(
       of: mask,
       matching: find.byWidgetPredicate(
-        (widget) => widget is Listener && widget.child is AppEdgeFadeMask,
+        (widget) => widget is IgnorePointer && widget.child is AppEdgeFadeMask,
       ),
     );
     expect(listener, findsOneWidget);
-    final barrier = tester.renderObject<RenderPointerListener>(listener);
+    final barrier = tester.renderObject<RenderIgnorePointer>(listener);
+    expect(barrier.ignoring, isTrue);
     final bounds = tester.getRect(mask);
     final capsule = tester.getRect(find.byKey(
       const ValueKey<String>('mobile_bottom_capsule_surface'),
@@ -3098,8 +3100,8 @@ void main() {
     ]) {
       expect(
         tester.hitTestOnBinding(point).path.map((entry) => entry.target),
-        contains(barrier),
-        reason: 'The dock band must consume input at $point.',
+        isNot(contains(barrier)),
+        reason: 'The fade must pass input through at $point.',
       );
     }
     expect(
@@ -4204,7 +4206,7 @@ void main() {
               return Theme(
                 data: theme.copyWith(
                   colorScheme: const ColorScheme.light(
-                    surfaceContainer: Color(0xFFB0B0B0),
+                    surfaceContainerLowest: Color(0xFFB0B0B0),
                     surfaceContainerHighest: Color(0xFFB0B0B0),
                   ),
                 ),
@@ -4809,7 +4811,7 @@ void main() {
             const ValueKey<String>('audio_library_asmr_page'),
             skipOffstage: false,
           ),
-          matching: find.byType(SwipeRevealCard, skipOffstage: false),
+          matching: find.byType(UnifiedContextMenuRegion, skipOffstage: false),
           skipOffstage: false,
         )
         .first;
@@ -4824,7 +4826,9 @@ void main() {
       ).first;
       expect(
         tester.widget<AppEntryInkWell>(ink).customBorder,
-        tester.widget<SwipeRevealCard>(card).shape,
+        card == localCard
+            ? tester.widget<SwipeRevealCard>(card).shape
+            : tester.widget<UnifiedContextMenuRegion>(card).shape,
       );
     }
     await tester.pumpWidget(const SizedBox.shrink());
@@ -5284,20 +5288,19 @@ void main() {
         matching: find.byType(LibraryLikeDetailInfoLine),
       ),
     );
-    expect(codeRow.icon, Icons.storefront_outlined);
+    expect(codeRow.icon, Icons.storefront_rounded);
     expect(codeRow.trailingText, 'RJ000001');
-    final swipeCard = tester.widget<SwipeRevealCard>(
-      find.ancestor(of: workTitle, matching: find.byType(SwipeRevealCard)),
+    final region = tester.widget<UnifiedContextMenuRegion>(
+      find.ancestor(of: workTitle, matching: find.byType(UnifiedContextMenuRegion)),
     );
-    expect((swipeCard.shape as RoundedRectangleBorder).side, BorderSide.none);
+    expect((region.shape as RoundedRectangleBorder).side, BorderSide.none);
+    final decoration = (region.child as DecoratedBox).decoration as BoxDecoration;
+    expect(decoration.color, Theme.of(tester.element(workTitle)).colorScheme.surface);
     expect(
-      swipeCard.closedColor,
-      Theme.of(tester.element(workTitle)).colorScheme.surface,
+      (await region.buildEntries()).map((item) => item.label),
+      isNot(contains(harness.languageProvider.tr('download'))),
     );
-    expect(swipeCard.buildMenu!().map((item) => item.label),
-        isNot(contains(harness.languageProvider.tr('download'))));
-    expect(swipeCard.swipeEnabled, isFalse);
-    expect(swipeCard.actionLabel, isEmpty);
+    expect(find.ancestor(of: workTitle, matching: find.byType(SwipeRevealCard)), findsNothing);
     final collectedCategory = find.byKey(
       const ValueKey(AsmrCategoryType.collected),
     );
@@ -5320,7 +5323,7 @@ void main() {
     expect(listPadding.right, LibraryLikeCardMetrics.listHorizontalPadding);
     final workCards = find.descendant(
       of: contentListFinder,
-      matching: find.byType(SwipeRevealCard),
+      matching: find.byType(UnifiedContextMenuRegion),
     );
     expect(workCards, findsNWidgets(2));
     expect(
@@ -5379,7 +5382,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final firstCard = find
-        .descendant(of: contentList(), matching: find.byType(SwipeRevealCard))
+        .descendant(of: contentList(), matching: find.byType(UnifiedContextMenuRegion))
         .first;
     final headerBottom = tester.getBottomLeft(find.byType(TopPageHeader)).dy;
     final firstCardTop = tester.getTopLeft(firstCard).dy;
@@ -6929,7 +6932,7 @@ void main() {
         const ValueKey('session_detail_close_button'),
       );
       final closeRect = tester.getRect(closeButton);
-      expect(closeRect.topLeft, const Offset(AppSpacing.lg, AppSpacing.sm));
+      expect(closeRect.topLeft, Offset(AppPageHeaderMetrics.padding.left, AppSpacing.sm));
       expect(tester.getRect(find.byType(SessionDetailContent)).top, 0);
       expect(
         tester
@@ -7041,7 +7044,7 @@ void main() {
         final closeRect = tester.getRect(
           find.byKey(const ValueKey('session_detail_close_button')),
         );
-        expect(closeRect.topLeft, const Offset(AppSpacing.lg, AppSpacing.sm));
+        expect(closeRect.topLeft, Offset(AppPageHeaderMetrics.padding.left, AppSpacing.sm));
         expect(closeRect.size, referenceRect.size);
         expect(tester.getRect(find.byType(SessionDetailContent)), contentRect);
         expect(tester.getRect(title), titleRect);

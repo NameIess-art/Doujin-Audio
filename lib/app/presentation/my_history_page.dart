@@ -131,11 +131,14 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
 
   Future<void> _select(int index) async {
     if (index == 5) {
-      final dates = await showDateRangePicker(
+      final dates = await showAppDialog<DateTimeRange>(
         context: context,
-        firstDate: DateTime(1970),
-        lastDate: DateTime.now(),
-        initialDateRange: _custom,
+        maxWidth: 520,
+        builder: (_) => DateRangePickerDialog(
+          firstDate: DateTime(1970),
+          lastDate: DateTime.now(),
+          initialDateRange: _custom,
+        ),
       );
       if (!mounted || dates == null) return;
       _custom = dates;
@@ -352,163 +355,193 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
       labels[5] =
           '${localizations.formatShortDate(range.start)} – ${localizations.formatShortDate(range.end)}';
     }
+    final safeBottom = math.max(
+      MediaQuery.paddingOf(context).bottom,
+      MobileOverlayInset.of(context),
+    );
     return Scaffold(
-      body: ScrollActivityGate(
-        deferVisualUpdates: true,
-        child: PageHeaderInset(
-          topInset: top,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: AppDeferredFade(
-                  key: ValueKey((_filter, _custom)),
-                  visible: true,
-                  animateInitial: true,
-                  child: ListView.builder(
-                    controller: _scroll,
-                    addAutomaticKeepAlives: false,
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      top,
-                      16,
-                      MobileOverlayInset.of(context) + 16,
-                    ),
-                    itemCount: history.length + 1,
-                    itemBuilder: (context, index) {
-                      if (index == history.length) {
-                        if (_failed || activity.hasError) {
-                          return Center(
-                            child: TextButton(
-                              onPressed: () => _load(
-                                reset: _resetting || activity.hasError,
-                              ),
-                              child: Text(i18n.tr('my_retry')),
-                            ),
-                          );
-                        }
-                        if (_loading || activity.isLoading) {
-                          return const SizedBox.shrink();
-                        }
-                        return history.isEmpty
-                            ? Center(child: Text(i18n.tr('my_no_history')))
-                            : const SizedBox.shrink();
-                      }
-                      final entry = history[index];
-                      return Center(
-                        key: ValueKey('history-${entry.workKey}'),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: AppDesignTokens.of(
-                              context,
-                            ).readableContentMaxWidth,
-                          ),
-                          child: Column(
-                            children: [
-                              if (playedAt(index) case final date?
-                                  when index == 0 ||
-                                      !DateUtils.isSameDay(
-                                        playedAt(index - 1),
-                                        date,
-                                      ))
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    8,
-                                    8,
-                                    6,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.calendar_today_rounded,
-                                        size: 16,
-                                        color: theme.colorScheme.primary,
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: ScrollActivityGate(
+          deferVisualUpdates: true,
+          child: PageHeaderInset(
+            topInset: top,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AppDeferredFade(
+                    key: ValueKey((_filter, _custom)),
+                    visible: true,
+                    animateInitial: true,
+                    child: ListView.builder(
+                      controller: _scroll,
+                      addAutomaticKeepAlives: false,
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        top,
+                        16,
+                        safeBottom + 16,
+                      ),
+                      itemCount: history.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == history.length) {
+                          if (_failed || activity.hasError) {
+                            return AppEmptyState(
+                              icon: Icons.error_outline_rounded,
+                              title: i18n.tr('my_load_failed'),
+                              actionIcon: Icons.refresh_rounded,
+                              actionLabel: i18n.tr('my_retry'),
+                              onAction: () =>
+                                  _load(reset: _resetting || activity.hasError),
+                            );
+                          }
+                          if (_loading || activity.isLoading) {
+                            if (history.isNotEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return ShimmerLoader(
+                              child: Column(
+                                spacing: 8,
+                                children: [
+                                  for (var i = 0; i < 6; i++)
+                                    ShimmerContainer(
+                                      height: _HistoryWorkRow.layoutHeight(
+                                        context,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          localizations.formatShortDate(date),
-                                          semanticsLabel: localizations
-                                              .formatFullDate(date),
-                                          style: theme.textTheme.titleSmall,
+                                    ),
+                                ],
+                              ),
+                            );
+                          }
+                          return history.isEmpty
+                              ? AppEmptyState(
+                                  icon: Icons.history_rounded,
+                                  title: i18n.tr('my_no_history'),
+                                )
+                              : const SizedBox.shrink();
+                        }
+                        final entry = history[index];
+                        return Center(
+                          key: ValueKey('history-${entry.workKey}'),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: AppDesignTokens.of(
+                                context,
+                              ).readableContentMaxWidth,
+                            ),
+                            child: Column(
+                              children: [
+                                if (playedAt(index) case final date?
+                                    when index == 0 ||
+                                        !DateUtils.isSameDay(
+                                          playedAt(index - 1),
+                                          date,
+                                        ))
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      8,
+                                      8,
+                                      6,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 16,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            localizations.formatShortDate(date),
+                                            semanticsLabel: localizations
+                                                .formatFullDate(date),
+                                            style: theme.textTheme.titleSmall,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                RepaintBoundary(
+                                  key: ValueKey(entry.workKey),
+                                  child: Stack(
+                                    children: [
+                                      if (playedAt(index) case final date?)
+                                        PositionedDirectional(
+                                          start: 0,
+                                          top: 0,
+                                          bottom: 0,
+                                          width: timelineWidth,
+                                          child: _HistoryTimelineMarker(
+                                            key: ValueKey(
+                                              'my-history-time-${entry.workKey}',
+                                            ),
+                                            time: localizations.formatTimeOfDay(
+                                              TimeOfDay.fromDateTime(date),
+                                              alwaysUse24HourFormat: true,
+                                            ),
+                                            timeStyle: timeStyle,
+                                            connectToNext:
+                                                index + 1 < history.length &&
+                                                DateUtils.isSameDay(
+                                                  date,
+                                                  playedAt(index + 1),
+                                                ),
+                                          ),
+                                        ),
+                                      Padding(
+                                        padding: EdgeInsetsDirectional.only(
+                                          start: timelineWidth,
+                                        ),
+                                        child: _HistoryWorkRow(
+                                          entry: entry,
+                                          onOpen: _openHistory,
+                                          onRemove: _removeHistory,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                              RepaintBoundary(
-                                key: ValueKey(entry.workKey),
-                                child: Stack(
-                                  children: [
-                                    if (playedAt(index) case final date?)
-                                      PositionedDirectional(
-                                        start: 0,
-                                        top: 0,
-                                        bottom: 0,
-                                        width: timelineWidth,
-                                        child: _HistoryTimelineMarker(
-                                          key: ValueKey(
-                                            'my-history-time-${entry.workKey}',
-                                          ),
-                                          time: localizations.formatTimeOfDay(
-                                            TimeOfDay.fromDateTime(date),
-                                            alwaysUse24HourFormat: true,
-                                          ),
-                                          timeStyle: timeStyle,
-                                          connectToNext:
-                                              index + 1 < history.length &&
-                                              DateUtils.isSameDay(
-                                                date,
-                                                playedAt(index + 1),
-                                              ),
-                                        ),
-                                      ),
-                                    Padding(
-                                      padding: EdgeInsetsDirectional.only(
-                                        start: timelineWidth,
-                                      ),
-                                      child: _HistoryWorkRow(
-                                        entry: entry,
-                                        onOpen: _openHistory,
-                                        onRemove: _removeHistory,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TopPageHeader(
+                    collapseController: _scroll,
+                    topCapsuleChild: Row(
+                      children: [
+                        const HeaderFloatingButton(
+                          child: AppHeaderBackButton(),
+                        ),
+                        TopPageHeader.buttonGap,
+                        Expanded(
+                          child: HeaderTopCapsule(
+                            title: i18n.tr('my_history'),
+                            leading: const Icon(Icons.history_rounded),
+                            loading: _loading || activity.isLoading,
                           ),
                         ),
-                      );
-                    },
+                      ],
+                    ),
+                    titleWidget: _MyTabs(
+                      labels: labels,
+                      selected: _filter,
+                      onSelect: _select,
+                    ),
                   ),
                 ),
-              ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: TopPageHeader(
-                  topCapsuleChild: Row(
-                    children: [
-                      const HeaderFloatingButton(child: AppHeaderBackButton()),
-                      TopPageHeader.buttonGap,
-                      Expanded(
-                        child: HeaderTopCapsule(
-                          title: i18n.tr('my_history'),
-                          loading: _loading || activity.isLoading,
-                        ),
-                      ),
-                    ],
-                  ),
-                  titleWidget: _MyTabs(
-                    labels: labels,
-                    selected: _filter,
-                    onSelect: _select,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -782,23 +815,23 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
     final label = i18n.tr('my_history_delete');
     void remove() => unawaited(widget.onRemove(entry.workKey));
 
-    if (theme.platform == TargetPlatform.android) {
-      return SwipeRevealCard(
-        shape: shape,
-        closedColor:
-            theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLow,
-        onRemove: remove,
-        actionLabel: label,
-        removeTooltip: label,
-        child: row,
-      );
-    }
+    final surface =
+        theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLow;
     return UnifiedContextMenuRegion(
       shape: shape,
       skipTraversal: true,
-      openOnWindowsLongPress: true,
+      openOnAndroidLongPress: true,
       buildEntries: _historyActions,
-      child: row,
+      child: theme.platform == TargetPlatform.android
+          ? SwipeRevealCard(
+              shape: shape,
+              closedColor: surface,
+              onRemove: remove,
+              actionLabel: label,
+              removeTooltip: label,
+              child: row,
+            )
+          : Material(shape: shape, color: surface, child: row),
     );
   }
 }

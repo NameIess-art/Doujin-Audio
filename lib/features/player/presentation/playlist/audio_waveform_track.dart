@@ -52,7 +52,9 @@ class AudioWaveformProgress extends StatelessWidget {
         return Consumer(
           builder: (context, ref, _) {
             final enabled = ref.watch(
-              settingsStateProvider.select((s) => s.value?.audioWaveformEnabled),
+              settingsStateProvider.select(
+                (s) => s.value?.audioWaveformEnabled,
+              ),
             );
             // Quantize duration to 250ms buckets so minor VBR duration
             // refinements do not cancel and restart full-track decoding.
@@ -152,7 +154,7 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
       isDiscrete: isDiscrete,
     );
     if (rect.width <= 0 || parentBox.size.height < 6) return;
-    final height = min(32.0, parentBox.size.height - 4);
+    final height = min(24.0, parentBox.size.height - 4);
     _layout(Size(rect.width, height));
     final rtl = textDirection == TextDirection.rtl;
     double distance(Offset point) =>
@@ -162,18 +164,23 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
         );
     final played = distance(thumbCenter);
     final buffered = max(played, distance(secondaryOffset ?? thumbCenter));
-    final color = sliderTheme.activeTrackColor!;
+    final color =
+        sliderTheme.activeTrackColor ??
+        sliderTheme.thumbColor ??
+        const Color(0xff6750a4);
     final activeColor = isEnabled
         ? color
-        : sliderTheme.disabledActiveTrackColor!;
+        : (sliderTheme.disabledActiveTrackColor ??
+              color.withValues(alpha: 0.38));
     final bufferedColor = color.withValues(alpha: .48);
-    final inactiveColor = sliderTheme.inactiveTrackColor!;
+    final inactiveColor =
+        sliderTheme.inactiveTrackColor ?? color.withValues(alpha: 0.22);
     final playedStop = (played / rect.width).clamp(0.0, 1.0);
     final bufferedStop = (buffered / rect.width).clamp(playedStop, 1.0);
     // Quantize stops to half-pixel increments so sub-pixel progress ticks reuse
     // the cached linear gradient shader without reallocating lists/shaders.
-    final quantizedPlayed = (playedStop * rect.width * 2).round() /
-        (rect.width * 2);
+    final quantizedPlayed =
+        (playedStop * rect.width * 2).round() / (rect.width * 2);
     final quantizedBuffered = max(
       quantizedPlayed,
       (bufferedStop * rect.width * 2).round() / (rect.width * 2),

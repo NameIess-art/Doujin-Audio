@@ -1,3 +1,4 @@
+import '../../../core/widgets/library_like_cards.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
   const DlsiteMetadataReviewForm({
     super.key,
     required this.editing,
+    required this.existing,
+    required this.missingOnly,
     this.allowRename = true,
     required this.metadata,
     required this.folderNameController,
@@ -53,6 +56,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
     this.ratingFieldKey,
   });
   final bool editing;
+  final AudioDetail existing;
+  final bool missingOnly;
   final bool allowRename;
   final DlsiteMetadata? metadata;
   final TextEditingController folderNameController;
@@ -78,6 +83,9 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
+    final rj = missingOnly && existing.hasRjCode
+        ? existing.rjCode
+        : metadata?.rjCode ?? '';
     final fields = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -104,6 +112,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
               ? const ValueKey<String>('metadata_edit_audio_detail_work_title')
               : null,
           controller: titleController,
+          previous: editing ? null : existing.workTitle,
+          missingOnly: missingOnly,
           label: i18n.tr('audio_detail_work_title'),
         ),
         if (editing)
@@ -114,8 +124,11 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
             rjDigitsOnly: true,
           )
         else ...[
-          _ReviewRjCodeLine(
-            digits: AudioDetail.rjCodeDigits(metadata?.rjCode ?? '') ?? '',
+          _ReviewRjCodeLine(digits: AudioDetail.rjCodeDigits(rj) ?? ''),
+          _FieldStatus(
+            previous: existing.rjCode,
+            current: rj,
+            keep: missingOnly && existing.hasRjCode,
           ),
           const SizedBox(height: 12),
         ],
@@ -124,6 +137,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
               ? const ValueKey<String>('metadata_edit_audio_detail_circle_name')
               : null,
           controller: circleController,
+          previous: editing ? null : existing.circleName,
+          missingOnly: missingOnly,
           label: i18n.tr('audio_detail_circle_name'),
         ),
         _ReviewTextField(
@@ -133,6 +148,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
                 )
               : null,
           controller: voiceActorsController,
+          previous: editing ? null : existing.voiceActors.join('，'),
+          missingOnly: missingOnly,
           label: i18n.tr('audio_detail_voice_actors'),
           hint: i18n.tr('audio_detail_multi_hint'),
         ),
@@ -141,6 +158,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
               ? const ValueKey<String>('metadata_edit_audio_detail_tags')
               : null,
           controller: tagsController,
+          previous: editing ? null : existing.tags.join('，'),
+          missingOnly: missingOnly,
           label: i18n.tr('audio_detail_tags'),
           hint: i18n.tr('audio_detail_multi_hint'),
         ),
@@ -153,6 +172,12 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
                   )
                 : null,
             controller: releaseDateController,
+            previous: editing
+                ? null
+                : existing.releaseDate == null
+                ? ''
+                : formatDateYmd(existing.releaseDate!),
+            missingOnly: missingOnly,
             label: i18n.tr('audio_detail_release_date'),
             hint: 'YYYY-MM-DD',
             errorText:
@@ -169,6 +194,13 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
                 ? const ValueKey<String>('metadata_edit_card_info_duration')
                 : null,
             controller: durationController,
+            previous: editing
+                ? null
+                : existing.duration == null
+                ? ''
+                : formatDurationHms(existing.duration!),
+            missingOnly: missingOnly,
+            preserveEmpty: true,
             label: i18n.tr('card_info_duration'),
             hint: 'HH:MM:SS',
             errorText:
@@ -185,6 +217,8 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
                 ? const ValueKey<String>('metadata_edit_audio_detail_rating')
                 : null,
             controller: ratingController,
+            previous: editing ? null : formatLibraryLikeRating(existing.rating),
+            missingOnly: missingOnly,
             label: i18n.tr('audio_detail_rating'),
             errorText:
                 validate &&
@@ -237,6 +271,9 @@ class _ReviewTextField extends StatelessWidget {
     this.hint,
     this.errorText,
     this.rjDigitsOnly = false,
+    this.previous,
+    this.missingOnly = false,
+    this.preserveEmpty = false,
   });
 
   final TextEditingController controller;
@@ -244,6 +281,9 @@ class _ReviewTextField extends StatelessWidget {
   final String? hint;
   final String? errorText;
   final bool rjDigitsOnly;
+  final String? previous;
+  final bool missingOnly;
+  final bool preserveEmpty;
 
   static final _rjInputFormatter = TextInputFormatter.withFunction((
     oldValue,
@@ -259,37 +299,100 @@ class _ReviewTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final keep = missingOnly && (previous?.trim().isNotEmpty ?? false);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        contextMenuBuilder: buildAppEditableTextMenu,
-        controller: controller,
-        minLines: 1,
-        maxLines: rjDigitsOnly ? 1 : 3,
-        keyboardType: rjDigitsOnly ? TextInputType.number : null,
-        inputFormatters: rjDigitsOnly ? [_rjInputFormatter] : null,
-        autocorrect: !rjDigitsOnly,
-        enableSuggestions: !rjDigitsOnly,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          errorText: errorText,
-          prefixIcon: rjDigitsOnly
-              ? ExcludeSemantics(
-                  child: Center(
-                    widthFactor: 1,
-                    heightFactor: 1,
-                    child: Text.rich(
-                      rjCodeSpan(
-                        '',
-                        markColor: Theme.of(context).colorScheme.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            readOnly: keep,
+            contextMenuBuilder: buildAppEditableTextMenu,
+            controller: controller,
+            minLines: 1,
+            maxLines: rjDigitsOnly ? 1 : 3,
+            keyboardType: rjDigitsOnly ? TextInputType.number : null,
+            inputFormatters: rjDigitsOnly ? [_rjInputFormatter] : null,
+            autocorrect: !rjDigitsOnly,
+            enableSuggestions: !rjDigitsOnly,
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: hint,
+              errorText: errorText,
+              prefixIconConstraints: rjDigitsOnly
+                  ? const BoxConstraints()
+                  : null,
+              prefixIcon: rjDigitsOnly
+                  ? ExcludeSemantics(
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text.rich(
+                          rjCodeSpan(
+                            '',
+                            markColor: Theme.of(context).colorScheme.primary,
+                          ),
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
                       ),
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                  ),
-                )
-              : null,
-        ),
+                    )
+                  : null,
+            ),
+          ),
+          if (previous != null)
+            ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => _FieldStatus(
+                previous: previous!,
+                current: controller.text,
+                keep:
+                    keep ||
+                    preserveEmpty &&
+                        controller.text.trim().isEmpty &&
+                        previous!.isNotEmpty,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FieldStatus extends StatelessWidget {
+  const _FieldStatus({
+    required this.previous,
+    required this.current,
+    required this.keep,
+  });
+  final String previous;
+  final String current;
+  final bool keep;
+  @override
+  Widget build(BuildContext context) {
+    final i18n = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(appLanguageProviderInstanceProvider);
+    final theme = Theme.of(context);
+    final tokens = AppDesignTokens.of(context);
+    final old = previous.trim();
+    final (label, color) = switch ((keep, old == current.trim(), old.isEmpty)) {
+      (true, _, _) => (
+        i18n.tr('metadata_field_kept'),
+        theme.colorScheme.onSurfaceVariant,
+      ),
+      (_, true, _) => (
+        i18n.tr('metadata_field_same'),
+        theme.colorScheme.onSurfaceVariant,
+      ),
+      (_, _, true) => (i18n.tr('metadata_field_new'), tokens.success),
+      _ => (i18n.tr('metadata_field_previous', {'value': old}), tokens.warning),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, left: 12),
+      child: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(color: color),
       ),
     );
   }

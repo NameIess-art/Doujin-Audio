@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/async_cover_image.dart';
+import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../asmr/presentation/asmr_tab.dart'
     show AsmrWorkCover, AsmrWorkCardContent;
@@ -20,39 +22,74 @@ import '../domain/collection_work.dart';
 // so unavailable cards pay a single saveLayer instead of two nested layers.
 const ColorFilter unavailableCollectionWorkColorFilter = ColorFilter.matrix(
   <double>[
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0, 0, 0, 0.45, 0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.45,
+    0,
   ],
 );
 
-Widget collectionCover(CollectionWork work, double width) {
+Widget collectionCover(
+  CollectionWork work,
+  double width, {
+  bool artworkOnly = false,
+  String? sourceLabel,
+}) {
   if (work.online case final online?) {
     return AsmrWorkCover(
       workKey: online.workKey,
       urls: online.browseCoverUrls,
       width: width,
+      artworkOnly: artworkOnly,
     );
   }
-  if (work.lan?.coverUrl case final url?) {
-    return SizedBox(
-      width: width,
-      height: width / kStandardCoverAspectRatio,
-      child: CoverArtworkFrame(
-        showShadow: false,
-        clipBehavior: Clip.hardEdge,
-        child: _LanCollectionCover(url: url, logicalWidth: width),
-      ),
-    );
-  }
+  final url = work.lan?.coverUrl;
+  final artwork = url != null
+      ? _LanCollectionCover(url: url, logicalWidth: width)
+      : _LocalCollectionCover(path: work.cover, logicalWidth: width);
+  if (artworkOnly) return artwork;
   return SizedBox(
     width: width,
     height: width / kStandardCoverAspectRatio,
     child: CoverArtworkFrame(
       showShadow: false,
+      showBorder: true,
       clipBehavior: Clip.hardEdge,
-      child: _LocalCollectionCover(path: work.cover, logicalWidth: width),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          artwork,
+          if (sourceLabel != null)
+            Positioned(
+              left: 4,
+              right: 4,
+              top: 4,
+              child: Align(
+                alignment: AlignmentDirectional.topStart,
+                child: Tooltip(
+                  message: sourceLabel,
+                  child: CoverOverlayLabel(label: sourceLabel),
+                ),
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }
@@ -83,10 +120,7 @@ class _LanCollectionCover extends ConsumerWidget {
 }
 
 class _LocalCollectionCover extends ConsumerWidget {
-  const _LocalCollectionCover({
-    required this.path,
-    required this.logicalWidth,
-  });
+  const _LocalCollectionCover({required this.path, required this.logicalWidth});
 
   final String? path;
   final double logicalWidth;
@@ -277,7 +311,8 @@ class CollectionWorkTile extends ConsumerWidget {
           ? lang.tr('collection_remote_offline')
           : source ?? lang.tr('collection_remote');
       content = LibraryLikeMetadataWorkCardContent(
-        title: work.isRemote ? '[$label] $title' : title,
+        title: title,
+        elementBuilder: ElementActionMenu.workCard,
         metadata: LibraryLikeInfoMetadata(
           workCode: work.code,
           circleName:
@@ -304,7 +339,11 @@ class CollectionWorkTile extends ConsumerWidget {
         coverBuilder: (width) => SelectableCollectionCover(
           id: work.id,
           selected: selected,
-          child: collectionCover(work, width),
+          child: collectionCover(
+            work,
+            width,
+            sourceLabel: work.isRemote ? label : null,
+          ),
         ),
       );
     }

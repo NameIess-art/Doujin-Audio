@@ -147,6 +147,9 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                             '${queue.trackCount}',
                             style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                   color: cs.onSurfaceVariant,
                                   fontWeight: FontWeight.w700,
                                 ),

@@ -176,7 +176,9 @@ void main() {
     for (final card in tester.widgetList<Card>(cards)) {
       expect(
         card.shape,
-        const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+        ),
       );
     }
     expect(find.text(language.tr('permission_group_playback')), findsNothing);

@@ -332,7 +332,7 @@ void main() {
       await settleIo(tester);
       expect(find.text('audio'), findsOneWidget);
       expect(find.text('video'), findsOneWidget);
-      expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.videocam_rounded), findsOneWidget);
       final audioMore = find.byKey(const ValueKey('work_entry_more_audio.mp3'));
       await tester.tap(audioMore);
       await tester.pumpAndSettle();
@@ -499,21 +499,17 @@ void main() {
       expect(find.text('Original disc'), findsOneWidget);
       final actionBar = find.byKey(const ValueKey('work_detail_action_bar'));
       final bar = tester.getRect(actionBar);
-      final isWindows =
-          Theme.of(tester.element(actionBar)).platform ==
-          TargetPlatform.windows;
       final segments = [download, collect, language, websites];
       var nextLeft = bar.left;
       for (var i = 0; i < segments.length; i++) {
         final segment = segments[i];
         final rect = tester.getRect(segment.hitTestable());
         final label = find.descendant(of: segment, matching: find.byType(Text));
-        expect(rect.left, closeTo(nextLeft + (isWindows && i > 0 ? 1.0 : 0.0), 0.01));
+        expect(rect.left, closeTo(nextLeft + (i > 0 ? 1.0 : 0.0), 0.01));
         expect(rect.top, bar.top);
         expect(rect.bottom, bar.bottom);
-        if (isWindows && (segment == language || segment == websites)) {
-          // Windows hides secondary action labels before overflowing rather than
-          // shrinking button typography independently.
+        if (segment == language || segment == websites) {
+          // Both platforms hide secondary labels before shrinking typography.
           expect(label, findsNothing);
         } else {
           final paragraph = tester.renderObject<RenderParagraph>(label);
@@ -522,9 +518,7 @@ void main() {
           expect(paragraph.didExceedMaxLines, isFalse);
           expect(labelRect.left, greaterThan(rect.left));
           expect(labelRect.right, lessThan(rect.right));
-          if (segment == websites) {
-            expect(labelRect.width, lessThan(paragraph.size.width));
-          }
+          expect(labelRect.width, closeTo(paragraph.size.width, 0.01));
         }
         nextLeft = rect.right;
       }
@@ -685,7 +679,7 @@ void main() {
   );
 
   testWidgets(
-    'JP ASMR language menu verifies linked DLsite editions against the catalog',
+    'Japanese ASMR language menu verifies linked DLsite editions against the catalog',
     (tester) async {
       await setActionViewport(tester);
       SharedPreferences.setMockInitialValues({});
@@ -731,12 +725,12 @@ void main() {
       await tester.tap(websites);
       await tester.pumpAndSettle();
       expect(find.text('ASMR.ONE'), findsOneWidget);
-      expect(find.text('JP ASMR'), findsNothing);
+      expect(find.text('Japanese ASMR'), findsNothing);
     },
   );
 
   testWidgets(
-    'local website menu finds JP ASMR and disables DLsite without an RJ code',
+    'local website menu finds Japanese ASMR and disables DLsite without an RJ code',
     (tester) async {
       await setActionViewport(tester);
       SharedPreferences.setMockInitialValues({});
@@ -773,7 +767,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(websites);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('JP ASMR'));
+      await tester.tap(find.text('Japanese ASMR'));
       await tester.pumpAndSettle();
       expect(urls, [
         'https://www.dlsite.com/maniax/work/=/product_id/RJ008001.html',
@@ -783,7 +777,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tapAt(const Offset(10, 100));
       await tester.pumpAndSettle();
-      expect(find.text('JP ASMR'), findsNothing);
+      expect(find.text('Japanese ASMR'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('work_detail_download')));
       await tester.pump();

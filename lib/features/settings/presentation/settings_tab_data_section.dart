@@ -39,13 +39,7 @@ List<Widget> _buildSettingsDataSection({
               return ListTile(
                 leading: _settingsIcon(Icons.storage_rounded, cs.primary),
                 title: _settingsDropdownRow(
-                  label: _SettingsTitleBlock(
-                    title: i18n.tr('max_cache_size'),
-                    subtitle: Text(
-                      AppCacheService.formatBytes(maxCacheBytes),
-                      softWrap: true,
-                    ),
-                  ),
+                  label: _settingsTitle(i18n.tr('max_cache_size')),
                   dropdown: _settingsDropdown<int>(
                     value: _settingsCacheLimitOptions.contains(maxCacheBytes)
                         ? maxCacheBytes

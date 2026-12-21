@@ -6,7 +6,7 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/subtitle_window_visual.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 
-class SubtitleWindowPreviewCard extends StatelessWidget {
+class SubtitleWindowPreviewCard extends StatefulWidget {
   const SubtitleWindowPreviewCard({
     super.key,
     this.settings,
@@ -15,6 +15,8 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
     required this.title,
     required this.sampleText,
     this.animateChanges,
+    this.lightTooltip,
+    this.darkTooltip,
   });
 
   /// Optional static settings snapshot; when null, watches
@@ -26,11 +28,20 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
   final String title;
   final String sampleText;
   final bool? animateChanges;
+  final String? lightTooltip;
+  final String? darkTooltip;
 
+  @override
+  State<SubtitleWindowPreviewCard> createState() =>
+      _SubtitleWindowPreviewCardState();
+}
+
+class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
+  bool? _dark;
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = _dark ?? Theme.of(context).brightness == Brightness.dark;
     final cardRadius = BorderRadius.circular(
       AppDesignTokens.of(context).radiusOverlay,
     );
@@ -39,8 +50,8 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
       child: ConstrainedBox(
         key: const ValueKey<String>('subtitle_window_preview_card'),
         constraints: BoxConstraints(
-          minHeight: height,
-          maxHeight: maxHeight ?? double.infinity,
+          minHeight: widget.height,
+          maxHeight: widget.maxHeight ?? double.infinity,
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -48,7 +59,9 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [cs.surfaceContainerLow, cs.surfaceContainer],
+              colors: isDark
+                  ? const [Color(0xff20242a), Color(0xff383f49)]
+                  : const [Color(0xfffafafa), Color(0xffdfe6ef)],
             ),
             border: Border.all(
               color: appOverlayBorderColor(cs, AppDesignTokens.of(context)),
@@ -88,18 +101,41 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight:
-                              Theme.of(context).platform ==
-                                  TargetPlatform.windows
-                              ? FontWeight.w600
-                              : FontWeight.w900,
-                          color: cs.onSurface,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(
+                                    fontWeight:
+                                        Theme.of(context).platform ==
+                                            TargetPlatform.windows
+                                        ? FontWeight.w600
+                                        : FontWeight.w900,
+                                    color: isDark
+                                        ? Colors.white
+                                        : Colors.black87,
+                                  ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 18,
+                            tooltip: isDark
+                                ? widget.lightTooltip
+                                : widget.darkTooltip,
+                            onPressed: () => setState(() => _dark = !isDark),
+                            icon: Icon(
+                              isDark
+                                  ? Icons.light_mode_rounded
+                                  : Icons.dark_mode_rounded,
+                              color: isDark ? Colors.white : Colors.black87,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Flexible(
@@ -119,23 +155,24 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                                           .clamp(0.0, 480.0);
                                   final visual = SubtitleWindowVisual(
                                     settings: activeSettings,
-                                    text: sampleText,
+                                    text: widget.sampleText,
                                     maxTextWidth: availableTextWidth,
                                     animateChanges: animate,
                                     fallbackBackgroundColor: Colors.black,
                                   );
-                                  if (maxHeight == null) return visual;
-                                  return FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: visual,
-                                  );
+                                  return widget.maxHeight == null
+                                      ? visual
+                                      : SingleChildScrollView(
+                                          primary: false,
+                                          child: visual,
+                                        );
                                 }
 
-                                final providedSettings = settings;
+                                final providedSettings = widget.settings;
                                 if (providedSettings != null) {
                                   return buildVisual(
                                     providedSettings,
-                                    animateChanges ?? true,
+                                    widget.animateChanges ?? true,
                                   );
                                 }
                                 return Consumer(
@@ -148,7 +185,7 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                                     );
                                     return buildVisual(
                                       liveSettings,
-                                      animateChanges ??
+                                      widget.animateChanges ??
                                           !notifier.isEditingAppearance,
                                     );
                                   },

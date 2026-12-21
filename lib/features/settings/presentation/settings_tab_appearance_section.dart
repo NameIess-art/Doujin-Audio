@@ -66,9 +66,8 @@ List<Widget> _buildSettingsAppearanceSection({
             );
           },
         ),
-        AnimatedSectionReveal(
-          visible: Theme.of(context).brightness == Brightness.dark,
-          builder: (context) => Consumer(
+        if (Theme.of(context).brightness == Brightness.dark)
+          Consumer(
             builder: (tileContext, ref, _) {
               final pureBlack = ref.watch(
                 themeProviderInstanceProvider.select((t) => t.pureBlackTheme),
@@ -97,7 +96,6 @@ List<Widget> _buildSettingsAppearanceSection({
               );
             },
           ),
-        ),
         Consumer(
           builder: (context, ref, _) {
             final barGlassEnabled = ref.watch(
@@ -131,7 +129,13 @@ List<Widget> _buildSettingsAppearanceSection({
                 ),
               ),
             );
+            final subtitle = switch (selection) {
+              (_, _, true) => i18n.tr('theme_color_system'),
+              (_, final Color custom, _) => _themeColorHex(custom),
+              (final preset, _, _) => i18n.tr(preset.labelKey),
+            };
             return _ThemeColorTile(
+              subtitle: subtitle,
               key: const ValueKey<String>('app_theme_color_tile'),
               title: i18n.tr('app_theme_color'),
               indicatorKey: const ValueKey<String>('app_theme_color_indicator'),
@@ -235,8 +239,9 @@ List<Widget> _buildSettingsAppearanceSection({
                         unawaited(
                           saveSettingsWithFeedback(
                             context,
-                            () =>
-                                settingsController.setCoverImageResolution(value),
+                            () => settingsController.setCoverImageResolution(
+                              value,
+                            ),
                           ),
                         );
                       }
@@ -380,11 +385,15 @@ Future<void> _applyThemeChange({
   );
 }
 
+String _themeColorHex(Color color) =>
+    '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
 class _ThemeColorTile extends StatelessWidget {
   const _ThemeColorTile({
     super.key,
     required this.title,
     required this.indicatorKey,
+    required this.subtitle,
     required this.color,
     required this.iconColor,
     required this.onTap,
@@ -392,6 +401,7 @@ class _ThemeColorTile extends StatelessWidget {
 
   final String title;
   final Key indicatorKey;
+  final String subtitle;
   final Color color;
   final Color iconColor;
   final VoidCallback onTap;
@@ -406,25 +416,36 @@ class _ThemeColorTile extends StatelessWidget {
       data: AppEntryInkWell.entryTheme(context),
       child: ListTile(
         title: _settingsTitle(title),
+        subtitle: Text(subtitle),
         leading: _settingsIcon(Icons.color_lens_rounded, iconColor),
-        trailing: SizedBox.square(
-          dimension: 48,
-          child: Center(
-            child: Container(
-              key: indicatorKey,
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: cs.outlineVariant.withValues(
-                    alpha: highContrast ? 1.0 : 0.8,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 48,
+              child: Center(
+                child: Container(
+                  key: indicatorKey,
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: cs.outlineVariant.withValues(
+                        alpha: highContrast ? 1.0 : 0.8,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: cs.onSurfaceVariant,
+              size: 20,
+            ),
+          ],
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         onTap: onTap,
@@ -540,9 +561,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                       child: Center(
                         child: Builder(
                           builder: (swatchContext) => KeyedSubtree(
-                            key: ValueKey<String>(
-                              'theme_color_${preset.name}',
-                            ),
+                            key: ValueKey<String>('theme_color_${preset.name}'),
                             child: AnimatedContainer(
                               duration: tokens.motionFast,
                               width: 48,
@@ -619,12 +638,9 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                 valueListenable: _draftHsl,
                 builder: (context, draftHsl, _) {
                   final draftColor = draftHsl.toColor();
-                  final draftOnColor = appReadableOnColor(draftColor);
                   final highContrast =
-                      tokens.highContrast ||
-                      MediaQuery.highContrastOf(context);
-                  final hexCode =
-                      '#${(draftColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+                      tokens.highContrast || MediaQuery.highContrastOf(context);
+                  final hexCode = _themeColorHex(draftColor);
                   return ValueListenableBuilder<bool>(
                     valueListenable: _customExpanded,
                     builder: (context, customExpanded, _) => Column(
@@ -641,123 +657,130 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                           trailingIcon: customExpanded
                               ? Icons.expand_less_rounded
                               : Icons.expand_more_rounded,
-                          onTap: () =>
-                              _customExpanded.value = !customExpanded,
+                          onTap: () => _customExpanded.value = !customExpanded,
                         ),
                         AnimatedSectionReveal(
                           visible: customExpanded,
-                        builder: (context) => Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Container(
-                            key: const ValueKey<String>(
-                              'theme_color_custom_editor',
-                            ),
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainer,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusCard,
+                          builder: (context) => Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Container(
+                              key: const ValueKey<String>(
+                                'theme_color_custom_editor',
                               ),
-                              border: Border.all(
-                                color: cs.outlineVariant.withValues(
-                                  alpha: tokens.subtleBorderAlpha,
+                              padding: const EdgeInsets.fromLTRB(
+                                12,
+                                10,
+                                12,
+                                10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainer,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusCard,
+                                ),
+                                border: Border.all(
+                                  color: cs.outlineVariant.withValues(
+                                    alpha: tokens.subtleBorderAlpha,
+                                  ),
                                 ),
                               ),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 28,
-                                      height: 28,
-                                      decoration: BoxDecoration(
-                                        color: draftColor,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: cs.outlineVariant.withValues(
-                                            alpha: highContrast ? 1.0 : 0.7,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      hexCode,
-                                      style: theme.textTheme.labelLarge
-                                          ?.copyWith(color: cs.onSurface),
-                                    ),
-                                    const Spacer(),
-                                    Builder(
-                                      builder: (applyContext) => FilledButton(
-                                        key: const ValueKey<String>(
-                                          'theme_color_custom_apply',
-                                        ),
-                                        onPressed: () =>
-                                            widget.onCustomColorSelected(
-                                              draftColor,
-                                              _widgetCenterGlobalOrigin(
-                                                applyContext,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 28,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              color: draftColor,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: cs.outlineVariant
+                                                    .withValues(
+                                                      alpha: highContrast
+                                                          ? 1.0
+                                                          : 0.7,
+                                                    ),
                                               ),
                                             ),
-                                        style: appSurfaceButtonStyle(
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(72, 36),
-                                            padding: appPillPadding,
-                                            backgroundColor: draftColor,
-                                            foregroundColor: draftOnColor,
                                           ),
-                                          colorScheme: cs,
-                                          platform: theme.platform,
-                                          defaultBackgroundColor: draftColor,
-                                          animationDuration: Duration.zero,
-                                        ),
-                                        child: Text(widget.i18n.tr('confirm')),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            hexCode,
+                                            style: theme.textTheme.labelLarge
+                                                ?.copyWith(color: cs.onSurface),
+                                          ),
+                                        ],
                                       ),
+                                      Builder(
+                                        builder: (applyContext) =>
+                                            AppPrimaryButton(
+                                              expanded: false,
+                                              backgroundColor: draftColor,
+                                              key: const ValueKey<String>(
+                                                'theme_color_custom_apply',
+                                              ),
+                                              onPressed: () =>
+                                                  widget.onCustomColorSelected(
+                                                    draftColor,
+                                                    _widgetCenterGlobalOrigin(
+                                                      applyContext,
+                                                    ),
+                                                  ),
+                                              label: widget.i18n.tr('confirm'),
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _HslColorSliderRow(
+                                    label: widget.i18n.tr('theme_color_hue'),
+                                    value: draftHsl.hue,
+                                    min: 0,
+                                    max: 360,
+                                    activeColor: draftColor,
+                                    onChanged: (hue) =>
+                                        _draftHsl.value = draftHsl.withHue(hue),
+                                  ),
+                                  _HslColorSliderRow(
+                                    label: widget.i18n.tr(
+                                      'theme_color_saturation',
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                _HslColorSliderRow(
-                                  label: widget.i18n.tr('theme_color_hue'),
-                                  value: draftHsl.hue,
-                                  min: 0,
-                                  max: 360,
-                                  activeColor: draftColor,
-                                  onChanged: (hue) =>
-                                      _draftHsl.value = draftHsl.withHue(hue),
-                                ),
-                                _HslColorSliderRow(
-                                  label: widget.i18n.tr(
-                                    'theme_color_saturation',
+                                    value: draftHsl.saturation,
+                                    min: 0.1,
+                                    max: 1.0,
+                                    activeColor: draftColor,
+                                    onChanged: (sat) => _draftHsl.value =
+                                        draftHsl.withSaturation(sat),
                                   ),
-                                  value: draftHsl.saturation,
-                                  min: 0.1,
-                                  max: 1.0,
-                                  activeColor: draftColor,
-                                  onChanged: (sat) => _draftHsl.value = draftHsl
-                                      .withSaturation(sat),
-                                ),
-                                _HslColorSliderRow(
-                                  label: widget.i18n.tr(
-                                    'theme_color_lightness',
+                                  _HslColorSliderRow(
+                                    label: widget.i18n.tr(
+                                      'theme_color_lightness',
+                                    ),
+                                    value: draftHsl.lightness,
+                                    min: 0.25,
+                                    max: 0.85,
+                                    activeColor: draftColor,
+                                    onChanged: (light) => _draftHsl.value =
+                                        draftHsl.withLightness(light),
                                   ),
-                                  value: draftHsl.lightness,
-                                  min: 0.25,
-                                  max: 0.85,
-                                  activeColor: draftColor,
-                                  onChanged: (light) => _draftHsl.value =
-                                      draftHsl.withLightness(light),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
+                      ],
+                    ),
+                  );
                 },
               ),
             ],
@@ -865,16 +888,14 @@ class _HslColorSliderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 32,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
       child: Row(
         children: [
-          SizedBox(
-            width: 72,
+          Expanded(
+            flex: 2,
             child: Text(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
@@ -882,6 +903,7 @@ class _HslColorSliderRow extends StatelessWidget {
             ),
           ),
           Expanded(
+            flex: 3,
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 4,

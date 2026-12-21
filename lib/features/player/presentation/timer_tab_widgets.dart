@@ -32,7 +32,7 @@ class _ModeSelector extends ConsumerWidget {
               cs.primaryContainer.withValues(alpha: 0.6),
               compact ? appFloatingSurfaceColor(cs) : cs.surfaceContainerLow,
             )
-          : cs.surfaceContainerLow;
+          : cs.surfaceContainer;
       final radius = BorderRadius.circular(tokens.radiusCard);
       final titleColor = selected
           ? appReadableOnColor(restColor)
@@ -49,7 +49,7 @@ class _ModeSelector extends ConsumerWidget {
             borderRadius: radius,
             side: selected
                 ? BorderSide(color: cs.primary, width: 1.5)
-                : BorderSide.none,
+                : BorderSide(color: appOverlayBorderColor(cs, tokens)),
           ),
           clipBehavior: Clip.antiAlias,
           child: AppEntryInkWell(

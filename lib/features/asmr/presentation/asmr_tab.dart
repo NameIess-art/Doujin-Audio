@@ -63,7 +63,6 @@ import '../../../core/widgets/scroll_to_top_list.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/selection_checkmark.dart';
-import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -165,7 +164,6 @@ Future<void> _addAsmrWorksToPlaylist({
     icon: failedIds.isEmpty
         ? Icons.playlist_add_check_rounded
         : Icons.error_outline_rounded,
-    iconColor: failedIds.isEmpty ? Theme.of(context).colorScheme.primary : null,
   );
 }
 
@@ -954,7 +952,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
       icon: hasUpdates
           ? Icons.sync_rounded
           : Icons.check_circle_outline_rounded,
-      iconColor: primaryColor,
     );
   }
 
@@ -1315,12 +1312,12 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                           buttonKey: 'asmr_translation',
                                           compact: true,
                                         ),
-                                        if (hasDownloadManager)
-                                          const _AsmrDownloadProgressInlineButton(),
                                         TopPageHeader.buttonGap,
                                         HeaderFloatingButton(
                                           child: accountButton,
                                         ),
+                                        if (hasDownloadManager)
+                                          const _AsmrDownloadProgressInlineButton(),
                                       ],
                                     ),
                                   );

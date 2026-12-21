@@ -37,7 +37,8 @@ import '../../../app/theme/app_styles.dart';
 import 'library_card_artwork.dart';
 import 'library_tab_ui_helpers.dart';
 
-export 'library_card_artwork.dart' show LibrarySelectionIndicator, LibraryPinnedIndicator;
+export 'library_card_artwork.dart'
+    show LibrarySelectionIndicator, LibraryPinnedIndicator;
 
 const double kLibraryChildFolderTileHeight = 44;
 const double kLibraryTrackTileHeight = 38;
@@ -525,8 +526,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
               children: [
                 Icon(
                   _expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-                  size: 20,
-                  color: cs.primary.withValues(alpha: 0.8),
+                  size: AppDesignTokens.fileEntryIconSize,
+                  color: AppDesignTokens.of(context).folderColor,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -601,7 +602,12 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                         _isLoadingChildren && _loadedFolder == null,
                     placeholder: const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Center(child: CircularProgressIndicator()),
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
                     ),
                     content: _hasLoadError
                         ? const SizedBox.shrink()
@@ -979,9 +985,13 @@ class _TrackNodeWidget extends ConsumerWidget {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.audio_file_rounded,
-                      size: 16,
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                      isAlreadyPlaying
+                          ? Icons.graphic_eq_rounded
+                          : Icons.audio_file_rounded,
+                      size: AppDesignTokens.fileEntryIconSize,
+                      color: isAlreadyPlaying
+                          ? cs.primary
+                          : cs.onSurfaceVariant,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(

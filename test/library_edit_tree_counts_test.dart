@@ -88,10 +88,7 @@ void main() {
       await tester.pump();
       results.single.completeError(StateError('projection failed'));
       await tester.pumpAndSettle();
-      final retry = find.widgetWithText(
-        FilledButton,
-        fixture.languageProvider.tr('retry'),
-      );
+      final retry = find.text(fixture.languageProvider.tr('retry'));
       expect(retry, findsOneWidget);
       expect(requests, hasLength(1));
       await tester.pump(const Duration(seconds: 1));

@@ -320,7 +320,11 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     }
     final subtitles = _subtitleService;
     if (subtitles.hasResult(trackPath)) {
-      _applySubtitleTrack(trackPath, subtitles.trackSync(trackPath), cached: true);
+      _applySubtitleTrack(
+        trackPath,
+        subtitles.trackSync(trackPath),
+        cached: true,
+      );
       return;
     }
     void load() {
@@ -477,7 +481,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.subtitles_outlined,
+            Icons.subtitles_rounded,
             size: 16,
             color: mutedColor.withValues(alpha: mutedColor.a * 0.85),
           ),
@@ -503,19 +507,26 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
                 ),
                 child: label,
               )
-            : Material(
-                color: Colors.transparent,
-                child: AppEntryInkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: onOpenSubtitleMenu,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: widget.isLandscape
-                          ? landscapeDetailTextInset
-                          : 12,
-                      vertical: 8,
+            : Padding(
+                padding: EdgeInsets.only(
+                  left: widget.isLandscape ? landscapeDetailTextInset : 0,
+                ),
+                child: Material(
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.08),
+                  child: AppEntryInkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: onOpenSubtitleMenu,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: label,
                     ),
-                    child: label,
                   ),
                 ),
               ),
@@ -567,7 +578,11 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
             left: widget.isLandscape ? landscapeDetailTextInset : 0,
           ),
           child: Material(
-            color: Colors.transparent,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            color: Theme.of(
+              context,
+            ).colorScheme.primary.withValues(alpha: 0.08),
             child: AppEntryInkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => ref
@@ -582,11 +597,11 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.subtitles_off_outlined,
+                      Icons.subtitles_off_rounded,
                       size: 16,
                       color: mutedColor,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         i18n.tr('subtitle_hidden_for_track'),
@@ -748,9 +763,7 @@ class SessionSubtitlePlaceholder extends StatelessWidget {
                       height: index == 2 ? 12 : 10,
                       decoration: BoxDecoration(
                         color: colors[index],
-                        borderRadius: BorderRadius.circular(
-                          index == 2 ? 6 : 5,
-                        ),
+                        borderRadius: BorderRadius.circular(index == 2 ? 6 : 5),
                       ),
                     ),
                 ],

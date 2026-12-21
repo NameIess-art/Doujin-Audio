@@ -1,3 +1,4 @@
+import '../../../core/widgets/unified_popup_menu.dart';
 import 'dart:math' as math;
 
 import '../../../app/presentation/item_actions.dart';
@@ -22,7 +23,7 @@ import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import 'library_removal_feedback.dart';
-import '../../../core/widgets/unified_popup_menu.dart';
+import '../../../core/widgets/header_search_field.dart';
 
 class LibraryManagementPage extends ConsumerStatefulWidget {
   const LibraryManagementPage({super.key});
@@ -33,6 +34,7 @@ class LibraryManagementPage extends ConsumerStatefulWidget {
 }
 
 class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
+  String _query = "";
   final _searchController = TextEditingController();
 
   @override
@@ -53,7 +55,7 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
       libraryListUiProvider.select((state) => state.watchedLibraries),
     );
     final removalState = ref.watch(undoableRemovalStateProvider);
-    final query = _searchController.text.trim().toLowerCase();
+    final query = _query.toLowerCase();
     final visibleLibraries = libraries
         .where(
           (libraryPath) =>
@@ -68,6 +70,10 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
       additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
     );
     final mediaPadding = MediaQuery.paddingOf(context);
+    final gutter =
+        (MediaQuery.sizeOf(context).width -
+            AppDesignTokens.of(context).readableContentMaxWidth) /
+        2;
     final bottomInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
@@ -76,7 +82,7 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
     return Scaffold(
       backgroundColor: cs.surface,
       body: SearchHighlightScope(
-        query: _searchController.text,
+        query: _query,
         child: PageHeaderInset(
           topInset: headerTopInset,
           child: Stack(
@@ -135,8 +141,7 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                                     key: const ValueKey<String>(
                                       'library_management_clear_search',
                                     ),
-                                    onPressed: () =>
-                                        setState(_searchController.clear),
+                                    onPressed: () => _searchController.clear(),
                                     style: FilledButton.styleFrom(
                                       backgroundColor: cs.secondaryContainer,
                                       foregroundColor: cs.onSecondaryContainer,
@@ -164,9 +169,7 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                           Navigator.of(context).push(
                             buildAppPageRoute<void>(
                               context: context,
-                              child: LibraryEditPage(
-                                libraryPath: libraryPath,
-                              ),
+                              child: LibraryEditPage(libraryPath: libraryPath),
                             ),
                           );
                         }
@@ -209,7 +212,7 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                               onPressed: removeLibrary,
                               icon: Icon(
                                 Icons.delete_outline_rounded,
-                                color: cs.error.withValues(alpha: 0.8),
+                                color: cs.error,
                               ),
                             ),
                           ),
@@ -221,81 +224,22 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
               ),
               Positioned(
                 top: 0,
-                left: mediaPadding.left,
-                right: mediaPadding.right,
+                left: math.max(mediaPadding.left, gutter - 16),
+                right: math.max(mediaPadding.right, gutter - 16),
                 child: TopPageHeader(
                   iconWidget: const LibraryEditIcon(),
                   title: i18n.tr('edit_library'),
                   leading: const AppHeaderBackButton(),
                   additionalChild: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                    child: HeaderFloatingSurface(
-                      key: const ValueKey('library-management-search'),
-                      child: TextSelectionTheme(
-                        data: TextSelectionThemeData(
-                          cursorColor: cs.primary,
-                          selectionColor: cs.primary.withValues(alpha: 0.24),
-                          selectionHandleColor: cs.primary,
-                        ),
-                        child: TextField(
-                          contextMenuBuilder: buildAppEditableTextMenu,
-                          controller: _searchController,
-                          cursorColor: cs.primary,
-                          textInputAction: TextInputAction.search,
-                          textAlignVertical: TextAlignVertical.center,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodyMedium?.copyWith(fontSize: 14),
-                          decoration: InputDecoration(
-                            filled: false,
-                            fillColor: Colors.transparent,
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              color: cs.onSurfaceVariant,
-                              size: 20,
-                            ),
-                            prefixIconConstraints:
-                                const BoxConstraints.tightFor(
-                                  width: 38,
-                                  height: 38,
-                                ),
-                            suffixIcon: _searchController.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: i18n.tr('clear'),
-                                    icon: const Icon(
-                                      Icons.clear_rounded,
-                                      size: 18,
-                                    ),
-                                    color: cs.onSurfaceVariant,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 38,
-                                      height: 38,
-                                    ),
-                                    onPressed: () =>
-                                        setState(_searchController.clear),
-                                  ),
-                            suffixIconConstraints:
-                                const BoxConstraints.tightFor(
-                                  width: 38,
-                                  height: 38,
-                                ),
-                            hintText: i18n.tr('search_library_placeholder'),
-                            hintStyle: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                  fontSize: 14,
-                                ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.only(right: 10),
-                            isDense: true,
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
+                    child: HeaderSearchField(
+                      key: const ValueKey<String>('library-management-search'),
+                      controller: _searchController,
+                      hint: i18n.tr('search_library_placeholder'),
+                      clearLabel: i18n.tr('clear'),
+                      onChanged: (value) => setState(() {
+                        _query = value;
+                      }),
                     ),
                   ),
                 ),

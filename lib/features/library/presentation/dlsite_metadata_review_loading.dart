@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -9,9 +9,14 @@ import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 
 class MetadataReviewSkeleton extends StatelessWidget {
-  const MetadataReviewSkeleton({super.key, required this.showCover});
+  const MetadataReviewSkeleton({
+    super.key,
+    required this.showCover,
+    required this.coverBounds,
+  });
 
   final bool showCover;
+  final BoxConstraints coverBounds;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +31,7 @@ class MetadataReviewSkeleton extends StatelessWidget {
           if (showCover) ...[
             Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480, maxHeight: 360),
+                constraints: coverBounds,
                 child: const AspectRatio(
                   key: ValueKey<String>('dlsite_review_skeleton_cover'),
                   aspectRatio: kStandardCoverAspectRatio,
@@ -35,7 +40,7 @@ class MetadataReviewSkeleton extends StatelessWidget {
               ),
             ),
             const ListTile(
-              contentPadding: EdgeInsets.symmetric(horizontal: 16),
+              contentPadding: EdgeInsets.zero,
               title: Align(
                 alignment: Alignment.centerLeft,
                 child: ShimmerContainer(
@@ -99,33 +104,21 @@ class DlsiteReviewErrorView extends StatelessWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_rounded,
-              size: 44,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(i18n.tr('dlsite_fetch_failed'), textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            AppLabelledButton(
-              FilledButton.icon,
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: Text(i18n.tr('retry')),
-            ),
-            if (onSkip != null) ...[
-              const SizedBox(height: 8),
-              TextButton(onPressed: onSkip, child: Text(i18n.tr('skip'))),
-            ],
-          ],
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: AppEmptyState(
+            icon: Icons.cloud_off_rounded,
+            title: i18n.tr('dlsite_fetch_failed'),
+            actionLabel: i18n.tr('retry'),
+            actionIcon: Icons.refresh_rounded,
+            onAction: onRetry,
+          ),
         ),
-      ),
+        if (onSkip != null)
+          TextButton(onPressed: onSkip, child: Text(i18n.tr('skip'))),
+      ],
     );
   }
 }

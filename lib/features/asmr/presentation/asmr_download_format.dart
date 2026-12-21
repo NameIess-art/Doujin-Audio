@@ -30,8 +30,7 @@ Widget asmrDownloadFileLeading(
     color: switch (icon) {
       AppDesignTokens.folderIcon ||
       AppDesignTokens.openFolderIcon => tokens.folderColor,
-      AppDesignTokens.audioFileIcon ||
-      Icons.videocam_outlined => colors.primary,
+      AppDesignTokens.audioFileIcon || Icons.videocam_rounded => colors.primary,
       AppDesignTokens.textFileIcon => tokens.textFileColor,
       AppDesignTokens.imageFileIcon => tokens.imageFileColor,
       _ => colors.onSurfaceVariant,
@@ -49,7 +48,7 @@ IconData _fileIcon(AsmrTrackFile track, {required bool expanded}) {
         ? AppDesignTokens.openFolderIcon
         : AppDesignTokens.folderIcon;
   }
-  if (track.isVideo) return Icons.videocam_outlined;
+  if (track.isVideo) return Icons.videocam_rounded;
   if (track.isAudio) return AppDesignTokens.audioFileIcon;
   if (track.isText || track.isSubtitle) return AppDesignTokens.textFileIcon;
   if (track.isImage) return AppDesignTokens.imageFileIcon;

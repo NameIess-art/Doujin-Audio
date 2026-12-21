@@ -188,7 +188,7 @@ void main() {
           tester.widget<IconButton>(find.byKey(_button)).onPressed,
           isNull,
         );
-        expect(find.byIcon(Icons.translate), findsOneWidget);
+        expect(find.byIcon(Icons.translate_rounded), findsOneWidget);
         nextRead.complete(Uint8List(0));
         await tester.pumpAndSettle();
         expect(find.byKey(_button), findsOneWidget);

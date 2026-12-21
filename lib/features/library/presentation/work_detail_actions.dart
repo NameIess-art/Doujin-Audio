@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_tap_highlight.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
@@ -45,7 +46,7 @@ Future<void> openWorkWebsite(BuildContext context, Uri uri) async {
   }
 }
 
-/// Describes one action in [WorkDetailActionBar] so Windows can keep a uniform
+/// Describes one action in [WorkDetailActionBar] so the bar can keep a uniform
 /// font size, hide secondary labels first, and overflow into a More menu when
 /// the detail pane narrows.
 class WorkDetailBarAction {
@@ -79,8 +80,8 @@ class WorkDetailActionBar extends StatelessWidget {
   final List<Widget> actions;
   final List<WorkDetailBarAction> items;
 
-  static const double _windowsFontSize = 13.0;
-  static const double _windowsMoreWidth = 42.0;
+  static const double _fontSize = 13.0;
+  static const double _moreWidth = 42.0;
 
   double _measureActionWidth(
     BuildContext context,
@@ -92,7 +93,7 @@ class WorkDetailActionBar extends StatelessWidget {
     }
     final defaultStyle = DefaultTextStyle.of(context).style;
     final labelStyle = defaultStyle.copyWith(
-      fontSize: _windowsFontSize,
+      fontSize: _fontSize,
       fontWeight: FontWeight.w600,
     );
     final textWidth = TextPainter.computeWidth(
@@ -111,10 +112,7 @@ class WorkDetailActionBar extends StatelessWidget {
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final isWindows = theme.platform == TargetPlatform.windows;
-    final borderColor = cs.outlineVariant.withValues(
-      alpha: tokens.standardBorderAlpha,
-    );
+    final borderColor = appOverlayBorderColor(cs, tokens);
 
     Widget wrapSurface(Widget child) => Material(
       clipBehavior: Clip.antiAlias,
@@ -129,44 +127,18 @@ class WorkDetailActionBar extends StatelessWidget {
       child: SizedBox(width: double.infinity, child: child),
     );
 
-    Widget buildDividedRow(List<Widget> cells) => Table(
-      defaultColumnWidth: _ActionColumnWidth(cells.length),
-      defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
-      children: [
-        TableRow(
-          children: [
-            for (var index = 0; index < cells.length; index++)
-              Stack(
-                fit: StackFit.passthrough,
-                children: [
-                  cells[index],
-                  if (index < cells.length - 1)
-                    PositionedDirectional(
-                      end: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: IgnorePointer(
-                        child: VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          indent: 8,
-                          endIndent: 8,
-                          color: borderColor,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+    if (items.isEmpty) {
+      if (actions.isEmpty) return const SizedBox.shrink();
+      return wrapSurface(
+        _buildActionRow(
+          context,
+          borderColor: borderColor,
+          entries: [
+            for (final action in actions)
+              (widget: action, flex: 1.0, fixedWidth: null),
           ],
         ),
-      ],
-    );
-
-    if (!isWindows || items.isEmpty) {
-      final resolved = actions.isNotEmpty
-          ? actions
-          : [for (final item in items) item.builder(context, showLabel: true)];
-      return wrapSurface(buildDividedRow(resolved));
+      );
     }
 
     return wrapSurface(
@@ -190,7 +162,7 @@ class WorkDetailActionBar extends StatelessWidget {
 
           // Tier 1: All labels fit at uniform font size.
           if (sumWidths(fullWidths) <= maxWidth) {
-            return _buildWindowsRow(
+            return _buildActionRow(
               context,
               borderColor: borderColor,
               entries: [
@@ -210,7 +182,7 @@ class WorkDetailActionBar extends StatelessWidget {
               items[i].secondary ? iconWidths[i] : fullWidths[i],
           ];
           if (sumWidths(tier2Widths) <= maxWidth) {
-            return _buildWindowsRow(
+            return _buildActionRow(
               context,
               borderColor: borderColor,
               entries: [
@@ -227,13 +199,32 @@ class WorkDetailActionBar extends StatelessWidget {
             );
           }
 
-          // Tier 3: Overflow secondary items into a More menu from right to left.
-          final visibleIndices = <int>[for (var i = 0; i < items.length; i++) i];
+          // Keep each mobile action directly reachable when all icons fit.
+          if (theme.platform != TargetPlatform.windows &&
+              sumWidths(iconWidths) <= maxWidth) {
+            return _buildActionRow(
+              context,
+              borderColor: borderColor,
+              entries: [
+                for (var i = 0; i < items.length; i++)
+                  (
+                    widget: items[i].builder(context, showLabel: false),
+                    flex: iconWidths[i],
+                    fixedWidth: null,
+                  ),
+              ],
+            );
+          }
+
+          // Overflow secondary items into a More menu from right to left.
+          final visibleIndices = <int>[
+            for (var i = 0; i < items.length; i++) i,
+          ];
           final overflowIndices = <int>[];
           bool primaryLabelsVisible = true;
 
           double currentRequiredWidth() {
-            var total = overflowIndices.isNotEmpty ? _windowsMoreWidth : 0.0;
+            var total = overflowIndices.isNotEmpty ? _moreWidth : 0.0;
             for (final idx in visibleIndices) {
               final showLabel = !items[idx].secondary && primaryLabelsVisible;
               total += showLabel ? fullWidths[idx] : iconWidths[idx];
@@ -258,28 +249,26 @@ class WorkDetailActionBar extends StatelessWidget {
             overflowIndices.insert(0, removed);
           }
 
-          final entries =
-              <({Widget widget, double flex, double? fixedWidth})>[
-                for (final idx in visibleIndices)
-                  () {
-                    final showLabel =
-                        !items[idx].secondary && primaryLabelsVisible;
-                    return (
-                      widget: items[idx].builder(context, showLabel: showLabel),
-                      flex: showLabel ? fullWidths[idx] : iconWidths[idx],
-                      fixedWidth: showLabel ? null : iconWidths[idx],
-                    );
-                  }(),
-                if (overflowIndices.isNotEmpty)
-                  (
-                    widget: _WorkDetailOverflowMenuButton(
-                      items: [for (final idx in overflowIndices) items[idx]],
-                    ),
-                    flex: _windowsMoreWidth,
-                    fixedWidth: _windowsMoreWidth,
-                  ),
-              ];
-          return _buildWindowsRow(
+          final entries = <({Widget widget, double flex, double? fixedWidth})>[
+            for (final idx in visibleIndices)
+              () {
+                final showLabel = !items[idx].secondary && primaryLabelsVisible;
+                return (
+                  widget: items[idx].builder(context, showLabel: showLabel),
+                  flex: showLabel ? fullWidths[idx] : iconWidths[idx],
+                  fixedWidth: showLabel ? null : iconWidths[idx],
+                );
+              }(),
+            if (overflowIndices.isNotEmpty)
+              (
+                widget: _WorkDetailOverflowMenuButton(
+                  items: [for (final idx in overflowIndices) items[idx]],
+                ),
+                flex: _moreWidth,
+                fixedWidth: _moreWidth,
+              ),
+          ];
+          return _buildActionRow(
             context,
             borderColor: borderColor,
             entries: entries,
@@ -289,7 +278,7 @@ class WorkDetailActionBar extends StatelessWidget {
     );
   }
 
-  Widget _buildWindowsRow(
+  Widget _buildActionRow(
     BuildContext context, {
     required Color borderColor,
     required List<({Widget widget, double flex, double? fixedWidth})> entries,
@@ -297,7 +286,7 @@ class WorkDetailActionBar extends StatelessWidget {
     final hasFlex = entries.any((e) => e.fixedWidth == null);
     final rowHeight = math.max(
       42.0,
-      MediaQuery.textScalerOf(context).scale(_windowsFontSize) * 1.4 + 16.0,
+      MediaQuery.textScalerOf(context).scale(_fontSize) * 1.4 + 16.0,
     );
     return SizedBox(
       height: rowHeight,
@@ -368,21 +357,6 @@ class _WorkDetailOverflowMenuButton extends StatelessWidget {
   }
 }
 
-class _ActionColumnWidth extends IntrinsicColumnWidth {
-  const _ActionColumnWidth(this.columnCount);
-
-  final int columnCount;
-
-  @override
-  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) {
-    // Keep short labels intact and let wider buttons absorb a tight layout.
-    return math.min(
-      containerWidth / columnCount,
-      maxIntrinsicWidth(cells, containerWidth),
-    );
-  }
-}
-
 class WorkDetailActionButton extends StatelessWidget {
   const WorkDetailActionButton({
     super.key,
@@ -434,7 +408,7 @@ class WorkDetailActionButton extends StatelessWidget {
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: isWindows ? WorkDetailActionBar._windowsFontSize : null,
+        fontSize: WorkDetailActionBar._fontSize,
         fontWeight: emphasized ? FontWeight.w600 : null,
       ),
     );
@@ -490,14 +464,10 @@ class WorkDetailActionButton extends StatelessWidget {
           ),
           if (showLabel) ...[
             const SizedBox(width: 4),
-            Flexible(
-              child: isWindows
-                  ? labelText
-                  : FittedBox(fit: BoxFit.scaleDown, child: labelText),
-            ),
+            Flexible(child: labelText),
           ],
           if (dropdown)
-            Icon(Icons.arrow_drop_down, size: 14, color: iconColor),
+            Icon(Icons.arrow_drop_down_rounded, size: 14, color: iconColor),
         ],
       ),
     );

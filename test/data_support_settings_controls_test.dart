@@ -130,10 +130,15 @@ void main() {
       expect(find.byType(Divider), findsNothing);
       final cards = find.byType(Card);
       for (final card in tester.widgetList<Card>(cards)) {
-        expect(card.color, Colors.transparent);
+        expect(
+          card.color,
+          Theme.of(tester.element(cards.first)).colorScheme.surfaceContainerLow,
+        );
         expect(
           card.shape,
-          const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+          const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+          ),
         );
       }
       for (var index = 0; index < cardKeys.length - 1; index++) {
@@ -668,8 +673,16 @@ void main() {
       const ValueKey('data-support-storage-segment-app-cache'),
     );
     final storageCard = tester.widget<Card>(find.byType(Card));
-    expect(storageCard.shape, isNull);
-    expect(storageCard.color, isNull);
+    expect(
+      storageCard.shape,
+      const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
+      ),
+    );
+    expect(
+      storageCard.color,
+      Theme.of(tester.element(find.byType(Card))).colorScheme.surfaceContainerLow,
+    );
     expect(appCacheSegment, findsOneWidget);
     final segment = tester.widget<ColoredBox>(
       find.descendant(of: appCacheSegment, matching: find.byType(ColoredBox)),
@@ -728,7 +741,7 @@ void main() {
   testWidgets('storage overview reloads when cache clearing completes', (
     tester,
   ) async {
-    var cacheBytes = 128 * 1024 * 1024;
+    var cacheBytes = 1;
     var storageReads = 0;
     messenger.setMockMethodCallHandler(storageChannel, (_) async {
       storageReads += 1;
@@ -762,6 +775,13 @@ void main() {
     );
     expect(find.byKey(appCacheSegmentKey), findsOneWidget);
     expect(storageReads, 1);
+    final bar = find.byKey(const ValueKey('data-support-storage-bar'));
+    final cacheRect = tester.getRect(find.byKey(appCacheSegmentKey));
+    expect(cacheRect.width / tester.getSize(bar).width, closeTo(0.02, 0.002));
+    final other = find.byKey(
+      const ValueKey('data-support-storage-segment-other'),
+    );
+    expect(tester.getRect(other).left - cacheRect.right, closeTo(1.5, 0.01));
 
     cacheBytes = 0;
     await operationService.run<void>(
@@ -776,11 +796,13 @@ void main() {
   });
 
   testWidgets(
-    'StorageUsageCard keeps distinct segment colors for yellow and monochrome themes',
+    'StorageUsageCard keeps segment colors distinct across themes',
     (tester) async {
       final languageProvider = AppLanguageProvider();
       for (final preset in const [
         ThemeAccentPreset.yellow,
+        ThemeAccentPreset.green,
+        ThemeAccentPreset.teal,
         ThemeAccentPreset.monochrome,
       ]) {
         for (final brightness in Brightness.values) {

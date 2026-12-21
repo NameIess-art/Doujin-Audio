@@ -57,9 +57,15 @@ class LibrarySelectionIndicator extends StatelessWidget {
 }
 
 class LibraryPinnedIndicator extends StatefulWidget {
-  const LibraryPinnedIndicator({super.key, this.path, this.isPinned = true});
+  const LibraryPinnedIndicator({
+    super.key,
+    this.path,
+    this.inline = false,
+    this.isPinned = true,
+  });
 
   final String? path;
+  final bool inline;
   final bool isPinned;
 
   @override
@@ -111,7 +117,9 @@ class _LibraryPinnedIndicatorState extends State<LibraryPinnedIndicator> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: cs.primary,
-              border: Border.all(color: cs.surface, width: 2),
+              border: widget.inline
+                  ? null
+                  : Border.all(color: cs.surface, width: 2),
             ),
             child: Icon(Icons.push_pin_rounded, size: 13, color: cs.onPrimary),
           ),
@@ -809,7 +817,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
                 child: SizedBox(
                   width: 22,
                   height: 22,
-                  child: LibraryPinnedIndicator(path: path),
+                  child: LibraryPinnedIndicator(path: path, inline: true),
                 ),
               )
             : null;
@@ -829,57 +837,47 @@ class SingleAudioFileCardContent extends StatelessWidget {
                 ],
               );
         final translatedTitle = '${translate(parts.source)}${parts.suffix}';
-        // The text content bounds the selection overlay inside lazy lists.
-        return Stack(
-          clipBehavior: Clip.none,
+        return Row(
           children: [
-            if (displayMode == WorkLibraryDisplayMode.grid)
-              LibraryLikeSingleAudioGridCardContent(
-                title: translatedTitle,
-                metadata: resolvedMetadata,
-                voiceActorLabel: i18n.tr('card_info_voice_actors'),
-                circleLabel: i18n.tr('library_category_circles'),
-                tagsLabel: i18n.tr('library_category_tags'),
-                releaseDateLabel: i18n.tr('card_info_release_date'),
-                ratingLabel: i18n.tr('card_info_rating'),
-                userRatingLabel: i18n.tr('work_user_rating'),
-                reviewNoteLabel: i18n.tr('work_review_note'),
-                durationLabel: i18n.tr('card_info_duration'),
-                translateTag: translate,
-                elementBuilder: ElementActionMenu.workCard,
-                loading: detailLoading || detail == null,
-                titleLeading: titleLeading,
-                trailingActions: trailingActions,
-                contentWidth: gridContentWidth,
-              )
-            else
-              LibraryLikeSingleAudioCardContent(
-                title: translatedTitle,
-                lines: buildLibraryLikeInfoLines(
-                  metadata: resolvedMetadata,
-                  voiceActorLabel: i18n.tr('card_info_voice_actors'),
-                  circleLabel: i18n.tr('library_category_circles'),
-                  tagsLabel: i18n.tr('library_category_tags'),
-                  releaseDateLabel: i18n.tr('card_info_release_date'),
-                  ratingLabel: i18n.tr('card_info_rating'),
-                  userRatingLabel: i18n.tr('work_user_rating'),
-                  reviewNoteLabel: i18n.tr('work_review_note'),
-                  durationLabel: i18n.tr('card_info_duration'),
-                  translateTag: translate,
-                ),
-                trailingActions: trailingActions,
-                titleLeading: titleLeading,
-                elementBuilder: ElementActionMenu.workCard,
-              ),
-            Positioned(
-              left: displayMode == WorkLibraryDisplayMode.grid ? null : -2,
-              right: displayMode == WorkLibraryDisplayMode.grid ? -2 : null,
-              top: displayMode == WorkLibraryDisplayMode.grid ? -2 : null,
-              bottom: displayMode == WorkLibraryDisplayMode.grid ? null : -2,
-              child: LibrarySelectionIndicator(
-                path: path,
-                isSelected: isSelected,
-              ),
+            LibrarySelectionIndicator(path: path, isSelected: isSelected),
+            if (isSelected) const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: displayMode == WorkLibraryDisplayMode.grid
+                  ? LibraryLikeSingleAudioGridCardContent(
+                      title: translatedTitle,
+                      metadata: resolvedMetadata,
+                      voiceActorLabel: i18n.tr('card_info_voice_actors'),
+                      circleLabel: i18n.tr('library_category_circles'),
+                      tagsLabel: i18n.tr('library_category_tags'),
+                      releaseDateLabel: i18n.tr('card_info_release_date'),
+                      ratingLabel: i18n.tr('card_info_rating'),
+                      userRatingLabel: i18n.tr('work_user_rating'),
+                      reviewNoteLabel: i18n.tr('work_review_note'),
+                      durationLabel: i18n.tr('card_info_duration'),
+                      translateTag: translate,
+                      elementBuilder: ElementActionMenu.workCard,
+                      loading: detailLoading || detail == null,
+                      titleLeading: titleLeading,
+                      trailingActions: trailingActions,
+                    )
+                  : LibraryLikeSingleAudioCardContent(
+                      title: translatedTitle,
+                      lines: buildLibraryLikeInfoLines(
+                        metadata: resolvedMetadata,
+                        voiceActorLabel: i18n.tr('card_info_voice_actors'),
+                        circleLabel: i18n.tr('library_category_circles'),
+                        tagsLabel: i18n.tr('library_category_tags'),
+                        releaseDateLabel: i18n.tr('card_info_release_date'),
+                        ratingLabel: i18n.tr('card_info_rating'),
+                        userRatingLabel: i18n.tr('work_user_rating'),
+                        reviewNoteLabel: i18n.tr('work_review_note'),
+                        durationLabel: i18n.tr('card_info_duration'),
+                        translateTag: translate,
+                      ),
+                      trailingActions: trailingActions,
+                      titleLeading: titleLeading,
+                      elementBuilder: ElementActionMenu.workCard,
+                    ),
             ),
           ],
         );

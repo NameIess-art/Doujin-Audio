@@ -127,7 +127,6 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     final isActiveTrack =
         item.type == WorkEntryType.audio && widget.isActiveTrack;
     final nameStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
-      fontSize: 13.5,
       height: 1.2,
       fontWeight: isActiveTrack
           ? FontWeight.w700
@@ -136,7 +135,6 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     );
     final tokens = AppDesignTokens.of(context);
     final infoStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
-      fontSize: 11.5,
       height: 1.2,
       color: tokens.highContrast
           ? cs.onSurfaceVariant
@@ -157,7 +155,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
         isActiveTrack
             ? Icons.graphic_eq_rounded
             : (item.track?.isVideo ?? item.isRemoteVideo)
-            ? Icons.videocam_outlined
+            ? Icons.videocam_rounded
             : AppDesignTokens.audioFileIcon,
       WorkEntryType.text => AppDesignTokens.textFileIcon,
       WorkEntryType.image => AppDesignTokens.imageFileIcon,

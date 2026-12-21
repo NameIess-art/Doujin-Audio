@@ -333,9 +333,8 @@ extension _MainScreenLayout on _MainScreenState {
     if (tinyMode) return SizedBox.expand(key: key);
     final maskHeight =
         kActiveSessionCarouselDockHeight +
-        kMobileDockBottomMargin +
-        2.0 +
-        MediaQuery.paddingOf(context).bottom;
+        max(MediaQuery.paddingOf(context).bottom, kMobileDockBottomMargin) +
+        2.0;
     return MobileDockCapsuleContent(
       overlaySessions: overlaySessions,
       isPlaybackExpanded:
@@ -359,8 +358,7 @@ extension _MainScreenLayout on _MainScreenState {
             bottom: 0,
             child: CustomSingleChildLayout(
               delegate: _DockMaskLayout(maskHeight, rowProgress),
-              child: const Listener(
-                behavior: HitTestBehavior.opaque,
+              child: const IgnorePointer(
                 child: AppEdgeFadeMask(
                   key: ValueKey<String>('mobile_bottom_capsule_fade_mask'),
                   direction: AppEdgeFadeDirection.towardBottom,
@@ -409,7 +407,9 @@ extension _MainScreenLayout on _MainScreenState {
     final canOpenFloatingPlayer =
         defaultTargetPlatform == TargetPlatform.windows &&
         ref.watch(
-          floatingPlaybackSessionsProvider.select((sessions) => sessions.isNotEmpty),
+          floatingPlaybackSessionsProvider.select(
+            (sessions) => sessions.isNotEmpty,
+          ),
         );
 
     return DesktopMainNavigation(
@@ -730,7 +730,9 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       final item = destinations[index];
       final selected = index == activeIndex;
       final label = widget.i18n.tr(item.labelKey);
-      final inactive = cs.onSurfaceVariant.withValues(alpha: 0.6);
+      final inactive = cs.onSurfaceVariant.withValues(
+        alpha: AppDesignTokens.of(context).highContrast ? 1 : 0.78,
+      );
       final activeColor = cs.primary;
 
       final icon = AnimatedSwitcher(
@@ -810,7 +812,10 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       child: DecoratedBox(
         key: const ValueKey('mobile_navigation_indicator'),
         decoration: ShapeDecoration(
-          color: SlidingSelectionIndicator.fill(cs.primary),
+          color: SlidingSelectionIndicator.fill(
+            cs.primary,
+            brightness: cs.brightness,
+          ),
           shape: SlidingSelectionIndicator.shape,
         ),
       ),

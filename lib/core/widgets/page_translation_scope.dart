@@ -392,7 +392,7 @@ class WorkPageTranslationButton extends StatelessWidget {
                 ),
               )
             : Icon(
-                state._enabled.value ? Icons.restore_rounded : Icons.translate,
+                state._enabled.value ? Icons.restore_rounded : Icons.translate_rounded,
                 size: overlay ? 20 : null,
               );
         if (overlay) {

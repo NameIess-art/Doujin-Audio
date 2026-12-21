@@ -16,6 +16,9 @@ import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../../core/ui/visual_settings_providers.dart';
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/app_dialog.dart';
+import '../../core/widgets/operation_feedback.dart' show AppEmptyState;
+import '../../core/widgets/shimmer_loading.dart';
 import '../../core/widgets/app_entry_ink_well.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_search_suggestions.dart';
@@ -405,74 +408,78 @@ class _MyPageState extends ConsumerState<MyPage>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _exitSelection();
       },
-      child: ScrollActivityGate(
-        deferVisualUpdates: true,
-        child: PageHeaderInset(
-          topInset: top,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: buildScrollToTopTransition(
-                  AppPageContentTransition(
-                    child: AppFadeThroughIndexedStack.lazy(
-                      duration: kAppMotionFast,
-                      indexListenable: _category,
-                      itemCount: _scrolls.length,
-                      // Do not include _page here: changing sub-tabs must retain
-                      // prepared sub-tab trees inside AppFadeThroughIndexedStack.
-                      contentRevision: (
-                        _status,
-                        _selectedWorkIds,
-                        _interestRevision,
-                        _isActive,
-                        top,
-                      ),
-                      itemBuilder: (context, index) => Consumer(
-                        builder: (context, ref, _) =>
-                            _buildSection(context, ref, index, top),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (_selectedWorkIds.isEmpty)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: TopPageHeader(
-                    icon: Icons.person_rounded,
-                    topCapsuleTitle: i18n.tr('nav_my'),
-                    collapseController: _scroll,
-                    titleWidget: _MyTabs(
-                      labels: [
-                        for (final key in [
-                          'work_status_all',
-                          'my_tags',
-                          'my_voices',
-                          'my_circles',
-                          'my_works',
-                        ])
-                          i18n.tr(key),
-                      ],
-                      selected: _page,
-                      onSelect: _go,
-                    ),
-                    trailing: HeaderFloatingButton(
-                      child: IconButton(
-                        tooltip: i18n.tr('my_history'),
-                        icon: const Icon(Icons.history_rounded),
-                        onPressed: () => Navigator.of(context).push<void>(
-                          buildAppPageRoute<void>(
-                            context: context,
-                            child: const MyHistoryPage(),
-                          ),
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: ScrollActivityGate(
+          deferVisualUpdates: true,
+          child: PageHeaderInset(
+            topInset: top,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: buildScrollToTopTransition(
+                    AppPageContentTransition(
+                      child: AppFadeThroughIndexedStack.lazy(
+                        duration: kAppMotionFast,
+                        indexListenable: _category,
+                        itemCount: _scrolls.length,
+                        // Do not include _page here: changing sub-tabs must retain
+                        // prepared sub-tab trees inside AppFadeThroughIndexedStack.
+                        contentRevision: (
+                          _status,
+                          _selectedWorkIds,
+                          _interestRevision,
+                          _isActive,
+                          top,
+                        ),
+                        itemBuilder: (context, index) => Consumer(
+                          builder: (context, ref, _) =>
+                              _buildSection(context, ref, index, top),
                         ),
                       ),
                     ),
                   ),
                 ),
-            ],
+                if (_selectedWorkIds.isEmpty)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: TopPageHeader(
+                      icon: Icons.person_rounded,
+                      topCapsuleTitle: i18n.tr('nav_my'),
+                      collapseController: _scroll,
+                      titleWidget: _MyTabs(
+                        labels: [
+                          for (final key in [
+                            'work_status_all',
+                            'my_tags',
+                            'my_voices',
+                            'my_circles',
+                            'my_works',
+                          ])
+                            i18n.tr(key),
+                        ],
+                        selected: _page,
+                        onSelect: _go,
+                      ),
+                      trailing: HeaderFloatingButton(
+                        child: IconButton(
+                          tooltip: i18n.tr('my_history'),
+                          icon: const Icon(Icons.history_rounded),
+                          onPressed: () => Navigator.of(context).push<void>(
+                            buildAppPageRoute<void>(
+                              context: context,
+                              child: const MyHistoryPage(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -492,18 +499,21 @@ class _MyPageState extends ConsumerState<MyPage>
       fontWeight: FontWeight.w600,
     );
     final windows = theme.platform == TargetPlatform.windows;
-    final dark = theme.brightness == Brightness.dark;
+    final tokens = AppDesignTokens.of(context);
     final colors = theme.colorScheme;
-    final radius = BorderRadius.circular(
-      AppDesignTokens.of(context).radiusSmall,
-    );
+    final radius = BorderRadius.circular(tokens.radiusSmall);
     Widget section(
       String title,
       Widget child, {
       Widget? trailing,
       bool loading = false,
     }) {
-      final titleLabel = Text(title, style: titleStyle);
+      final titleLabel = Text(
+        title,
+        style: titleStyle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
       return Card(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(
@@ -652,10 +662,7 @@ class _MyPageState extends ConsumerState<MyPage>
           ),
         };
         final (background, accent) = switch ((collection, selected)) {
-          (true, _) => (
-            Colors.orange.withValues(alpha: dark ? .14 : .08),
-            colors.onSurfaceVariant,
-          ),
+          (true, _) => (tokens.warningContainer, tokens.onWarningContainer),
           (_, true) => (colors.primary.withValues(alpha: .16), colors.primary),
           _ => (Colors.transparent, colors.onSurfaceVariant),
         };
@@ -686,43 +693,40 @@ class _MyPageState extends ConsumerState<MyPage>
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '$count',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: selected || count == 0
-                              ? accent
-                              : colors.onSurface,
-                        ),
+                    Text(
+                      '$count',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: selected || count == 0
+                            ? accent
+                            : colors.onSurface,
                       ),
                     ),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            collection
-                                ? Icons.folder_special_rounded
-                                : statusIcon(status),
-                            size: 15,
-                            color: collection
-                                ? (dark
-                                      ? Colors.orange.shade300
-                                      : Colors.orange.shade900)
-                                : accent,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          collection
+                              ? Icons.folder_special_rounded
+                              : statusIcon(status),
+                          size: 15,
+                          color: collection ? tokens.folderColor : accent,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
                             i18n.tr(labelKey),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: accent,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -777,6 +781,7 @@ class _MyPageState extends ConsumerState<MyPage>
       final active = overview ? null : selectedTag(type);
       Widget item(int index, AsmrTag tag) {
         return ElementActionMenu(
+          primaryClickable: true,
           value: tag.name,
           onCopy: () => _copyInterest(tag.name),
           child: overview
@@ -785,33 +790,30 @@ class _MyPageState extends ConsumerState<MyPage>
                   onTap: () => _go(type.index + 1, focus: tag),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: windows ? 42 : 48),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 32,
-                            child: Text(
-                              '${index + 1}'.padLeft(2, '0'),
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: index < 3
-                                    ? colors.primary
-                                    : colors.onSurfaceVariant,
-                                fontWeight: index < 3
-                                    ? FontWeight.w600
-                                    : FontWeight.normal,
-                              ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          child: Text(
+                            '${index + 1}'.padLeft(2, '0'),
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: index < 3
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                              fontWeight: index < 3
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
                             ),
                           ),
-                          Expanded(
-                            child: Text(
-                              tag.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            tag.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 )
@@ -840,11 +842,7 @@ class _MyPageState extends ConsumerState<MyPage>
           if (state.isLoading) return const SizedBox.shrink();
           return _MyEmptyState(
             i18n.tr(type.emptyKey),
-            icon: switch (type) {
-              MyInterestType.tags => Icons.sell_outlined,
-              MyInterestType.voiceActors => Icons.mic_none_rounded,
-              MyInterestType.circles => Icons.groups_outlined,
-            },
+            icon: type.icon,
             action: overview
                 ? null
                 : TextButton.icon(
@@ -898,7 +896,9 @@ class _MyPageState extends ConsumerState<MyPage>
                   Center(
                     child: TextButton.icon(
                       icon: Icon(
-                        expanded ? Icons.expand_less : Icons.expand_more,
+                        expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
                       ),
                       label: Text(i18n.tr(expanded ? 'collapse' : 'expand')),
                       onPressed: () => setState(() {
@@ -918,16 +918,40 @@ class _MyPageState extends ConsumerState<MyPage>
         );
       }
 
+      void viewAll() => _go(type.index + 1, scrollToStart: true);
+      final viewAllKey = ValueKey('my-all-${type.name}');
+      final viewAllLabel = i18n.tr('my_view_all');
       return section(
         i18n.tr(type.titleKey),
         loading: state.isLoading,
         trailing: overview
-            ? TextButton.icon(
-                key: ValueKey('my-all-${type.name}'),
-                iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.chevron_right_rounded, size: 18),
-                label: Text(i18n.tr('my_view_all')),
-                onPressed: () => _go(type.index + 1, scrollToStart: true),
+            ? Flexible(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    const chevron = Icon(Icons.chevron_right_rounded, size: 18);
+                    if (constraints.maxWidth <
+                        MediaQuery.textScalerOf(context).scale(104)) {
+                      return IconButton(
+                        key: viewAllKey,
+                        tooltip: viewAllLabel,
+                        onPressed: viewAll,
+                        icon: chevron,
+                        style: appIconButtonStyle(),
+                      );
+                    }
+                    return TextButton.icon(
+                      key: viewAllKey,
+                      iconAlignment: IconAlignment.end,
+                      icon: chevron,
+                      label: Text(
+                        viewAllLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onPressed: viewAll,
+                    );
+                  },
+                ),
               )
             : UnifiedPopupMenuButton<bool>(
                 tooltip: i18n.tr('my_manage_interests'),

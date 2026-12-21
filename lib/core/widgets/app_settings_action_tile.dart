@@ -12,7 +12,7 @@ class AppSettingsActionTile extends StatelessWidget {
     required this.onTap,
     this.busy = false,
     this.trailing,
-    this.borderRadius = AppRadius.borderSmall,
+    this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.card)),
   });
 
   final String title;

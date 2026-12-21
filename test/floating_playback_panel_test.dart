@@ -170,7 +170,7 @@ void main() {
       final cover = find.byType(AsyncLocalCoverImage);
       expect(tester.getSize(cover), const Size.square(38));
       final idleProgress = find.byType(LinearProgressIndicator);
-      expect(tester.getRect(idleProgress), const Rect.fromLTWH(60, 49, 244, 2));
+      expect(tester.getRect(idleProgress), const Rect.fromLTWH(60, 49, 248, 2));
       expect(
         tester.widget<LinearProgressIndicator>(idleProgress).borderRadius,
         BorderRadius.circular(999),
@@ -322,7 +322,7 @@ void main() {
       await tester.tap(collapse);
       await tester.pumpAndSettle();
       expect(find.text('Subtitle cue'), findsNothing);
-      final expand = find.widgetWithIcon(IconButton, Icons.subtitles_outlined);
+      final expand = find.widgetWithIcon(IconButton, Icons.subtitles_rounded);
       await mouse.moveTo(outside);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
@@ -585,7 +585,7 @@ void main() {
           closeTo(160, 1),
         );
         expect(
-          tester.getBottomRight(find.byIcon(Icons.subtitles_outlined)).dy,
+          tester.getBottomRight(find.byIcon(Icons.subtitles_rounded)).dy,
           lessThan(184),
         );
         expect(tester.takeException(), isNull);

@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'dart:io';
+
+import 'package:doujin_audio/app/state/app_runtime_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
@@ -18,6 +22,7 @@ class _FakeAppUpdateService extends AppUpdateService {
   bool installPermissionGranted = false;
   bool openSettingsResult = true;
   bool failDownload = false;
+  Completer<void>? pending;
   int openSettingsCalls = 0;
   int openReleasePageCalls = 0;
   int installCalls = 0;
@@ -45,6 +50,10 @@ class _FakeAppUpdateService extends AppUpdateService {
   }) async {
     if (failDownload) {
       throw StateError('download failed');
+    }
+    if (pending != null) {
+      onProgress(0.42);
+      await pending!.future;
     }
     onProgress(1);
     return downloadedFile;
@@ -82,6 +91,78 @@ const _availableUpdate = AppUpdateInfo(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final minimize in [true, false]) {
+    testWidgets(
+      'automatic update shows progress and finishes with minimize=$minimize',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(320, 700));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        tester.platformDispatcher.localeTestValue = const Locale('ja');
+        addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+        final operations = UiOperationService();
+        addTearDown(operations.dispose);
+        final language = AppLanguageProvider();
+        final service =
+            _FakeAppUpdateService(downloadedFile: File('update.apk'))
+              ..installPermissionGranted = true
+              ..pending = Completer<void>();
+        final permissions = PermissionActionController();
+        addTearDown(permissions.dispose);
+        addTearDown(language.dispose);
+        addTearDown(service.dispose);
+        final flow = AppUpdateFlow(
+          languageProvider: language,
+          updateService: service,
+          permissionController: permissions,
+          checkLatest: () async => _availableUpdate,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              uiOperationServiceProvider.overrideWithValue(operations),
+            ],
+            child: const MaterialApp(home: Scaffold()),
+          ),
+        );
+        final result = flow.checkAndPresent(
+          context: tester.element(find.byType(Scaffold)),
+          operations: operations,
+          automatic: true,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('v0.13.0 → v0.14.0'), findsOneWidget);
+        await tester.tap(find.text(language.tr('download_update')));
+        await tester.pumpAndSettle();
+        expect(find.text(_availableUpdate.assetName!), findsOneWidget);
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator),
+              )
+              .value,
+          0.42,
+        );
+        expect(
+          find.text(language.tr('downloading_update', {'percent': '42'})),
+          findsOneWidget,
+        );
+        if (minimize) {
+          await tester.tap(
+            find.text(language.tr('update_download_background')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AppDialog), findsNothing);
+          expect(operations.isBusy(UiOperationScope.settingsUpdate), isTrue);
+        }
+        service.pending!.complete();
+        await tester.pumpAndSettle();
+        await result;
+        expect(find.byType(AppDialog), findsNothing);
+        expect(service.installCalls, 1);
+      },
+    );
+  }
 
   testWidgets('automatic and manual checks share the same operation flow', (
     tester,

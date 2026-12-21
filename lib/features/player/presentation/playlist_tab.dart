@@ -1,3 +1,4 @@
+import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/item_actions.dart';
 import '../../../app/presentation/browse_page_scroll.dart';
 import '../../library/presentation/library_providers.dart';
@@ -475,6 +476,15 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                     Theme.of(context).platform ==
                                     TargetPlatform.windows;
                                 final closeIcon = IconButton(
+                                  iconSize: 20,
+                                  style: appIconButtonStyle(
+                                    IconButton.styleFrom(
+                                      fixedSize: const Size.square(38),
+                                      minimumSize: const Size.square(38),
+                                      maximumSize: const Size.square(38),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                  ),
                                   key: const ValueKey('exit_selection_button'),
                                   onPressed: _addingToQueue
                                       ? null
@@ -483,6 +493,15 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                   tooltip: i18n.tr('cancel'),
                                 );
                                 final selectAllIcon = IconButton(
+                                  iconSize: 20,
+                                  style: appIconButtonStyle(
+                                    IconButton.styleFrom(
+                                      fixedSize: const Size.square(38),
+                                      minimumSize: const Size.square(38),
+                                      maximumSize: const Size.square(38),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                  ),
                                   key: const ValueKey(
                                     'batch_select_all_button',
                                   ),
@@ -612,7 +631,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                                     }
                                                   : null,
                                               icon: const Icon(
-                                                Icons.bedtime_outlined,
+                                                Icons.bedtime_rounded,
                                               ),
                                               tooltip: i18n.tr('sleep_mode'),
                                               iconSize: 20,

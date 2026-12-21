@@ -36,7 +36,7 @@ class _ActiveSessionCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final floatingSurface = appFloatingSurfaceColor(cs);
+    final floatingSurface = appFloatingChromeColor(cs);
 
     final cardHeight = embedded ? kActiveSessionCarouselDockHeight : 56.0;
     const coverDistance = 4.0;
@@ -304,7 +304,7 @@ class _ActiveSessionCard extends ConsumerWidget {
     final activeColor = session.playbackQueue?.colorValue != null
         ? appReadableAccentColor(
             Color(session.playbackQueue!.colorValue!),
-            appFloatingSurfaceColor(cs),
+            appFloatingChromeColor(cs),
           )
         : cs.primary;
     final hasAsmrOnePlaybackError =
@@ -485,7 +485,7 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
         final gap = cover.left;
         final windows = Theme.of(context).platform == TargetPlatform.windows;
         final fullWidth = windows ? _windowsControlsWidth : 192.0;
-        final controlsWidth = tight ? 140.0 : fullWidth;
+        final controlsWidth = tight && windows ? 140.0 : fullWidth;
         final available = constraints.maxWidth - cover.width - gap * 4;
         final controlSpace = (available * 0.8).clamp(0.0, controlsWidth);
         final showTime = windows && available - controlSpace >= 300;
@@ -560,7 +560,7 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
-                          width: tight
+                          width: tight && windows
                               ? 100
                               : windows
                               ? 128
@@ -575,6 +575,7 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                         ),
                         if (windows && !tight) const SizedBox(width: 8),
                         IconButton(
+                          style: appIconButtonStyle(IconButton.styleFrom()),
                           constraints: windows
                               ? const BoxConstraints.tightFor(
                                   width: 40,
@@ -628,7 +629,7 @@ class _ActiveSessionIndicator extends StatelessWidget {
             ? colors.primary
             : appReadableAccentColor(
                 Color(queueColor),
-                appFloatingSurfaceColor(colors),
+                appFloatingChromeColor(colors),
               );
         return Semantics(
           key: const ValueKey('active_session_indicator'),
@@ -770,7 +771,7 @@ class _SessionDotsPainter extends CustomPainter {
 }
 
 class _ActiveSessionPlayPauseButton extends StatelessWidget {
-  static const double dimension = 40;
+  static const double dimension = 44;
 
   const _ActiveSessionPlayPauseButton({
     required this.showPauseIcon,
@@ -890,7 +891,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
           : FontWeight.w600,
       fontSize: landscapeBar
           ? (windowsBar ? 12.5 : 12)
-          : (isWindows ? 11.5 : 10.5),
+          : (isWindows ? 11.5 : 11.0),
       height: windowsBar ? 1.1 : (isWindows ? 1.18 : 1.15),
     );
     return PlaybackSubtitleCueBuilder(

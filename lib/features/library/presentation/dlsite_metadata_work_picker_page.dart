@@ -17,7 +17,7 @@ import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
-import '../../../core/widgets/unified_popup_menu.dart';
+import '../../../core/widgets/header_search_field.dart';
 import '../../settings/presentation/settings_providers.dart';
 
 class DlsiteMetadataWorkPickerPage extends ConsumerStatefulWidget {
@@ -40,9 +40,23 @@ class _DlsiteMetadataWorkPickerPageState
   late final Set<String> _selectedIds;
   String _searchQuery = '';
   late final TextEditingController _searchController;
-  late List<({AudioLibraryCategoryEntry entry, String targetKey, String folderName, String searchText})>
+  late List<
+    ({
+      AudioLibraryCategoryEntry entry,
+      String targetKey,
+      String folderName,
+      String searchText,
+    })
+  >
   _indexedEntries;
-  late List<({AudioLibraryCategoryEntry entry, String targetKey, String folderName, String searchText})>
+  late List<
+    ({
+      AudioLibraryCategoryEntry entry,
+      String targetKey,
+      String folderName,
+      String searchText,
+    })
+  >
   _filteredEntries;
   late Map<String, int> _filteredIndexByKey;
 
@@ -150,6 +164,10 @@ class _DlsiteMetadataWorkPickerPageState
     final cs = Theme.of(context).colorScheme;
 
     final mediaPadding = MediaQuery.paddingOf(context);
+    final gutter =
+        (MediaQuery.sizeOf(context).width -
+            AppDesignTokens.of(context).readableContentMaxWidth) /
+        2;
     final bottomSafeInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
@@ -184,6 +202,35 @@ class _DlsiteMetadataWorkPickerPageState
                         mediaPadding.right + 16.0,
                         centeredPadding,
                       );
+                      if (filtered.isEmpty) {
+                        final searching = _searchQuery.isNotEmpty;
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            leftPadding,
+                            topInset,
+                            rightPadding,
+                            78 + bottomSafeInset,
+                          ),
+                          child: AppEmptyState(
+                            icon: searching
+                                ? Icons.search_off_rounded
+                                : Icons.library_music_rounded,
+                            title: i18n.tr(
+                              searching ? 'no_results_found' : 'no_audio_files',
+                            ),
+                            message: searching
+                                ? i18n.tr('search_no_match')
+                                : null,
+                            actionLabel: searching
+                                ? i18n.tr('clear_search')
+                                : null,
+                            actionIcon: Icons.clear_rounded,
+                            onAction: searching
+                                ? _searchController.clear
+                                : null,
+                          ),
+                        );
+                      }
                       return ListView.builder(
                         addAutomaticKeepAlives: false,
                         padding: EdgeInsets.only(
@@ -192,25 +239,11 @@ class _DlsiteMetadataWorkPickerPageState
                           top: topInset,
                           bottom: 78 + bottomSafeInset,
                         ),
-                        itemCount: filtered.isEmpty ? 1 : filtered.length,
-                        findChildIndexCallback: filtered.isEmpty
-                            ? null
-                            : (key) => key is ValueKey<String>
-                                  ? _filteredIndexByKey[key.value]
-                                  : null,
+                        itemCount: filtered.length,
+                        findChildIndexCallback: (key) => key is ValueKey<String>
+                            ? _filteredIndexByKey[key.value]
+                            : null,
                         itemBuilder: (context, index) {
-                          if (filtered.isEmpty) {
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 80),
-                              child: Center(
-                                child: AppEmptyState(
-                                  icon: Icons.search_off_rounded,
-                                  title: i18n.tr('no_results_found'),
-                                  message: i18n.tr('search_no_match'),
-                                ),
-                              ),
-                            );
-                          }
                           final indexed = filtered[index];
                           final entry = indexed.entry;
                           final id = indexed.targetKey;
@@ -252,8 +285,8 @@ class _DlsiteMetadataWorkPickerPageState
               ),
               Positioned(
                 top: 0,
-                left: mediaPadding.left,
-                right: mediaPadding.right,
+                left: math.max(mediaPadding.left, gutter - 16),
+                right: math.max(mediaPadding.right, gutter - 16),
                 child: TopPageHeader(
                   key: const ValueKey<String>('batch_metadata_picker_header'),
                   topCapsuleChild: Row(
@@ -288,90 +321,26 @@ class _DlsiteMetadataWorkPickerPageState
                         ? null
                         : _toggleSelectAllFiltered,
                   ),
-                  titleWidget: HeaderFloatingSurface(
+                  titleWidget: HeaderSearchField(
                     key: const ValueKey<String>('batch_metadata_picker_search'),
-                    child: TextSelectionTheme(
-                      data: TextSelectionThemeData(
-                        cursorColor: cs.primary,
-                        selectionColor: cs.primary.withValues(alpha: 0.24),
-                        selectionHandleColor: cs.primary,
-                      ),
-                      child: TextField(
-                        contextMenuBuilder: buildAppEditableTextMenu,
-                        controller: _searchController,
-                        cursorColor: cs.primary,
-                        textInputAction: TextInputAction.search,
-                        textAlignVertical: TextAlignVertical.center,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodyMedium?.copyWith(fontSize: 14),
-                        decoration: InputDecoration(
-                          filled: false,
-                          fillColor: Colors.transparent,
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: cs.onSurfaceVariant,
-                            size: 20,
-                          ),
-                          prefixIconConstraints: const BoxConstraints.tightFor(
-                            width: 38,
-                            height: 38,
-                          ),
-                          hintText: i18n.tr('batch_metadata_picker_search'),
-                          hintStyle: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: cs.onSurfaceVariant,
-                                fontSize: 14,
-                              ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: const EdgeInsets.only(right: 10),
-                          suffixIcon: _searchQuery.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: i18n.tr('clear'),
-                                  icon: const Icon(
-                                    Icons.clear_rounded,
-                                    size: 18,
-                                  ),
-                                  color: cs.onSurfaceVariant,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 38,
-                                    height: 38,
-                                  ),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {
-                                      _searchQuery = '';
-                                      _updateFilteredEntries();
-                                    });
-                                  },
-                                ),
-                          suffixIconConstraints: const BoxConstraints.tightFor(
-                            width: 38,
-                            height: 38,
-                          ),
-                          isDense: true,
-                        ),
-                        onChanged: (val) {
-                          setState(() {
-                            _searchQuery = val;
-                            _updateFilteredEntries();
-                          });
-                        },
-                      ),
-                    ),
+                    controller: _searchController,
+                    hint: i18n.tr('batch_metadata_picker_search'),
+                    clearLabel: i18n.tr('clear'),
+                    onChanged: (value) => setState(() {
+                      _searchQuery = value;
+                      _updateFilteredEntries();
+                    }),
                   ),
                 ),
               ),
               Positioned(
-                right: mediaPadding.right + 16,
+                right: math.max(mediaPadding.right + 16, gutter),
                 bottom: 16 + bottomSafeInset,
                 child: AppPageContentTransition(
                   child: HeaderFloatingActionPill(
-                    pillKey: const ValueKey<String>('batch_metadata_picker_done'),
+                    pillKey: const ValueKey<String>(
+                      'batch_metadata_picker_done',
+                    ),
                     icon: Icons.check_rounded,
                     label: i18n.tr('batch_metadata_picker_done', {
                       'count': _selectedIds.length,

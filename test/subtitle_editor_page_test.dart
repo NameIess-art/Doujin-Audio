@@ -701,7 +701,11 @@ void main() {
       expect(find.text('设置时间段'), findsOneWidget);
       expect(
         tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
-        isNull,
+        isNotNull,
+      );
+      expect(
+        tester.widget<HeaderFloatingActionPill>(_saveButton).icon,
+        Icons.error_outline_rounded,
       );
       await tester.tap(_saveButton);
       await tester.pumpAndSettle();
@@ -718,7 +722,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
-        isNull,
+        isNotNull,
       );
 
       await tester.tap(find.byKey(const ValueKey('subtitle_time_1')));

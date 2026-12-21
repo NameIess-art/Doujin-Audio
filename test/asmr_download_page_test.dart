@@ -251,6 +251,8 @@ void main() {
               'children': [
                 {'title': 'Second.MP3', 'type': 'audio', 'size': 2048},
                 {'title': 'Track.wav', 'type': 'audio', 'size': 4096},
+                {'title': 'Cover.jpg', 'type': 'image', 'size': 2048},
+                {'title': 'Notes.txt', 'type': 'text', 'size': 100},
               ],
             }),
           ],
@@ -259,12 +261,12 @@ void main() {
             find.byKey(ValueKey('asmr_download_file_group_$name'));
         FilterChip chip(String name) => tester.widget<FilterChip>(group(name));
 
-        final groups = ['image', 'mp3', 'wav', 'txt', 'pdf'];
+        final groups = ['image', 'mp3', 'wav', 'txt'];
         expect(
-          tester.widgetList<FilterChip>(find.byType(FilterChip)).map(
-            (chip) => (chip.label as Text).data,
-          ),
-          ['图片', 'mp3', 'wav', 'txt', 'pdf'],
+          tester
+              .widgetList<FilterChip>(find.byType(FilterChip))
+              .map((chip) => (chip.label as Text).data),
+          ['图片', 'MP3', 'WAV', 'TXT'],
         );
         expect(group('all'), findsNothing);
         final card = find.byKey(const ValueKey('asmr_download_summary'));
@@ -284,7 +286,7 @@ void main() {
           );
         }
         final firstPosition = tester.getTopLeft(group('image'));
-        final lastPosition = tester.getTopLeft(group('pdf'));
+        final lastPosition = tester.getTopLeft(group('txt'));
         expect(
           lastPosition.dy,
           narrow ? greaterThan(firstPosition.dy) : firstPosition.dy,
@@ -294,12 +296,12 @@ void main() {
           tester.platformDispatcher.textScaleFactorTestValue = 1;
           await tester.pumpAndSettle();
           expect(
-            tester.getTopLeft(group('pdf')).dy,
+            tester.getTopLeft(group('txt')).dy,
             tester.getTopLeft(group('image')).dy,
           );
           expect(firstRow.hitTestable(), findsOneWidget);
         }
-        expect(chip('pdf').onSelected, isNull);
+        expect(group('pdf'), findsNothing);
         expect(find.text('Second.MP3'), findsNothing);
         expect(chip('mp3').selected, isFalse);
 

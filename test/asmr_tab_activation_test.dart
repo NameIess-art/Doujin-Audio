@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
-import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
@@ -854,7 +853,10 @@ void main() {
         final scrollBefore = scrollable.position.pixels;
         expect(scrollBefore, greaterThan(100));
 
-        final firstVisibleCard = find.byType(SwipeRevealCard).hitTestable().first;
+        final firstVisibleCard = find
+            .byType(AsmrWorkCardContent)
+            .hitTestable()
+            .first;
         await tester.longPress(firstVisibleCard);
         await tester.pumpAndSettle();
         final batchHeader = find.byKey(

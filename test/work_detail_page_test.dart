@@ -2999,7 +2999,7 @@ void main() {
             );
           }
           expect(find.text('Audio entry'), findsOneWidget);
-          expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
+          expect(find.byIcon(Icons.videocam_rounded), findsOneWidget);
           expect(find.byIcon(Icons.more_vert_rounded), findsNWidgets(3));
           final more = find.byKey(
             ValueKey('work_entry_more_${tracks.first.path}'),
@@ -3426,7 +3426,10 @@ void main() {
             tester.getRect(iconFinder).right,
             lessThan(tester.getRect(label).left),
           );
-          expect(rect.left, closeTo(nextLeft, 0.01));
+          expect(
+            rect.left,
+            closeTo(nextLeft + (segment == downloadButton ? 0 : 1), 0.01),
+          );
           nextLeft = rect.right;
         }
         expect(
@@ -3862,7 +3865,13 @@ void main() {
         tester.getRect(dlsiteLabel).center,
         tester.getRect(dlsiteButton).center,
       );
-      expect(find.text('|'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('work_detail_metadata_bar')),
+          matching: find.byType(VerticalDivider),
+        ),
+        findsOneWidget,
+      );
       expect(
         DefaultTextStyle.of(
           tester.element(find.text('RJ009999')),
@@ -3908,18 +3917,25 @@ void main() {
       for (final segment in onlineSegments) {
         expect(find.descendant(of: actionBar, matching: segment), findsOneWidget);
         final rect = tester.getRect(segment);
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: segment, matching: find.byType(Text)),
-        );
-        expect(
-          paragraph.size.width,
-          greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
-        );
+        final label = find.descendant(of: segment, matching: find.byType(Text));
+        if (segment == downloadButton || segment == collectButton) {
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          expect(paragraph.didExceedMaxLines, isFalse);
+        } else {
+          expect(label, findsNothing);
+          expect(
+            find.descendant(of: segment, matching: find.byType(Tooltip)),
+            findsWidgets,
+          );
+        }
         expect(rect.top, first.top);
-        expect(rect.left, closeTo(nextLeft, 0.01));
+        expect(
+          rect.left,
+          closeTo(nextLeft + (segment == downloadButton ? 0 : 1), 0.01),
+        );
         nextLeft = rect.right;
       }
-      expect(tester.getSize(onlineSegments.last).width, greaterThan(first.width));
+      expect(tester.getSize(onlineSegments.last).width, lessThan(first.width));
       expect(nextLeft, closeTo(tester.getRect(actionBar).right, 0.01));
       expect(first.top, greaterThan(tester.getRect(find.text('#Roleplay')).bottom));
       expect(first.top, greaterThan(tester.getRect(dlsiteButton).bottom));
@@ -4513,6 +4529,37 @@ void main() {
           final transform = tester
               .widget<InteractiveViewer>(image)
               .transformationController!;
+          if (platform == TargetPlatform.windows) {
+            // The viewer lives in a nested navigator beside the main pane.
+            Focus.of(tester.element(viewport)).requestFocus();
+            await tester.pump();
+            Future<void> zoom(LogicalKeyboardKey key) async {
+              await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+              await tester.sendKeyEvent(key);
+              await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+              await tester.pump();
+            }
+
+            await zoom(LogicalKeyboardKey.equal);
+            expect(transform.value.getMaxScaleOnAxis(), 1.25);
+            expect(find.text('125%'), findsOneWidget);
+            await zoom(LogicalKeyboardKey.minus);
+            expect(transform.value, Matrix4.identity());
+            await zoom(LogicalKeyboardKey.numpadAdd);
+            await tester.tap(
+              find.byKey(const ValueKey('work_image_zoom_reset')),
+            );
+            await tester.pump();
+            expect(transform.value, Matrix4.identity());
+            await zoom(LogicalKeyboardKey.numpadAdd);
+            await zoom(LogicalKeyboardKey.digit0);
+            expect(transform.value, Matrix4.identity());
+            await tester.pump(const Duration(seconds: 2));
+            expect(
+              find.byKey(const ValueKey('work_image_zoom_reset')),
+              findsNothing,
+            );
+          }
           transform.value = Matrix4.diagonal3Values(2, 2, 1);
           await tester.pump();
           await tester.tap(fullscreen);
@@ -4930,7 +4977,7 @@ void main() {
         expect(find.text(tooltip), findsNothing);
         final icon = find.descendant(
           of: button,
-          matching: find.byIcon(Icons.photo_size_select_actual_outlined),
+          matching: find.byIcon(Icons.image_rounded),
         );
         Color? iconColor() => IconTheme.of(tester.element(icon)).color;
         final restColor = iconColor();
@@ -5023,7 +5070,7 @@ void main() {
         );
         final coverIcon = find.descendant(
           of: setCoverBtn,
-          matching: find.byIcon(Icons.photo_size_select_actual_outlined),
+          matching: find.byIcon(Icons.image_rounded),
         );
         expect(coverCheck, findsOneWidget);
         expect(tester.widget<IconButton>(setCoverBtn).onPressed, isNull);
@@ -5047,9 +5094,10 @@ void main() {
         final viewport = find.byKey(
           const ValueKey<String>('work_image_viewport'),
         );
-        final themeSurface = Theme.of(
-          tester.element(viewport),
-        ).colorScheme.surface;
+        final theme = Theme.of(tester.element(viewport));
+        final themeSurface = theme.brightness == Brightness.dark
+            ? Colors.black
+            : theme.colorScheme.surfaceContainerHighest;
         final viewerCanvas = tester.widget<Scaffold>(
           find.ancestor(of: viewport, matching: find.byType(Scaffold)).first,
         );
@@ -5919,7 +5967,7 @@ void main() {
             final type = WorkEntryType.values[index];
             final name = find.text('${type.name} with a very long file name');
             final nameRect = tester.getRect(name);
-            expect(nameRect.height, closeTo(32 * textScale, 0.01));
+            expect(nameRect.height, closeTo(34 * textScale, 0.01));
             expect(tester.widget<Text>(name).maxLines, 2);
             final rowRect = tester.getRect(row);
             if (type == WorkEntryType.folder) {
@@ -5927,7 +5975,7 @@ void main() {
                 find.descendant(of: row, matching: find.byType(Text)),
                 findsOneWidget,
               );
-              expect(rowRect.height, closeTo(textScale == 1 ? 44 : 72, 0.01));
+              expect(rowRect.height, closeTo(textScale == 1 ? 44 : 76, 0.01));
             } else {
               final info = find.text(
                 type == WorkEntryType.audio
@@ -6042,7 +6090,7 @@ void main() {
               final nameRect = tester.getRect(name);
               expect(
                 nameRect.height,
-                closeTo(16 * textScale * sample.lines, 0.01),
+                closeTo(17 * textScale * sample.lines, 0.01),
               );
               var contentHeight = nameRect.height;
               if (index == 1) {

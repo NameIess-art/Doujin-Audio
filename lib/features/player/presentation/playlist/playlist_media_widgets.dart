@@ -1,3 +1,4 @@
+import '../../../../app/theme/app_design_tokens.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui show Image, PathMetric;
 
@@ -53,7 +54,7 @@ class SessionHeroArtwork extends ConsumerWidget {
     final library = ref.read(libraryFacadeProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final sessionId = session.id;
-    final cs = Theme.of(context).colorScheme;
+    final radius = AppDesignTokens.of(context).radiusSection;
     final allowVideoPlayback = ref.watch(
       settingsStateProvider.select((s) => s.value?.allowVideoPlayback ?? true),
     );
@@ -129,7 +130,7 @@ class SessionHeroArtwork extends ConsumerWidget {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Colors.black.withValues(alpha: 0.1),
+                          Colors.black.withValues(alpha: 0.36),
                           Colors.transparent,
                           Colors.black.withValues(alpha: 0.2),
                         ],
@@ -144,49 +145,36 @@ class SessionHeroArtwork extends ConsumerWidget {
 
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: height),
-          child: Container(
+          child: SizedBox(
             key: ValueKey('session_detail_cover_$sessionId'),
             width: displayWidth,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: cs.onSurface.withValues(alpha: 0.12),
-                width: 0.5,
-              ),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: RepaintBoundary(
-                // Match the pixels inside the frame's border padding.
-                child: SessionCoverAnchor(
-                  key: coverAnchorKey,
-                  sessionId: sessionId,
-                  radius: 16,
-                  enabled: !videoReady,
-                  child: SessionVideoViewport(
-                    videoReady: showVideoSurface,
-                    inlineBorderRadius: 16,
-                    surfaceBuilder: (_) => NativeSessionVideoSurface(
-                      sessionId: sessionId,
-                      nativeRepository: ref
-                          .read(playbackFacadeProvider)
-                          .nativeRepository,
-                    ),
-                    onFullscreen: (handoff) => showSessionVideoFullscreen(
-                      context,
-                      ref,
-                      sessionId: sessionId,
-                      trackPath: track!.path,
-                      handoff: handoff,
-                    ),
-                    fullscreenTooltip: i18n.tr('fullscreen'),
-                    controlsLabel: i18n.tr('video_controls'),
-                    poster: isVideoBackdrop
-                        ? SessionVideoBlurredBackdrop(child: coverPoster)
-                        : coverPoster,
+            child: RepaintBoundary(
+              child: SessionCoverAnchor(
+                key: coverAnchorKey,
+                sessionId: sessionId,
+                radius: radius,
+                enabled: !videoReady,
+                child: SessionVideoViewport(
+                  videoReady: showVideoSurface,
+                  inlineBorderRadius: radius,
+                  surfaceBuilder: (_) => NativeSessionVideoSurface(
+                    sessionId: sessionId,
+                    nativeRepository: ref
+                        .read(playbackFacadeProvider)
+                        .nativeRepository,
                   ),
+                  onFullscreen: (handoff) => showSessionVideoFullscreen(
+                    context,
+                    ref,
+                    sessionId: sessionId,
+                    trackPath: track!.path,
+                    handoff: handoff,
+                  ),
+                  fullscreenTooltip: i18n.tr('fullscreen'),
+                  controlsLabel: i18n.tr('video_controls'),
+                  poster: isVideoBackdrop
+                      ? SessionVideoBlurredBackdrop(child: coverPoster)
+                      : coverPoster,
                 ),
               ),
             ),
@@ -239,7 +227,9 @@ class _SessionCoverThumbnailState extends ConsumerState<SessionCoverThumbnail> {
             coverGenerationProvider.select(
               (_) => (
                 cache.revisionForScope(scope),
-                folderScope == null ? null : cache.revisionForScope(folderScope),
+                folderScope == null
+                    ? null
+                    : cache.revisionForScope(folderScope),
               ),
             ),
           );
@@ -447,8 +437,7 @@ class _SessionCoverProgressRingState
     }
     final cs = Theme.of(context).colorScheme;
     final activeColor = widget.activeColor ?? cs.primary;
-    final trackColor = widget.trackColor ??
-        activeColor.withValues(alpha: 0.18);
+    final trackColor = widget.trackColor ?? activeColor.withValues(alpha: 0.18);
 
     final w = widget.width ?? widget.size ?? playlistCoverSize;
     final h = widget.height ?? widget.size ?? playlistCoverSize;

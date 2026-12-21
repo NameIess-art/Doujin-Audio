@@ -95,6 +95,9 @@ class _DataSupportSettingsControlsState
     RemoteMediaSource? source,
   }) async {
     if (_changingSync) return;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
     final remoteLibrary = ref.read(remoteLibraryControllerProvider);
     setState(() => _changingSync = true);
     try {
@@ -435,13 +438,8 @@ class _DataSupportSettingsControlsState
         (webDavSyncEnabled || canEnableWebDavSync);
     return PopScope(
       canPop: !backupRestoreBusy,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Stack(
         children: [
-          SizedBox(
-            height: 4,
-            child: dataOperationBusy ? const LinearProgressIndicator() : null,
-          ),
           AppSettingsGroupCard(
             children: [
               AppSettingsActionTile(
@@ -495,7 +493,11 @@ class _DataSupportSettingsControlsState
                 subtitle: webDavSources.isNotEmpty
                     ? Text(i18n.tr('webdav_sync_targets'))
                     : webDav.hasLegacyEndpoint
-                    ? Text(_syncDestination(webDav.url, webDav.username))
+                    ? Text(
+                        _syncDestination(webDav.url, webDav.username),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      )
                     : null,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 value: webDavSyncEnabled,
@@ -506,9 +508,20 @@ class _DataSupportSettingsControlsState
               for (final source in webDavSources)
                 CheckboxListTile(
                   key: ValueKey('webdav-sync-source-${source.id}'),
+                  secondary: SizedBox(
+                    width: SettingsTileTheme.leadingWidth,
+                    child: Icon(
+                      Icons.cloud_rounded,
+                      color: dataOperationBusy || _changingSync
+                          ? disabledColor
+                          : cs.primary,
+                    ),
+                  ),
                   title: Text(source.name),
                   subtitle: Text(
                     _syncDestination(source.baseUrl, source.username),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   value: source.allowSync,
                   onChanged: dataOperationBusy || _changingSync
@@ -537,6 +550,18 @@ class _DataSupportSettingsControlsState
               ),
             ],
           ),
+          if (dataOperationBusy)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(
+                  AppDesignTokens.of(context).radiusCapsule,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -634,14 +659,14 @@ class _BackupImportConfirmDialogState
                 children: [
                   RadioListTile<_BackupImportMode>(
                     key: const ValueKey('backup-import-mode-full'),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: _BackupImportMode.fullRestore,
                     title: Text(i18n.tr('backup_import_mode_full')),
                   ),
                   RadioListTile<_BackupImportMode>(
                     key: const ValueKey('backup-import-mode-merge'),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: _BackupImportMode.mergeSync,
                     title: Text(i18n.tr('backup_import_mode_merge')),
@@ -678,7 +703,7 @@ class _BackupImportConfirmDialogState
             const SizedBox(height: 8),
             CheckboxListTile(
               key: const ValueKey('backup-import-sync-portable-settings'),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,
               value: _syncAccountAndPortableSettings,

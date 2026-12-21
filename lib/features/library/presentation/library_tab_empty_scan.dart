@@ -60,6 +60,7 @@ class LibraryEmptyState extends StatelessWidget {
         final fallbackSize = isCompactHeight ? 56.0 : 72.0;
         final verticalPadding = isCompactHeight ? 24.0 : 42.0;
         final importFolderButton = AppPrimaryButton(
+          expanded: false,
           onPressed: isBusy ? null : onImportFolder,
           isLoading:
               isBusy &&
@@ -68,6 +69,7 @@ class LibraryEmptyState extends StatelessWidget {
           label: i18n.tr('import_folder'),
         );
         final importFileButton = AppSecondaryButton(
+          expanded: false,
           onPressed: isBusy ? null : onImportFile,
           isLoading:
               isBusy &&
@@ -76,6 +78,7 @@ class LibraryEmptyState extends StatelessWidget {
           label: i18n.tr('import_file'),
         );
         final importLibraryButton = AppSecondaryButton(
+          expanded: false,
           onPressed: isBusy ? null : onImportLibrary,
           isLoading:
               isBusy &&

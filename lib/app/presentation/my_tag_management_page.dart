@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/app_runtime_providers.dart';
 import '../theme/app_styles.dart';
+import '../theme/app_design_tokens.dart';
+import '../../core/widgets/app_buttons.dart';
 import '../../core/logging/app_log_service.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_search_suggestions.dart';
@@ -60,6 +63,11 @@ enum MyInterestType {
     this.catalogKey,
     this.searchKey,
   );
+  IconData get icon => switch (this) {
+    tags => Icons.local_offer_rounded,
+    voiceActors => Icons.record_voice_over_rounded,
+    circles => Icons.storefront_rounded,
+  };
   final String titleKey;
   final String emptyKey;
   final String addKey;
@@ -399,6 +407,11 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     final controller = ref.watch(asmrLibraryControllerProvider);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final safeBottom = math.max(
+      MediaQuery.paddingOf(context).bottom,
+      MobileOverlayInset.of(context),
+    );
     const searchHeight = 38.0;
     const searchPadding = EdgeInsets.fromLTRB(16, 6, 16, 0);
     final headerTopInset = AppPageHeaderMetrics.contentTopInset(
@@ -425,23 +438,57 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                   if (!complete)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                i18n.tr(
-                                  '${widget.type.catalogKey}_${error == null ? 'incomplete' : 'error'}',
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Container(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 12,
+                            end: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: error == null
+                                ? tokens.warningContainer
+                                : cs.errorContainer,
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusSmall,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                error == null
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.error_outline_rounded,
+                                color: error == null
+                                    ? tokens.onWarningContainer
+                                    : cs.onErrorContainer,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  i18n.tr(
+                                    '${widget.type.catalogKey}_${error == null ? 'incomplete' : 'error'}',
+                                  ),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: error == null
+                                        ? tokens.onWarningContainer
+                                        : cs.onErrorContainer,
+                                  ),
                                 ),
                               ),
-                            ),
-                            TextButton(
-                              onPressed: loading
-                                  ? null
-                                  : () => _loadCatalog(controller),
-                              child: Text(i18n.tr('my_retry')),
-                            ),
-                          ],
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: error == null
+                                      ? tokens.onWarningContainer
+                                      : cs.onErrorContainer,
+                                ),
+                                onPressed: loading
+                                    ? null
+                                    : () => _loadCatalog(controller),
+                                child: Text(i18n.tr('my_retry')),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -467,12 +514,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                   else
                     SliverPadding(
                       // Fixed-extent chip rows include 8px bottom gap.
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        0,
-                        16,
-                        MobileOverlayInset.of(context) + 80,
-                      ),
+                      padding: EdgeInsets.fromLTRB(16, 0, 16, safeBottom + 80),
                       sliver: ListenableBuilder(
                         listenable: _draftRevision,
                         builder: (context, _) => AppElementChipSliver(
@@ -516,177 +558,181 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
         child: child!,
       ),
       child: Scaffold(
-        body: ScrollActivityGate(
-          child: PageHeaderInset(
-            topInset: headerTopInset,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: AppDeferredContent(
-                    placeholder: Padding(
-                      padding: EdgeInsets.fromLTRB(16, headerTopInset, 16, 0),
-                      child: Align(
-                        alignment: AlignmentDirectional.topStart,
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final width in const [
-                              72.0,
-                              92.0,
-                              64.0,
-                              76.0,
-                              88.0,
-                            ])
-                              ShimmerContainer(
-                                width: width,
-                                height: 28,
-                                borderRadius: 8,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    builder: (_) {
-                      _watchCatalog(controller);
-                      return content;
-                    },
-                  ),
-                ),
-                Positioned(
-                  right: 16,
-                  bottom:
-                      16 +
-                      MediaQuery.paddingOf(context).bottom +
-                      MobileOverlayInset.of(context),
-                  child: AppPageContentTransition(
-                    child: ListenableBuilder(
-                      listenable: _draftRevision,
-                      builder: (context, _) {
-                        final hasChanges = _changes.isNotEmpty;
-                        final canConfirm =
-                            controller != null && !_saving && hasChanges;
-                        final label = hasChanges
-                            ? i18n.tr('my_confirm_count', {
-                                'count': _changes.length,
-                              })
-                            : i18n.tr('confirm');
-                        return HeaderFloatingActionPill(
-                          pillKey: const ValueKey('my_tags_confirm'),
-                          icon: Icons.check_rounded,
-                          label: label,
-                          onTap: canConfirm ? _confirm : null,
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: TopPageHeader(
-                    titleWidget: ListenableBuilder(
-                      listenable: _catalogRevision,
-                      builder: (context, _) => HeaderTopCapsule(
-                        loading:
-                            _saving ||
-                            (controller != null &&
-                                _readCatalogStatus(controller).$1),
-                        title: i18n.tr(
-                          widget.excluded
-                              ? widget.type.excludedKey
-                              : widget.type.addKey,
-                        ),
-                        leading: Icon(
-                          widget.excluded
-                              ? Icons.block_rounded
-                              : switch (widget.type) {
-                                  MyInterestType.tags =>
-                                    Icons.local_offer_rounded,
-                                  MyInterestType.voiceActors =>
-                                    Icons.record_voice_over_rounded,
-                                  MyInterestType.circles =>
-                                    Icons.storefront_outlined,
-                                },
-                        ),
-                      ),
-                    ),
-                    leading: AppHeaderBackButton(
-                      onPressed: () {
-                        if (_saving) return;
-                        if (_changes.isNotEmpty && !_discardConfirmed) {
-                          unawaited(_confirmDiscardAndPop());
-                          return;
-                        }
-                        Navigator.of(context).maybePop();
-                      },
-                    ),
-                    additionalChild: Padding(
-                      padding: searchPadding,
-                      child: HeaderFloatingSurface(
-                        key: const ValueKey('my_tag_search_capsule'),
-                        child: TextField(
-                          contextMenuBuilder: buildAppEditableTextMenu,
-                          controller: _search,
-                          textInputAction: TextInputAction.search,
-                          textAlignVertical: TextAlignVertical.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontSize: 14,
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: ScrollActivityGate(
+            child: PageHeaderInset(
+              topInset: headerTopInset,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: AppDeferredContent(
+                      placeholder: Padding(
+                        padding: EdgeInsets.fromLTRB(16, headerTopInset, 16, 0),
+                        child: Align(
+                          alignment: AlignmentDirectional.topStart,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final width in const [
+                                72.0,
+                                92.0,
+                                64.0,
+                                76.0,
+                                88.0,
+                              ])
+                                ShimmerContainer(
+                                  width: width,
+                                  height: 28,
+                                  borderRadius: 8,
+                                ),
+                            ],
                           ),
-                          decoration: InputDecoration(
-                            hintText: i18n.tr(widget.type.searchKey),
-                            hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                              color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      builder: (_) {
+                        _watchCatalog(controller);
+                        return content;
+                      },
+                    ),
+                  ),
+                  Positioned(
+                    right: 16,
+                    bottom: 16 + safeBottom,
+                    child: AppPageContentTransition(
+                      child: ListenableBuilder(
+                        listenable: _draftRevision,
+                        builder: (context, _) {
+                          final hasChanges = _changes.isNotEmpty;
+                          final canConfirm =
+                              controller != null && !_saving && hasChanges;
+                          final label = hasChanges
+                              ? i18n.tr('my_confirm_count', {
+                                  'count': _changes.length,
+                                })
+                              : i18n.tr('confirm');
+                          return HeaderFloatingActionPill(
+                            pillKey: const ValueKey('my_tags_confirm'),
+                            icon: Icons.check_rounded,
+                            label: label,
+                            onTap: canConfirm ? _confirm : null,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: TopPageHeader(
+                      titleWidget: ListenableBuilder(
+                        listenable: _catalogRevision,
+                        builder: (context, _) => HeaderTopCapsule(
+                          loading:
+                              _saving ||
+                              (controller != null &&
+                                  _readCatalogStatus(controller).$1),
+                          title: i18n.tr(
+                            widget.excluded
+                                ? widget.type.excludedKey
+                                : widget.type.addKey,
+                          ),
+                          leading: Icon(
+                            widget.excluded
+                                ? Icons.block_rounded
+                                : widget.type.icon,
+                          ),
+                        ),
+                      ),
+                      leading: AppHeaderBackButton(
+                        onPressed: () {
+                          if (_saving) return;
+                          if (_changes.isNotEmpty && !_discardConfirmed) {
+                            unawaited(_confirmDiscardAndPop());
+                            return;
+                          }
+                          Navigator.of(context).maybePop();
+                        },
+                      ),
+                      additionalChild: Padding(
+                        padding: searchPadding,
+                        child: HeaderFloatingSurface(
+                          key: const ValueKey('my_tag_search_capsule'),
+                          child: TextField(
+                            contextMenuBuilder: buildAppEditableTextMenu,
+                            controller: _search,
+                            textInputAction: TextInputAction.search,
+                            textAlignVertical: TextAlignVertical.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
                               fontSize: 14,
                             ),
-                            filled: false,
-                            fillColor: Colors.transparent,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.only(right: 10),
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              color: cs.onSurfaceVariant,
-                              size: 20,
-                            ),
-                            prefixIconConstraints:
-                                const BoxConstraints.tightFor(
-                                  width: searchHeight,
-                                  height: searchHeight,
-                                ),
-                            suffixIconConstraints:
-                                const BoxConstraints.tightFor(
-                                  width: searchHeight,
-                                  height: searchHeight,
-                                ),
-                            suffixIcon:
-                                ValueListenableBuilder<TextEditingValue>(
-                                  valueListenable: _search,
-                                  builder: (context, value, _) =>
-                                      value.text.isEmpty
-                                      ? const SizedBox.shrink()
-                                      : IconButton(
-                                          onPressed: _search.clear,
-                                          padding: EdgeInsets.zero,
-                                          tooltip: MaterialLocalizations.of(
-                                            context,
-                                          ).deleteButtonTooltip,
-                                          icon: const Icon(
-                                            Icons.clear_rounded,
-                                            size: 20,
+                            decoration: InputDecoration(
+                              hintText: i18n.tr(widget.type.searchKey),
+                              hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 14,
+                              ),
+                              filled: false,
+                              fillColor: Colors.transparent,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.only(right: 10),
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                color: cs.onSurfaceVariant,
+                                size: 20,
+                              ),
+                              prefixIconConstraints:
+                                  const BoxConstraints.tightFor(
+                                    width: searchHeight,
+                                    height: searchHeight,
+                                  ),
+                              suffixIconConstraints:
+                                  const BoxConstraints.tightFor(
+                                    width: searchHeight,
+                                    height: searchHeight,
+                                  ),
+                              suffixIcon:
+                                  ValueListenableBuilder<TextEditingValue>(
+                                    valueListenable: _search,
+                                    builder: (context, value, _) =>
+                                        value.text.isEmpty
+                                        ? const SizedBox.shrink()
+                                        : IconButton(
+                                            onPressed: _search.clear,
+                                            style: appIconButtonStyle(
+                                              IconButton.styleFrom(
+                                                fixedSize: const Size.square(
+                                                  38,
+                                                ),
+                                                minimumSize: const Size.square(
+                                                  38,
+                                                ),
+                                                padding: EdgeInsets.zero,
+                                              ),
+                                            ),
+                                            tooltip: MaterialLocalizations.of(
+                                              context,
+                                            ).deleteButtonTooltip,
+                                            icon: const Icon(
+                                              Icons.clear_rounded,
+                                              size: 20,
+                                            ),
                                           ),
-                                        ),
-                                ),
+                                  ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

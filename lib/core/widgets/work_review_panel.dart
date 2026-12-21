@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import '../media/audio_detail.dart';
 import 'app_buttons.dart';
 import 'app_dialog.dart';
@@ -91,7 +92,7 @@ class WorkUserReviewSection extends StatelessWidget {
         onTap: onOpenNoteEditor,
         borderRadius: BorderRadius.circular(tokens.radiusSmall),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 0, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -504,7 +505,7 @@ class _StatusCapsule extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: AppControlMetrics.chipPadding,
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(999),
@@ -513,8 +514,8 @@ class _StatusCapsule extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(workListenStatusIcon(status), size: 13, color: fg),
-              const SizedBox(width: 4),
+              Icon(workListenStatusIcon(status), size: 15, color: fg),
+              const SizedBox(width: 6),
               Text(
                 label,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -570,12 +571,7 @@ class _InteractiveStarBar extends StatelessWidget {
                 onTap: () => onChanged(current == star ? null : star),
                 borderRadius: BorderRadius.circular(999),
                 child: Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(
-                    flushStart && star == 1 ? 0 : 3,
-                    6,
-                    3,
-                    6,
-                  ),
+                  padding: const EdgeInsets.all(4),
                   child: Icon(
                     star <= current
                         ? Icons.star_rounded

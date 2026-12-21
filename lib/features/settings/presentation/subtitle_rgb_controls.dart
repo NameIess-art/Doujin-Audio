@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 
 class SubtitleRgbControls extends StatelessWidget {
@@ -54,13 +55,10 @@ class SubtitleRgbControls extends StatelessWidget {
                 const SizedBox(width: 40)
               else
                 IconButton(
-                  color: cs.onSurfaceVariant,
-                  icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 40,
+                  style: appCompactIconButtonStyle(
+                    foregroundColor: cs.onSurfaceVariant,
                   ),
+                  icon: const Icon(Icons.restart_alt_rounded),
                   onPressed: onReset,
                   tooltip: resetTooltip,
                 ),

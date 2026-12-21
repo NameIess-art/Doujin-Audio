@@ -178,31 +178,6 @@ class _MembersState extends ConsumerState<_Members> {
   }) {
     final selecting = _selected.isNotEmpty;
     final selected = _selected.contains(work.id);
-    final canPlay = !selecting && work.available;
-    final cardActions = work.available
-        ? LibraryLikeCardActions(
-            compact: width != null,
-            addLabel: lang.tr('add'),
-            playLabel: lang.tr('play'),
-            onAdd: canPlay
-                ? () => unawaited(
-                    addCollectionWorksToPlaylist(context, ref, [work]),
-                  )
-                : null,
-            onPlay: canPlay
-                ? () => unawaited(
-                    playCollection(
-                      context,
-                      ref,
-                      [work],
-                      name: work.displayTitle(
-                        ref.read(workNameDisplayProvider),
-                      ),
-                    ),
-                  )
-                : null,
-          )
-        : null;
     final card = UnifiedContextMenuRegion(
       buildEntries: () => _memberActions(
         context,
@@ -222,7 +197,7 @@ class _MembersState extends ConsumerState<_Members> {
         gridWidth: width,
         selected: selected,
         selectionMode: selecting,
-        trailingActions: cardActions,
+        showPlaybackActions: true,
         onTap: work.remoteOffline
             ? null
             : () {
@@ -420,34 +395,21 @@ class _MembersState extends ConsumerState<_Members> {
               dataCount: activeItems.length,
               compactData: '${activeItems.length}',
               trailing: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  end: HeaderFloatingButton.highlightInset,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: HeaderFloatingButton.highlightInset,
                 ),
                 child: IconButtonTheme(
                   data: IconButtonThemeData(
-                    style: appIconButtonStyle(
-                      IconButton.styleFrom(
-                        foregroundColor: cs.onSurface,
-                        minimumSize: const Size(
+                    style: appCompactIconButtonStyle(
+                      size:
                           AppPageHeaderMetrics.buttonSize -
-                              HeaderFloatingButton.highlightInset * 2,
-                          AppPageHeaderMetrics.buttonSize,
-                        ),
-                        maximumSize: const Size(
-                          AppPageHeaderMetrics.buttonSize -
-                              HeaderFloatingButton.highlightInset * 2,
-                          AppPageHeaderMetrics.buttonSize,
-                        ),
-                        padding: EdgeInsets.zero,
-                        iconSize: 20,
-                        visualDensity: VisualDensity.standard,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: HeaderFloatingButton.highlightShape,
-                      ),
+                          HeaderFloatingButton.highlightInset * 2,
+                      foregroundColor: cs.onSurface,
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
+                    spacing: 2,
                     children: [
                       IconButton(
                         key: const ValueKey('collection_play_all_button'),

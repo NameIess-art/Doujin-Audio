@@ -97,11 +97,15 @@ void main() {
           final navMenu = find.byTooltip(
             i18n.tr('sidebar_collapse'),
           );
+          final floatingIcon = find.descendant(
+            of: floatingPlayer,
+            matching: find.byType(Icon),
+          );
           expect(
-            tester.getCenter(floatingPlayer).dx,
+            tester.getCenter(floatingIcon).dx,
             tester.getCenter(navMenu).dx,
           );
-          expect(tester.getSize(floatingPlayer), const Size.square(48));
+          expect(tester.getSize(floatingPlayer).height, 44);
           await tester.tapAt(
             tester.getTopLeft(floatingPlayer) + const Offset(2, 2),
           );

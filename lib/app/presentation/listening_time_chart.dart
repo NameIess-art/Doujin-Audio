@@ -14,6 +14,7 @@ import '../../core/widgets/windows_horizontal_wheel_scroll.dart';
 import '../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../core/widgets/shimmer_loading.dart';
 import '../localization/app_language_provider.dart';
+import '../theme/app_styles.dart';
 import '../theme/theme_provider.dart';
 
 /// Computes clean, non-muddy heatmap step fills for levels `0..4`.
@@ -680,6 +681,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     final summary = listeningDurationText(i18n, selected.duration);
     final styles = Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 4,
       children: [
         for (final style in ListeningChartStyle.values)
           placeholderFor(
@@ -691,30 +693,24 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                 onPressed: widget.onStyleChanged == null
                     ? null
                     : () => widget.onStyleChanged!(style),
-                style: appIconButtonStyle(
-                  IconButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    maximumSize: const Size(44, 44),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: widget.style == style
-                        ? colors.secondaryContainer
-                        : Colors.transparent,
-                    foregroundColor: widget.style == style
-                        ? colors.onSecondaryContainer
-                        : colors.onSurfaceVariant,
-                  ),
+                style: appCompactIconButtonStyle(
+                  size: 36,
+                  backgroundColor: widget.style == style
+                      ? colors.secondaryContainer
+                      : Colors.transparent,
+                  foregroundColor: widget.style == style
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant,
                 ),
                 icon: Icon(
                   style == ListeningChartStyle.bar
                       ? Icons.bar_chart_rounded
                       : Icons.grid_view_rounded,
-                  size: 18,
                 ),
               ),
             ),
-            width: 44,
-            height: 44,
+            width: 36,
+            height: 36,
             alignment: Alignment.center,
           ),
       ],
@@ -764,7 +760,10 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                     key: const ValueKey('listening-date-selector'),
                     onPressed: () => _selectDate(periods, selected),
                     style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       minimumSize: Size(0, dateHeight),
                       visualDensity: VisualDensity.standard,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -772,11 +771,13 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                       foregroundColor: colors.onSurfaceVariant,
                       textStyle: theme.textTheme.bodySmall,
                     ),
-                    icon: const Icon(Icons.calendar_month_outlined, size: 16),
+                    icon: const Icon(Icons.calendar_month_rounded, size: 16),
                     label: Text(
                       interval == ListeningInterval.day
                           ? range(selected)
                           : '${localizations.formatShortDate(selected.start)} – ${localizations.formatShortDate(DateUtils.addDaysToDate(selected.end, -1))}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
                     ),
                   ),
@@ -926,13 +927,10 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                           child: ChoiceChip(
                             mouseCursor: WidgetStateMouseCursor.clickable,
                             showCheckmark: false,
-                            visualDensity: VisualDensity.compact,
-                            // Keep the interval selector's original compact
-                            // label spacing independent of the global chip
-                            // label alignment.
-                            labelPadding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                            ),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            padding: AppControlMetrics.chipPadding,
+                            labelPadding: EdgeInsets.zero,
                             label: Text(
                               i18n.tr('my_interval_${interval.name}'),
                             ),

@@ -299,6 +299,52 @@ List<ItemCommand> _asmrActions(
   );
 }
 
+List<ItemCommand> asmrSelectionActions(
+  BuildContext context,
+  WidgetRef ref,
+  List<AsmrWork> works, {
+  required VoidCallback exit,
+  required ValueChanged<Set<String>> onPlaylistFinished,
+}) {
+  final adding = ref
+      .watch(uiOperationForScopeProvider(_asmrBatchAddScope))
+      .isBusy;
+  final ready = ref.watch(coreRuntimeReadyProvider);
+  return _asmrActions(
+    context,
+    ref,
+    works,
+    exit: exit,
+    add: !ready || adding
+        ? null
+        : () {
+            unawaited(
+              AppInteractionFeedback.trigger(
+                AppInteractionFeedbackType.selection,
+              ),
+            );
+            _addAsmrWorksToPlaylist(
+              context: context,
+              ref: ref,
+              works: works,
+              onFinished: onPlaylistFinished,
+            );
+          },
+    collect: () async {
+      final saved = await chooseWorkGroups(
+        context,
+        ref,
+        works.map(CollectionWork.online).toList(),
+      );
+      if (context.mounted && saved) exit();
+    },
+    download: () {
+      exit();
+      _downloadAsmrWorks(context, works);
+    },
+  );
+}
+
 class _AsmrBatchSelectionHeader extends ConsumerWidget {
   const _AsmrBatchSelectionHeader({
     required this.keyPrefix,
@@ -306,9 +352,7 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
     required this.selectedWorks,
     required this.onSelectAll,
     required this.allSelected,
-    required this.onAddToPlaylist,
-    required this.onDownload,
-    required this.onCollect,
+    required this.onPlaylistFinished,
     required this.onExit,
   });
 
@@ -317,16 +361,11 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
   final List<AsmrWork> selectedWorks;
   final VoidCallback onSelectAll;
   final bool allSelected;
-  final VoidCallback? onAddToPlaylist;
-  final VoidCallback? onDownload;
-  final VoidCallback? onCollect;
+  final ValueChanged<Set<String>> onPlaylistFinished;
   final VoidCallback onExit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final adding = ref
-        .watch(uiOperationForScopeProvider(_asmrBatchAddScope))
-        .isBusy;
     return LibrarySelectionHeader(
       keyPrefix: keyPrefix,
       i18n: i18n,
@@ -339,14 +378,12 @@ class _AsmrBatchSelectionHeader extends ConsumerWidget {
       leading: ItemActionBar(
         selectedCount: selectedWorks.length,
         prefix: '${keyPrefix}_',
-        actions: _asmrActions(
+        actions: asmrSelectionActions(
           context,
           ref,
           selectedWorks,
           exit: onExit,
-          add: adding ? null : onAddToPlaylist,
-          collect: onCollect,
-          download: onDownload,
+          onPlaylistFinished: onPlaylistFinished,
         ),
       ),
     );
@@ -361,8 +398,6 @@ mixin _AsmrWorkSelectionMixin<T extends ConsumerStatefulWidget>
       ValueNotifier((active: false, ids: const <String>{}));
 
   bool get _rebuildOnSelectionChange => false;
-
-  List<AsmrWork> _selectedWorks();
 
   void _syncSelectionListenable() {
     _selectionListenable.value = (
@@ -416,42 +451,16 @@ mixin _AsmrWorkSelectionMixin<T extends ConsumerStatefulWidget>
     }
   }
 
-  Future<void> _addSelectedWorksToPlaylist() async {
-    final works = _selectedWorks();
-    if (works.isNotEmpty) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
+  void _onPlaylistFinished(Set<String> failedIds) {
+    final wasActive = _isSelectionMode;
+    _selectedWorkIds
+      ..clear()
+      ..addAll(failedIds);
+    _isSelectionMode = failedIds.isNotEmpty;
+    _syncSelectionListenable();
+    if (_rebuildOnSelectionChange && wasActive != _isSelectionMode) {
+      setState(() {});
     }
-    await _addAsmrWorksToPlaylist(
-      context: context,
-      ref: ref,
-      works: works,
-      onFinished: (failedIds) {
-        final wasActive = _isSelectionMode;
-        _selectedWorkIds
-          ..clear()
-          ..addAll(failedIds);
-        _isSelectionMode = failedIds.isNotEmpty;
-        _syncSelectionListenable();
-        if (_rebuildOnSelectionChange && wasActive != _isSelectionMode) {
-          setState(() {});
-        }
-      },
-    );
-  }
-
-  Future<void> _collectSelectedWorks() async {
-    final works = _selectedWorks().map(CollectionWork.online).toList();
-    if (works.isEmpty) return;
-    final saved = await chooseWorkGroups(context, ref, works);
-    if (mounted && saved) _exitSelectionMode();
-  }
-
-  Future<void> _downloadSelectedWorks() async {
-    final works = _selectedWorks();
-    _exitSelectionMode();
-    await _downloadAsmrWorks(context, works);
   }
 }
 
@@ -867,7 +876,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     _scheduleCategoryLoad();
   }
 
-  @override
   List<AsmrWork> _selectedWorks() {
     return _selectedAsmrWorks(
       ref,
@@ -1188,7 +1196,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                   final asmrStatsText = i18n.tr(statsKey, {
                     'count': totalWorks.toString(),
                   });
-                  final coreRuntimeReady = ref.watch(coreRuntimeReadyProvider);
                   return ValueListenableBuilder<
                     ({bool active, Set<String> ids})
                   >(
@@ -1209,16 +1216,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                   ref.read(asmrLibraryControllerProvider)
                                       ?.filteredWorksFor(_selectedCategory) ?? const [],
                                 ),
-                                onAddToPlaylist:
-                                    selectedWorks.isEmpty || !coreRuntimeReady
-                                    ? null
-                                    : _addSelectedWorksToPlaylist,
-                                onDownload: selectedWorks.isEmpty
-                                    ? null
-                                    : _downloadSelectedWorks,
-                                onCollect: selectedWorks.isEmpty
-                                    ? null
-                                    : _collectSelectedWorks,
+                                onPlaylistFinished: _onPlaylistFinished,
                                 onExit: _exitSelectionMode,
                               )
                             : TopPageHeader(

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/app_brand_icon.dart';
+import '../../core/widgets/app_entry_ink_well.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/interaction_effects.dart';
 import '../../core/widgets/moving_follower.dart';
@@ -858,51 +859,57 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
           ),
         ),
         if (isWindows)
-          Row(
-            children: [
-              SizedBox(
-                width: railMinWidth,
-                child: Center(
-                  child: IconButton(
-                    key: const ValueKey('open_floating_player'),
-                    tooltip: i18n.tr('open_floating_player'),
-                    style: appIconButtonStyle(
-                      IconButton.styleFrom(
-                        foregroundColor: cs.onSurfaceVariant,
-                        disabledForegroundColor: cs.onSurface.withValues(
-                          alpha: 0.38,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Tooltip(
+              message: i18n.tr('open_floating_player'),
+              child: AppEntryInkWell(
+                key: const ValueKey('open_floating_player'),
+                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+                onTap: widget.onOpenFloatingPlayer,
+                child: SizedBox(
+                  height: 44,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: railMinWidth - 8,
+                        child: Center(
+                          child: Icon(
+                            Icons.picture_in_picture_alt_rounded,
+                            size: 20,
+                            color: widget.onOpenFloatingPlayer == null
+                                ? cs.onSurface.withValues(alpha: 0.38)
+                                : cs.onSurfaceVariant,
+                          ),
                         ),
-                        shape: const CircleBorder(),
-                        fixedSize: const Size.square(48),
                       ),
-                    ),
-                    onPressed: widget.onOpenFloatingPlayer,
-                    icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                      if (!isMenuCollapsed)
+                        Expanded(
+                          child: FadeTransition(
+                            opacity: _landscapeLabelOpacity,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Text(
+                                i18n.tr('open_floating_player'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color:
+                                          widget.onOpenFloatingPlayer == null
+                                          ? cs.onSurface.withValues(alpha: 0.38)
+                                          : cs.onSurfaceVariant,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              if (!isMenuCollapsed)
-                Expanded(
-                  child: FadeTransition(
-                    opacity: _landscapeLabelOpacity,
-                    child: TextButton(
-                      style: appTextButtonStyle(
-                        style: TextButton.styleFrom(
-                          alignment: Alignment.centerLeft,
-                          padding: EdgeInsets.zero,
-                          foregroundColor: cs.onSurfaceVariant,
-                        ),
-                      ),
-                      onPressed: widget.onOpenFloatingPlayer,
-                      child: Text(
-                        i18n.tr('open_floating_player'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         if (overlaySessions.isNotEmpty)
           Padding(
@@ -993,7 +1000,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
             builder: (context, animatedWidth, child) => Container(
               key: const ValueKey<bool>(true),
               width: animatedWidth,
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              padding: const EdgeInsets.all(8),
               decoration: sidebarDecoration,
               child: child,
             ),
@@ -1019,12 +1026,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     child: Container(
                       key: const ValueKey<bool>(false),
                       width: animatedWidth,
-                      padding: const EdgeInsets.fromLTRB(
-                        10,
-                        AppSpacing.md,
-                        10,
-                        10,
-                      ),
+                      padding: const EdgeInsets.all(10),
                       decoration: sidebarDecoration,
                       child: child,
                     ),

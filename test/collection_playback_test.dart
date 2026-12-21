@@ -2,19 +2,33 @@ import 'package:doujin_audio/features/work_collection/presentation/collection_pl
 import 'package:doujin_audio/features/player/presentation/queue_picker.dart';
 import 'dart:async';
 
+import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/core/widgets/work_listen_status_badge.dart';
 import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
+import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/work_collection/application/collection_playback.dart';
 import 'package:doujin_audio/features/work_collection/domain/collection_work.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_picker.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
+import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_runtime_test_fixture.dart';
+import 'support/asmr_controller_test_fixture.dart';
 import 'support/runtime_test_models.dart';
+
+class _ReviewedCatalog extends LoadedEmptyAsmrLibraryController {
+  _ReviewedCatalog() : super(createTestAsmrServices());
+
+  @override
+  AsmrWork? reviewForWork(AsmrWork work) =>
+      work.copyWith(listenStatus: WorkListenStatus.listened);
+}
 
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
@@ -223,6 +237,7 @@ void main() {
       workId: 'peer',
       rjCode: '',
       title: 'Peer Title',
+      listenStatus: 'replay',
       folderName: 'Peer Folder',
       circleName: '',
     ),
@@ -233,17 +248,67 @@ void main() {
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
+      final catalog = _ReviewedCatalog();
+      addTearDown(catalog.dispose);
+      final target = localWork.target!;
+      fixture.library.detailCacheService.markChanged(
+        AudioDetail.empty(
+          target,
+        ).copyWith(listenStatus: WorkListenStatus.listening),
+      );
+      final online = CollectionWork.online(
+        AsmrWork.fromJson(const {'id': 123456, 'title': 'Online Title'}),
+      );
+      final restored = CollectionWork.fromItem(online.toItem());
+      expect(restored.online!.listenStatus, isNull);
       await tester.pumpWidget(
         fixture.build(
           ListView(
             children: [
-              for (final work in [localWork, peerWork])
+              for (final work in [localWork, peerWork, restored])
                 CollectionWorkTile(work: work, onTap: () {}),
             ],
           ),
+          overrides: [asmrLibraryControllerProvider.overrideWithValue(catalog)],
         ),
       );
       await pumpAndSettleWithAsync(tester);
+      final tiles = find.byType(CollectionWorkTile);
+      final sources = [
+        'collection_local',
+        'collection_remote',
+        'collection_online',
+      ];
+      final statuses = [
+        WorkListenStatus.listening,
+        WorkListenStatus.replay,
+        WorkListenStatus.listened,
+      ];
+      final ribbonColors = <Color>{};
+      for (final (i, key) in sources.indexed) {
+        final ribbon = find.descendant(
+          of: tiles.at(i),
+          matching: find.byType(WorkSourceRibbon),
+        );
+        final badge = find.descendant(
+          of: tiles.at(i),
+          matching: find.byType(WorkListenStatusBadge),
+        );
+        expect(
+          tester.widget<WorkSourceRibbon>(ribbon).label,
+          fixture.languageProvider.tr(key),
+        );
+        expect(tester.widget<WorkListenStatusBadge>(badge).status, statuses[i]);
+        final background = tester.widget<DecoratedBox>(
+          find.descendant(of: ribbon, matching: find.byType(DecoratedBox)),
+        );
+        ribbonColors.add((background.decoration as BoxDecoration).color!);
+        expect(
+          tester.getCenter(badge).dx,
+          lessThan(tester.getCenter(ribbon).dx),
+        );
+      }
+      expect(ribbonColors, hasLength(3));
       for (final name in ['Local Title', 'Peer Title']) {
         expect(find.textContaining(name, findRichText: true), findsOneWidget);
       }
@@ -309,12 +374,14 @@ void main() {
       final audio = track('one');
       fixture.library.addTracks([audio], persist: false);
       var loads = 0;
+      final prepared = Completer<void>();
       await tester.pumpWidget(
         fixture.build(
           Consumer(
             builder: (context, ref, _) => TextButton(
               onPressed: () => addAudioToQueue(context, ref, () async {
                 loads++;
+                if (loads == 3) await prepared.future;
                 return audio;
               }),
               child: const Text('append'),
@@ -374,9 +441,35 @@ void main() {
       expect(second.playbackQueue!.expandedTracks, [audio, audio]);
       expect(second.state.playing, isFalse);
       await open();
-      await tester.tap(find.byKey(const ValueKey('queue_target_new')));
+      final create = find.byKey(const ValueKey('queue_target_new'));
+      final editor = find.byKey(const ValueKey('playback_queue_edit_panel'));
+      final route = ModalRoute.of(tester.element(create));
+      await tester.tap(create);
       await tester.pump();
-      expect(find.byKey(const ValueKey('playback_queue_edit_panel')), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      expect(create, findsOneWidget);
+      expect(editor, findsNothing);
+      expect(create.hitTestable(), findsNothing);
+      prepared.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(editor, findsOneWidget);
+      await tester.pump(kAppFadeDuration ~/ 2);
+      expect(find.byType(AppModalBackground), findsOneWidget);
+      expect(ModalRoute.of(tester.element(editor)), same(route));
+      for (final child in [create, editor]) {
+        final fades = find.ancestor(
+          of: child,
+          matching: find.byType(AppFadeTransition),
+        );
+        expect(
+          tester
+              .widgetList<AppFadeTransition>(fades)
+              .map((fade) => fade.opacity.value),
+          contains(inExclusiveRange(0.1, 0.9)),
+          reason: child.toString(),
+        );
+      }
       await tester.pumpAndSettle();
       final created = playback.sessions.values.singleWhere(
         (session) => session.id != first.id && session.id != second.id,
@@ -402,7 +495,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(
         find.byWidgetPredicate(
-          (widget) => widget is Material &&
+          (widget) =>
+              widget is Material &&
               widget.shape is CircleBorder &&
               widget.color == const Color(0xFF2563EB),
         ),

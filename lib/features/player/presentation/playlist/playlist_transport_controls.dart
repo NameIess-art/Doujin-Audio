@@ -1166,8 +1166,8 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
           onTap: _showVolumeInput,
           child: Padding(
             padding: isVertical
-                ? const EdgeInsets.symmetric(horizontal: 2, vertical: 4)
-                : const EdgeInsets.symmetric(horizontal: 6),
+                ? const EdgeInsets.symmetric(horizontal: 4, vertical: 4)
+                : const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: SizedBox(
               // Keep the track width stable as the preview gains digits.
               width: isVertical

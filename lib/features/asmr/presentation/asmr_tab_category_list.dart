@@ -1481,44 +1481,48 @@ class _AsmrFavoritesStatusFilterBar extends StatelessWidget {
       builder: (scrollController) => SingleChildScrollView(
         controller: scrollController,
         scrollDirection: Axis.horizontal,
-        child: Row(
-          spacing: 6,
-          children: [
-            for (final filter in AsmrFavoritesStatusFilter.values)
-              ChoiceChip(
-                key: ValueKey<String>('asmr_favorites_filter_${filter.name}'),
-                selected: selected == filter,
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: theme.platform == TargetPlatform.windows
-                    ? MaterialTapTargetSize.shrinkWrap
-                    : MaterialTapTargetSize.padded,
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (filter.listenStatus case final status?) ...[
-                      Icon(
-                        workListenStatusIcon(status),
-                        size: 14,
-                        color: selected == filter
-                            ? cs.primary
-                            : cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 4),
+        child: appNoPointerInkTheme(
+          context: context,
+          androidPressHighlight: true,
+          child: Row(
+            spacing: 6,
+            children: [
+              for (final filter in AsmrFavoritesStatusFilter.values)
+                ChoiceChip(
+                  key: ValueKey<String>('asmr_favorites_filter_${filter.name}'),
+                  selected: selected == filter,
+                  showCheckmark: false,
+                  materialTapTargetSize:
+                      theme.platform == TargetPlatform.windows
+                      ? MaterialTapTargetSize.shrinkWrap
+                      : MaterialTapTargetSize.padded,
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (filter.listenStatus case final status?) ...[
+                        Icon(
+                          workListenStatusIcon(status),
+                          size: AppControlMetrics.chipIconSize,
+                          color: selected == filter
+                              ? cs.primary
+                              : cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Text(_labelFor(filter)),
                     ],
-                    Text(_labelFor(filter)),
-                  ],
+                  ),
+                  onSelected: (_) {
+                    unawaited(
+                      AppInteractionFeedback.trigger(
+                        AppInteractionFeedbackType.selection,
+                      ),
+                    );
+                    onSelected(filter);
+                  },
                 ),
-                onSelected: (_) {
-                  unawaited(
-                    AppInteractionFeedback.trigger(
-                      AppInteractionFeedbackType.selection,
-                    ),
-                  );
-                  onSelected(filter);
-                },
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

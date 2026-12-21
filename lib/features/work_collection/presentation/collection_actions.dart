@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -225,26 +226,37 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
       ),
       list: Theme(
         data: AppEntryInkWell.entryTheme(context),
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: groups.length,
-          itemBuilder: (context, index) {
-            final g = groups[index];
-            final value = changes[g.id] ?? _initial(g);
-            return CheckboxListTile(
-              key: ValueKey(g.id),
-              contentPadding: EdgeInsets.zero,
-              tristate: true,
-              value: value,
-              title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(
-                i18n.tr('collection_count', {'count': '${g.items.length}'}),
-              ),
-              onChanged: saving
-                  ? null
-                  : (_) => setState(() => changes[g.id] = value != true),
-            );
-          },
+        child: ListTileTheme.merge(
+          minTileHeight: AppControlMetrics.modalTileMinHeight(
+            Theme.of(context).platform,
+          ),
+          minVerticalPadding: AppControlMetrics.modalTileMinVerticalPadding,
+          child: ListView.builder(
+            padding: AppBottomSheet.horizontalPadding,
+            shrinkWrap: true,
+            itemCount: groups.length,
+            itemBuilder: (context, index) {
+              final g = groups[index];
+              final value = changes[g.id] ?? _initial(g);
+              return CheckboxListTile(
+                key: ValueKey(g.id),
+                contentPadding: AppControlMetrics.modalTilePadding,
+                tristate: true,
+                value: value,
+                title: Text(
+                  g.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  i18n.tr('collection_count', {'count': '${g.items.length}'}),
+                ),
+                onChanged: saving
+                    ? null
+                    : (_) => setState(() => changes[g.id] = value != true),
+              );
+            },
+          ),
         ),
       ),
       actions: AppBottomSheetActions(

@@ -465,7 +465,6 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       child: CollectionCardSurface(
         onTap: open,
         onLongPress: () => _toggleGroup(g.id),
-        local: true,
         selectionMode: _selectedGroups.isNotEmpty,
         child: LibraryLikeWorkCardContent(
           title: g.name,

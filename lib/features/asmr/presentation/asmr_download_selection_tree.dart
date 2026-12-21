@@ -273,7 +273,8 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
       titleMaxLines: 2,
       depth: depth,
       availableWidth: availableWidth,
-      horizontalPadding: 2,
+      horizontalPadding: 4,
+      verticalPadding: 4,
       trailingSpacing: 4,
       isFolder: isFolder,
       selectionControl: _CompactNodeCheckbox(

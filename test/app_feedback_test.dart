@@ -745,7 +745,7 @@ void main() {
     }
 
     expect(await show('One line'), capsuleHeight);
-    expect(await show('Removed', undo: true), capsuleHeight);
+    expect(await show('Removed', undo: true), 42);
     final twoLines = await show('First line\nSecond line');
     expect(twoLines, greaterThan(capsuleHeight));
     expect(
@@ -794,7 +794,9 @@ void main() {
       final button = find.ancestor(of: undo, matching: find.byType(TextButton));
       final buttonRect = tester.getRect(button);
       final surfaceRect = tester.getRect(find.byType(AppFeedbackSurface));
-      expect(buttonRect.right, surfaceRect.right);
+      expect(surfaceRect.right - buttonRect.right, closeTo(3, 0.01));
+      expect(buttonRect.top - surfaceRect.top, closeTo(3, 0.01));
+      expect(surfaceRect.bottom - buttonRect.bottom, closeTo(3, 0.01));
       final restingRect = tester.getRect(undo);
       Color? undoColor() =>
           tester.renderObject<RenderParagraph>(undo).text.style?.color;

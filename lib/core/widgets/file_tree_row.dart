@@ -39,8 +39,8 @@ class FileTreeRow extends StatelessWidget {
     this.titleMaxLines = 1,
     this.subtitleMaxLines = 1,
     this.reserveSubtitleSpace = false,
-    this.horizontalPadding = 6,
-    this.verticalPadding = 4,
+    this.horizontalPadding = 10,
+    this.verticalPadding = 6,
     this.isFolder = false,
     this.compactTitle,
     this.emphasized = false,
@@ -86,7 +86,7 @@ class FileTreeRow extends StatelessWidget {
     int titleMaxLines = 1,
     int subtitleMaxLines = 1,
     bool reserveSubtitleSpace = false,
-    double verticalPadding = 4,
+    double verticalPadding = 6,
   }) {
     final theme = Theme.of(context);
     final textDirection = Directionality.of(context);
@@ -213,6 +213,8 @@ class FileTreeRow extends StatelessWidget {
                                     color: titleColor ?? cs.onSurface,
                                     fontSize: compactTitle ? 13 : null,
                                     height: titleMaxLines > 1 ? 1.2 : null,
+                                    leadingDistribution:
+                                        TextLeadingDistribution.even,
                                     fontWeight: !compactTitle || emphasized
                                         ? FontWeight.w700
                                         : FontWeight.w600,

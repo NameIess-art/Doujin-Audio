@@ -847,7 +847,10 @@ void main() {
         expect(error, findsOneWidget);
         final surface = find.byType(AppFeedbackSurface);
         expect(surface, findsOneWidget);
-        expect(find.text('网络连接失败，请点击重试。'), findsOneWidget);
+        expect(
+          find.text(fixture.languageProvider.tr('asmr_network_failed_retry')),
+          findsOneWidget,
+        );
         expect(tester.getTopLeft(surface).dy, lessThan(100));
         expect(
           find.text(fixture.languageProvider.tr('empty_folder')),
@@ -3329,7 +3332,7 @@ void main() {
           expect(iconTheme.color, Colors.white);
           expect(
             tester.getSize(icon),
-            Size.square(button == backButton ? 32 : 20),
+            Size.square(button == backButton ? 22 : 20),
           );
           expect(iconTheme.shadows, isNotEmpty);
           expect(tester.getRect(icon).center, tester.getRect(button).center);
@@ -5904,7 +5907,7 @@ void main() {
           );
           expect(
             tester.getSize(find.byTooltip('More')),
-            Size(44, defaultTargetPlatform == TargetPlatform.windows ? 40 : 44),
+            const Size.square(40),
           );
           final tile = tester.widget<ListTile>(find.byType(ListTile));
           final density = Theme.of(
@@ -6376,7 +6379,7 @@ void main() {
         await tester.pumpAndSettle();
         final pressedInk = tester.widget<InkWell>(ink);
         expect(pressedInk.splashFactory, isA<AppTapHighlightFactory>());
-        expect(pressedInk.customBorder, isA<StadiumBorder>());
+        expect(pressedInk.customBorder, isA<CircleBorder>());
         expect(pressedInk.overlayColor!.resolve({WidgetState.pressed})!.a, 0);
         expect(tester.getRect(moreButton), buttonBounds);
         await mouse.cancel();

@@ -84,7 +84,7 @@ class AudioFeaturesPage extends ConsumerWidget {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     return ListView(
-      padding: EdgeInsets.only(top: topInset + 6),
+      padding: consoleContentPadding.copyWith(top: topInset + 6),
       children: [
         FeatureSwitchTile(
           title: i18n.tr('skip_silence'),
@@ -174,6 +174,7 @@ class FeatureSwitchTile extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: AppEntryInkWell(
+          borderRadius: BorderRadius.circular(tokens.radiusSection),
           onTap: () => onChanged(!value),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -494,6 +495,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
 
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
+        padding: consoleContentPadding,
         child: SizedBox(
           height: math.max(
             constraints.hasBoundedHeight ? constraints.maxHeight : 280.0,
@@ -535,23 +537,67 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                   },
                 ),
               ),
-              Center(child: direction(front, LogicalKeyboardKey.arrowUp)),
               Expanded(
-                child: Row(
-                  children: [
-                    direction(left, LogicalKeyboardKey.arrowLeft, glyph: 'L'),
-                    Expanded(
-                      child: _buildPad(
-                        current: current,
-                        label: i18n.tr('volume_balance'),
-                        valueBuilder: describePosition,
+                child: LayoutBuilder(
+                  builder: (context, padArea) {
+                    final sideWidth = math.max(
+                      buttonHeight,
+                      MediaQuery.textScalerOf(context).scale(24) + 24,
+                    );
+                    final availableWidth = math.max(
+                      0.0,
+                      padArea.maxWidth - sideWidth * 2,
+                    );
+                    final availableHeight = math.max(
+                      0.0,
+                      padArea.maxHeight - buttonHeight * 2,
+                    );
+                    final padSize = math.min(availableWidth, availableHeight);
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          direction(front, LogicalKeyboardKey.arrowUp),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: sideWidth,
+                                child: Center(
+                                  child: direction(
+                                    left,
+                                    LogicalKeyboardKey.arrowLeft,
+                                    glyph: 'L',
+                                  ),
+                                ),
+                              ),
+                              SizedBox.square(
+                                dimension: padSize,
+                                child: _buildPad(
+                                  current: current,
+                                  label: i18n.tr('volume_balance'),
+                                  valueBuilder: describePosition,
+                                ),
+                              ),
+                              SizedBox(
+                                width: sideWidth,
+                                child: Center(
+                                  child: direction(
+                                    right,
+                                    LogicalKeyboardKey.arrowRight,
+                                    glyph: 'R',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          direction(rear, LogicalKeyboardKey.arrowDown),
+                        ],
                       ),
-                    ),
-                    direction(right, LogicalKeyboardKey.arrowRight, glyph: 'R'),
-                  ],
+                    );
+                  },
                 ),
               ),
-              Center(child: direction(rear, LogicalKeyboardKey.arrowDown)),
               const SizedBox(height: 8),
               FilledButton.tonal(
                 key: const ValueKey<String>('restore_volume_balance'),
@@ -645,7 +691,7 @@ class EqualizerPage extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
     return ListView(
-      padding: EdgeInsets.only(top: topInset + 2),
+      padding: consoleContentPadding.copyWith(top: topInset + 2),
       children: [
         Material(
           color: cs.surfaceContainer,
@@ -986,16 +1032,17 @@ class _EqBandSliderState extends State<EqBandSlider> {
               onTap: widget.onChanged == null ? null : _resetToZero,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 10,
+                  horizontal: 10,
+                  vertical: 8,
                 ),
                 child: SizedBox(
-                  width: 54,
+                  width: 58,
                   child: Text(
                     '${activeValue.toStringAsFixed(1)} dB',
-                    textAlign: TextAlign.end,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontFeatures: [FontFeature.tabularFigures()],
+                      leadingDistribution: TextLeadingDistribution.even,
                     ),
                   ),
                 ),

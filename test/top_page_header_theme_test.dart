@@ -511,7 +511,7 @@ void main() {
             matching: find.byType(Material),
           )
           .first;
-      expect(tester.getTopLeft(firstPill).dx - tester.getTopLeft(clips).dx, 4);
+      expect(tester.getTopLeft(firstPill).dx - tester.getTopLeft(clips).dx, 3);
       expect(tester.getTopLeft(firstPill).dy - tester.getTopLeft(clips).dy, 3);
 
       final scrollable = tester.widget<SingleChildScrollView>(viewport);

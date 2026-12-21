@@ -270,7 +270,10 @@ void _expectThemeSessionResetButtonStyle(WidgetTester tester, Finder finder) {
   const enabled = <WidgetState>{};
 
   expect(style.padding!.resolve(enabled), appPillPadding);
-  expect(style.minimumSize!.resolve(enabled), const Size.fromHeight(0));
+  expect(
+    style.minimumSize!.resolve(enabled),
+    const Size(AppControlMetrics.buttonMinWidth, AppControlMetrics.buttonHeight),
+  );
   expect(tester.getSize(finder).height, 48);
   expect(style.shape!.resolve(enabled), const StadiumBorder());
   expect(style.visualDensity, VisualDensity.standard);
@@ -4457,6 +4460,23 @@ void main() {
         await tester.pump(const Duration(milliseconds: 2));
         expect(translation(0), Offset.zero);
         expect(excludesSemantics(equalizer), isFalse);
+        if (platform == TargetPlatform.windows) {
+          final scrollbar = find.descendant(
+            of: equalizer,
+            matching: find.byType(DragOnlyScrollbar),
+          );
+          final panel = tester.getRect(find.byType(TimeSegmentPanel));
+          final viewport = tester.getRect(scrollbar);
+          expect(viewport.right, closeTo(panel.right, 1));
+          final band = find.descendant(
+            of: equalizer,
+            matching: find.byType(EqBandSlider),
+          ).first;
+          expect(
+            viewport.right - tester.getRect(band).right,
+            greaterThanOrEqualTo(16),
+          );
+        }
         expect(TickerMode.valuesOf(tester.element(speed)).enabled, isFalse);
 
         tester.widget<SegmentPanelPageHeader>(header).onSelected(2);
@@ -5125,13 +5145,16 @@ void main() {
     expect(tester.getRect(restoreButton), speedRestoreRect);
 
     final pad = find.byKey(const ValueKey('sound_field_pad'));
-    final initialPadHeight = tester.getSize(pad).height;
+    final initialPadSize = tester.getSize(pad);
+    expect(initialPadSize.width, closeTo(initialPadSize.height, 0.01));
     final panel = find.byKey(expandedPanel);
     final initialPanelHeight = tester.getSize(panel).height;
     tester.view.physicalSize = const Size(430, 1000);
     await tester.pumpAndSettle();
     expect(tester.getSize(panel).height, closeTo(initialPanelHeight + 100, 0.01));
-    expect(tester.getSize(pad).height, closeTo(initialPadHeight + 100, 0.01));
+    final expandedPadSize = tester.getSize(pad);
+    expect(expandedPadSize.width, closeTo(expandedPadSize.height, 0.01));
+    expect(expandedPadSize.height, greaterThanOrEqualTo(initialPadSize.height));
     expect(tester.getSize(subtitles).height, 0);
     expect(
       tester.getRect(panel).bottom - tester.getRect(restoreButton).bottom,
@@ -5198,6 +5221,7 @@ void main() {
       final pad = find.byKey(const ValueKey('sound_field_pad'));
       final position = find.bySemanticsLabel(i18n.tr('volume_balance'));
       final rect = tester.getRect(pad);
+      expect(rect.width, closeTo(rect.height, 0.01));
       final gesture = await tester.startGesture(
         rect.center,
         kind: windows ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
@@ -12104,7 +12128,7 @@ void main() {
           matching: find.byIcon(Icons.fullscreen_exit_rounded),
         );
         expect(exitIcon, findsOneWidget);
-        expect(IconTheme.of(tester.element(exitIcon)).size, 32);
+        expect(IconTheme.of(tester.element(exitIcon)).size, 22);
         expect(
           find.descendant(
             of: exit,
@@ -15916,7 +15940,7 @@ void main() {
             );
           } else {
             expect(IconTheme.of(tester.element(arrow)).color, Colors.white);
-            expect(IconTheme.of(tester.element(arrow)).size, 32);
+            expect(IconTheme.of(tester.element(arrow)).size, 22);
             final buttonStyle = tester
                 .widget<IconButton>(
                   find.descendant(
@@ -16532,7 +16556,10 @@ void main() {
           .map((padding) => padding.padding);
       expect(
         contentPaddings,
-        contains(const EdgeInsets.fromLTRB(16, 0, 16, 16)),
+        containsAll(<EdgeInsets>[
+          const EdgeInsets.only(bottom: 16),
+          const EdgeInsets.symmetric(horizontal: 16),
+        ]),
       );
       expect(tester.getRect(secondaryControlsFinder), secondaryControlsRect);
 

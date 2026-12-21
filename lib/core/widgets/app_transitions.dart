@@ -4678,6 +4678,7 @@ class AppPreparedPageRoute<T> extends PageRouteBuilder<T> {
   bool _reducedMotion;
   bool _interactivePopInProgress = false;
   final ValueNotifier<bool> _useLinearSlide = ValueNotifier<bool>(false);
+  ValueListenable<bool> get useLinearSlideListenable => _useLinearSlide;
   double? _interactivePopReleaseVelocity;
   NavigatorState? _interactivePopNavigator;
   Timer? _exitCompletionTimer;

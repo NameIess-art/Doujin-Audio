@@ -139,8 +139,8 @@ void main() {
           final target = find.byKey(ValueKey('work_detail_${entry.key}_copy'));
           final targetRect = tester.getRect(target);
           final textRect = tester.getRect(find.text(entry.value));
-          expect(targetRect.width, closeTo(textRect.width, 0.01));
-          expect(targetRect.height, closeTo(textRect.height + 4, 0.01));
+          expect(targetRect.width, closeTo(textRect.width + 12, 0.01));
+          expect(targetRect.height, closeTo(textRect.height + 8, 0.01));
           if (mouse != null) {
             final rect = tester.getRect(target);
             Color? linkColor() => DefaultTextStyle.of(

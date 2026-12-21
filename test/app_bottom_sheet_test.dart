@@ -512,7 +512,7 @@ void main() {
             .style
             ?.minimumSize
             ?.resolve(const <WidgetState>{}),
-        const Size(48, 40),
+        const Size(56, 40),
       );
       expect(
         tester
@@ -520,7 +520,7 @@ void main() {
             .style
             ?.minimumSize
             ?.resolve(const <WidgetState>{}),
-        const Size(72, 40),
+        const Size(64, 40),
       );
       expect(
         tester.getSize(cancelButton).height,
@@ -609,10 +609,14 @@ void main() {
         }
       }
 
+      final firstOptionHeight = tester
+          .getSize(find.byType(RadioListTile<int>).first)
+          .height;
       final (headerBackground, optionHighlight, _) = await highlightPixels();
       expect(optionHighlight, isNot(headerBackground));
       // Move the first option behind the title while keeping it partly visible.
-      scroll.position.jumpTo(38);
+      final partialScroll = firstOptionHeight - 16;
+      scroll.position.jumpTo(partialScroll);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Option 1'));
       await tester.pumpAndSettle();
@@ -627,7 +631,7 @@ void main() {
       await tester.drag(body, const Offset(0, -200));
       await tester.pumpAndSettle();
 
-      expect(scroll.position.pixels, greaterThan(38));
+      expect(scroll.position.pixels, greaterThan(partialScroll));
       expect(tester.getRect(header), headerRect);
       expect(tester.getRect(actions), actionsRect);
       await tester.tap(find.text('Cancel'));

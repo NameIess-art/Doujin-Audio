@@ -22,6 +22,7 @@ import 'package:doujin_audio/features/work_collection/presentation/collection_ti
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:doujin_audio/app/presentation/item_actions.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
 import 'package:doujin_audio/app/presentation/main_destination.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
@@ -153,6 +154,12 @@ void main() {
               grid ? WorkLibraryDisplayMode.grid : WorkLibraryDisplayMode.list,
             ),
             asmrLibraryControllerProvider.overrideWithValue(controller),
+            asmrPlaybackCoordinatorProvider.overrideWithValue(
+              AsmrPlaybackCoordinator(
+                source: controller,
+                launcher: fixture.playback,
+              ),
+            ),
           ],
         ),
       );
@@ -225,17 +232,56 @@ void main() {
           tester.getTopLeft(cards.last),
         );
       }
-      Future<void> selectCard(Finder card) async {
-        if (grid) {
-          await tester.tap(
-            card,
-            kind: PointerDeviceKind.mouse,
-            buttons: kSecondaryMouseButton,
-          );
-        } else {
-          await tester.longPress(card);
+      for (final card in [cards.first, cards.last]) {
+        final local = tester.widget<CollectionWorkTile>(card).work.isLocal;
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.text(
+              fixture.languageProvider.tr(
+                local ? 'collection_local' : 'collection_online',
+              ),
+            ),
+          ),
+          findsOneWidget,
+        );
+      }
+      Set<ItemAction> batchActions() => tester
+          .widget<ItemActionBar>(find.byType(ItemActionBar))
+          .actions
+          .map((command) => command.action)
+          .toSet();
+      void checkSource(Finder card) {
+        final local = tester.widget<CollectionWorkTile>(card).work.isLocal;
+        expect(batchActions(), contains(ItemAction.review));
+        for (final action in [
+          ItemAction.metadata,
+          ItemAction.pin,
+          ItemAction.remove,
+        ]) {
+          expect(batchActions().contains(action), local);
         }
+      }
+
+      Future<void> selectCard(Finder card) async {
+        await tester.tap(
+          card,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
         await pumpAndSettleWithAsync(tester);
+        final local = tester.widget<CollectionWorkTile>(card).work.isLocal;
+        for (final action in [
+          ItemAction.metadata,
+          ItemAction.pin,
+          ItemAction.remove,
+          ItemAction.editInfo,
+        ]) {
+          expect(
+            find.text(fixture.languageProvider.tr(action.label)),
+            local ? findsOneWidget : findsNothing,
+          );
+        }
         await tester.tap(
           find.text(fixture.languageProvider.tr('select_multiple')),
         );
@@ -250,10 +296,31 @@ void main() {
           .map((tile) => tile.selected);
       await selectCard(cards.first);
       expect(selection(), [true, false]);
-      expect(find.byType(LibraryLikeCardActions), findsNothing);
+      checkSource(cards.first);
+      final disabled = tester.widgetList<LibraryLikeCardActions>(
+        find.byType(LibraryLikeCardActions),
+      );
+      expect(disabled, hasLength(2));
+      expect(
+        disabled.every((a) => a.onPlay == null && a.onAdd == null),
+        isTrue,
+      );
       await tester.tap(selectAll);
       await pumpAndSettleWithAsync(tester);
       expect(selection(), [true, true]);
+      expect(
+        batchActions(),
+        containsAll([ItemAction.play, ItemAction.queue, ItemAction.playlist]),
+      );
+      expect(
+        batchActions().difference({
+          ItemAction.play,
+          ItemAction.playlist,
+          ItemAction.queue,
+          ItemAction.collect,
+        }),
+        isEmpty,
+      );
       final queue = find.byKey(const ValueKey('my_batch_queue_button'));
       if (queue.evaluate().isEmpty) {
         await tester.tap(find.byKey(const ValueKey('my_batch_more_button')));
@@ -272,6 +339,7 @@ void main() {
       await tester.tap(cards.first);
       await pumpAndSettleWithAsync(tester);
       expect(selection(), [false, true]);
+      checkSource(cards.last);
       if (grid) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       } else {
@@ -279,7 +347,20 @@ void main() {
       }
       await pumpAndSettleWithAsync(tester);
       expect(selectAll, findsNothing);
-      expect(find.byType(LibraryLikeCardActions), findsNWidgets(2));
+      final restored = tester.widgetList<LibraryLikeCardActions>(
+        find.byType(LibraryLikeCardActions),
+      );
+      expect(restored, hasLength(2));
+      expect(
+        restored.every((a) => a.onPlay != null && a.onAdd != null),
+        isTrue,
+      );
+      await tester.longPress(cards.last);
+      await pumpAndSettleWithAsync(tester);
+      expect(selection(), [false, true]);
+      await tester.tap(cards.last);
+      await pumpAndSettleWithAsync(tester);
+      expect(selectAll, findsNothing);
       await selectCard(cards.last);
       await tester.tap(listening);
       await pumpAndSettleWithAsync(tester);

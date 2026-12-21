@@ -89,7 +89,7 @@ class WorkDetailActionBar extends StatelessWidget {
     required bool showLabel,
   }) {
     if (!showLabel) {
-      return item.dropdown ? 44.0 : 38.0;
+      return item.dropdown ? 48.0 : 40.0;
     }
     final defaultStyle = DefaultTextStyle.of(context).style;
     final labelStyle = defaultStyle.copyWith(
@@ -103,7 +103,7 @@ class WorkDetailActionBar extends StatelessWidget {
       locale: Localizations.maybeLocaleOf(context),
       maxLines: 1,
     );
-    return 16.0 + 17.0 + 4.0 + textWidth + (item.dropdown ? 14.0 : 0.0);
+    return 20.0 + 17.0 + 4.0 + textWidth + (item.dropdown ? 14.0 : 0.0);
   }
 
   @override
@@ -393,10 +393,10 @@ class WorkDetailActionButton extends StatelessWidget {
       foregroundColor: foreground,
       disabledForegroundColor: disabledColor,
       overlayColor: colors.primary,
-      minimumSize: const Size(0, 42),
+      minimumSize: const Size(0, 44),
       padding: EdgeInsets.symmetric(
-        horizontal: showLabel ? 6 : 4,
-        vertical: 6,
+        horizontal: showLabel ? 10 : 8,
+        vertical: 8,
       ),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       shape: const RoundedRectangleBorder(),

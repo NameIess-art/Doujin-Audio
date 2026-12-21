@@ -145,6 +145,61 @@ class AppSpacing {
   static const EdgeInsets edgeInsetsAllMd = EdgeInsets.all(md);
 }
 
+/// Canonical control geometry shared across buttons, chips, options, and menus
+/// so every interactive hit area keeps balanced inner/outer proportions and
+/// optical centering across Android and Windows.
+abstract final class AppControlMetrics {
+  static const EdgeInsets pillPadding = EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 10,
+  );
+  static const EdgeInsets expandedPillPadding = EdgeInsets.symmetric(
+    horizontal: 20,
+    vertical: 10,
+  );
+  static const EdgeInsets textButtonPadding = EdgeInsets.symmetric(
+    horizontal: 14,
+    vertical: 8,
+  );
+  static const EdgeInsets compactTextButtonPadding = EdgeInsets.symmetric(
+    horizontal: 12,
+    vertical: 8,
+  );
+  static const EdgeInsets chipPadding = EdgeInsets.symmetric(
+    horizontal: 12,
+    vertical: 6,
+  );
+  static const EdgeInsets pillChipPadding = EdgeInsets.symmetric(
+    horizontal: 12,
+    vertical: 6,
+  );
+  static const EdgeInsets segmentedButtonPadding = EdgeInsets.symmetric(
+    horizontal: 14,
+    vertical: 8,
+  );
+  static const EdgeInsets modalTilePadding = EdgeInsets.symmetric(
+    horizontal: 12,
+  );
+  static const double modalTileMinVerticalPadding = 6;
+  static double modalTileMinHeight(TargetPlatform platform) =>
+      platform == TargetPlatform.windows ? 46 : 48;
+  static const EdgeInsets cardInsetPadding = EdgeInsets.all(6);
+
+  static const double expandedButtonHeight = 44;
+  static const double buttonHeight = 40;
+  static const double buttonMinWidth = 64;
+  static const double compactButtonHeight = 36;
+  static const double chipMinHeight = 32;
+  static const double compactIconButtonSize = 36;
+  static const double rowIconButtonSize = 40;
+  static const double rowIconButtonTouchSize = 44;
+  static const double standardIconSize = 20;
+  static const double buttonIconSize = 18;
+  static const double chipIconSize = 16;
+  static const double menuOuterInset = 6;
+  static const double menuItemRadius = 10;
+}
+
 class AppRadius {
   AppRadius._();
 

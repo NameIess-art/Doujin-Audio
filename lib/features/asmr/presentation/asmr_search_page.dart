@@ -287,7 +287,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     }
   }
 
-  @override
   List<AsmrWork> _selectedWorks() {
     final works = _selectedAsmrWorks(
       ref,
@@ -559,7 +558,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final coreReady = ref.watch(coreRuntimeReadyProvider);
     final accent = Theme.of(context).colorScheme.primary;
     final categories = kAsmrSelectableCategories
         .map(
@@ -667,15 +665,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                           visible.isNotEmpty &&
                           selectedWorks.length == visible.length,
                       onSelectAll: () => _selectLoadedWorks(visible),
-                      onAddToPlaylist: !coreReady || selectedWorks.isEmpty
-                          ? null
-                          : _addSelectedWorksToPlaylist,
-                      onDownload: selectedWorks.isEmpty
-                          ? null
-                          : _downloadSelectedWorks,
-                      onCollect: selectedWorks.isEmpty
-                          ? null
-                          : _collectSelectedWorks,
+                      onPlaylistFinished: _onPlaylistFinished,
                       onExit: _exitSelectionMode,
                     );
                   },

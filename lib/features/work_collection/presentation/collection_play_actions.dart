@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/media/audio_detail.dart';
@@ -239,13 +240,22 @@ Future<CollectionQueueOptions?> _chooseQueue(
                 onChanged: (value) => refresh(() => name = value),
                 onFieldSubmitted: (_) => submit(),
               ),
+              const SizedBox(height: 8),
               Theme(
                 data: AppEntryInkWell.entryTheme(context),
-                child: CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(language.tr('collection_autoplay')),
-                  value: autoPlay,
-                  onChanged: (value) => refresh(() => autoPlay = value == true),
+                child: ListTileTheme.merge(
+                  minTileHeight: AppControlMetrics.modalTileMinHeight(
+                    Theme.of(context).platform,
+                  ),
+                  minVerticalPadding:
+                      AppControlMetrics.modalTileMinVerticalPadding,
+                  child: CheckboxListTile(
+                    contentPadding: AppControlMetrics.modalTilePadding,
+                    title: Text(language.tr('collection_autoplay')),
+                    value: autoPlay,
+                    onChanged: (value) =>
+                        refresh(() => autoPlay = value == true),
+                  ),
                 ),
               ),
             ],

@@ -594,20 +594,4 @@ class _UpdateSubtitle extends StatelessWidget {
 ButtonStyle _settingsCompactTonalButtonStyle(
   BuildContext context, {
   required double height,
-}) {
-  final theme = Theme.of(context);
-  final cs = theme.colorScheme;
-  return appSurfaceButtonStyle(
-    style: FilledButton.styleFrom(
-      minimumSize: Size(64, height),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: appPillPadding,
-    ),
-    colorScheme: cs,
-    platform: theme.platform,
-    defaultBackgroundColor: cs.secondaryContainer,
-    animationDuration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 130),
-  );
-}
+}) => appTonalButtonStyle(context, minHeight: height);

@@ -46,7 +46,7 @@ class TimerCountdownCapsule extends StatelessWidget {
             borderRadius: BorderRadius.circular(19),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               child: Center(
                 widthFactor: 1,
                 child: FittedBox(
@@ -84,7 +84,10 @@ class TimerCountdownCapsule extends StatelessWidget {
           ),
         );
         return showBackground
-            ? HeaderFloatingSurface(padding: EdgeInsets.zero, child: content)
+            ? HeaderFloatingSurface(
+                padding: const EdgeInsets.all(3),
+                child: SizedBox(height: 38, child: content),
+              )
             : SizedBox(height: 38, child: content);
       },
     );

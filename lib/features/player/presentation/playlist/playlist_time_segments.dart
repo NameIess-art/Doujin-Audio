@@ -181,7 +181,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.only(bottom: 16),
             child: ScrollActivityGate(
               maxNotificationDepth: 1,
               child: AppFadeThroughIndexedStack.lazy(
@@ -290,7 +290,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
     );
 
     return ListView(
-      padding: EdgeInsets.only(top: topInset + 2),
+      padding: consoleContentPadding.copyWith(top: topInset + 2),
       children: [
         SizedBox(
           height: chipRowHeight,
@@ -508,18 +508,21 @@ class SegmentPanelPageHeader extends StatelessWidget {
                 ),
               ),
             ),
-            IconButton(
-              key: const ValueKey<String>('close_console_panel'),
-              tooltip: closeTooltip,
-              onPressed: onClose,
-              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-              padding: EdgeInsets.zero,
-              style: appIconButtonStyle(
-                IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(
+                end: HeaderFloatingButton.highlightInset,
               ),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+              child: IconButton(
+                key: const ValueKey<String>('close_console_panel'),
+                tooltip: closeTooltip,
+                onPressed: onClose,
+                style: appCompactIconButtonStyle(
+                  size:
+                      AppPageHeaderMetrics.buttonSize -
+                      HeaderFloatingButton.highlightInset * 2,
+                ),
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
             ),
           ],
         ),
@@ -596,52 +599,66 @@ class SegmentTimeRow extends StatelessWidget {
         side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 8),
-            child: FilledButton.tonal(
+      child: Padding(
+        padding: AppControlMetrics.cardInsetPadding,
+        child: Row(
+          spacing: 6,
+          children: [
+            FilledButton.tonal(
               style: sessionDetailResetButtonStyle(context).copyWith(
-                minimumSize: const WidgetStatePropertyAll(Size(48, 36)),
+                minimumSize: const WidgetStatePropertyAll(
+                  Size(56, AppControlMetrics.buttonHeight),
+                ),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: onSet,
               child: Text(label),
             ),
-          ),
-          Expanded(
-            child: AppEntryInkWell(
-              onTap: onEdit,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 52),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                alignment: Alignment.center,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        value == null ? '--:--' : formatDurationCompact(value!),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: value == null
-                              ? cs.onSurfaceVariant
-                              : cs.onSurface,
+            Expanded(
+              child: AppEntryInkWell(
+                borderRadius: BorderRadius.circular(
+                  AppControlMetrics.menuItemRadius,
+                ),
+                onTap: onEdit,
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minHeight: AppControlMetrics.buttonHeight,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          value == null
+                              ? '--:--'
+                              : formatDurationCompact(value!),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: value == null
+                                ? cs.onSurfaceVariant
+                                : cs.onSurface,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.edit_rounded,
-                      size: 14,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 14,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

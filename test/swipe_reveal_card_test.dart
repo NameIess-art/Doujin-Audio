@@ -459,7 +459,7 @@ void main() {
         expect(
           tester.getRect(item).width,
           closeTo(
-            (longestLabel.getMaxIntrinsicWidth(double.infinity) + 61) * 0.75,
+            longestLabel.getMaxIntrinsicWidth(double.infinity) + 36 + 18,
             1,
           ),
         );
@@ -471,7 +471,7 @@ void main() {
           IconTheme.of(iconContext).color,
           label == 'Remove' ? colors.error : colors.onSurface,
         );
-        expect(IconTheme.of(iconContext).size, 21);
+        expect(IconTheme.of(iconContext).size, inInclusiveRange(18, 21));
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
       }

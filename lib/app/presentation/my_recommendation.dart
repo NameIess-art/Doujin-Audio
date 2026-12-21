@@ -423,23 +423,25 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
       IconData icon,
       VoidCallback? action, {
       bool primary = false,
-    }) => Expanded(
-      child: IconButton(
-        style: appIconButtonStyle(),
-        tooltip: i18n.tr(label),
-        onPressed: action,
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minHeight: 48),
-        icon: icon == Icons.playlist_add_rounded
-            ? const PlaylistIcon.add(size: 22)
-            : Icon(
-                icon,
-                size: primary ? 40 : 22,
-                color: (primary || icon == Icons.star_rounded) && action != null
-                    ? Theme.of(context).colorScheme.primary
-                    : null,
-              ),
+    }) => IconButton(
+      style: appCompactIconButtonStyle(
+        size: primary ? 52 : 40,
+        iconSize: primary ? 32 : 22,
+        tapTargetSize: Theme.of(context).platform == TargetPlatform.windows
+            ? MaterialTapTargetSize.shrinkWrap
+            : MaterialTapTargetSize.padded,
       ),
+      tooltip: i18n.tr(label),
+      onPressed: action,
+      icon: icon == Icons.playlist_add_rounded
+          ? const PlaylistIcon.add(size: 22)
+          : Icon(
+              icon,
+              size: primary ? 32 : 22,
+              color: (primary || icon == Icons.star_rounded) && action != null
+                  ? Theme.of(context).colorScheme.primary
+                  : null,
+            ),
     );
     final controls = Row(
       children: [
@@ -467,7 +469,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
           Icons.skip_next_rounded,
           index + 1 < _tracks.length && !_busy ? () => move(index + 1) : null,
         ),
-        const SizedBox(width: 12),
+        const Spacer(),
         button(
           'collection_add_playlist',
           Icons.playlist_add_rounded,
@@ -504,17 +506,23 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                           AppDesignTokens.of(context).radiusSmall,
                         ),
                         onTap: open,
-                        child: AppLoadingTitle(
-                          loading:
-                              _loading ||
-                              _busy ||
-                              session?.isPlaybackLoading == true,
-                          child: Text(
-                            work.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          child: AppLoadingTitle(
+                            loading:
+                                _loading ||
+                                _busy ||
+                                session?.isPlaybackLoading == true,
+                            child: Text(
+                              work.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
                           ),
                         ),
                       ),

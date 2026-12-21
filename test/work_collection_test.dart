@@ -633,13 +633,13 @@ void main() {
           detailSortRect.height - HeaderFloatingButton.highlightInset * 2;
       expect(
         detailPlayRect.size,
-        Size(expectedHighlightDiameter, detailAddRect.height),
+        Size.square(expectedHighlightDiameter),
       );
       expect(
         detailQueueRect.size,
-        Size(expectedHighlightDiameter, detailSortRect.height),
+        Size.square(expectedHighlightDiameter),
       );
-      expect(detailQueueRect.left, closeTo(detailPlayRect.right, 0.5));
+      expect(detailQueueRect.left - detailPlayRect.right, closeTo(2, 0.5));
       expect(
         detailCapsuleRect.right - detailQueueRect.right,
         closeTo(HeaderFloatingButton.highlightInset, 0.5),
@@ -648,7 +648,7 @@ void main() {
         final ink = tester.widget<InkWell>(
           find.descendant(of: buttonFinder, matching: find.byType(InkWell)),
         );
-        expect(ink.customBorder, HeaderFloatingButton.highlightShape);
+        expect(ink.customBorder, const CircleBorder());
         final pathBounds = ink.customBorder!
             .getOuterPath(Offset.zero & tester.getSize(buttonFinder))
             .getBounds();

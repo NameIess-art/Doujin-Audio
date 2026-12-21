@@ -12,6 +12,7 @@ import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:doujin_audio/core/widgets/mobile_overlay_inset.dart';
 import 'package:doujin_audio/app/presentation/work_detail_navigation.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_entries.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_entry_tile.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -197,13 +198,7 @@ void main() {
               widget.decoration is ShapeDecoration,
         ),
       );
-      final rightClick = defaultTargetPlatform == TargetPlatform.windows;
-      double highlightAlpha() =>
-          (tester.widget<DecoratedBox>(highlight).decoration as ShapeDecoration)
-              .color!
-              .a;
-      expect(highlight, rightClick ? findsOneWidget : findsNothing);
-      final openAlpha = rightClick ? highlightAlpha() : 0.0;
+      expect(highlight, findsNothing);
       await tester.tapAt(const Offset(40, 240));
       await tester.pump();
       await tester.pump(
@@ -211,11 +206,7 @@ void main() {
                 .menuExitDuration ~/
             2,
       );
-      if (rightClick) {
-        expect(highlightAlpha(), closeTo(openAlpha / 2, 0.001));
-      } else {
-        expect(highlight, findsNothing);
-      }
+      expect(highlight, findsNothing);
       await tester.pumpAndSettle();
       expect(highlight, findsNothing);
       expect(find.byType(AppModalBackground), findsNothing);
@@ -269,7 +260,7 @@ void main() {
     await tester.pumpAndSettle();
     final selectAll = find.byIcon(Icons.select_all_rounded);
     final row = find.ancestor(of: selectAll, matching: find.byType(AppEntryInkWell));
-    expect(tester.getSize(row), const Size(236, 34));
+    expect(tester.getSize(row), const Size(224, 36));
     expect(find.byType(AppModalBackground), findsNothing);
     await tester.tap(selectAll);
     await tester.pumpAndSettle();
@@ -333,7 +324,7 @@ void main() {
     expect(isHighlighted(first), isTrue);
     expect(
       Material.of(tester.element(first)) as RenderObject,
-      paints..rect(
+      paints..rrect(
         color: appHoverTint(Theme.of(tester.element(first)).colorScheme),
       ),
     );
@@ -529,7 +520,7 @@ void main() {
     expect(highlights(first), isNotEmpty);
     expect(
       Material.of(tester.element(first)) as RenderObject,
-      paints..rect(
+      paints..rrect(
         color: appHoverTint(Theme.of(tester.element(first)).colorScheme),
       ),
     );
@@ -636,10 +627,13 @@ void main() {
           final cardBounds = tester.getRect(card);
           final firstRow = tester.getRect(rows.first);
           final lastRow = tester.getRect(rows.last);
-          expect(firstRow.top, cardBounds.top);
-          expect(lastRow.bottom, cardBounds.bottom);
+          const inset = AppControlMetrics.menuOuterInset;
+          expect(firstRow.top, closeTo(cardBounds.top + inset, 0.01));
+          expect(lastRow.bottom, closeTo(cardBounds.bottom - inset, 0.01));
+          expect(firstRow.left, closeTo(cardBounds.left + inset, 0.01));
+          expect(firstRow.right, closeTo(cardBounds.right - inset, 0.01));
           final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-          final rowHeight = isWindows ? 34.0 : 48.0;
+          final rowHeight = isWindows ? 36.0 : 44.0;
           expect(firstRow.height, closeTo(rowHeight, 0.01));
           expect(lastRow.height, closeTo(rowHeight, 0.01));
           expect(
@@ -668,7 +662,7 @@ void main() {
 
           final short = glyphBounds('Short');
           final long = glyphBounds('Long option');
-          expect(cardBounds.width, closeTo(long.width + (isWindows ? 58 : 60), 1));
+          expect(cardBounds.width, closeTo(long.width + (isWindows ? 66 : 68), 1));
           expect(short.left, closeTo(long.left, 0.01));
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
@@ -753,10 +747,10 @@ void main() {
           final text = tester.renderObject<RenderParagraph>(label);
           final isWindows = theme.platform == TargetPlatform.windows;
           final iconSize = isWindows ? 18.0 : 20.0;
-          expect(tester.getRect(row).height, closeTo(isWindows ? 34 : 48, 0.01));
+          expect(tester.getRect(row).height, closeTo(isWindows ? 36 : 44, 0.01));
           expect(
             tester.getRect(row).width,
-            closeTo(text.getMaxIntrinsicWidth(double.infinity) + 40 + iconSize, 1),
+            closeTo(text.getMaxIntrinsicWidth(double.infinity) + 36 + iconSize, 1),
           );
           expect(
             textStyle,
@@ -967,15 +961,15 @@ void main() {
         }
 
         expect(isHighlighted(first), isFalse);
-        expect(tester.getCenter(first).dy, closeTo(217, 0.01));
-        expect(tester.getCenter(second).dy, closeTo(251, 0.01));
+        expect(tester.getCenter(first).dy, closeTo(224, 0.01));
+        expect(tester.getCenter(second).dy, closeTo(260, 0.01));
 
         await mouse.moveTo(tester.getCenter(first));
         await tester.pumpAndSettle();
         expect(isHighlighted(first), isTrue);
         expect(
           Material.of(tester.element(first)) as RenderObject,
-          paints..rect(
+          paints..rrect(
             color: appHoverTint(Theme.of(tester.element(first)).colorScheme),
           ),
         );
@@ -2417,30 +2411,14 @@ void main() {
         );
         openSamples.add(await sampleBlueChannel(samplePoint));
       }
-      final openBlue = openSamples.last;
-      expect(openBlue, greaterThan(hoveredBlue));
       expect(openSamples.first, hoveredBlue);
+      expect(openSamples.last, restingBlue);
       for (var i = 1; i < openSamples.length; i++) {
-        expect(
-          openSamples[i],
-          greaterThanOrEqualTo(openSamples[i - 1]),
-          reason: 'Open highlight must rise monotonically: $openSamples',
-        );
-        expect(
-          openSamples[i],
-          lessThanOrEqualTo(openBlue),
-          reason: 'Open highlight must never spike above pressed tint: $openSamples',
-        );
+        expect(openSamples[i], lessThanOrEqualTo(openSamples[i - 1]));
       }
-      expect(
-        openSamples.any((value) => value > hoveredBlue && value < openBlue),
-        isTrue,
-        reason: 'Open highlight should transition gradually: $openSamples',
-      );
       expect(childMounts, 1);
 
-      // Dismiss via Escape while cursor stays over the item: fade smoothly back
-      // to hover tint without dipping to resting color.
+      // Escape restores hover only if the cursor is still over the item.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       final hoverCloseSamples = <int>[];
       for (var i = 0; i <= 15; i++) {
@@ -2453,14 +2431,9 @@ void main() {
       for (var i = 1; i < hoverCloseSamples.length; i++) {
         expect(
           hoverCloseSamples[i],
-          lessThanOrEqualTo(hoverCloseSamples[i - 1]),
-          reason: 'Hover close must fall monotonically: $hoverCloseSamples',
+          greaterThanOrEqualTo(hoverCloseSamples[i - 1]),
         );
-        expect(
-          hoverCloseSamples[i],
-          greaterThanOrEqualTo(hoveredBlue),
-          reason: 'Hover close must not dip below hover tint: $hoverCloseSamples',
-        );
+        expect(hoverCloseSamples[i], lessThanOrEqualTo(hoveredBlue));
       }
       expect(childMounts, 1);
 
@@ -2491,6 +2464,68 @@ void main() {
       expect(childMounts, 1);
     },
     variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Android popup menu tap highlight keeps rounded item corners',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: UnifiedPopupMenuButton<int>(
+                icon: Icons.add,
+                tooltip: 'Add',
+                entries: const [
+                  UnifiedMenuEntry.action(
+                    value: 1,
+                    icon: Icons.create_new_folder_rounded,
+                    label: 'Add folder',
+                  ),
+                  UnifiedMenuEntry.action(
+                    value: 2,
+                    icon: Icons.upload_file_rounded,
+                    label: 'Add file',
+                  ),
+                ],
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Add'));
+      await tester.pumpAndSettle();
+
+      final rowInkWell = tester.widget<InkWell>(
+        find
+            .descendant(
+              of: find.ancestor(
+                of: find.text('Add folder'),
+                matching: find.byType(AppEntryInkWell),
+              ),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      final radius = rowInkWell.borderRadius!;
+      expect(radius.topLeft.x, closeTo(AppControlMetrics.menuItemRadius, 0.05));
+      expect(radius.bottomRight.x, closeTo(AppControlMetrics.menuItemRadius, 0.05));
+
+      final press = await tester.startGesture(
+        tester.getCenter(find.text('Add folder')),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        Material.of(tester.element(find.text('Add folder'))) as RenderObject,
+        paints..clipRRect(),
+      );
+      await press.cancel();
+      await tester.pumpAndSettle();
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 }
 

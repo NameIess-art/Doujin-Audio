@@ -11,6 +11,7 @@ import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../application/playback_facade.dart';
 import '../../domain/audio_effects.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/ui/undoable_removal_service.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -38,6 +39,8 @@ BoxConstraints playbackSecondaryControlButtonConstraintsForAxis(Axis axis) =>
 const double playlistRowHeight = 64;
 const double playlistCoverInset = (playlistRowHeight - playlistCoverSize) / 2;
 const double landscapeDetailTextInset = 4;
+// Keep the scrollbar at the panel edge and its hover area clear of controls.
+const consoleContentPadding = EdgeInsets.symmetric(horizontal: 16);
 const EdgeInsets playlistRowPadding = EdgeInsets.all(playlistCoverInset);
 const RoundedRectangleBorder playlistRowShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.all(
@@ -277,11 +280,18 @@ ButtonStyle sessionDetailResetButtonStyle(
       backgroundColor: color.withValues(alpha: 0.12),
       foregroundColor: color,
       elevation: 0,
-      minimumSize: const Size.fromHeight(0),
-      padding: appPillPadding,
+      minimumSize: const Size(
+        AppControlMetrics.buttonMinWidth,
+        AppControlMetrics.buttonHeight,
+      ),
+      padding: AppControlMetrics.pillPadding,
       visualDensity: VisualDensity.standard,
       shape: const StadiumBorder(),
-      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      textStyle: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+        leadingDistribution: TextLeadingDistribution.even,
+      ),
     ),
   );
 }

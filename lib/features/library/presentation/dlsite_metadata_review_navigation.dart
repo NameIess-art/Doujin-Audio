@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/top_page_header.dart';
 
@@ -57,8 +58,7 @@ class ReviewWorkNavigation extends StatelessWidget {
     }) {
       return IconButton(
         key: key,
-        visualDensity: VisualDensity.compact,
-        iconSize: 20,
+        style: appCompactIconButtonStyle(),
         onPressed: skeleton ? null : onPressed,
         tooltip: tooltip,
         icon: skeleton ? iconPlaceholder() : Icon(icon),
@@ -73,7 +73,9 @@ class ReviewWorkNavigation extends StatelessWidget {
       ),
       height: 46,
       radius: 23,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: HeaderFloatingButton.highlightInset,
+      ),
       child: ShimmerLoader(
         enabled: skeleton,
         child: Row(

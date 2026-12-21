@@ -13,18 +13,27 @@ class _AsmrPanelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(AppSpacing.lg),
+    padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: header,
+        ),
         const SizedBox(height: AppSpacing.md),
         Flexible(
-          child: SingleChildScrollView(child: child).withWindowsSmoothScroll(),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: child,
+          ).withWindowsSmoothScroll(),
         ),
         const SizedBox(height: AppSpacing.lg),
-        AppDialogActions(children: actions),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: AppDialogActions(children: actions),
+        ),
       ],
     ),
   );

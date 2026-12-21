@@ -7,6 +7,7 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -286,8 +287,9 @@ class _PermissionStatusButton extends StatelessWidget {
             style: TextButton.styleFrom(
               foregroundColor: color,
               backgroundColor: backgroundColor,
-              minimumSize: const Size(0, 36),
-              padding: appPillPadding,
+              minimumSize: const Size(0, AppControlMetrics.chipMinHeight),
+              padding: AppControlMetrics.chipPadding,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               shape: const StadiumBorder(),
               textStyle: theme.textTheme.labelSmall?.copyWith(
                 fontWeight: Theme.of(context).platform == TargetPlatform.windows
@@ -326,8 +328,10 @@ class _PermissionStatusPlaceholder extends StatelessWidget {
     return ExcludeSemantics(
       child: ShimmerLoader(
         child: Container(
-          constraints: const BoxConstraints(minHeight: 36),
-          padding: appPillPadding,
+          constraints: const BoxConstraints(
+            minHeight: AppControlMetrics.chipMinHeight,
+          ),
+          padding: AppControlMetrics.chipPadding,
           decoration: BoxDecoration(
             color: baseColor,
             borderRadius: BorderRadius.circular(tokens.radiusCapsule),

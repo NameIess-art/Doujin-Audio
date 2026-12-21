@@ -258,6 +258,28 @@ class _AppDialogRoute<T> extends RawDialogRoute<T> {
 
   final menus = ValueNotifier<List<_MenuPage>>(const []);
   Object? _localResult;
+  bool _leavingForMenu = false;
+  Animation<double>? _previousExit;
+
+  // A result callback can open the next menu after Navigator.pop has already
+  // started the exit. Keep the blur behind both surfaces until that exit ends.
+  void _continueFrom(_AppDialogRoute<dynamic> previous) {
+    _previousExit = previous.animation!..addStatusListener(_onPreviousExit);
+    previous._fadeToMenu();
+  }
+
+  void _fadeToMenu() {
+    _leavingForMenu = true;
+    controller!.animateBack(0, duration: kAppFadeDuration);
+    changedExternalState();
+  }
+
+  void _onPreviousExit(AnimationStatus status) {
+    if (status != AnimationStatus.dismissed) return;
+    _previousExit!.removeStatusListener(_onPreviousExit);
+    _previousExit = null;
+    changedExternalState();
+  }
 
   Future<R?> openMenu<R>(_MenuPage page) async {
     addLocalHistoryEntry(
@@ -294,6 +316,7 @@ class _AppDialogRoute<T> extends RawDialogRoute<T> {
 
   @override
   void dispose() {
+    _previousExit?.removeStatusListener(_onPreviousExit);
     _routes[navigator!]?.remove(this);
     for (final page in menus.value) {
       page.result.complete(null);
@@ -419,19 +442,21 @@ class _AppModalLayoutDelegate extends SingleChildLayoutDelegate {
       alignment != oldDelegate.alignment;
 }
 
-/// A popped menu can still be painting its reverse animation over the page.
+/// Mobile bottom sheets own a separate barrier and must wait for this one.
 Future<void>? appMenuDismissal(BuildContext context) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final route = _AppDialogRoute._routes[navigator]?.lastOrNull;
   return route != null && !route.isActive ? route.completed : null;
 }
 
+const double kAppOverlayPanelMobileMaxWidth = 404;
+
 Future<T?> showAppOverlayPanel<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   String? barrierLabel,
   bool barrierDismissible = true,
-  double mobileMaxWidth = 404,
+  double mobileMaxWidth = kAppOverlayPanelMobileMaxWidth,
   double desktopMaxWidth = 472,
   double? maxHeight,
   Alignment mobileAlignment = Alignment.center,
@@ -528,6 +553,14 @@ Future<T?> _showMenu<T>({
   }
   final effects = AppInteractionEffects.of(context);
   final reducedMotion = MediaQuery.disableAnimationsOf(context);
+  final previous = _AppDialogRoute._routes[navigator]?.lastOrNull;
+  final continuing =
+      !reducedMotion &&
+      previous != null &&
+      !previous.isActive &&
+      previous.animation?.status == AnimationStatus.reverse &&
+      previous.animation!.value > 0;
+  final enterDuration = continuing ? kAppFadeDuration : effects.overlayEnterDuration;
   late final _AppDialogRoute<T> route;
   route = _AppDialogRoute<T>(
     barrierLabel:
@@ -535,9 +568,7 @@ Future<T?> _showMenu<T>({
         MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierDismissible: barrierDismissible,
     barrierColor: Colors.transparent,
-    transitionDuration: reducedMotion
-        ? Duration.zero
-        : effects.overlayEnterDuration,
+    transitionDuration: reducedMotion ? Duration.zero : enterDuration,
     reverseTransitionDuration: reducedMotion
         ? Duration.zero
         : effects.overlayExitDuration,
@@ -560,13 +591,16 @@ Future<T?> _showMenu<T>({
           final duration = MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : kAppFadeDuration;
+          final switching = route._leavingForMenu || route._previousExit != null;
           final body = buildAppScaleFadeTransition(
             context: context,
             animation: animation,
-            beginScale: 0.88,
+            beginScale: switching ? 1 : 0.88,
             alignment: anchor,
-            curve: effects.overlayCurve,
-            reverseCurve: effects.overlayReverseCurve,
+            curve: switching ? kAppFadeCurve : effects.overlayCurve,
+            reverseCurve: switching
+                ? kAppFadeCurve
+                : effects.overlayReverseCurve,
             child: AppSolidSurfaceScope(
               child: Material(
                 type: MaterialType.transparency,
@@ -592,14 +626,18 @@ Future<T?> _showMenu<T>({
                   onTap: current.dismissible
                       ? () => navigator.maybePop()
                       : null,
-                  child: AppModalBackground(
-                    animation: animation,
-                    scrimKey: panel
-                        ? const ValueKey('app_overlay_panel_scrim')
-                        : const ValueKey('app_dialog_scrim'),
-                    curve: effects.overlayCurve,
-                    reverseCurve: effects.overlayReverseCurve,
-                  ),
+                  child: route._previousExit != null
+                      ? const SizedBox.expand()
+                      : AppModalBackground(
+                          animation: route._leavingForMenu
+                              ? kAlwaysCompleteAnimation
+                              : animation,
+                          scrimKey: panel
+                              ? const ValueKey('app_overlay_panel_scrim')
+                              : const ValueKey('app_dialog_scrim'),
+                          curve: effects.overlayCurve,
+                          reverseCurve: effects.overlayReverseCurve,
+                        ),
                 ),
               ),
               _AppModalLayout(
@@ -615,6 +653,7 @@ Future<T?> _showMenu<T>({
     ),
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
+  if (continuing) route._continueFrom(previous);
   return navigator.push<T>(route);
 }
 
@@ -671,8 +710,11 @@ class _MenuStackState extends State<_MenuStack>
       _outgoing = null;
       _transitionController.value = 1;
     } else if (oldWidget.pages.last != widget.pages.last) {
+      final reversing = widget.pages.last == _outgoing;
       _outgoing = oldWidget.pages.last;
-      _transitionController.forward(from: 0);
+      _transitionController.forward(
+        from: reversing ? 1 - _transitionController.value : 0,
+      );
     }
   }
 
@@ -688,7 +730,7 @@ class _MenuStackState extends State<_MenuStack>
     final pages = widget.pages;
     final outgoing = _outgoing;
     final stack = Stack(
-      alignment: Alignment.topCenter,
+      alignment: Alignment.center,
       clipBehavior: Clip.none,
       children: [
         for (final page in pages) _buildPage(page),
@@ -701,7 +743,6 @@ class _MenuStackState extends State<_MenuStack>
     }
     return AnimatedSize(
       duration: widget.duration,
-      alignment: Alignment.topCenter,
       curve: kAppFadeCurve,
       child: stack,
     );
@@ -718,7 +759,6 @@ class _MenuStackState extends State<_MenuStack>
       offstage: !active && !leaving,
       // Only the current page determines the shared menu's target size.
       child: Align(
-        alignment: Alignment.topCenter,
         widthFactor: active ? 1 : 0,
         heightFactor: active ? 1 : 0,
         child: _MenuPageOpacity(
@@ -768,6 +808,7 @@ class AppDialog extends StatelessWidget {
     this.accentColor,
     this.actions,
     this.scrollable = false,
+    this.contentPadding = const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
   });
 
   final String title;
@@ -776,6 +817,7 @@ class AppDialog extends StatelessWidget {
   final Color? accentColor;
   final Widget? actions;
   final bool scrollable;
+  final EdgeInsetsGeometry contentPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -784,6 +826,7 @@ class AppDialog extends StatelessWidget {
     final tokens = AppDesignTokens.of(context);
     final borderRadius = BorderRadius.circular(tokens.radiusOverlay);
     final resolvedAccentColor = accentColor ?? cs.primary;
+    const horizontalPadding = EdgeInsets.symmetric(horizontal: AppSpacing.lg);
 
     return Semantics(
       scopesRoute: true,
@@ -809,26 +852,28 @@ class AppDialog extends StatelessWidget {
             backgroundColor: appFloatingSurfaceColor(cs),
             borderRadius: borderRadius,
             child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (icon != null)
-                    AppEditPanelHeader(
-                      icon: icon,
-                      title: title,
-                      accentColor: resolvedAccentColor,
-                    )
-                  else
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                  Padding(
+                    padding: horizontalPadding,
+                    child: icon != null
+                        ? AppEditPanelHeader(
+                            icon: icon,
+                            title: title,
+                            accentColor: resolvedAccentColor,
+                          )
+                        : Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                  ),
                   const SizedBox(height: AppSpacing.md),
                   Flexible(
                     // Paint row ink above the dialog surface.
@@ -836,14 +881,18 @@ class AppDialog extends StatelessWidget {
                       type: MaterialType.transparency,
                       child: scrollable
                           ? SingleChildScrollView(
+                              padding: contentPadding,
                               child: content,
                             ).withWindowsSmoothScroll()
-                          : content,
+                          : Padding(padding: contentPadding, child: content),
                     ),
                   ),
                   if (actions != null) ...[
                     const SizedBox(height: AppSpacing.lg),
-                    actions!,
+                    Padding(
+                      padding: horizontalPadding,
+                      child: actions!,
+                    ),
                   ],
                 ],
               ),

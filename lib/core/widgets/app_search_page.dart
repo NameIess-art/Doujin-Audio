@@ -307,6 +307,8 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
       Color? fill,
     }) {
       const size = AppPageHeaderMetrics.buttonSize;
+      final highlightInset =
+          HeaderFloatingButton.highlightInset + horizontalInset;
       return SizedBox(
         width: size + horizontalInset * 2,
         height: size + inset * 2,
@@ -337,7 +339,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: HeaderFloatingButton.highlightShape,
+                      shape: _SearchButtonCircleBorder(highlightInset),
                     ),
                     null,
                     fill == null,
@@ -676,7 +678,12 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                         androidPressHighlight: true,
                         child: InputChip(
                           mouseCursor: WidgetStateMouseCursor.clickable,
-                          padding: const EdgeInsets.all(AppSpacing.xs),
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            12,
+                            4,
+                            8,
+                            4,
+                          ),
                           labelPadding: EdgeInsets.zero,
                           deleteIcon: const MouseRegion(
                             cursor: SystemMouseCursors.click,
@@ -837,4 +844,27 @@ class AppSearchCapsule extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SearchButtonCircleBorder extends CircleBorder {
+  const _SearchButtonCircleBorder(this.inset);
+
+  final double inset;
+
+  Rect _insetRect(Rect rect) {
+    final radius = (rect.shortestSide / 2 - inset).clamp(0.0, double.infinity);
+    return Rect.fromCircle(center: rect.center, radius: radius);
+  }
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      super.getOuterPath(_insetRect(rect), textDirection: textDirection);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      super.getInnerPath(_insetRect(rect), textDirection: textDirection);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      super.paint(canvas, _insetRect(rect), textDirection: textDirection);
 }

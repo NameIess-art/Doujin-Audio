@@ -14,8 +14,23 @@ import 'windows_smooth_scroll_controller.dart';
 
 class AppBottomSheet {
   static const headerSpacing = 8.0;
-  static const headerPadding = EdgeInsets.fromLTRB(20, 0, 20, headerSpacing);
-  static const contentPadding = EdgeInsets.fromLTRB(20, 0, 20, 12);
+  static const _bottomInset = 16.0;
+  static const horizontalPadding = EdgeInsets.symmetric(
+    horizontal: AppSpacing.lg,
+  );
+  static const headerPadding = EdgeInsets.fromLTRB(
+    AppSpacing.lg,
+    0,
+    AppSpacing.lg,
+    headerSpacing,
+  );
+  static const bottomPadding = EdgeInsets.only(bottom: _bottomInset);
+  static const contentPadding = EdgeInsets.fromLTRB(
+    AppSpacing.lg,
+    0,
+    AppSpacing.lg,
+    _bottomInset,
+  );
   static const dialogTopPadding = AppSpacing.lg;
   static const dialogSurfaceKey = ValueKey<String>(
     'app_bottom_sheet_dialog_surface',

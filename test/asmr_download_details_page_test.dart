@@ -519,6 +519,7 @@ void main() {
             tester.element(row),
             minHeight: 52,
             reserveSubtitleSpace: true,
+            verticalPadding: 4,
           ),
         );
       },

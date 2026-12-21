@@ -94,57 +94,61 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
       width: double.infinity,
       height: widget.height,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: AppEditPanelHeader(
-                    icon: Icons.palette_outlined,
-                    iconKey: const ValueKey('playback_queue_color_header_icon'),
-                    title: i18n.tr('edit_queue_color'),
-                    accentColor: readableColor,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AppEditPanelHeader(
+                      icon: Icons.palette_outlined,
+                      iconKey: const ValueKey('playback_queue_color_header_icon'),
+                      title: i18n.tr('edit_queue_color'),
+                      accentColor: readableColor,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: color,
-                    border: Border.all(color: cs.outlineVariant),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: color,
+                      border: Border.all(color: cs.outlineVariant),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  hexCode,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                  const SizedBox(width: 6),
+                  Text(
+                    hexCode,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  style: appIconButtonStyle(IconButton.styleFrom()),
-                  key: const ValueKey('playback_queue_color_back'),
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
+                  const SizedBox(width: 4),
+                  IconButton(
+                    style: appIconButtonStyle(IconButton.styleFrom()),
+                    key: const ValueKey('playback_queue_color_back'),
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    onPressed: widget.onBack,
                   ),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: widget.onBack,
-                ),
-              ],
+                ],
+              ),
             ),
             Expanded(
               child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -207,23 +211,26 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                 ),
               ).withWindowsSmoothScroll(),
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                style: appEditPanelActionStyle(),
-                onPressed: value == null
-                    ? null
-                    : () {
-                        _isDragging = false;
-                        UiInteractionCoordinator.instance.cancelThrottledCommit(
-                          _throttleKey,
-                        );
-                        setState(() {
-                          _draggingColorValue = null;
-                        });
-                        widget.onColorChanged(null);
-                      },
-                child: Text(i18n.tr('reset_to_default')),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  style: appEditPanelActionStyle(),
+                  onPressed: value == null
+                      ? null
+                      : () {
+                          _isDragging = false;
+                          UiInteractionCoordinator.instance.cancelThrottledCommit(
+                            _throttleKey,
+                          );
+                          setState(() {
+                            _draggingColorValue = null;
+                          });
+                          widget.onColorChanged(null);
+                        },
+                  child: Text(i18n.tr('reset_to_default')),
+                ),
               ),
             ),
           ],

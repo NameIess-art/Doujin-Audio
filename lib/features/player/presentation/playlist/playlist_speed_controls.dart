@@ -228,6 +228,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
     );
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
+        padding: consoleContentPadding,
         child: SizedBox(
           // Keep a usable wheel and reset action in short landscape panels.
           height: constraints.maxHeight.clamp(200.0, double.infinity),

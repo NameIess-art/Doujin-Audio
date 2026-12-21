@@ -314,7 +314,6 @@ class _DlsiteMetadataBatchResultsPageState
                                 'batch_metadata_result_$index',
                               ),
                               minHeight: 48,
-                              verticalPadding: 2,
                               titleMaxLines: 2,
                               reserveSubtitleSpace: true,
                               title: title,
@@ -344,16 +343,10 @@ class _DlsiteMetadataBatchResultsPageState
                                       onPressed: _savingAll
                                           ? null
                                           : toggleExcluded,
-                                      style: appIconButtonStyle(
-                                        IconButton.styleFrom(
-                                          foregroundColor: isExcluded
-                                              ? null
-                                              : colorScheme.error,
-                                          fixedSize: const Size.square(44),
-                                          padding: EdgeInsets.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
+                                      style: appCompactIconButtonStyle(
+                                        foregroundColor: isExcluded
+                                            ? null
+                                            : colorScheme.error,
                                       ),
                                       icon: Icon(
                                         isExcluded

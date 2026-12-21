@@ -125,22 +125,26 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
         return SafeArea(
           top: false,
           child: Padding(
-            padding: AppBottomSheet.contentPadding,
+            padding: AppBottomSheet.bottomPadding,
             child: SizedBox(
               width: constraints.maxWidth,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppBottomSheetHeader(
-                    icon: Icons.repeat_rounded,
-                    iconKey: const ValueKey('loop_mode_header_icon'),
-                    title: i18n.tr('loop_mode_title'),
+                  Padding(
+                    padding: AppBottomSheet.headerPadding,
+                    child: AppBottomSheetHeader(
+                      icon: Icons.repeat_rounded,
+                      iconKey: const ValueKey('loop_mode_header_icon'),
+                      title: i18n.tr('loop_mode_title'),
+                    ),
                   ),
-                  const SizedBox(height: AppBottomSheet.headerSpacing),
                   Flexible(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: AppBottomSheet.horizontalPadding.copyWith(
+                        bottom: 8,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -291,14 +295,17 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
                       ),
                     ).withWindowsSmoothScroll(),
                   ),
-                  AppBottomSheetActions(
-                    key: const ValueKey('loop_mode_actions'),
-                    cancelKey: const ValueKey('loop_mode_cancel'),
-                    confirmKey: const ValueKey('loop_mode_confirm'),
-                    cancelLabel: i18n.tr('cancel'),
-                    confirmLabel: i18n.tr('confirm'),
-                    onCancel: () => Navigator.of(context).pop(),
-                    onConfirm: _confirm,
+                  Padding(
+                    padding: AppBottomSheet.horizontalPadding,
+                    child: AppBottomSheetActions(
+                      key: const ValueKey('loop_mode_actions'),
+                      cancelKey: const ValueKey('loop_mode_cancel'),
+                      confirmKey: const ValueKey('loop_mode_confirm'),
+                      cancelLabel: i18n.tr('cancel'),
+                      confirmLabel: i18n.tr('confirm'),
+                      onCancel: () => Navigator.of(context).pop(),
+                      onConfirm: _confirm,
+                    ),
                   ),
                 ],
               ),

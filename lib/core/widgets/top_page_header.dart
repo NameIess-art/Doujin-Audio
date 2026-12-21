@@ -959,9 +959,8 @@ class HeaderActionPill extends StatelessWidget {
     this.forceStandardButtons = false,
   });
 
-  static const double _buttonWidth =
-      AppPageHeaderMetrics.buttonSize + AppPageHeaderMetrics.buttonSpacing;
-  static const double minCompactButtonWidth = 32;
+  static const double _buttonWidth = AppPageHeaderMetrics.buttonSize;
+  static const double minCompactButtonWidth = 34;
   static const double _buttonHeight = AppPageHeaderMetrics.buttonSize;
   static const double highlightInset = HeaderFloatingButton.highlightInset;
   static const BoxConstraints buttonConstraints = BoxConstraints.tightFor(
@@ -1306,24 +1305,22 @@ class _SegmentedCategoryPillStripState<T>
     final row = Row(
       key: _rowKey,
       mainAxisSize: MainAxisSize.min,
+      spacing: 2,
       children: [
         for (var i = 0; i < widget.items.length; i++)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1),
-            child: _HeaderCategorySegmentItem(
-              slotKey: _slotKeys[i],
-              itemKey: widget.itemKeyBuilder?.call(widget.items[i]),
-              label: widget.labelBuilder(widget.items[i]),
-              selected: i == activeIndex,
-              activeColor: activeColor,
-              inactiveColor: cs.onSurfaceVariant,
-              isWindows: isWindows,
-              motionDuration: motionDuration,
-              baseStyle: textTheme.labelMedium,
-              onTap: onSelected == null
-                  ? null
-                  : () => onSelected(widget.items[i]),
-            ),
+          _HeaderCategorySegmentItem(
+            slotKey: _slotKeys[i],
+            itemKey: widget.itemKeyBuilder?.call(widget.items[i]),
+            label: widget.labelBuilder(widget.items[i]),
+            selected: i == activeIndex,
+            activeColor: activeColor,
+            inactiveColor: cs.onSurfaceVariant,
+            isWindows: isWindows,
+            motionDuration: motionDuration,
+            baseStyle: textTheme.labelMedium,
+            onTap: onSelected == null
+                ? null
+                : () => onSelected(widget.items[i]),
           ),
       ],
     );
@@ -1335,7 +1332,7 @@ class _SegmentedCategoryPillStripState<T>
         scrollDirection: Axis.horizontal,
         physics: const ClampingScrollPhysics(),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
+          padding: const EdgeInsets.all(3),
           child: RepaintBoundary(
             child: SlidingSelectionIndicator(
               index: activeIndex,

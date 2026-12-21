@@ -29,21 +29,59 @@ extension _TimerTabBody on _TimerTabState {
     final showCompactDetail =
         showCompactOnly && _showCompactDetail && timerConfigured;
     Future<TimeOfDay?> showAutoResumeTimePicker() {
+      // TimePickerDialog's internal Dialog adds horizontal insetPadding (16 * 2)
+      // and padding (24 * 2). In landscape dial mode it needs up to 524 * 1.1
+      // (~577) + 48 + 32 = ~657px so the dial and actions are never clipped.
+      const dialogHorizontalInset = 32.0;
+      const landscapeDialDialogMaxWidth = 628.0 + dialogHorizontalInset;
       return showAppDialog<TimeOfDay>(
         context: context,
-        builder: (ctx) => MediaQuery(
-          data: MediaQuery.of(ctx).copyWith(
-            alwaysUse24HourFormat: true,
-            gestureSettings: const DeviceGestureSettings(touchSlop: 4),
-          ),
-          child: TimePickerDialog(
-            initialTime: TimeOfDay(
-              hour: timerSlice.autoResumeHour,
-              minute: timerSlice.autoResumeMinute,
+        // TimePickerDialog already applies Dialog.insetPadding (horizontal: 16,
+        // vertical: 24 in dial mode), so avoid doubling the horizontal inset.
+        outerPadding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        maxWidth: landscapeDialDialogMaxWidth,
+        builder: (ctx) {
+          final theme = Theme.of(ctx);
+          final media = MediaQuery.of(ctx);
+          final isLandscape = media.orientation == Orientation.landscape;
+          // Match showTimerSettingsPanel's visible width on portrait mobile.
+          final portraitWidth =
+              (media.size.width -
+                      media.padding.horizontal -
+                      dialogHorizontalInset)
+                  .clamp(0.0, kAppOverlayPanelMobileMaxWidth);
+          return MediaQuery(
+            data: media.copyWith(alwaysUse24HourFormat: true),
+            child: ScrollConfiguration(
+              // AppScrollBehavior applies AlwaysScrollableScrollPhysics globally,
+              // letting TimePickerDialog's nested ScrollViews steal drags from the
+              // clock dial even when there is no overflow.
+              behavior: ScrollConfiguration.of(ctx).copyWith(
+                scrollbars: false,
+                physics: const ClampingScrollPhysics(),
+              ),
+              child: Theme(
+                data: isLandscape
+                    ? theme
+                    : theme.copyWith(
+                        dialogTheme: theme.dialogTheme.copyWith(
+                          constraints: BoxConstraints(
+                            minWidth: portraitWidth,
+                            maxWidth: portraitWidth,
+                          ),
+                        ),
+                      ),
+                child: TimePickerDialog(
+                  initialTime: TimeOfDay(
+                    hour: timerSlice.autoResumeHour,
+                    minute: timerSlice.autoResumeMinute,
+                  ),
+                  helpText: i18n.tr('choose_auto_resume_time'),
+                ),
+              ),
             ),
-            helpText: i18n.tr('choose_auto_resume_time'),
-          ),
-        ),
+          );
+        },
       );
     }
 
@@ -248,17 +286,10 @@ extension _TimerTabBody on _TimerTabState {
                         _commitLocalDraft(timer, _selectedMode, presetDuration);
                       },
                       child: Container(
-                        constraints: BoxConstraints(
-                          minHeight:
-                              Theme.of(context).platform ==
-                                  TargetPlatform.android
-                              ? 44
-                              : 0,
+                        constraints: const BoxConstraints(
+                          minHeight: AppControlMetrics.chipMinHeight,
                         ),
-                        padding: EdgeInsets.symmetric(
-                          horizontal: compactMode ? 12 : 14,
-                          vertical: compactMode ? 5 : 6,
-                        ),
+                        padding: AppControlMetrics.pillChipPadding,
                         child: Center(
                           widthFactor: 1,
                           heightFactor: 1,
@@ -345,36 +376,6 @@ extension _TimerTabBody on _TimerTabState {
         ),
       );
 
-      Widget content = Padding(
-        padding: EdgeInsets.all(compactMode ? 14 : 18),
-        child: compactMode
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      primary: false,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: sectionChildren,
-                      ),
-                    ).withWindowsSmoothScroll(),
-                  ),
-                  const SizedBox(height: 12),
-                  confirmControls,
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...sectionChildren,
-                  const SizedBox(height: 14),
-                  confirmControls,
-                ],
-              ),
-      );
-
       if (compactMode) {
         return _buildCompactSheetFrame(
           border: Border.all(
@@ -384,10 +385,27 @@ extension _TimerTabBody on _TimerTabState {
               elevated: true,
             ),
           ),
-          child: content,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: sectionChildren,
+          ),
+          footer: confirmControls,
         );
       }
-      return _TimerPanelCard(child: content);
+      return _TimerPanelCard(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...sectionChildren,
+              const SizedBox(height: 14),
+              confirmControls,
+            ],
+          ),
+        ),
+      );
     }
 
     final compactContent = LayoutBuilder(

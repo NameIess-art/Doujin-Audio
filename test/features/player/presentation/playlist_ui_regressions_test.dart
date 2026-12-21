@@ -1327,9 +1327,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
 
         final rects = [for (final key in keys) tester.getRect(find.byKey(key))];
-        // Keep the four actions on one row with full touch targets.
+        // Keep the four actions on one row with balanced compact pill height.
         for (var i = 0; i < rects.length; i++) {
-          expect(rects[i].height, greaterThanOrEqualTo(44));
+          expect(rects[i].height, greaterThanOrEqualTo(32));
           if (i > 0) {
             expect(rects[i].center.dy, closeTo(rects[0].center.dy, 0.5));
             expect(rects[i].left, greaterThan(rects[i - 1].right));

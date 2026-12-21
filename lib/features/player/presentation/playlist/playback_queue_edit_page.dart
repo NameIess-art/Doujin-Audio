@@ -102,20 +102,24 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
 
     Widget buildContent() {
       return Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppEditPanelHeader(
-              icon: Icons.playlist_play_rounded,
-              iconKey: const ValueKey('playback_queue_edit_header_icon'),
-              title: queue.name,
-              accentColor: readableQueueColor,
-              titleColor: readableQueueColor,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: AppEditPanelHeader(
+                icon: Icons.playlist_play_rounded,
+                iconKey: const ValueKey('playback_queue_edit_header_icon'),
+                title: queue.name,
+                accentColor: readableQueueColor,
+                titleColor: readableQueueColor,
+              ),
             ),
             const SizedBox(height: 16),
             Expanded(
               child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -195,12 +199,15 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
               ).withWindowsSmoothScroll(),
             ),
             if (showRemove)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  style: appEditPanelActionStyle(foregroundColor: cs.error),
-                  onPressed: () => _removeQueue(context, ref),
-                  child: Text(i18n.tr('remove_queue')),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    style: appEditPanelActionStyle(foregroundColor: cs.error),
+                    onPressed: () => _removeQueue(context, ref),
+                    child: Text(i18n.tr('remove_queue')),
+                  ),
                 ),
               ),
           ],

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/subtitle_window_visual.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 
@@ -96,7 +97,7 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,8 +123,12 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                             ),
                           ),
                           IconButton(
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 18,
+                            style: appCompactIconButtonStyle(
+                              size: AppControlMetrics.compactIconButtonSize,
+                              foregroundColor: isDark
+                                  ? Colors.white
+                                  : Colors.black87,
+                            ),
                             tooltip: isDark
                                 ? widget.lightTooltip
                                 : widget.darkTooltip,
@@ -132,7 +137,6 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                               isDark
                                   ? Icons.light_mode_rounded
                                   : Icons.dark_mode_rounded,
-                              color: isDark ? Colors.white : Colors.black87,
                             ),
                           ),
                         ],

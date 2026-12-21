@@ -1109,7 +1109,10 @@ void main() {
         final content = tester.getRect(find.text('Create')).expandToInclude(
           tester.getRect(find.byIcon(Icons.create_new_folder_rounded)),
         );
-        expect(surface, content.inflate(8));
+        expect(surface.height, greaterThanOrEqualTo(AppControlMetrics.compactButtonHeight));
+        expect(surface.left, closeTo(content.left - 14, 0.5));
+        expect(surface.right, closeTo(content.right + 14, 0.5));
+        expect(surface.center.dy, closeTo(content.center.dy, 0.5));
         expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
       }
     },
@@ -1126,14 +1129,24 @@ void main() {
       theme.iconButtonTheme.style?.minimumSize?.resolve(<WidgetState>{}),
       Size.square(tokens.minimumTapTarget),
     );
+    expect(
+      theme.textButtonTheme.style!.minimumSize!.resolve({})!.height,
+      AppControlMetrics.compactButtonHeight,
+    );
+    expect(
+      theme.textButtonTheme.style!.padding!.resolve({}),
+      AppControlMetrics.textButtonPadding,
+    );
     for (final style in [
-      theme.textButtonTheme.style!,
       theme.elevatedButtonTheme.style!,
       theme.filledButtonTheme.style!,
       theme.outlinedButtonTheme.style!,
     ]) {
-      expect(style.minimumSize!.resolve({})!.height, 0);
-      expect(style.padding!.resolve({}), const EdgeInsets.all(8));
+      expect(
+        style.minimumSize!.resolve({})!.height,
+        AppControlMetrics.buttonHeight,
+      );
+      expect(style.padding!.resolve({}), AppControlMetrics.pillPadding);
     }
     expect(theme.inputDecorationTheme.constraints?.minHeight, 44);
     expect(

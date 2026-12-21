@@ -38,7 +38,7 @@ class AppSettingsActionTile extends StatelessWidget {
           child: Icon(
             icon,
             color: enabled ? cs.primary : disabledColor,
-            size: AppDesignTokens.opticalIconSize(icon, 30),
+            size: AppDesignTokens.opticalIconSize(icon, 26),
           ),
         ),
         title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -53,7 +53,6 @@ class AppSettingsActionTile extends StatelessWidget {
                     Icons.chevron_right_rounded,
                     color: enabled ? cs.onSurfaceVariant : disabledColor,
                   )),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       ),
     );
   }

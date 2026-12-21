@@ -10,7 +10,8 @@ import 'package:flutter/services.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
-import 'app_buttons.dart' show appHoverTint, appPressedTint;
+import 'app_buttons.dart'
+    show appCompactIconButtonStyle, appHoverTint, appPressedTint;
 import 'app_dialog.dart';
 import 'app_entry_ink_well.dart';
 import 'app_feedback.dart';
@@ -211,7 +212,7 @@ class UnifiedPopupMenuButton<T> extends StatefulWidget {
     this.onOpened,
     this.openBelow = false,
     this.keepOpenValue,
-    this.iconSize = 28,
+    this.iconSize = 22,
     this.iconColor,
     this.enabled = true,
     this.selectAfterDismiss = true,
@@ -851,15 +852,17 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
       onTrailingSelected: onTrailingSelected,
     );
 
+    const outerPadding = EdgeInsets.all(AppControlMetrics.menuOuterInset);
     final scrollable =
         (useLazyRows
                 ? ListView.builder(
-                    padding: EdgeInsets.zero,
+                    padding: outerPadding,
                     shrinkWrap: true,
                     itemCount: entries.length,
                     itemBuilder: (_, index) => buildRow(entries[index]),
                   )
                 : SingleChildScrollView(
+                    padding: outerPadding,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: entries.map(buildRow).toList(),
@@ -1165,9 +1168,14 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
       color: Colors.transparent,
       child: AppEntryInkWell(
         hoverColor: suppressHover ? Colors.transparent : null,
-        // InkHighlight locks its alpha tween on creation, so changing
-        // borderRadius when hover unlocks recreates any invisible highlight.
-        borderRadius: suppressHover ? BorderRadius.zero : null,
+        // InkHighlight locks its alpha tween on creation, so shifting the
+        // radius slightly when hover unlocks recreates any invisible highlight
+        // while keeping rounded corners for Android touch feedback.
+        borderRadius: BorderRadius.circular(
+          suppressHover
+              ? AppControlMetrics.menuItemRadius - 0.01
+              : AppControlMetrics.menuItemRadius,
+        ),
         onTap: entry.enabled && value != null
             ? () {
                 AppInteractionFeedback.trigger(
@@ -1217,9 +1225,12 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
     final opticalSize = AppDesignTokens.opticalIconSize(entry.icon, iconSize);
     final icon = entry.iconWidget ?? Icon(entry.icon);
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: isWindows ? 34 : 48),
+      constraints: BoxConstraints(minHeight: isWindows ? 36 : 44),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 12,
+          vertical: 6,
+        ),
         child: Row(
           children: [
             if (reserveIconSpace ||
@@ -1261,11 +1272,10 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
               const SizedBox(width: 10),
               if (entry.trailingValue != null && onTrailingSelected != null)
                 IconButton(
-                  constraints: const BoxConstraints.tightFor(
-                    width: 38,
-                    height: 38,
+                  style: appCompactIconButtonStyle(
+                    size: 32,
+                    iconSize: AppControlMetrics.buttonIconSize,
                   ),
-                  padding: EdgeInsets.zero,
                   tooltip:
                       entry.trailingTooltip ??
                       MaterialLocalizations.of(context).deleteButtonTooltip,
@@ -1353,7 +1363,7 @@ typedef MenuHighlightedItem = ({
   BuildContext context,
   ShapeBorder shape,
   double initialOpacity,
-  bool retainOnOpen,
+  bool secondaryTap,
   ValueChanged<double> onFade,
 });
 
@@ -1638,9 +1648,9 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
   double _openingOpacity(double progress) {
     final item = widget.highlightedItem!;
     final start = item.initialOpacity;
-    // Keep the right-click target identifiable as the pointer moves into the menu.
-    if (item.retainOnOpen) {
-      return start + (1 - start) * _windowsMenuBackdropCurve.transform(progress);
+    // Right-click only releases existing hover, without adding a press tint.
+    if (item.secondaryTap) {
+      return start * (1 - _windowsMenuBackdropCurve.transform(progress));
     }
     const peak = 0.3;
     if (progress < peak) {
@@ -1700,7 +1710,7 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
       final onFade = widget.highlightedItem?.onFade;
       if (onFade != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) onFade(_dismissed ? 0 : _openingOpacity(1));
+          if (mounted) onFade(0);
         });
       }
       UiInteractionCoordinator.instance.cancelInteraction(_interactionSource);
@@ -2020,8 +2030,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
     _menuDismissal = dismissal;
     final releaseHoverLock = MarqueePauseScope.holdForContextMenu(context);
     _holdingHoverHandoff = false;
-    final settledOpacity = secondaryTap ? 1.0 : 0.0;
-    _setMenuOpacity(reduceMotion ? settledOpacity : openStartOpacity);
+    _setMenuOpacity(reduceMotion ? 0.0 : openStartOpacity);
     final VoidCallback? action;
     try {
       action = await _showUnifiedContextMenu<VoidCallback>(
@@ -2047,7 +2056,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
         },
         highlightedItem: (
           initialOpacity: openStartOpacity,
-          retainOnOpen: secondaryTap,
+          secondaryTap: secondaryTap,
           context: context,
           shape: widget.shape,
           onFade: _setMenuOpacity,

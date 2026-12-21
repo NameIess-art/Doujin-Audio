@@ -250,10 +250,10 @@ class SwipeRevealActionPane extends StatelessWidget {
             alignment: fromStart ? Alignment.centerLeft : Alignment.centerRight,
             child: Padding(
               padding: EdgeInsets.only(
-                top: showVertical ? 6 : 0,
-                bottom: showVertical ? 6 : 0,
-                left: fromStart ? (showVertical ? 10 : 14) : 0,
-                right: fromStart ? 0 : (showVertical ? 10 : 14),
+                top: 8,
+                bottom: 8,
+                left: fromStart ? 10 : 0,
+                right: fromStart ? 0 : 10,
               ),
               child: liveAnimation != null
                   ? FadeTransition(
@@ -337,7 +337,7 @@ class SwipeRevealActionButton extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
-    final iconSize = (size * 0.46).clamp(16.0, 22.0);
+    final iconSize = (size * 0.48).clamp(18.0, 26.0);
     final effectiveIcon = iconWidget != null
         ? IconTheme.merge(
             data: IconThemeData(size: iconSize, color: foregroundColor),

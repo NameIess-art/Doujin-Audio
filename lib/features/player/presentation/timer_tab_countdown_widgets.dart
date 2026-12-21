@@ -204,16 +204,13 @@ class _CountdownCard extends ConsumerWidget {
                                           : null,
                                       child: Container(
                                         alignment: Alignment.center,
-                                        constraints: BoxConstraints(
+                                        constraints: const BoxConstraints(
                                           minHeight:
-                                              Theme.of(context).platform ==
-                                                  TargetPlatform.android
-                                              ? 44
-                                              : 0,
+                                              AppControlMetrics.chipMinHeight,
                                         ),
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: compact ? 10 : 12,
-                                          vertical: compact ? 5 : 6,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
                                         ),
                                         child: FittedBox(
                                           fit: BoxFit.scaleDown,

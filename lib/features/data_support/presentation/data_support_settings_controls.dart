@@ -15,7 +15,8 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/state/listening_activity_provider.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
-import '../../../app/theme/app_styles.dart' show appFloatingSurfaceColor;
+import '../../../app/theme/app_styles.dart'
+    show AppControlMetrics, appFloatingSurfaceColor;
 import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/logging/app_log_service.dart';
 import '../application/data_backup_service.dart';
@@ -654,24 +655,29 @@ class _BackupImportConfirmDialogState
               onChanged: (next) {
                 if (next != null) setState(() => _mode = next);
               },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RadioListTile<_BackupImportMode>(
-                    key: const ValueKey('backup-import-mode-full'),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    value: _BackupImportMode.fullRestore,
-                    title: Text(i18n.tr('backup_import_mode_full')),
-                  ),
-                  RadioListTile<_BackupImportMode>(
-                    key: const ValueKey('backup-import-mode-merge'),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    value: _BackupImportMode.mergeSync,
-                    title: Text(i18n.tr('backup_import_mode_merge')),
-                  ),
-                ],
+              child: ListTileTheme.merge(
+                minTileHeight: AppControlMetrics.modalTileMinHeight(
+                  theme.platform,
+                ),
+                minVerticalPadding:
+                    AppControlMetrics.modalTileMinVerticalPadding,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RadioListTile<_BackupImportMode>(
+                      key: const ValueKey('backup-import-mode-full'),
+                      contentPadding: AppControlMetrics.modalTilePadding,
+                      value: _BackupImportMode.fullRestore,
+                      title: Text(i18n.tr('backup_import_mode_full')),
+                    ),
+                    RadioListTile<_BackupImportMode>(
+                      key: const ValueKey('backup-import-mode-merge'),
+                      contentPadding: AppControlMetrics.modalTilePadding,
+                      value: _BackupImportMode.mergeSync,
+                      title: Text(i18n.tr('backup_import_mode_merge')),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -703,9 +709,8 @@ class _BackupImportConfirmDialogState
             const SizedBox(height: 8),
             CheckboxListTile(
               key: const ValueKey('backup-import-sync-portable-settings'),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: AppControlMetrics.modalTilePadding,
               controlAffinity: ListTileControlAffinity.leading,
-              dense: true,
               value: _syncAccountAndPortableSettings,
               onChanged: (v) =>
                   setState(() => _syncAccountAndPortableSettings = v ?? false),

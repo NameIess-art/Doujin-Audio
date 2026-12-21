@@ -968,7 +968,7 @@ const Map<String, String> appLanguageZh = {
   'edit': '编辑',
   'save': '保存',
   'multi_select': '选择模式',
-  'select_multiple': '多选',
+  'select_multiple': '选中',
   'batch_added_to_playlist': '已添加 {count} 个作品至播放列表',
   'selected_count': '已选择 {count} 项',
   'subtitle_font_sans_serif': '无衬线体',

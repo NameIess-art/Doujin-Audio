@@ -14,6 +14,7 @@ import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/target_countdown_builder.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/presentation/timer_tab.dart';
@@ -748,6 +749,25 @@ void main() {
 
       final panel = find.byKey(const ValueKey('timer_compact_panel')).last;
       final title = find.byKey(const ValueKey('timer_compact_title')).last;
+      void checkScrollbar(Finder row) {
+        if (defaultTargetPlatform != TargetPlatform.windows) return;
+        final scrollbar = find
+            .ancestor(of: row, matching: find.byType(DragOnlyScrollbar))
+            .first;
+        final viewport = tester.getRect(scrollbar);
+        final card = find
+            .ancestor(of: row, matching: find.byType(Material))
+            .first;
+        expect(viewport.right, closeTo(tester.getRect(panel).right, 1));
+        expect(
+          viewport.right - tester.getRect(card).right,
+          greaterThanOrEqualTo(14),
+        );
+      }
+
+      checkScrollbar(
+        find.text(fixture.languageProvider.tr('auto_start_after_play')),
+      );
       final setupPanelRect = tester.getRect(panel);
       final setupTitleRect = tester.getRect(title);
       expect(setupPanelRect.height, kTimerCompactPanelHeight);
@@ -820,6 +840,9 @@ void main() {
       await tester.tap(trackEndToggle);
       await tester.pump();
       expect(fixture.timer.stopAfterCurrentTrack, isTrue);
+      checkScrollbar(
+        find.text(fixture.languageProvider.tr('stop_after_current_track')),
+      );
       final detailPanelRect = tester.getRect(panel);
       final detailTitleRect = tester.getRect(title);
       expect(detailPanelRect.size, setupPanelRect.size);
@@ -1080,6 +1103,207 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'windows landscape auto-resume time picker renders full dial and actions without clipping',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      fixture.timerService
+        ..timerMode = TimerMode.manual
+        ..timerDuration = const Duration(minutes: 10)
+        ..timerActive = true
+        ..timerRemaining = const Duration(minutes: 10)
+        ..autoResumeEnabled = true
+        ..autoResumeHour = 7
+        ..autoResumeMinute = 0;
+      fixture.timer.syncPresentationState();
+
+      await tester.pumpWidget(
+        fixture.build(
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showTimerSettingsPanel(
+                    context,
+                    initialCompactDetail: true,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.alarm_rounded));
+      await tester.pumpAndSettle();
+
+      final picker = find.byType(TimePickerDialog);
+      expect(picker, findsOneWidget);
+      final pickerContext = tester.element(picker);
+      final localizations = MaterialLocalizations.of(pickerContext);
+
+      final scrollables = find.descendant(
+        of: picker,
+        matching: find.byType(Scrollable),
+      );
+      expect(scrollables, findsNWidgets(2));
+      for (final element in scrollables.evaluate()) {
+        final state = (element as StatefulElement).state as ScrollableState;
+        expect(state.position.maxScrollExtent, 0.0);
+        expect(state.widget.physics, isNot(isA<AlwaysScrollableScrollPhysics>()));
+      }
+
+      final dialogMaterial = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Material),
+      ).first;
+      final dialogRect = tester.getRect(dialogMaterial);
+      expect(dialogRect.width, greaterThanOrEqualTo(572));
+
+      final cancelRect = tester.getRect(
+        find.text(localizations.cancelButtonLabel),
+      );
+      final okRect = tester.getRect(find.text(localizations.okButtonLabel));
+      expect(dialogRect.contains(cancelRect.topLeft), isTrue);
+      expect(dialogRect.contains(cancelRect.bottomRight), isTrue);
+      expect(dialogRect.contains(okRect.topLeft), isTrue);
+      expect(dialogRect.contains(okRect.bottomRight), isTrue);
+
+      final dialPainter = find.descendant(
+        of: picker,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is GestureDetector && widget.onPanStart != null,
+        ),
+      );
+      final dialRect = tester.getRect(dialPainter);
+      expect(dialogRect.left, lessThanOrEqualTo(dialRect.left));
+      expect(dialogRect.top, lessThanOrEqualTo(dialRect.top));
+      expect(dialogRect.right, greaterThanOrEqualTo(dialRect.right));
+      expect(dialogRect.bottom, greaterThanOrEqualTo(dialRect.bottom));
+
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  for (final viewport in const [Size(360, 800), Size(393, 852), Size(440, 900)]) {
+    testWidgets(
+      'android portrait auto-resume time picker matches countdown width and allows horizontal dial drag at ${viewport.width.toInt()}x${viewport.height.toInt()}',
+      (tester) async {
+        tester.view.physicalSize = viewport;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(fixture.dispose);
+        fixture.timerService
+          ..timerMode = TimerMode.manual
+          ..timerDuration = const Duration(minutes: 10)
+          ..timerActive = true
+          ..timerRemaining = const Duration(minutes: 10)
+          ..autoResumeEnabled = true
+          ..autoResumeHour = 0
+          ..autoResumeMinute = 0;
+        fixture.timer.syncPresentationState();
+
+        await tester.pumpWidget(
+          fixture.build(
+            Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed: () => showTimerSettingsPanel(
+                      context,
+                      initialCompactDetail: true,
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        final expectedWidth = tester.getRect(find.byType(TimerTab)).width;
+        await tester.tap(find.byIcon(Icons.alarm_rounded));
+        await tester.pumpAndSettle();
+
+        final picker = find.byType(TimePickerDialog);
+        expect(picker, findsOneWidget);
+        final dialogMaterial = find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(Material),
+        ).first;
+        expect(
+          tester.getRect(dialogMaterial).width,
+          closeTo(expectedWidth, 0.5),
+        );
+
+        final scrollables = find.descendant(
+          of: picker,
+          matching: find.byType(Scrollable),
+        );
+        expect(scrollables, findsNWidgets(2));
+        for (final element in scrollables.evaluate()) {
+          final state = (element as StatefulElement).state as ScrollableState;
+          expect(state.position.maxScrollExtent, 0.0);
+          expect(
+            state.widget.physics,
+            isNot(isA<AlwaysScrollableScrollPhysics>()),
+          );
+          expect(
+            state.position.physics.shouldAcceptUserOffset(state.position),
+            isFalse,
+          );
+        }
+
+        // Drag horizontally from 12 o'clock toward 3 o'clock on the outer ring.
+        final dialGesture = find.descendant(
+          of: picker,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is GestureDetector && widget.onPanStart != null,
+          ),
+        );
+        final dialRect = tester.getRect(dialGesture);
+        final outerRadius = dialRect.shortestSide / 2 - 28;
+        final start = Offset(
+          dialRect.center.dx,
+          dialRect.center.dy - outerRadius,
+        );
+        final gesture = await tester.startGesture(start);
+        await gesture.moveBy(Offset(outerRadius, 0));
+        await gesture.moveBy(Offset(0, outerRadius));
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        final localizations = MaterialLocalizations.of(tester.element(picker));
+        await tester.tap(find.text(localizations.okButtonLabel));
+        await tester.pumpAndSettle();
+
+        expect(picker, findsNothing);
+        expect(fixture.timerService.autoResumeHour, 3);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 }
 
 class _CountingPermissionStatusService extends PermissionStatusService {

@@ -296,7 +296,7 @@ void main() {
       expect(shimmerFinders, findsNWidgets(4));
 
       final firstPlaceholderRect = tester.getRect(shimmerFinders.first);
-      expect(firstPlaceholderRect.height, 36.0);
+      expect(firstPlaceholderRect.height, 32.0);
 
       pending.complete(
         const PermissionStatusSnapshot(

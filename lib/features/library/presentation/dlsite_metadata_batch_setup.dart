@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
@@ -61,6 +62,10 @@ class BatchMetadataSetupView extends StatelessWidget {
         Expanded(child: Text(i18n.tr(label), style: optionTextStyle)),
         if (editable)
           IconButton(
+            style: appCompactIconButtonStyle(
+              size: AppControlMetrics.compactIconButtonSize,
+              iconSize: AppControlMetrics.buttonIconSize,
+            ),
             tooltip: i18n.tr('edit'),
             icon: const Icon(Icons.edit_rounded),
             onPressed: onPickSpecific,

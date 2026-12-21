@@ -904,6 +904,12 @@ void main() {
       expect(buttons[4].onPressed, isNotNull); // +0.5s
       if (theme.darkTheme.platform == TargetPlatform.windows) {
         final increase = find.widgetWithText(OutlinedButton, '+0.5s');
+        final viewport = find.ancestor(
+          of: increase,
+          matching: find.byType(SingleChildScrollView),
+        ).first;
+        final menu = tester.getRect(find.byType(SubtitleMenuSheet));
+        expect(tester.getRect(viewport).right, closeTo(menu.right, 1));
         await tester.ensureVisible(increase);
         await tester.pumpAndSettle();
         final surface = find.descendant(
@@ -950,6 +956,8 @@ void main() {
             .enabled,
         isFalse,
       );
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
     },
     variant: kBothPlatforms,
   );

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'app_bottom_sheet.dart';
 import 'app_feedback.dart';
 import 'windows_smooth_scroll_controller.dart';
@@ -134,21 +135,25 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
         return SafeArea(
           top: false,
           child: Padding(
-            padding: AppBottomSheet.contentPadding,
+            padding: AppBottomSheet.bottomPadding,
             child: SizedBox(
               width: constraints.maxWidth,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppBottomSheetHeader(
-                    icon: Icons.sort_rounded,
-                    title: widget.title,
+                  Padding(
+                    padding: AppBottomSheet.headerPadding,
+                    child: AppBottomSheetHeader(
+                      icon: Icons.sort_rounded,
+                      title: widget.title,
+                    ),
                   ),
-                  const SizedBox(height: AppBottomSheet.headerSpacing),
                   Flexible(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: AppBottomSheet.horizontalPadding.copyWith(
+                        bottom: 8,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -169,43 +174,48 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
                             // ListTile ink must paint inside the scroll viewport.
                             child: Material(
                               type: MaterialType.transparency,
-                              child: Column(
-                                children: widget.options
-                                    .map((option) {
-                                      final isSelected =
-                                          option.value == _selectedCriterion;
-                                      return RadioListTile<T>(
-                                        value: option.value,
-                                        title: Text(
-                                          option.label,
-                                          style: theme.textTheme.bodyLarge
-                                              ?.copyWith(
-                                                fontWeight: isSelected
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                              ),
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            AppDesignTokens.of(
-                                              context,
-                                            ).radiusCard,
+                              child: ListTileTheme.merge(
+                                minTileHeight:
+                                    AppControlMetrics.modalTileMinHeight(
+                                      theme.platform,
+                                    ),
+                                minVerticalPadding:
+                                    AppControlMetrics
+                                        .modalTileMinVerticalPadding,
+                                child: Column(
+                                  children: widget.options
+                                      .map((option) {
+                                        final isSelected =
+                                            option.value == _selectedCriterion;
+                                        return RadioListTile<T>(
+                                          value: option.value,
+                                          title: Text(
+                                            option.label,
+                                            style: theme.textTheme.bodyLarge
+                                                ?.copyWith(
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                ),
                                           ),
-                                        ),
-                                        selected: isSelected,
-                                        selectedTileColor: cs.primary
-                                            .withValues(alpha: 0.08),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 8,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              AppDesignTokens.of(
+                                                context,
+                                              ).radiusCard,
                                             ),
-                                        visualDensity: const VisualDensity(
-                                          vertical: -1,
-                                        ),
-                                        activeColor: cs.primary,
-                                      );
-                                    })
-                                    .toList(growable: false),
+                                          ),
+                                          selected: isSelected,
+                                          selectedTileColor: cs.primary
+                                              .withValues(alpha: 0.08),
+                                          contentPadding:
+                                              AppControlMetrics
+                                                  .modalTilePadding,
+                                          activeColor: cs.primary,
+                                        );
+                                      })
+                                      .toList(growable: false),
+                                ),
                               ),
                             ),
                           ),
@@ -263,14 +273,17 @@ class _SortOptionsSheetState<T> extends State<_SortOptionsSheet<T>> {
                       ),
                     ).withWindowsSmoothScroll(),
                   ),
-                  AppBottomSheetActions(
-                    key: const ValueKey('sort_options_actions'),
-                    cancelKey: const ValueKey('sort_options_cancel'),
-                    confirmKey: const ValueKey('sort_options_confirm'),
-                    cancelLabel: widget.cancelLabel,
-                    confirmLabel: widget.confirmLabel,
-                    onCancel: () => Navigator.of(context).pop(),
-                    onConfirm: () => Navigator.of(context).pop(_selection),
+                  Padding(
+                    padding: AppBottomSheet.horizontalPadding,
+                    child: AppBottomSheetActions(
+                      key: const ValueKey('sort_options_actions'),
+                      cancelKey: const ValueKey('sort_options_cancel'),
+                      confirmKey: const ValueKey('sort_options_confirm'),
+                      cancelLabel: widget.cancelLabel,
+                      confirmLabel: widget.confirmLabel,
+                      onCancel: () => Navigator.of(context).pop(),
+                      onConfirm: () => Navigator.of(context).pop(_selection),
+                    ),
                   ),
                 ],
               ),

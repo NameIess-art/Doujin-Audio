@@ -48,7 +48,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
     context: context,
     shape: _shape,
     initialOpacity: 0,
-    retainOnOpen: false,
+    secondaryTap: false,
     onFade: (opacity) {
       if (mounted) _highlightOpacity.value = opacity;
     },
@@ -221,27 +221,17 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
         title: title,
         trailing: !hasMenu
             ? null
-            : SizedBox.square(
-                dimension: 44,
-                child: Builder(
-                  builder: (buttonContext) => IconButton(
-                    key: ValueKey<String>(
-                      'work_entry_more_${item.relativePath}',
-                    ),
-                    // Match the skeleton action center without shrinking its target.
-                    padding: const EdgeInsets.only(left: 4),
-                    iconSize: 20,
-                    style: appIconButtonStyle(
-                      IconButton.styleFrom(
-                        foregroundColor: cs.onSurfaceVariant.withValues(
-                          alpha: 0.7,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.more_vert_rounded),
-                    tooltip: widget.moreLabel,
-                    onPressed: () => _showMenu(buttonContext),
+            : Builder(
+                builder: (buttonContext) => IconButton(
+                  key: ValueKey<String>(
+                    'work_entry_more_${item.relativePath}',
                   ),
+                  style: appCompactIconButtonStyle(
+                    foregroundColor: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                  ),
+                  icon: const Icon(Icons.more_vert_rounded),
+                  tooltip: widget.moreLabel,
+                  onPressed: () => _showMenu(buttonContext),
                 ),
               ),
       ),

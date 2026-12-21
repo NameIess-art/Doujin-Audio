@@ -271,9 +271,13 @@ class AppUpdateFlow {
                   ),
                 ],
               ),
-              actions: AppSecondaryButton(
-                label: i18n.tr('update_download_background'),
-                onPressed: () => Navigator.of(context).pop(),
+              actions: AppDialogActions(
+                children: [
+                  AppSecondaryButton(
+                    label: i18n.tr('update_download_background'),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
               ),
             );
           },

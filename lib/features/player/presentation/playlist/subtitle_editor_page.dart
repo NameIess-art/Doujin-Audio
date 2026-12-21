@@ -947,81 +947,85 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                                   ),
                                                 ),
                                               ),
-                                              AppEntryInkWell(
-                                                key: ValueKey(
-                                                  'subtitle_time_$index',
+                                              Padding(
+                                                padding: const EdgeInsets.all(
+                                                  6,
                                                 ),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                      tokens.radiusCard,
+                                                child: Material(
+                                                  color:
+                                                      cs.surfaceContainerHighest,
+                                                  shape: const StadiumBorder(),
+                                                  clipBehavior: Clip.antiAlias,
+                                                  child: AppEntryInkWell(
+                                                    key: ValueKey(
+                                                      'subtitle_time_$index',
                                                     ),
-                                                onTap: _saving
-                                                    ? null
-                                                    : () =>
-                                                          _editTime(index, cue),
-                                                child: Container(
-                                                  margin: const EdgeInsets.all(
-                                                    6,
-                                                  ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 12,
-                                                        vertical: 6,
-                                                      ),
-                                                  decoration: ShapeDecoration(
-                                                    shape:
-                                                        const StadiumBorder(),
-                                                    color: cs
-                                                        .surfaceContainerHighest,
-                                                  ),
-                                                  child: DefaultTextStyle.merge(
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .bodySmall!
-                                                        .copyWith(
-                                                          color: cs
-                                                              .onSurfaceVariant,
-                                                          fontFeatures: const [
-                                                            FontFeature.tabularFigures(),
-                                                          ],
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          tokens.radiusCapsule,
                                                         ),
-                                                    child: needsTime
-                                                        ? Text(
-                                                            i18n.tr(
-                                                              'subtitle_new_time',
+                                                    onTap: _saving
+                                                        ? null
+                                                        : () => _editTime(
+                                                            index,
+                                                            cue,
+                                                          ),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 14,
+                                                            vertical: 8,
+                                                          ),
+                                                      child: DefaultTextStyle.merge(
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .bodySmall!
+                                                            .copyWith(
+                                                              color: cs
+                                                                  .onSurfaceVariant,
+                                                              fontFeatures: const [
+                                                                FontFeature.tabularFigures(),
+                                                              ],
                                                             ),
-                                                            style:
-                                                                showErrorHighlight
-                                                                ? TextStyle(
-                                                                    color: cs
-                                                                        .error,
-                                                                  )
-                                                                : null,
-                                                          )
-                                                        : Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .end,
-                                                            children: [
-                                                              Text(
-                                                                _formatTime(
-                                                                  cue.start,
+                                                        child: needsTime
+                                                            ? Text(
+                                                                i18n.tr(
+                                                                  'subtitle_new_time',
                                                                 ),
                                                                 style:
-                                                                    hasOverlap
+                                                                    showErrorHighlight
                                                                     ? TextStyle(
                                                                         color: cs
                                                                             .error,
                                                                       )
                                                                     : null,
+                                                              )
+                                                            : Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .end,
+                                                                children: [
+                                                                  Text(
+                                                                    _formatTime(
+                                                                      cue.start,
+                                                                    ),
+                                                                    style:
+                                                                        hasOverlap
+                                                                        ? TextStyle(
+                                                                            color: cs
+                                                                                .error,
+                                                                          )
+                                                                        : null,
+                                                                  ),
+                                                                  Text(
+                                                                    _formatTime(
+                                                                      cue.end,
+                                                                    ),
+                                                                  ),
+                                                                ],
                                                               ),
-                                                              Text(
-                                                                _formatTime(
-                                                                  cue.end,
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          ),
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
                                               ),

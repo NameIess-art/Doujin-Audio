@@ -935,8 +935,8 @@ void main() {
     final harness = await _pumpAppShell(tester, includePlaybackSession: false);
     final entry = find.byKey(const ValueKey('open_floating_player'));
     final icon = find.descendant(of: entry, matching: find.byType(Icon));
-    expect(tester.widget<IconButton>(entry).onPressed, isNull);
-    final disabledColor = IconTheme.of(tester.element(icon)).color;
+    expect(tester.widget<AppEntryInkWell>(entry).onTap, isNull);
+    final disabledColor = tester.widget<Icon>(icon).color;
 
     for (final isTemporary in [false, true]) {
       final session = PlaybackSession(
@@ -952,12 +952,12 @@ void main() {
       addTearDown(session.shutdown);
       harness.playbackService.registerSession(session);
       await tester.pumpAndSettle();
-      expect(tester.widget<IconButton>(entry).onPressed, isNotNull);
-      expect(IconTheme.of(tester.element(icon)).color, isNot(disabledColor));
+      expect(tester.widget<AppEntryInkWell>(entry).onTap, isNotNull);
+      expect(tester.widget<Icon>(icon).color, isNot(disabledColor));
 
       harness.playbackService.removeSessions([session.id]);
       await tester.pumpAndSettle();
-      expect(tester.widget<IconButton>(entry).onPressed, isNull);
+      expect(tester.widget<AppEntryInkWell>(entry).onTap, isNull);
     }
 
     final queue = PlaybackSession(
@@ -973,7 +973,7 @@ void main() {
     addTearDown(queue.shutdown);
     harness.playbackService.registerSession(queue);
     await tester.pumpAndSettle();
-    expect(tester.widget<IconButton>(entry).onPressed, isNull);
+    expect(tester.widget<AppEntryInkWell>(entry).onTap, isNull);
 
     queue.playbackQueue = PlaybackQueueDefinition(
       name: 'Saved queue',
@@ -997,7 +997,7 @@ void main() {
     );
     harness.playbackService.publishSession(queue);
     await tester.pumpAndSettle();
-    expect(tester.widget<IconButton>(entry).onPressed, isNotNull);
+    expect(tester.widget<AppEntryInkWell>(entry).onTap, isNotNull);
   }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 
   testWidgets('Windows playback detail and fullscreen routes cover drawn title bar', (

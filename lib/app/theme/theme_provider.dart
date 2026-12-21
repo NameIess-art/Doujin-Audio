@@ -324,6 +324,7 @@ List<String>? appFontFamilyFallbackFor({
 const _tabularDigits = TextStyle(
   fontFamily: 'Outfit',
   fontFeatures: [FontFeature.tabularFigures()],
+  leadingDistribution: TextLeadingDistribution.even,
 );
 
 TextTheme _buildTabularTextTheme(TextStyle base) => TextTheme(
@@ -1468,8 +1469,13 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         style: buttonInk(
           appButtonStyle(
             ButtonStyle(
-              minimumSize: const WidgetStatePropertyAll(Size.zero),
-              padding: const WidgetStatePropertyAll(appPillPadding),
+              minimumSize: const WidgetStatePropertyAll(
+                Size(
+                  AppControlMetrics.buttonMinWidth,
+                  AppControlMetrics.buttonHeight,
+                ),
+              ),
+              padding: const WidgetStatePropertyAll(AppControlMetrics.pillPadding),
               side: isWindows
                   ? WidgetStateProperty.resolveWith(
                       (states) =>
@@ -1486,8 +1492,11 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       filledButtonTheme: FilledButtonThemeData(
         style: appSurfaceButtonStyle(
           style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(0),
-            padding: appPillPadding,
+            minimumSize: const Size(
+              AppControlMetrics.buttonMinWidth,
+              AppControlMetrics.buttonHeight,
+            ),
+            padding: AppControlMetrics.pillPadding,
             shape: buttonShape,
             textStyle: tabularDigits.copyWith(
               fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
@@ -1501,8 +1510,11 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: appSurfaceButtonStyle(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(0),
-            padding: appPillPadding,
+            minimumSize: const Size(
+              AppControlMetrics.buttonMinWidth,
+              AppControlMetrics.buttonHeight,
+            ),
+            padding: AppControlMetrics.pillPadding,
             shape: buttonShape,
             side: BorderSide(color: scheme.outlineVariant),
             textStyle: tabularDigits.copyWith(
@@ -1518,8 +1530,11 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           appTextButtonStyle(
             style:
                 TextButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: appPillPadding,
+                  minimumSize: const Size(
+                    48,
+                    AppControlMetrics.compactButtonHeight,
+                  ),
+                  padding: AppControlMetrics.textButtonPadding,
                   shape: buttonShape,
                 ).copyWith(
                   side: isWindows
@@ -1589,6 +1604,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         dense: false,
         minLeadingWidth: 24,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        minVerticalPadding: 8,
         titleAlignment: ListTileTitleAlignment.center,
         textColor: scheme.onSurface,
         titleTextStyle: textTheme.titleMedium,

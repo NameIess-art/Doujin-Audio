@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
@@ -237,11 +236,10 @@ void main() {
       );
       expect(cardClipFinder, findsWidgets);
       final cardClip = tester.widget<ClipRRect>(cardClipFinder.first);
-      final border = cardClip.borderRadius as BorderRadius;
-      expect(border.topLeft.x, LibraryLikeCardMetrics.cardRadius);
-      expect(border.bottomLeft.x, LibraryLikeCardMetrics.cardRadius);
-      expect(border.topRight.x, 28.0);
-      expect(border.bottomRight.x, 28.0);
+      expect(
+        cardClip.borderRadius,
+        BorderRadius.circular(kActiveSessionCarouselDockHeight / 2),
+      );
 
       // Verify the right-side text column height is strictly less than the cover height
       final titleBoxFinder = find.byKey(

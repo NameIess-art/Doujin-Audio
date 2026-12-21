@@ -334,15 +334,9 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
       ),
       CustomTranslationScope.all: i18n.tr('translation_scope_all'),
     };
-    final inlineActionStyle = appTextButtonStyle(
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        minimumSize: const Size(0, 32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
-        textStyle: theme.textTheme.labelMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+    final inlineActionStyle = appCompactTextButtonStyle(
+      textStyle: theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w600,
       ),
     );
     final needsSurfaceBorder =

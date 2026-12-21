@@ -98,7 +98,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.only(left: 8, right: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
                   _FloatingControl(
@@ -133,7 +133,10 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                   controller: _scroll,
                   child: ListView.builder(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(10, 1, 10, 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     itemExtent: 32,
                     itemCount: widget.count,
                     itemBuilder: (context, index) {

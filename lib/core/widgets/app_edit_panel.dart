@@ -169,12 +169,12 @@ class AppEditPanelSurface extends StatelessWidget {
 }
 
 ButtonStyle appEditPanelActionStyle({Color? foregroundColor}) {
-  return appTextButtonStyle(
-    style: TextButton.styleFrom(
-      shape: const StadiumBorder(),
-      foregroundColor: foregroundColor,
-      textStyle: const TextStyle(fontWeight: FontWeight.w600),
-    ),
+  return appCompactTextButtonStyle(
+    minHeight: AppControlMetrics.buttonHeight,
+    minWidth: 56,
+    padding: AppControlMetrics.textButtonPadding,
+    foregroundColor: foregroundColor,
+    textStyle: const TextStyle(fontWeight: FontWeight.w600),
   );
 }
 
@@ -266,7 +266,7 @@ class AppEditPanelForm extends StatelessWidget {
       width: double.infinity,
       height: height,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

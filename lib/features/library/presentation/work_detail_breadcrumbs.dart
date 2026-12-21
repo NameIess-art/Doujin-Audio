@@ -77,8 +77,8 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
                           : () => widget.onNavigate(-1),
                       child: Ink(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: 10,
+                          vertical: 6,
                         ),
                         decoration: BoxDecoration(
                           color: cs.surfaceContainerHighest.withValues(
@@ -119,8 +119,8 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
                             : () => widget.onNavigate(i),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 4,
+                            horizontal: 8,
+                            vertical: 6,
                           ),
                           child: WorkPageTranslationText(
                             widget.segments[i],

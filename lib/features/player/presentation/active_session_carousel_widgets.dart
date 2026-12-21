@@ -43,14 +43,7 @@ class _ActiveSessionCard extends ConsumerWidget {
     final coverDimension = cardHeight - 2 * coverDistance;
     const coverRadius = LibraryLikeCardMetrics.coverRadius;
     final cardRadius = embedded ? cardHeight / 2 : coverRadius + coverDistance;
-    final cardBorderRadius = (embedded && isPlaybackRaised)
-        ? const BorderRadius.only(
-            topLeft: Radius.circular(LibraryLikeCardMetrics.cardRadius),
-            bottomLeft: Radius.circular(LibraryLikeCardMetrics.cardRadius),
-            topRight: Radius.circular(kActiveSessionCarouselDockHeight / 2),
-            bottomRight: Radius.circular(kActiveSessionCarouselDockHeight / 2),
-          )
-        : BorderRadius.circular(cardRadius);
+    final cardBorderRadius = BorderRadius.circular(cardRadius);
     final contentPadding = embedded
         ? const EdgeInsets.fromLTRB(4, 4, 6, 4)
         : const EdgeInsets.fromLTRB(3, 3, 6, 3);
@@ -168,10 +161,8 @@ class _ActiveSessionCard extends ConsumerWidget {
               )
             : null,
         excludeFromSemantics: true,
-        customBorder: embedded && !isPlaybackRaised
-            ? const StadiumBorder()
-            : null,
-        borderRadius: embedded && !isPlaybackRaised ? null : cardBorderRadius,
+        customBorder: embedded ? const StadiumBorder() : null,
+        borderRadius: embedded ? null : cardBorderRadius,
         onTap: () => onOpen(context),
         child: Ink(
           height: cardHeight,

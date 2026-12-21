@@ -1039,7 +1039,9 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                   AppPageContentTransition(
                     child: HeaderFloatingSurface(
                       followBarGlass: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: HeaderFloatingButton.highlightInset,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1047,18 +1049,17 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                             key: const ValueKey<String>(
                               'image_viewer_prev_button',
                             ),
-                            iconSize: 18,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 32,
-                              height: 32,
+                            style: appCompactIconButtonStyle(
+                              size:
+                                  AppPageHeaderMetrics.buttonSize -
+                                  HeaderFloatingButton.highlightInset * 2,
                             ),
                             icon: const Icon(Icons.chevron_left_rounded),
                             tooltip: i18n.tr('previous'),
                             onPressed: _goToPrevious,
                           ),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                             child: Text(
                               '${_currentIndex + 1} / ${widget.images.length}',
                               style: Theme.of(context).textTheme.labelLarge
@@ -1075,11 +1076,10 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                             key: const ValueKey<String>(
                               'image_viewer_next_button',
                             ),
-                            iconSize: 18,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 32,
-                              height: 32,
+                            style: appCompactIconButtonStyle(
+                              size:
+                                  AppPageHeaderMetrics.buttonSize -
+                                  HeaderFloatingButton.highlightInset * 2,
                             ),
                             icon: const Icon(Icons.chevron_right_rounded),
                             tooltip: i18n.tr('next'),

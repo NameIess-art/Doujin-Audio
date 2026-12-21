@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../ui/app_styles.dart';
+import 'app_buttons.dart';
 import 'top_page_header.dart';
 import 'unified_popup_menu.dart';
 
@@ -103,13 +105,13 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                 suffixIcon: hasText
                     ? IconButton(
                         tooltip: widget.clearLabel,
-                        icon: const Icon(Icons.clear_rounded, size: 18),
+                        icon: const Icon(Icons.clear_rounded),
                         onPressed: widget.controller.clear,
-                        color: cs.onSurfaceVariant,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 38,
-                          height: 38,
+                        style: appCompactIconButtonStyle(
+                          size: AppPageHeaderMetrics.buttonSize,
+                          iconSize: AppControlMetrics.buttonIconSize,
+                          shape: HeaderFloatingButton.highlightShape,
+                          foregroundColor: cs.onSurfaceVariant,
                         ),
                       )
                     : null,

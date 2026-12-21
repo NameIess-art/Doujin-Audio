@@ -478,8 +478,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
     _menuDismissal = dismissal;
     final releaseHoverLock = MarqueePauseScope.holdForContextMenu(_context);
     _holdingHoverHandoff = false;
-    final settledOpacity = fromLongPress ? 0.0 : 1.0;
-    _menuOpacity = reduceMotion ? settledOpacity : openStartOpacity;
+    _menuOpacity = reduceMotion ? 0.0 : openStartOpacity;
     markNeedsPaint();
 
     final VoidCallback? action;
@@ -500,7 +499,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
         },
         highlightedItem: (
           initialOpacity: openStartOpacity,
-          retainOnOpen: !fromLongPress,
+          secondaryTap: !fromLongPress,
           context: _context,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(_borderRadius),

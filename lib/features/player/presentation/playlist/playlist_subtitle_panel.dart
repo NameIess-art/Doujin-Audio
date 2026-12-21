@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
+import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/logging/app_log_service.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
@@ -518,13 +520,12 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
                     context,
                   ).colorScheme.primary.withValues(alpha: 0.08),
                   child: AppEntryInkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCapsule,
+                    ),
                     onTap: onOpenSubtitleMenu,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
+                      padding: AppControlMetrics.pillPadding,
                       child: label,
                     ),
                   ),
@@ -584,15 +585,14 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
               context,
             ).colorScheme.primary.withValues(alpha: 0.08),
             child: AppEntryInkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCapsule,
+              ),
               onTap: () => ref
                   .read(subtitleSettingsProvider.notifier)
                   .ensureSubtitlesEnabled(widget.session.id),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+                padding: AppControlMetrics.pillPadding,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

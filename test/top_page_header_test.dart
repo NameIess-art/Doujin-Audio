@@ -932,7 +932,7 @@ void main() {
     final trailing = tester.getSize(find.byType(HeaderFloatingButton).first);
     expect(trailing, const Size.square(38));
     expect(first.height, trailing.height);
-    expect(first.size, const Size(44, 38));
+    expect(first.size, const Size(38, 38));
     expect(second.left - first.right, 0);
     expect(last.left - second.right, 0);
     final surface = find.descendant(
@@ -940,7 +940,7 @@ void main() {
       matching: find.byType(HeaderFloatingSurface),
     );
     final surfaceRect = tester.getRect(surface);
-    expect(surfaceRect.size, const Size(3 * 44, 38));
+    expect(surfaceRect.size, const Size(3 * 38, 38));
     expect(first.left, surfaceRect.left);
     expect(first.top, surfaceRect.top);
     expect(first.bottom, surfaceRect.bottom);
@@ -953,7 +953,7 @@ void main() {
     expect(taps, [0, 0]);
   });
 
-  for (final width in [300.0, 320.0]) {
+  for (final width in [270.0, 290.0]) {
     testWidgets(
       'action pill fits $width wide content without shrinking buttons',
       (tester) async {
@@ -964,7 +964,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(
           tester.getSize(find.byKey(const ValueKey('action_0'))),
-          const Size(44, 38),
+          const Size(38, 38),
         );
         final viewport = find.descendant(
           of: find.byType(HeaderActionPill),
@@ -986,7 +986,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(
           tester.getSize(find.byKey(const ValueKey('action_0'))),
-          const Size(44, 38),
+          const Size(38, 38),
         );
         expect(viewport, findsNothing);
       },
@@ -1011,7 +1011,7 @@ void main() {
         ),
       );
       final trailing = tester.getRect(find.byType(HeaderFloatingButton).first);
-      expect(first.width, 44);
+      expect(first.width, 38);
       expect(second.width, closeTo(first.width, 0.01));
       expect(last.width, closeTo(first.width, 0.01));
       expect(second.left - first.right, closeTo(0, 0.01));
@@ -1227,7 +1227,7 @@ void main() {
 
       final buttonFinder = find.byKey(const ValueKey('pill_btn_1'));
       final buttonRect = tester.getRect(buttonFinder);
-      expect(buttonRect.size, const Size(44, 38));
+      expect(buttonRect.size, const Size(38, 38));
 
       final ink = tester.widget<InkWell>(
         find.descendant(of: buttonFinder, matching: find.byType(InkWell)),
@@ -1266,8 +1266,8 @@ void main() {
       // margin, and in the horizontal hit margin outside the circle.
       final insideCircle = buttonRect.center + const Offset(13, 0);
       final topInsetGap = Offset(buttonRect.center.dx, buttonRect.top + 2);
-      final leftHitMargin = Offset(buttonRect.left + 4, buttonRect.center.dy);
-      final rightHitMargin = Offset(buttonRect.right - 4, buttonRect.center.dy);
+      final leftHitMargin = Offset(buttonRect.left + 2, buttonRect.center.dy);
+      final rightHitMargin = Offset(buttonRect.right - 2, buttonRect.center.dy);
 
       final restInside = await pixelAt(insideCircle);
       final restTopGap = await pixelAt(topInsetGap);

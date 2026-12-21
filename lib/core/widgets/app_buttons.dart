@@ -11,8 +11,85 @@ import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
-// Keep the painted pill content-sized. Material supplies the larger hit target.
-const appPillPadding = EdgeInsets.all(AppSpacing.xs);
+// Balanced default pill padding (horizontal 16, vertical 10) so StadiumBorder
+// buttons never look stubby or cramped around short labels.
+const appPillPadding = AppControlMetrics.pillPadding;
+
+ButtonStyle appCompactIconButtonStyle({
+  double size = AppControlMetrics.rowIconButtonSize,
+  double iconSize = AppControlMetrics.standardIconSize,
+  OutlinedBorder shape = const CircleBorder(),
+  Color? foregroundColor,
+  Color? backgroundColor,
+  MaterialTapTargetSize tapTargetSize = MaterialTapTargetSize.shrinkWrap,
+  bool allowThemeHighlight = true,
+}) => appIconButtonStyle(
+  IconButton.styleFrom(
+    fixedSize: Size.square(size),
+    minimumSize: Size.square(size),
+    maximumSize: Size.square(size),
+    padding: EdgeInsets.zero,
+    iconSize: iconSize,
+    visualDensity: VisualDensity.standard,
+    tapTargetSize: tapTargetSize,
+    shape: shape,
+    foregroundColor: foregroundColor,
+    backgroundColor: backgroundColor,
+  ),
+  null,
+  allowThemeHighlight,
+);
+
+ButtonStyle appCompactTextButtonStyle({
+  double minHeight = AppControlMetrics.compactButtonHeight,
+  double minWidth = 0,
+  EdgeInsetsGeometry padding = AppControlMetrics.compactTextButtonPadding,
+  Color? foregroundColor,
+  TextStyle? textStyle,
+  MaterialTapTargetSize tapTargetSize = MaterialTapTargetSize.shrinkWrap,
+  bool showPointerFeedback = true,
+  bool scaleOnPress = false,
+}) => appTextButtonStyle(
+  style: TextButton.styleFrom(
+    foregroundColor: foregroundColor,
+    minimumSize: Size(minWidth, minHeight),
+    padding: padding,
+    shape: const StadiumBorder(),
+    tapTargetSize: tapTargetSize,
+    textStyle: textStyle,
+  ),
+  showPointerFeedback: showPointerFeedback,
+  scaleOnPress: scaleOnPress,
+);
+
+ButtonStyle appTonalButtonStyle(
+  BuildContext context, {
+  double minHeight = AppControlMetrics.buttonHeight,
+  double minWidth = AppControlMetrics.buttonMinWidth,
+  EdgeInsetsGeometry padding = AppControlMetrics.pillPadding,
+  MaterialTapTargetSize tapTargetSize = MaterialTapTargetSize.shrinkWrap,
+}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  return appSurfaceButtonStyle(
+    style: FilledButton.styleFrom(
+      minimumSize: Size(minWidth, minHeight),
+      padding: padding,
+      tapTargetSize: tapTargetSize,
+      shape: const StadiumBorder(),
+      backgroundColor: cs.secondaryContainer,
+      foregroundColor: cs.onSecondaryContainer,
+      textStyle: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: theme.platform == TargetPlatform.windows
+            ? FontWeight.w600
+            : FontWeight.w700,
+      ),
+    ),
+    colorScheme: cs,
+    platform: theme.platform,
+    defaultBackgroundColor: cs.secondaryContainer,
+  );
+}
 
 ButtonStyle appButtonStyle([ButtonStyle? style]) {
   final base = (style ?? const ButtonStyle()).copyWith(
@@ -429,9 +506,14 @@ ButtonStyle appSegmentedButtonStyle({
   return appSurfaceButtonStyle(
     style: base.copyWith(
       alignment: base.alignment ?? Alignment.center,
-      padding: base.padding ?? const WidgetStatePropertyAll(EdgeInsets.all(8)),
+      padding:
+          base.padding ??
+          const WidgetStatePropertyAll(
+            AppControlMetrics.segmentedButtonPadding,
+          ),
       minimumSize:
-          base.minimumSize ?? const WidgetStatePropertyAll(Size(0, 40)),
+          base.minimumSize ??
+          const WidgetStatePropertyAll(Size(0, AppControlMetrics.buttonHeight)),
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) =>
             base.backgroundColor?.resolve(states) ??
@@ -474,7 +556,7 @@ ChipThemeData appChipTheme({
       tokens ?? (isDark ? AppDesignTokens.dark : AppDesignTokens.light);
   return ChipThemeData(
     showCheckmark: false,
-    padding: appPillPadding,
+    padding: AppControlMetrics.chipPadding,
     labelPadding: EdgeInsets.zero,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(resolvedTokens.radiusSmall),
@@ -1289,7 +1371,7 @@ class AppOverlayIconButton extends StatelessWidget {
           padding: EdgeInsets.zero,
           visualDensity: VisualDensity.standard,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          iconSize: 32,
+          iconSize: 22,
           shape: const CircleBorder(),
         ).copyWith(
           animationDuration: reduceMotion
@@ -1341,22 +1423,27 @@ class AppConnectionTestButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return IconButton.filled(
       tooltip: tooltip,
       onPressed: isTesting ? null : onPressed,
-      style: IconButton.styleFrom(
-        minimumSize: const Size.square(40),
-        maximumSize: const Size.square(40),
-        padding: EdgeInsets.zero,
-        shape: const CircleBorder(),
-        tapTargetSize: MaterialTapTargetSize.padded,
+      style: appCompactIconButtonStyle(
+        backgroundColor: cs.primary,
+        foregroundColor: cs.onPrimary,
+        tapTargetSize: Theme.of(context).platform == TargetPlatform.windows
+            ? MaterialTapTargetSize.shrinkWrap
+            : MaterialTapTargetSize.padded,
+        allowThemeHighlight: false,
       ),
       icon: isTesting
-          ? const SizedBox.square(
-              dimension: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
+          ? SizedBox.square(
+              dimension: AppControlMetrics.buttonIconSize,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: cs.onPrimary,
+              ),
             )
-          : const Icon(Icons.network_check_rounded, size: 17),
+          : const Icon(Icons.network_check_rounded),
     );
   }
 }
@@ -1476,20 +1563,28 @@ class AppPrimaryButton extends StatelessWidget {
         ? colorScheme.onError
         : colorScheme.onPrimary;
 
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final fullWidth = expanded && !compact;
     final style = FilledButton.styleFrom(
       foregroundColor: foregroundColor,
       backgroundColor: fill,
       disabledBackgroundColor: isLoading ? fill.withValues(alpha: 0.72) : null,
       disabledForegroundColor: isLoading ? foregroundColor : null,
-      minimumSize: !expanded
-          ? const Size(0, 40)
-          : compact
-          ? const Size(72, 40)
-          : const Size.fromHeight(0),
-      padding: appPillPadding,
+      minimumSize: fullWidth
+          ? const Size.fromHeight(AppControlMetrics.expandedButtonHeight)
+          : const Size(
+              AppControlMetrics.buttonMinWidth,
+              AppControlMetrics.buttonHeight,
+            ),
+      padding: fullWidth
+          ? AppControlMetrics.expandedPillPadding
+          : AppControlMetrics.pillPadding,
+      tapTargetSize: (compact || !expanded) && isWindows
+          ? MaterialTapTargetSize.shrinkWrap
+          : null,
       shape: const StadiumBorder(),
       textStyle: theme.textTheme.labelLarge?.copyWith(
-        fontWeight: FontWeight.bold,
+        fontWeight: isWindows ? FontWeight.w600 : FontWeight.bold,
       ),
     );
 
@@ -1498,8 +1593,8 @@ class AppPrimaryButton extends StatelessWidget {
         onPressed: null,
         style: appButtonStyle(style),
         icon: SizedBox(
-          width: 18,
-          height: 18,
+          width: AppControlMetrics.buttonIconSize,
+          height: AppControlMetrics.buttonIconSize,
           child: CircularProgressIndicator(
             strokeWidth: 2,
             color: foregroundColor,
@@ -1514,7 +1609,7 @@ class AppPrimaryButton extends StatelessWidget {
         onPressed: onPressed,
         autofocus: autofocus,
         style: style,
-        icon: Icon(icon, size: 20),
+        icon: Icon(icon, size: AppControlMetrics.buttonIconSize),
         label: Text(label),
       );
     }
@@ -1558,12 +1653,17 @@ class AppSecondaryButton extends StatelessWidget {
         ? colorScheme.error
         : colorScheme.primary;
 
+    final isWindows = theme.platform == TargetPlatform.windows;
     if (compact) {
       final compactStyle = appTextButtonStyle(
         style: TextButton.styleFrom(
           foregroundColor: foregroundColor,
-          minimumSize: expanded ? const Size(48, 40) : const Size(0, 40),
-          padding: appPillPadding,
+          minimumSize: Size(
+            expanded ? 56 : 0,
+            AppControlMetrics.buttonHeight,
+          ),
+          padding: AppControlMetrics.textButtonPadding,
+          tapTargetSize: isWindows ? MaterialTapTargetSize.shrinkWrap : null,
           shape: const StadiumBorder(),
           textStyle: theme.textTheme.labelLarge?.copyWith(
             fontWeight: FontWeight.w600,
@@ -1591,7 +1691,7 @@ class AppSecondaryButton extends StatelessWidget {
           onPressed: onPressed,
           autofocus: autofocus,
           style: compactStyle,
-          icon: Icon(icon, size: 18),
+          icon: Icon(icon, size: AppControlMetrics.buttonIconSize),
           label: Text(label),
         );
       }
@@ -1605,8 +1705,18 @@ class AppSecondaryButton extends StatelessWidget {
 
     final style = OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
-      minimumSize: expanded ? const Size.fromHeight(0) : const Size(0, 40),
-      padding: appPillPadding,
+      minimumSize: expanded
+          ? const Size.fromHeight(AppControlMetrics.expandedButtonHeight)
+          : const Size(
+              AppControlMetrics.buttonMinWidth,
+              AppControlMetrics.buttonHeight,
+            ),
+      padding: expanded
+          ? AppControlMetrics.expandedPillPadding
+          : AppControlMetrics.pillPadding,
+      tapTargetSize: !expanded && isWindows
+          ? MaterialTapTargetSize.shrinkWrap
+          : null,
       side: BorderSide(
         color: isDestructive
             ? colorScheme.error.withValues(alpha: 0.5)
@@ -1614,7 +1724,7 @@ class AppSecondaryButton extends StatelessWidget {
       ),
       shape: const StadiumBorder(),
       textStyle: theme.textTheme.labelLarge?.copyWith(
-        fontWeight: FontWeight.bold,
+        fontWeight: isWindows ? FontWeight.w600 : FontWeight.bold,
       ),
     );
 
@@ -1624,8 +1734,8 @@ class AppSecondaryButton extends StatelessWidget {
         autofocus: autofocus,
         style: appButtonStyle(style),
         icon: SizedBox(
-          width: 18,
-          height: 18,
+          width: AppControlMetrics.buttonIconSize,
+          height: AppControlMetrics.buttonIconSize,
           child: CircularProgressIndicator(
             strokeWidth: 2,
             color: foregroundColor.withValues(alpha: 0.5),
@@ -1640,7 +1750,7 @@ class AppSecondaryButton extends StatelessWidget {
         onPressed: onPressed,
         autofocus: autofocus,
         style: style,
-        icon: Icon(icon, size: 20),
+        icon: Icon(icon, size: AppControlMetrics.buttonIconSize),
         label: Text(label),
       );
     }

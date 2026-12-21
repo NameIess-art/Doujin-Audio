@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import '../media/audio_detail.dart';
 import '../media/search_query_utils.dart';
 import 'app_buttons.dart';
@@ -285,8 +286,8 @@ class AppSearchFiltersPanel extends StatelessWidget {
                 onTap: pick,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 12,
+                    horizontal: 12,
+                    vertical: 8,
                   ),
                   child: Text(
                     value ?? label,
@@ -303,17 +304,10 @@ class AppSearchFiltersPanel extends StatelessWidget {
             IconButton(
               onPressed: clear,
               tooltip: translate('clear'),
-              icon: const Icon(Icons.close_rounded, size: 16),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(
-                width: 40,
-                height: 40,
-              ),
-              style: appIconButtonStyle(
-                IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+              icon: const Icon(Icons.close_rounded),
+              style: appCompactIconButtonStyle(
+                size: 32,
+                iconSize: AppControlMetrics.buttonIconSize,
               ),
             ),
         ],
@@ -350,7 +344,7 @@ class AppSearchFiltersPanel extends StatelessWidget {
             : null,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.all(8),
         child: child,
       ),
     );

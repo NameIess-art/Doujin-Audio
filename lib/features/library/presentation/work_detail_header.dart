@@ -179,7 +179,10 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                     onTap: circleName.isEmpty
                         ? null
                         : () => onCopyMetadata(circleName),
-                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -227,7 +230,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
             labelSpan: digits == null ? null : rjCodeSpan(digits),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             style: codeStyle,
           ),
         ),

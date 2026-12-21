@@ -144,8 +144,11 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
     return AppSettingsCard(
       key: const ValueKey('data-support-storage-unavailable'),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Icon(Icons.sd_storage_rounded, color: cs.primary),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        leading: SizedBox(
+          width: 40,
+          child: Icon(Icons.sd_storage_rounded, color: cs.primary, size: 26),
+        ),
         title: Text(i18n.tr('storage_usage_title')),
         subtitle: Text(i18n.tr('storage_usage_unavailable')),
         trailing: IconButton(

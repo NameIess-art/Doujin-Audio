@@ -27,6 +27,62 @@ double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
 }
 
 void main() {
+  testWidgets('successive centered menus crossfade over one steady scrim', (
+    tester,
+  ) async {
+    late BuildContext page;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            page = context;
+            return const Scaffold();
+          },
+        ),
+      ),
+    );
+    final first = showAppDialog<int>(
+      context: page,
+      builder: (context) => TextButton(
+        onPressed: () => Navigator.pop(context, 7),
+        child: const Text('Next'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scrim = find.byKey(const ValueKey('app_dialog_scrim'));
+    final initial = _effectiveScrimOpacity(tester, scrim);
+    await tester.tap(find.text('Next'));
+    expect(await first, 7);
+    final second = showAppOverlayPanel<String>(
+      context: page,
+      builder: (context) => TextButton(
+        onPressed: () => Navigator.pop(context, 'saved'),
+        child: const Text('Save'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(kAppFadeDuration ~/ 2);
+    expect(find.byType(AppModalBackground), findsOneWidget);
+    expect(_effectiveScrimOpacity(tester, scrim), closeTo(initial, 0.001));
+    for (final label in ['Next', 'Save']) {
+      final fade = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(AppFadeTransition),
+      );
+      expect(
+        tester.widget<AppFadeTransition>(fade.first).opacity.value,
+        inExclusiveRange(0.1, 0.9),
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Next'), findsNothing);
+    expect(find.byType(AppModalBackground), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(await second, 'saved');
+    expect(find.byType(AppModalBackground), findsNothing);
+  }, variant: kBothPlatforms);
+
   testWidgets('nested menus share a route and restore the previous input', (
     tester,
   ) async {
@@ -1045,7 +1101,7 @@ void main() {
           .style
           ?.minimumSize
           ?.resolve(const <WidgetState>{}),
-      const Size(48, 40),
+      const Size(56, 40),
     );
     expect(
       tester
@@ -1053,7 +1109,7 @@ void main() {
           .style
           ?.minimumSize
           ?.resolve(const <WidgetState>{}),
-      const Size(72, 40),
+      const Size(64, 40),
     );
     expect(
       tester.getSize(cancelButton).height,

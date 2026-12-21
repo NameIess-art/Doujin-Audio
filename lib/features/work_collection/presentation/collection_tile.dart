@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../core/media/audio_detail.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/work_listen_status_badge.dart';
+import '../../asmr/presentation/asmr_favorite_action.dart'
+    show readAsmrWorkReviewDraft;
+import '../../asmr/presentation/asmr_providers.dart';
 import '../../asmr/presentation/asmr_tab.dart'
     show AsmrWorkCover, AsmrWorkCardContent;
 import '../../library/presentation/library_card_artwork.dart';
@@ -17,6 +23,7 @@ import '../../library/presentation/remote_source_sheets.dart'
 import '../../library/presentation/library_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../domain/collection_work.dart';
+import 'collection_play_actions.dart';
 
 // Combine grayscale desaturation and 0.45 opacity into one ColorFilter pass
 // so unavailable cards pay a single saveLayer instead of two nested layers.
@@ -78,10 +85,10 @@ Widget collectionCover(
           if (sourceLabel != null)
             Positioned(
               left: 4,
-              right: 4,
-              top: 4,
+              right: 24,
+              bottom: 4,
               child: Align(
-                alignment: AlignmentDirectional.topStart,
+                alignment: AlignmentDirectional.bottomStart,
                 child: Tooltip(
                   message: sourceLabel,
                   child: CoverOverlayLabel(label: sourceLabel),
@@ -157,12 +164,11 @@ class CollectionCardSurface extends StatelessWidget {
     required this.child,
     this.onLongPress,
     this.selectionMode = false,
-    this.local = false,
     this.grid = false,
   });
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final bool selectionMode, local, grid;
+  final bool selectionMode, grid;
   final Widget child;
   @override
   Widget build(BuildContext context) {
@@ -180,7 +186,7 @@ class CollectionCardSurface extends StatelessWidget {
             (onTap != null &&
                 Theme.of(context).platform == TargetPlatform.windows),
         lightweight: true,
-        hoverWhileScrolling: local,
+        hoverWhileScrolling: true,
         onTap: onTap,
         onLongPress: onLongPress,
         child: Container(
@@ -202,31 +208,105 @@ class CollectionWorkTile extends ConsumerWidget {
     this.selectionMode = false,
     this.onLongPress,
     this.gridWidth,
-    this.trailingActions,
+    this.showPlaybackActions = false,
   });
   final CollectionWork work;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final bool selected, selectionMode;
   final double? gridWidth;
-  final Widget? trailingActions;
+  final bool showPlaybackActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = gridWidth == null
         ? WorkLibraryDisplayMode.list
         : WorkLibraryDisplayMode.grid;
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final AppLanguageProvider lang =
+        renderScope?.i18n ?? ref.watch(appLanguageProviderInstanceProvider);
+    final (sourceKey, tone) = switch (work) {
+      CollectionWork(isRemote: true) => (
+        'collection_remote',
+        WorkSourceRibbonTone.primaryContainer,
+      ),
+      CollectionWork(isLocal: true) => (
+        'collection_local',
+        WorkSourceRibbonTone.tertiary,
+      ),
+      _ => ('collection_online', WorkSourceRibbonTone.primary),
+    };
+    final coverOverlay = WorkSourceRibbon(
+      label: lang.tr(sourceKey),
+      tone: tone,
+    );
+    final trailingActions = showPlaybackActions && work.available
+        ? LibraryLikeCardActions(
+            compact: gridWidth != null,
+            addLabel: lang.tr('add'),
+            playLabel: lang.tr('play'),
+            onAdd: selectionMode
+                ? null
+                : () => addCollectionWorksToPlaylist(context, ref, [work]),
+            onPlay: selectionMode
+                ? null
+                : () => playCollection(
+                    context,
+                    ref,
+                    [work],
+                    name: work.displayTitle(ref.read(workNameDisplayProvider)),
+                  ),
+          )
+        : null;
+
+    Widget fallbackCover(
+      double width,
+      WorkListenStatus? status, {
+      String? sourceLabel,
+    }) => SelectableCollectionCover(
+      id: work.id,
+      selected: selected,
+      child: Stack(
+        children: [
+          collectionCover(work, width, sourceLabel: sourceLabel),
+          coverOverlay,
+          if (status != null)
+            Positioned(
+              left: 4,
+              top: 4,
+              child: WorkListenStatusBadge(
+                status: status,
+                label: lang.tr(workListenStatusTranslationKey(status)),
+              ),
+            ),
+        ],
+      ),
+    );
+
     final Widget content;
     if (work.online case final online?) {
+      final controller = ref.watch(asmrLibraryControllerProvider);
+      final status = controller == null
+          ? online.listenStatus
+          : ref.watch(
+              asmrLibraryGlobalStateProvider.select(
+                (_) => readAsmrWorkReviewDraft(controller, online).listenStatus,
+              ),
+            );
       content = AsmrWorkCardContent(
-        work: online,
+        work: status == online.listenStatus
+            ? online
+            : online.copyWith(
+                listenStatus: status,
+                clearListenStatus: status == null,
+              ),
+        coverOverlay: coverOverlay,
         selected: selected,
         displayMode: mode,
         gridContentWidth: gridWidth,
         trailingActions: trailingActions,
       );
     } else if (work.target case final target?) {
-      final renderScope = LibraryCardRenderScope.maybeOf(context);
       final title = work.displayTitle(
         renderScope != null
             ? renderScope.workNameDisplay
@@ -239,6 +319,7 @@ class CollectionWorkTile extends ConsumerWidget {
       if (target.isLibraryRootFolder) {
         localContent = RootFolderCardContent(
           folderName: title,
+          coverOverlay: coverOverlay,
           folderPath: target.targetPath,
           folderDuration: Duration(milliseconds: prepared?.durationMs ?? 0),
           detail: detail,
@@ -250,18 +331,10 @@ class CollectionWorkTile extends ConsumerWidget {
         );
       } else {
         final track = library.trackByPath(target.targetPath);
-        final useFeatured =
-            track != null &&
-            (track.isVideo ||
-                (prepared != null
-                    ? prepared.thumbnailPath != null
-                    : hasDisplayableCoverArtwork(
-                        track,
-                        library.resolvedCoverPathForTrack(track),
-                      )));
-        localContent = useFeatured
+        localContent = track != null
             ? SingleMediaFileCardContent(
                 track: track,
+                coverOverlay: coverOverlay,
                 title: title,
                 detail: detail,
                 detailTarget: target,
@@ -270,30 +343,24 @@ class CollectionWorkTile extends ConsumerWidget {
                 gridContentWidth: gridWidth,
                 trailingActions: trailingActions,
               )
-            : SingleAudioFileCardContent(
+            : AudioDetailWorkCardContent(
                 title: title,
+                titleFileName: true,
                 path: target.targetPath,
-                duration:
-                    track?.duration ??
-                    (prepared != null
-                        ? Duration(milliseconds: prepared.durationMs)
-                        : null),
                 detail: detail,
+                detailLoading: false,
                 detailTarget: target,
-                isSelected: selected,
                 displayMode: mode,
                 gridContentWidth: gridWidth,
                 trailingActions: trailingActions,
+                coverBuilder: (width, detail) =>
+                    fallbackCover(width, detail?.listenStatus),
               );
       }
       content = prepared != null
           ? PreparedLibraryCardScope(work: prepared, child: localContent)
           : localContent;
     } else {
-      final renderScope = LibraryCardRenderScope.maybeOf(context);
-      final lang = renderScope != null
-          ? renderScope.i18n
-          : ref.watch(appLanguageProviderInstanceProvider);
       final peer = work.lan;
       final title = work.displayTitle(
         renderScope != null
@@ -309,7 +376,7 @@ class CollectionWorkTile extends ConsumerWidget {
             );
       final label = work.remoteOffline
           ? lang.tr('collection_remote_offline')
-          : source ?? lang.tr('collection_remote');
+          : source;
       content = LibraryLikeMetadataWorkCardContent(
         title: title,
         elementBuilder: ElementActionMenu.workCard,
@@ -336,21 +403,16 @@ class CollectionWorkTile extends ConsumerWidget {
         displayMode: mode,
         gridContentWidth: gridWidth,
         trailingActions: trailingActions,
-        coverBuilder: (width) => SelectableCollectionCover(
-          id: work.id,
-          selected: selected,
-          child: collectionCover(
-            work,
-            width,
-            sourceLabel: work.isRemote ? label : null,
-          ),
+        coverBuilder: (width) => fallbackCover(
+          width,
+          WorkListenStatus.tryFromWireValue(peer?.listenStatus),
+          sourceLabel: label,
         ),
       );
     }
     return CollectionCardSurface(
       onTap: work.remoteOffline ? null : onTap,
       onLongPress: work.remoteOffline ? null : onLongPress,
-      local: work.isLocal,
       selectionMode: selectionMode,
       grid: gridWidth != null,
       child: work.available

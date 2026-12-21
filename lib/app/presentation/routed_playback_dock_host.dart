@@ -230,6 +230,7 @@ class _RoutedPlaybackDockHostState
                 navigatorKey:
                     widget.playbackNavigatorKey ?? widget.navigatorKey,
                 currentRoute: _routeObserver.topRoute,
+                dockRoute: route,
                 routeAnimation: route.animation,
                 fixedDockVisible: fixedDockVisible,
                 sharesDock: sharesDock,
@@ -577,6 +578,7 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
     required this.covered,
     required this.navigatorKey,
     required this.currentRoute,
+    required this.dockRoute,
     required this.routeAnimation,
     required this.fixedDockVisible,
     required this.sharesDock,
@@ -591,6 +593,7 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
   final bool departing;
   final GlobalKey<NavigatorState> navigatorKey;
   final Route<dynamic>? currentRoute;
+  final PageRoute<dynamic> dockRoute;
   final Animation<double>? routeAnimation;
   // Other entrances retain the motion from the main playback dock.
   final bool? fixedDockVisible;
@@ -612,10 +615,25 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
   late bool _fixedDockShown = widget.active && widget.fixedDockVisible == true;
   (Size, Rect)? _returnGeometry;
   double _returnProgressStart = 1;
+  CurvedAnimation? _routeSlideMotion;
+
+  void _syncRouteSlideMotion() {
+    final animation = widget.routeAnimation;
+    if (identical(_routeSlideMotion?.parent, animation)) return;
+    _routeSlideMotion?.dispose();
+    _routeSlideMotion = animation == null
+        ? null
+        : CurvedAnimation(
+            parent: animation,
+            curve: kAppSpringCurve,
+            reverseCurve: Curves.easeOutCubic.flipped,
+          );
+  }
 
   @override
   void initState() {
     super.initState();
+    _syncRouteSlideMotion();
     widget.geometry.addListener(_handleGeometryChanged);
   }
 
@@ -646,6 +664,9 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     if (oldWidget.geometry != widget.geometry) {
       oldWidget.geometry.removeListener(_handleGeometryChanged);
       widget.geometry.addListener(_handleGeometryChanged);
+    }
+    if (!identical(oldWidget.routeAnimation, widget.routeAnimation)) {
+      _syncRouteSlideMotion();
     }
     if (widget.departing != oldWidget.departing) {
       _returnGeometry = null;
@@ -701,6 +722,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
 
   @override
   void dispose() {
+    _routeSlideMotion?.dispose();
     widget.geometry.removeListener(_handleGeometryChanged);
     super.dispose();
   }
@@ -908,9 +930,20 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
         : width;
     final needsFixedPortraitWidth = widget.geometry.mainDockCollapsed;
     final hasRaisedBackdrop = isRaised && !widget.geometry.mainDockCollapsed;
+    final preparedRoute = widget.dockRoute is AppPreparedPageRoute<dynamic>
+        ? widget.dockRoute as AppPreparedPageRoute<dynamic>
+        : null;
+    final slidesHorizontally =
+        preparedRoute != null &&
+        preparedRoute.slide &&
+        !preparedRoute.fullscreenDialog;
+    final listenable = preparedRoute != null && !stationary
+        ? Listenable.merge([animation, preparedRoute.useLinearSlideListenable])
+        : animation;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final dock = dockInteraction(
       AnimatedBuilder(
-        animation: animation,
+        animation: listenable,
         child: RepaintBoundary(
           child: isRaised
               ? carousel(contentWidth: portraitContentWidth)
@@ -1002,19 +1035,54 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
               child: content,
             );
           }
+          double maskLeft = 0;
+          double maskRight = 0;
+          double maskOpacity = 1;
+          if (!stationary && !disableAnimations) {
+            if (slidesHorizontally) {
+              final slideProgress =
+                  (preparedRoute.useLinearSlideListenable.value
+                          ? animation.value
+                          : (_routeSlideMotion?.value ?? animation.value))
+                      .clamp(0.0, 1.0);
+              final pageOffset = size.width * (1 - slideProgress);
+              if (isRtl) {
+                maskRight = pageOffset;
+              } else {
+                maskLeft = pageOffset;
+              }
+            } else {
+              final reversing =
+                  widget.departing ||
+                  animation.status == AnimationStatus.reverse;
+              maskOpacity =
+                  (reversing
+                          ? const Interval(0.85, 1.0, curve: Curves.easeOut)
+                          : const Interval(0.75, 1.0, curve: Curves.easeIn))
+                      .transform(animation.value.clamp(0.0, 1.0));
+            }
+          }
+          final showMask =
+              maskOpacity > 0.001 && maskLeft + maskRight < size.width - 0.5;
           return Stack(
             fit: StackFit.expand,
             children: [
               Positioned(
-                left: 0,
-                right: 0,
+                left: showMask ? maskLeft : size.width,
+                right: showMask ? maskRight : 0,
                 bottom: 0,
                 height: target.height + bottom + 2,
-                child: const IgnorePointer(
-                  child: AppEdgeFadeMask(
-                    direction: AppEdgeFadeDirection.towardBottom,
-                  ),
-                ),
+                child: showMask
+                    ? IgnorePointer(
+                        child: AppEdgeFadeMask(
+                          key: const ValueKey<String>(
+                            'routed_playback_dock_fade_mask',
+                          ),
+                          direction: AppEdgeFadeDirection.towardBottom,
+                          opacity: maskOpacity,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
               ),
               // Reserve only the dock band. The fade above it passes taps through.
               Positioned(

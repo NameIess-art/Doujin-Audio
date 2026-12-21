@@ -18,6 +18,7 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/operation_feedback.dart';
@@ -262,19 +263,21 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     final selectedIndex = await AppBottomSheet.show<int>(
       context: context,
       builder: (sheetContext) => Padding(
-        padding: AppBottomSheet.contentPadding,
+        padding: AppBottomSheet.bottomPadding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppBottomSheetHeader(
-              title: i18n.tr('text_file_list'),
-              icon: Icons.list_rounded,
+            Padding(
+              padding: AppBottomSheet.headerPadding,
+              child: AppBottomSheetHeader(
+                title: i18n.tr('text_file_list'),
+                icon: Icons.list_rounded,
+              ),
             ),
-            const SizedBox(height: AppBottomSheet.headerSpacing),
             Flexible(
               child: ListView.builder(
-                padding: EdgeInsets.zero,
+                padding: AppBottomSheet.horizontalPadding,
                 shrinkWrap: true,
                 itemCount: widget.files.length,
                 itemBuilder: (itemContext, index) {
@@ -890,46 +893,52 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     ColorScheme cs,
     AppLanguageProvider i18n,
   ) {
+    const innerSize =
+        AppPageHeaderMetrics.buttonSize -
+        HeaderFloatingButton.highlightInset * 2;
     return HeaderFloatingSurface(
       followBarGlass: true,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: HeaderFloatingButton.highlightInset,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            iconSize: 18,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            style: appCompactIconButtonStyle(size: innerSize),
             icon: const Icon(Icons.chevron_left_rounded),
             tooltip: i18n.tr('prev_text_file'),
             onPressed: () => _onSwitchFile(_currentIndex - 1),
           ),
           Material(
             type: MaterialType.transparency,
-            borderRadius: BorderRadius.circular(12),
+            shape: const StadiumBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              customBorder: const StadiumBorder(),
               onTap: widget.files.length > 2
                   ? () => _showFileListSheet(context)
                   : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Text(
-                  '${_currentIndex + 1} / ${widget.files.length}',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                    color: cs.onSurface,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: innerSize),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      '${_currentIndex + 1} / ${widget.files.length}',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                        color: cs.onSurface,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           IconButton(
-            iconSize: 18,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            style: appCompactIconButtonStyle(size: innerSize),
             icon: const Icon(Icons.chevron_right_rounded),
             tooltip: i18n.tr('next_text_file'),
             onPressed: () => _onSwitchFile(_currentIndex + 1),

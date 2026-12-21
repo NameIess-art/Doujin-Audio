@@ -439,31 +439,6 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
   Widget _buildTile(WorkGroup group, CollectionWork work, double? width) {
     final selecting = _isSelectionMode;
     final selected = _selectedWorkIds.contains(work.id);
-    final canPlay = !selecting && work.available;
-    final cardActions = work.available
-        ? LibraryLikeCardActions(
-            compact: width != null,
-            addLabel: _i18n.tr('add'),
-            playLabel: _i18n.tr('play'),
-            onAdd: canPlay
-                ? () => unawaited(
-                    addCollectionWorksToPlaylist(context, ref, [work]),
-                  )
-                : null,
-            onPlay: canPlay
-                ? () => unawaited(
-                    playCollection(
-                      context,
-                      ref,
-                      [work],
-                      name: work.displayTitle(
-                        ref.read(workNameDisplayProvider),
-                      ),
-                    ),
-                  )
-                : null,
-          )
-        : null;
     return UnifiedContextMenuRegion(
       buildEntries: () => _memberActions(
         context,
@@ -483,7 +458,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
         gridWidth: width,
         selected: selected,
         selectionMode: selecting,
-        trailingActions: cardActions,
+        showPlaybackActions: true,
         onTap: work.remoteOffline
             ? null
             : () {
@@ -673,7 +648,10 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                           'collection_search_clear_filters_button',
                         ),
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size(112, 0),
+                          minimumSize: const Size(
+                            112,
+                            AppControlMetrics.buttonHeight,
+                          ),
                         ),
                         onPressed: _clearFilters,
                         child: Text(i18n.tr('clear_filters')),
@@ -683,15 +661,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                         'collection_search_edit_search_button',
                       ),
                       onPressed: _editSearch,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(112, 0),
-                        backgroundColor: Theme.of(
-                          context,
-                        ).colorScheme.secondaryContainer,
-                        foregroundColor: Theme.of(
-                          context,
-                        ).colorScheme.onSecondaryContainer,
-                      ),
+                      style: appTonalButtonStyle(context, minWidth: 112),
                       child: Text(i18n.tr('edit_search')),
                     ),
                   ],

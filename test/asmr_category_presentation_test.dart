@@ -189,6 +189,11 @@ void main() {
               'title': 'Work with two tags',
               'tags': ['First', 'Second'],
             }),
+            AsmrWork.fromJson(const {
+              'id': 2,
+              'title': 'Japanese catalog work',
+              'sourceType': 'jp-asmr',
+            }),
           ];
         final fixture = AppRuntimeWidgetTestFixture(
           configureSettingsRepository: (settings) {
@@ -229,6 +234,18 @@ void main() {
         final card = find.ancestor(
           of: title,
           matching: find.byType(UnifiedContextMenuRegion),
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('ASMR.ONE')),
+          findsOneWidget,
+        );
+        final japaneseCard = find.ancestor(
+          of: find.text('Japanese catalog work'),
+          matching: find.byType(UnifiedContextMenuRegion),
+        );
+        expect(
+          find.descendant(of: japaneseCard, matching: find.text('JP ASMR')),
+          findsOneWidget,
         );
         bool cardActionsEnabled() =>
             tester.widget<UnifiedContextMenuRegion>(card).enabled;

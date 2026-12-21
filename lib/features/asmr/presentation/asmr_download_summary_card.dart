@@ -199,15 +199,8 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                               'asmr_download_active_notice_view_tasks',
                             ),
                             onPressed: onViewTasks,
-                            style: appTextButtonStyle(
-                              style: TextButton.styleFrom(
-                                foregroundColor: noticeForeground,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                minimumSize: const Size(0, 32),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
+                            style: appCompactTextButtonStyle(
+                              foregroundColor: noticeForeground,
                             ),
                             child: Text(i18n.tr('asmr_download_view_tasks')),
                           ),
@@ -273,7 +266,6 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                         labelStyle: theme.chipTheme.labelStyle?.copyWith(
                           fontSize: theme.textTheme.labelSmall?.fontSize,
                         ),
-                        visualDensity: VisualDensity.compact,
                         materialTapTargetSize: compactChipTapTarget
                             ? MaterialTapTargetSize.shrinkWrap
                             : MaterialTapTargetSize.padded,

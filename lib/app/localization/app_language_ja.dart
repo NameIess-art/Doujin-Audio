@@ -974,7 +974,7 @@ const Map<String, String> appLanguageJa = {
   'edit': '編集',
   'save': '保存',
   'multi_select': '選択モード',
-  'select_multiple': '複数選択',
+  'select_multiple': '選択',
   'batch_added_to_playlist': '{count}作品をプレイリストに追加',
   'selected_count': '{count}件選択中',
   'subtitle_font_sans_serif': 'サンセリフ',

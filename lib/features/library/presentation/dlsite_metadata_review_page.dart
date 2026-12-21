@@ -1329,7 +1329,11 @@ class _DlsiteMetadataReviewPageState
                                           _onDraftChanged();
                                         });
                                       },
-                                      contentPadding: EdgeInsets.zero,
+                                      shape: const RoundedRectangleBorder(
+                                        borderRadius: AppRadius.borderMedium,
+                                      ),
+                                      contentPadding:
+                                          AppControlMetrics.modalTilePadding,
                                       title: Text(i18n.tr('dlsite_save_cover')),
                                     ),
                                   ),

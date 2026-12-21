@@ -539,6 +539,7 @@ class RootFolderCardContent extends StatelessWidget {
     this.isPinned = false,
     this.index,
     this.trailingActions,
+    this.coverOverlay,
     this.displayMode = WorkLibraryDisplayMode.list,
     this.gridContentWidth,
   });
@@ -553,6 +554,7 @@ class RootFolderCardContent extends StatelessWidget {
   final bool isPinned;
   final int? index;
   final Widget? trailingActions;
+  final Widget? coverOverlay;
   final WorkLibraryDisplayMode displayMode;
   final double? gridContentWidth;
 
@@ -594,6 +596,7 @@ class RootFolderCardContent extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             coverForWidth(coverWidth),
+            ?coverOverlay,
             if (status != null)
               Positioned(
                 left: 4,
@@ -958,6 +961,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
     this.isPinned = false,
     this.index,
     this.trailingActions,
+    this.coverOverlay,
     this.displayMode = WorkLibraryDisplayMode.list,
     this.gridContentWidth,
   });
@@ -971,6 +975,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
   final bool isPinned;
   final int? index;
   final Widget? trailingActions;
+  final Widget? coverOverlay;
   final WorkLibraryDisplayMode displayMode;
   final double? gridContentWidth;
 
@@ -1012,6 +1017,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             coverForWidth(coverWidth),
+            ?coverOverlay,
             if (status != null)
               Positioned(
                 left: 4,

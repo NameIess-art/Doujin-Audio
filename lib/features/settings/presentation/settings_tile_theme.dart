@@ -58,6 +58,8 @@ class SettingsTileTheme extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         minTileHeight: minTileHeight,
         iconColor: theme.colorScheme.primary,
+        // Keep minVerticalPadding low so Flutter's two-line ListTile compact
+        // path does not bypass minTileHeight and shrink 64dp tiles to 56dp.
         minVerticalPadding: 2,
         titleTextStyle: titleTextStyle,
         subtitleTextStyle: subtitleTextStyle,

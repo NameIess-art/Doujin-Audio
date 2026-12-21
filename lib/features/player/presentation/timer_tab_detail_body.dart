@@ -2,12 +2,36 @@ part of 'timer_tab.dart';
 
 extension _TimerTabDetailBody on _TimerTabState {
   Widget _buildCompactSheetFrame({
-    required Widget child,
+    required Widget body,
+    required Widget? footer,
     required Border border,
   }) {
+    const contentPadding = EdgeInsets.symmetric(horizontal: 14);
     return SizedBox.expand(
       key: const ValueKey('timer_compact_panel'),
-      child: _TimerPanelCard(elevated: true, border: border, child: child),
+      child: _TimerPanelCard(
+        elevated: true,
+        border: border,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: contentPadding,
+                  child: body,
+                ).withWindowsSmoothScroll(),
+              ),
+              if (footer != null) ...[
+                const SizedBox(height: 12),
+                Padding(padding: contentPadding, child: footer),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -30,173 +54,158 @@ extension _TimerTabDetailBody on _TimerTabState {
       border: Border.all(
         color: appOverlayBorderColor(cs, tokens, elevated: true),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                primary: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    KeyedSubtree(
-                      key: const ValueKey('timer_compact_title'),
-                      child: AppEditPanelHeader(
-                        icon: showAutoResumeCountdown
-                            ? Icons.restore_rounded
-                            : timerExpired
-                            ? Icons.alarm_off_rounded
-                            : timerWaitingTrigger
-                            ? Icons.schedule_rounded
-                            : Icons.timer_rounded,
-                        title: showAutoResumeCountdown
-                            ? i18n.tr('waiting_for_auto_resume')
-                            : timerExpired
-                            ? i18n.tr(
-                                timerState.stopAfterCurrentTrack
-                                    ? 'waiting_for_track_end'
-                                    : 'countdown_finished',
-                              )
-                            : timerWaitingTrigger
-                            ? i18n.tr('waiting_to_start_countdown')
-                            : i18n.tr('counting_down'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    if (timerConfigured)
-                      _CountdownCard(
-                        timerState: timerState,
-                        timerExpired: timerExpired,
-                        waitingTrigger: timerWaitingTrigger,
-                        fmtDuration: _fmtDuration,
-                        cs: cs,
-                        autoResumeAt: autoResumeAt,
-                        compact: true,
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    if (timerConfigured) ...[
-                      const SizedBox(height: 8),
-                      _timerCompactTile(
-                        context: context,
-                        cs: cs,
-                        tokens: tokens,
-                        icon: Icons.restore_rounded,
-                        title: i18n.tr('auto_resume_after_timer'),
-                        verticalPadding: 8,
-                        onTap: () {
-                          final nextValue = !timerState.autoResumeEnabled;
-                          AppInteractionFeedback.trigger(
-                            AppInteractionFeedbackType.selection,
-                          );
-                          unawaited(
-                            _setAutoResumeWithCapabilityCheck(
-                              timer,
-                              enabled: nextValue,
-                              hour: timerState.autoResumeHour,
-                              minute: timerState.autoResumeMinute,
-                              promptForCapability:
-                                  nextValue && !timerState.autoResumeEnabled,
-                            ),
-                          );
-                        },
-                        trailing: Switch(
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          value: timerState.autoResumeEnabled,
-                          onChanged: (value) {
-                            AppInteractionFeedback.trigger(
-                              AppInteractionFeedbackType.selection,
-                            );
-                            unawaited(
-                              _setAutoResumeWithCapabilityCheck(
-                                timer,
-                                enabled: value,
-                                hour: timerState.autoResumeHour,
-                                minute: timerState.autoResumeMinute,
-                                promptForCapability:
-                                    value && !timerState.autoResumeEnabled,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      if (timerState.autoResumeEnabled) ...[
-                        const SizedBox(height: 8),
-                        _timerCompactTile(
-                          context: context,
-                          cs: cs,
-                          tokens: tokens,
-                          icon: Icons.alarm_rounded,
-                          title: i18n.tr('resume_time', {
-                            'time': _fmtClockTime(
-                              timerState.autoResumeHour,
-                              timerState.autoResumeMinute,
-                            ),
-                          }),
-                          verticalPadding: 10,
-                          onTap: pickAutoResumeTime,
-                          trailing: Icon(
-                            Icons.chevron_right_rounded,
-                            size: 20,
-                            color: cs.onSurface.withValues(alpha: 0.5),
-                          ),
-                        ),
-                      ],
-                      if (!timerExpired) ...[
-                        const SizedBox(height: 8),
-                        _timerCompactTile(
-                          context: context,
-                          cs: cs,
-                          tokens: tokens,
-                          icon: Icons.music_note_rounded,
-                          title: i18n.tr('stop_after_current_track'),
-                          verticalPadding: 8,
-                          onTap: () {
-                            AppInteractionFeedback.trigger(
-                              AppInteractionFeedbackType.selection,
-                            );
-                            timer.setStopAfterCurrentTrack(
-                              !timerState.stopAfterCurrentTrack,
-                            );
-                          },
-                          trailing: Switch(
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            value: timerState.stopAfterCurrentTrack,
-                            onChanged: (value) {
-                              AppInteractionFeedback.trigger(
-                                AppInteractionFeedbackType.selection,
-                              );
-                              timer.setStopAfterCurrentTrack(value);
-                            },
-                          ),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-              ).withWindowsSmoothScroll(),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KeyedSubtree(
+            key: const ValueKey('timer_compact_title'),
+            child: AppEditPanelHeader(
+              icon: showAutoResumeCountdown
+                  ? Icons.restore_rounded
+                  : timerExpired
+                  ? Icons.alarm_off_rounded
+                  : timerWaitingTrigger
+                  ? Icons.schedule_rounded
+                  : Icons.timer_rounded,
+              title: showAutoResumeCountdown
+                  ? i18n.tr('waiting_for_auto_resume')
+                  : timerExpired
+                  ? i18n.tr(
+                      timerState.stopAfterCurrentTrack
+                          ? 'waiting_for_track_end'
+                          : 'countdown_finished',
+                    )
+                  : timerWaitingTrigger
+                  ? i18n.tr('waiting_to_start_countdown')
+                  : i18n.tr('counting_down'),
             ),
-            const SizedBox(height: 12),
-            if (timerConfigured)
-              AppSecondaryButton(
-                isDestructive: true,
-                onPressed: () {
+          ),
+          const SizedBox(height: 10),
+          if (timerConfigured)
+            _CountdownCard(
+              timerState: timerState,
+              timerExpired: timerExpired,
+              waitingTrigger: timerWaitingTrigger,
+              fmtDuration: _fmtDuration,
+              cs: cs,
+              autoResumeAt: autoResumeAt,
+              compact: true,
+            )
+          else
+            const SizedBox.shrink(),
+          if (timerConfigured) ...[
+            const SizedBox(height: 8),
+            _timerCompactTile(
+              context: context,
+              cs: cs,
+              tokens: tokens,
+              icon: Icons.restore_rounded,
+              title: i18n.tr('auto_resume_after_timer'),
+              verticalPadding: 8,
+              onTap: () {
+                final nextValue = !timerState.autoResumeEnabled;
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                );
+                unawaited(
+                  _setAutoResumeWithCapabilityCheck(
+                    timer,
+                    enabled: nextValue,
+                    hour: timerState.autoResumeHour,
+                    minute: timerState.autoResumeMinute,
+                    promptForCapability:
+                        nextValue && !timerState.autoResumeEnabled,
+                  ),
+                );
+              },
+              trailing: Switch(
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                value: timerState.autoResumeEnabled,
+                onChanged: (value) {
                   AppInteractionFeedback.trigger(
-                    AppInteractionFeedbackType.destructive,
+                    AppInteractionFeedbackType.selection,
                   );
-                  timer.cancelTimer();
-                  _setLocalState(() => _showCompactDetail = false);
+                  unawaited(
+                    _setAutoResumeWithCapabilityCheck(
+                      timer,
+                      enabled: value,
+                      hour: timerState.autoResumeHour,
+                      minute: timerState.autoResumeMinute,
+                      promptForCapability:
+                          value && !timerState.autoResumeEnabled,
+                    ),
+                  );
                 },
-                icon: Icons.stop_circle_outlined,
-                label: i18n.tr('cancel_timer'),
               ),
+            ),
+            if (timerState.autoResumeEnabled) ...[
+              const SizedBox(height: 8),
+              _timerCompactTile(
+                context: context,
+                cs: cs,
+                tokens: tokens,
+                icon: Icons.alarm_rounded,
+                title: i18n.tr('resume_time', {
+                  'time': _fmtClockTime(
+                    timerState.autoResumeHour,
+                    timerState.autoResumeMinute,
+                  ),
+                }),
+                verticalPadding: 10,
+                onTap: pickAutoResumeTime,
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: cs.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+            ],
+            if (!timerExpired) ...[
+              const SizedBox(height: 8),
+              _timerCompactTile(
+                context: context,
+                cs: cs,
+                tokens: tokens,
+                icon: Icons.music_note_rounded,
+                title: i18n.tr('stop_after_current_track'),
+                verticalPadding: 8,
+                onTap: () {
+                  AppInteractionFeedback.trigger(
+                    AppInteractionFeedbackType.selection,
+                  );
+                  timer.setStopAfterCurrentTrack(
+                    !timerState.stopAfterCurrentTrack,
+                  );
+                },
+                trailing: Switch(
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  value: timerState.stopAfterCurrentTrack,
+                  onChanged: (value) {
+                    AppInteractionFeedback.trigger(
+                      AppInteractionFeedbackType.selection,
+                    );
+                    timer.setStopAfterCurrentTrack(value);
+                  },
+                ),
+              ),
+            ],
           ],
-        ),
+        ],
       ),
+      footer: timerConfigured
+          ? AppSecondaryButton(
+              isDestructive: true,
+              onPressed: () {
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.destructive,
+                );
+                timer.cancelTimer();
+                _setLocalState(() => _showCompactDetail = false);
+              },
+              icon: Icons.stop_circle_outlined,
+              label: i18n.tr('cancel_timer'),
+            )
+          : null,
     );
   }
 
@@ -216,6 +225,7 @@ extension _TimerTabDetailBody on _TimerTabState {
     ),
     clipBehavior: Clip.antiAlias,
     child: AppEntryInkWell(
+      borderRadius: BorderRadius.circular(tokens.radiusCard),
       onTap: onTap,
       child: Padding(
         padding: EdgeInsets.symmetric(

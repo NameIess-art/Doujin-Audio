@@ -151,12 +151,13 @@ void main() {
           }
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 48));
-          expect(tester.getRect(menuHighlight), tester.getRect(chipSurface));
+          if (platform == TargetPlatform.windows) {
+            expect(menuHighlight, findsNothing);
+          } else {
+            expect(tester.getRect(menuHighlight), tester.getRect(chipSurface));
+          }
           await tester.pumpAndSettle();
-          expect(
-            menuHighlight,
-            platform == TargetPlatform.windows ? findsOneWidget : findsNothing,
-          );
+          expect(menuHighlight, findsNothing);
           expect(edit, findsOneWidget);
         }
 
@@ -181,8 +182,11 @@ void main() {
         expect(panel().draftStart, second.start);
         expect(panel().draftEnd, second.end);
 
+        await tester.ensureVisible(firstChip);
+        await tester.pumpAndSettle();
         await tester.tap(firstChip);
         await tester.pumpAndSettle();
+        expect(panel().selectedId, first.id);
         await openSecondMenu();
         const pendingName = 'First edited';
         panel().nameController.text = pendingName;

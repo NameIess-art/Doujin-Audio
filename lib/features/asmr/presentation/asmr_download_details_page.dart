@@ -643,7 +643,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
     builder: (sheetContext) {
       final cs = Theme.of(sheetContext).colorScheme;
       return Padding(
-        padding: AppBottomSheet.contentPadding,
+        padding: AppBottomSheet.bottomPadding,
         child: Theme(
           data: AppEntryInkWell.entryTheme(sheetContext),
           child: Column(
@@ -651,9 +651,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.only(
-                  bottom: AppBottomSheet.headerSpacing,
-                ),
+                padding: AppBottomSheet.headerPadding,
                 child: AppBottomSheetHeader(
                   icon: Icons.delete_outline_rounded,
                   title: title,
@@ -661,6 +659,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
               ),
               Flexible(
                 child: SingleChildScrollView(
+                  padding: AppBottomSheet.horizontalPadding,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -917,6 +916,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       context,
       minHeight: 52,
       reserveSubtitleSpace: true,
+      verticalPadding: 4,
     );
     final thumbnailInset = math.max(
       6.0,
@@ -926,6 +926,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       title: state.outputName,
       titleColor: isFileFailed && !isManualRetrying ? cs.error : null,
       minHeight: 52,
+      verticalPadding: 4,
       depth: depth,
       availableWidth: availableWidth,
       horizontalPadding: thumbnailInset,

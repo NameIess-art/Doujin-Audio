@@ -257,7 +257,6 @@ class _DlsiteMetadataWorkPickerPageState
                                 'batch_metadata_picker_$id',
                               ),
                               minHeight: 48,
-                              verticalPadding: 2,
                               titleMaxLines: 2,
                               reserveSubtitleSpace: true,
                               title: display.resolve(

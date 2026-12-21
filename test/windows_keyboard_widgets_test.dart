@@ -22,7 +22,7 @@ void main() {
   setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-  testWidgets('right-click highlights only the source card until dismissal', (
+  testWidgets('right-click opens the menu without tinting the source card', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -67,20 +67,14 @@ void main() {
     );
     addTearDown(mouse.removePointer);
     await mouse.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(highlightedCard, findsNothing);
     await tester.pumpAndSettle();
+    expect(find.text('Remove'), findsOneWidget);
     await mouse.moveTo(tester.getCenter(find.text('Remove')));
     await tester.pump();
-    expect(highlightedCard, findsOneWidget);
-    expect(
-      find.descendant(of: highlightedCard, matching: first),
-      findsOneWidget,
-    );
-    expect(
-      highlightedCard,
-      paints
-        ..rrect()
-        ..rrect(color: tint),
-    );
+    expect(highlightedCard, findsNothing);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

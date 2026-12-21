@@ -13,6 +13,7 @@ import '../../../core/media/music_track.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialog.dart';
+import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../domain/playback_queue.dart';
@@ -55,67 +56,127 @@ Future<void> choosePlaybackQueue(
   };
   final targets = queues.entries.toList(growable: false);
   String? selected;
-  final choice = await showDestinationPicker<({String? id})>(
-    context,
-    (dialog) => StatefulBuilder(
-      builder: (context, refresh) => DestinationPicker(
-        title: lang.tr('append_playback_queue'),
-        icon: Icons.playlist_add_rounded,
-        emptyLabel: targets.isEmpty ? lang.tr('no_queue_targets') : null,
-        createButton: TextButton.icon(
-          style: appTextButtonStyle(),
-          key: const ValueKey('queue_target_new'),
-          icon: const Icon(Icons.playlist_add_rounded),
-          label: Text(lang.tr('new_playback_queue')),
-          onPressed: () => Navigator.pop(dialog, (id: null)),
-        ),
-        list: RadioGroup<String>(
-          groupValue: selected,
-          onChanged: (id) => refresh(() => selected = id),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: targets.length,
-            itemBuilder: (context, index) {
-              final target = targets[index];
-              final color = target.value.colorValue;
-              return RadioListTile<String>(
-                key: ValueKey('queue_target_${target.key}'),
-                value: target.key,
-                controlAffinity: ListTileControlAffinity.trailing,
-                activeColor: color == null
-                    ? null
-                    : appReadableAccentColor(
-                        Color(color),
-                        appFloatingSurfaceColor(Theme.of(context).colorScheme),
-                      ),
-                title: Text(
-                  target.value.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  lang.tr('audio_count', {'count': target.value.trackCount}),
-                ),
-              );
-            },
-          ),
-        ),
-        actions: AppBottomSheetActions(
-          cancelLabel: lang.tr('cancel'),
-          confirmLabel: lang.tr('confirm'),
-          onCancel: () => Navigator.pop(dialog),
-          onConfirm: selected == null
-              ? null
-              : () => Navigator.pop(dialog, (id: selected)),
-        ),
+  final choice = Completer<String?>();
+  String? createdId;
+  bool creating = false;
+  bool closed = false;
+  late BuildContext panel;
+  late StateSetter updatePanel;
+
+  Widget picker(BuildContext dialog, StateSetter refresh) => DestinationPicker(
+    centered: true,
+    title: lang.tr('append_playback_queue'),
+    icon: Icons.playlist_add_rounded,
+    emptyLabel: targets.isEmpty ? lang.tr('no_queue_targets') : null,
+    createButton: TextButton.icon(
+      style: appTextButtonStyle(),
+      key: const ValueKey('queue_target_new'),
+      icon: Icon(
+        creating ? Icons.hourglass_top_rounded : Icons.playlist_add_rounded,
+      ),
+      label: Text(lang.tr('new_playback_queue')),
+      onPressed: () {
+        if (choice.isCompleted) return;
+        refresh(() => creating = true);
+        choice.complete(null);
+      },
+    ),
+    list: RadioGroup<String>(
+      groupValue: selected,
+      onChanged: (id) => refresh(() => selected = id),
+      child: ListView.builder(
+        padding: AppBottomSheet.horizontalPadding,
+        shrinkWrap: true,
+        itemCount: targets.length,
+        itemBuilder: (context, index) {
+          final target = targets[index];
+          final color = target.value.colorValue;
+          return RadioListTile<String>(
+            key: ValueKey('queue_target_${target.key}'),
+            value: target.key,
+            controlAffinity: ListTileControlAffinity.trailing,
+            activeColor: color == null
+                ? null
+                : appReadableAccentColor(
+                    Color(color),
+                    appFloatingSurfaceColor(Theme.of(context).colorScheme),
+                  ),
+            title: Text(
+              target.value.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              lang.tr('audio_count', {'count': target.value.trackCount}),
+            ),
+          );
+        },
       ),
     ),
+    actions: AppBottomSheetActions(
+      cancelLabel: lang.tr('cancel'),
+      confirmLabel: lang.tr('confirm'),
+      onCancel: () => Navigator.pop(dialog),
+      onConfirm: selected == null
+          ? null
+          : () => Navigator.pop(dialog, selected),
+    ),
   );
-  if (!context.mounted || choice == null) return;
+
+  // Keep the picker mounted while the source loads. Creation may outlast
+  // a route's entire exit animation, especially for remote tracks.
+  final dismissed = showAppOverlayPanel<String>(
+    context: context,
+    avoidViewInsets: false,
+    builder: (_) => StatefulBuilder(
+      builder: (dialog, refresh) {
+        panel = dialog;
+        updatePanel = refresh;
+        final id = createdId;
+        return AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(dialog)
+              ? Duration.zero
+              : kAppFadeDuration,
+          switchInCurve: kAppFadeCurve,
+          switchOutCurve: kAppFadeCurve,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.center,
+            children: [
+              for (final child in [...previous, ?current])
+                KeyedSubtree(
+                  key: child.key,
+                  child: buildAppPageActivity(
+                    child,
+                    interactive: child == current && (!creating || id != null),
+                  ),
+                ),
+            ],
+          ),
+          transitionBuilder: (child, animation) =>
+              AppFadeTransition(opacity: animation, child: child),
+          child: id == null
+              ? picker(dialog, refresh)
+              : PlaybackQueueEditPage(
+                  sessionId: id,
+                  mode: QueueEditMode.createdFromSelection,
+                  returnContext: context,
+                ),
+        );
+      },
+    ),
+  );
+  unawaited(
+    dismissed.then((id) {
+      closed = true;
+      if (!choice.isCompleted) choice.complete(id);
+    }),
+  );
+  final existing = await choice.future;
+  if (!creating && existing == null) return;
   try {
+    if (!context.mounted || (creating && closed)) return;
     final batch = await prepare();
-    if (!context.mounted || batch == null) return;
-    final existing = choice.id;
+    if (!context.mounted || batch == null || (creating && closed)) return;
     final queueCount = playback.sessions.values.where((s) => s.isPlaybackQueue);
     final id =
         existing ??
@@ -152,13 +213,7 @@ Future<void> choosePlaybackQueue(
             : AppFeedbackTone.warning,
       );
       if (existing == null) {
-        unawaited(
-          showPlaybackQueueEditPanel(
-            context,
-            id,
-            mode: QueueEditMode.createdFromSelection,
-          ),
-        );
+        if (!closed && panel.mounted) updatePanel(() => createdId = id);
         onCreated?.call();
       }
       onAdded?.call();
@@ -170,6 +225,10 @@ Future<void> choosePlaybackQueue(
       error: error,
       stackTrace: stack,
     );
+  } finally {
+    if (creating && createdId == null && !closed && panel.mounted) {
+      Navigator.pop(panel);
+    }
   }
   if (context.mounted) {
     showAppSnackBar(

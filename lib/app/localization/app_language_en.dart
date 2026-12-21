@@ -1042,7 +1042,7 @@ const Map<String, String> appLanguageEn = {
   'edit': 'Edit',
   'save': 'Save',
   'multi_select': 'Selection mode',
-  'select_multiple': 'Select multiple',
+  'select_multiple': 'Select',
   'batch_added_to_playlist': 'Added {count} works to playlist',
   'selected_count': '{count} selected',
   'subtitle_font_sans_serif': 'Sans-serif',

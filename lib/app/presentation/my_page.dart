@@ -40,7 +40,8 @@ import '../../features/asmr/application/asmr_request_cancellation.dart';
 import '../../features/asmr/domain/asmr_models.dart';
 import '../../features/asmr/domain/asmr_tag_interest.dart';
 import '../../features/asmr/presentation/asmr_providers.dart';
-import '../../features/asmr/presentation/asmr_tab.dart' show asmrWorkActions;
+import '../../features/asmr/presentation/asmr_tab.dart'
+    show asmrWorkActions, asmrSelectionActions;
 import '../../features/library/presentation/audio_detail_sheet.dart';
 import '../../features/library/presentation/library_providers.dart';
 import '../../features/library/presentation/library_removal_feedback.dart';
@@ -507,6 +508,7 @@ class _MyPageState extends ConsumerState<MyPage>
       Widget child, {
       Widget? trailing,
       bool loading = false,
+      bool insetList = false,
     }) {
       final titleLabel = Text(
         title,
@@ -517,7 +519,7 @@ class _MyPageState extends ConsumerState<MyPage>
       return Card(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: EdgeInsets.all(insetList ? 12 : 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -527,9 +529,14 @@ class _MyPageState extends ConsumerState<MyPage>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: AppLoadingTitle(
-                        loading: loading,
-                        child: titleLabel,
+                      child: Padding(
+                        padding: insetList
+                            ? const EdgeInsetsDirectional.only(start: 8)
+                            : EdgeInsets.zero,
+                        child: AppLoadingTitle(
+                          loading: loading,
+                          child: titleLabel,
+                        ),
                       ),
                     ),
                     if (trailing != null) ...[
@@ -539,7 +546,7 @@ class _MyPageState extends ConsumerState<MyPage>
                   ],
                 ),
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: insetList ? 6 : 4),
               child,
             ],
           ),
@@ -688,7 +695,7 @@ class _MyPageState extends ConsumerState<MyPage>
                 }
               },
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -789,31 +796,37 @@ class _MyPageState extends ConsumerState<MyPage>
                   borderRadius: radius,
                   onTap: () => _go(type.index + 1, focus: tag),
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: windows ? 42 : 48),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 32,
-                          child: Text(
-                            '${index + 1}'.padLeft(2, '0'),
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: index < 3
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
-                              fontWeight: index < 3
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
+                    constraints: BoxConstraints(minHeight: windows ? 38 : 44),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 32,
+                            child: Text(
+                              '${index + 1}'.padLeft(2, '0'),
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: index < 3
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                                fontWeight: index < 3
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
                             ),
                           ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            tag.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          Expanded(
+                            child: Text(
+                              tag.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -924,6 +937,7 @@ class _MyPageState extends ConsumerState<MyPage>
       return section(
         i18n.tr(type.titleKey),
         loading: state.isLoading,
+        insetList: overview,
         trailing: overview
             ? Flexible(
                 child: LayoutBuilder(
@@ -936,11 +950,19 @@ class _MyPageState extends ConsumerState<MyPage>
                         tooltip: viewAllLabel,
                         onPressed: viewAll,
                         icon: chevron,
-                        style: appIconButtonStyle(),
+                        style: appCompactIconButtonStyle(
+                          size: AppControlMetrics.compactIconButtonSize,
+                        ),
                       );
                     }
                     return TextButton.icon(
                       key: viewAllKey,
+                      style: appCompactTextButtonStyle(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                      ),
                       iconAlignment: IconAlignment.end,
                       icon: chevron,
                       label: Text(
@@ -956,7 +978,6 @@ class _MyPageState extends ConsumerState<MyPage>
             : UnifiedPopupMenuButton<bool>(
                 tooltip: i18n.tr('my_manage_interests'),
                 icon: Icons.tune_rounded,
-                iconSize: 22,
                 entries: [
                   for (final excluded in [false, true])
                     UnifiedMenuEntry.action(
@@ -1251,45 +1272,76 @@ class _MyPageState extends ConsumerState<MyPage>
     }
     if (chosen.isEmpty) return const SizedBox.shrink();
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final name = chosen.length == 1
-        ? chosen.first.displayTitle(ref.watch(workNameDisplayProvider))
-        : i18n.tr('my_works');
-    final canCollect =
-        canCollectWorks(ref, watch: true) &&
-        chosen.every(
-          (work) =>
-              work.lan == null ||
-              ref
-                  .read(remoteLibraryControllerProvider)
-                  .canCollectRemoteWork(work.lan!),
-        );
-    final collected =
-        canCollect && chosen.length == 1 && isWorkCollected(ref, chosen.first);
     void exit() {
-      if (identical(ids, _selectedWorkIds)) _exitSelection();
+      if (mounted && identical(ids, _selectedWorkIds)) _exitSelection();
     }
 
-    final actions = resolveItemActions(
-      i18n,
-      {
-        ItemAction.play: () => playCollection(context, ref, chosen, name: name),
-        ItemAction.playlist: () =>
-            addCollectionWorksToPlaylist(context, ref, chosen, onAdded: exit),
-        ItemAction.queue: () => addWorksToQueue(
-          context,
-          ref,
-          chosen,
-          queueName: name,
-          onAdded: exit,
-        ),
-        if (canCollect)
-          (collected ? ItemAction.collected : ItemAction.collect): () async {
-            if (await chooseWorkGroups(context, ref, chosen)) exit();
-          },
-      },
-      count: chosen.length,
-      selecting: true,
-    );
+    final local = chosen.where((work) => work.isLocal).toList();
+    final online = [for (final work in chosen) ?work.online];
+    final localActions = _localWorkActions(context, ref, local, exit: exit);
+    final onlineActions = online.isEmpty
+        ? const <ItemCommand>[]
+        : asmrSelectionActions(
+            context,
+            ref,
+            online,
+            exit: exit,
+            onPlaylistFinished: (failed) {
+              if (!mounted || !identical(ids, _selectedWorkIds)) return;
+              setState(
+                () => _selectedWorkIds = {
+                  for (final work in chosen)
+                    if (failed.contains(work.online?.workKey)) work.id,
+                },
+              );
+            },
+          );
+    final List<ItemCommand> actions;
+    if (online.isEmpty) {
+      actions = localActions;
+    } else if (local.isEmpty) {
+      actions = onlineActions;
+    } else {
+      Set<ItemAction> supported(List<ItemCommand> commands) => {
+        for (final command in commands)
+          command.action == ItemAction.collected
+              ? ItemAction.collect
+              : command.action,
+      };
+      final common = supported(
+        localActions,
+      ).intersection(supported(onlineActions));
+      final name = i18n.tr('my_works');
+      actions = resolveItemActions(
+        i18n,
+        {
+          if (common.contains(ItemAction.play))
+            ItemAction.play: () =>
+                playCollection(context, ref, chosen, name: name),
+          if (common.contains(ItemAction.playlist))
+            ItemAction.playlist: () => addCollectionWorksToPlaylist(
+              context,
+              ref,
+              chosen,
+              onAdded: exit,
+            ),
+          if (common.contains(ItemAction.queue))
+            ItemAction.queue: () => addWorksToQueue(
+              context,
+              ref,
+              chosen,
+              queueName: name,
+              onAdded: exit,
+            ),
+          if (common.contains(ItemAction.collect))
+            ItemAction.collect: () async {
+              if (await chooseWorkGroups(context, ref, chosen)) exit();
+            },
+        },
+        count: chosen.length,
+        selecting: true,
+      );
+    }
     return LibrarySelectionHeader(
       keyPrefix: 'my',
       icon: Icons.person_rounded,
@@ -1344,6 +1396,43 @@ class _MyEmptyState extends StatelessWidget {
   }
 }
 
+List<ItemCommand> _localWorkActions(
+  BuildContext context,
+  WidgetRef ref,
+  List<CollectionWork> works, {
+  VoidCallback? select,
+  VoidCallback? exit,
+}) {
+  if (works.isEmpty) return const [];
+  final library = ref.read(libraryFacadeProvider);
+  final items = <LibraryBatchSelection>[];
+  for (final work in works) {
+    final target = work.target!;
+    final folder = target.isLibraryRootFolder;
+    items.add(
+      LibraryBatchSelection(
+        path: target.targetPath,
+        firstTrack: folder
+            ? library.resolvedLibraryFolderTree(target.targetPath)?.firstTrack
+            : library.trackByPath(target.targetPath),
+        target: target,
+        removalTarget: folder
+            ? LibraryRemovalTarget.folder
+            : LibraryRemovalTarget.track,
+      ),
+    );
+  }
+  final pinned = ref.read(settingsRepositoryProvider).pinnedLibraryPaths;
+  return libraryItemActions(
+    context,
+    ref,
+    items,
+    select: select,
+    exit: exit,
+    pinned: (item) => pinned.contains(PathMatcher.normalize(item.path)),
+  );
+}
+
 class _PersonalWorkTile extends ConsumerWidget {
   const _PersonalWorkTile({
     required super.key,
@@ -1366,82 +1455,25 @@ class _PersonalWorkTile extends ConsumerWidget {
     if (work.lan case final lan?) {
       return remoteItemActions(context, ref, [lan], select: onSelect);
     }
-    final target = work.target;
-    if (target == null) return const [];
-    final library = ref.read(libraryFacadeProvider);
-    final folder = target.isLibraryRootFolder;
-    final commands = libraryItemActions(
-      context,
-      ref,
-      [
-        LibraryBatchSelection(
-          path: target.targetPath,
-          firstTrack: folder
-              ? library.resolvedLibraryFolderTree(target.targetPath)?.firstTrack
-              : library.trackByPath(target.targetPath),
-          target: target,
-          removalTarget: folder
-              ? LibraryRemovalTarget.folder
-              : LibraryRemovalTarget.track,
-        ),
-      ],
-      select: onSelect,
-      pinned: (item) => ref
-          .read(settingsRepositoryProvider)
-          .pinnedLibraryPaths
-          .contains(PathMatcher.normalize(item.path)),
-    );
-    // The folder tree may not be loaded here, so play through the collection
-    // path that resolves tracks itself instead of a possibly missing track.
-    return resolveItemActions(ref.read(appLanguageProviderInstanceProvider), {
-      for (final command in commands)
-        command.action: command.action == ItemAction.play
-            ? () => playCollection(
-                context,
-                ref,
-                [work],
-                name: work.displayTitle(ref.read(workNameDisplayProvider)),
-              )
-            : command.value,
-    });
+    return _localWorkActions(context, ref, [work], select: onSelect);
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final i18n = ref.watch(appLanguageProviderInstanceProvider);
     return UnifiedContextMenuRegion(
       shape: LibraryLikeCardMetrics.cardShape,
-      openOnAndroidLongPress: true,
       enabled: !selecting && work.available,
       buildEntries: () => _sourceActions(context, ref),
       child: CollectionWorkTile(
         work: work,
+        showPlaybackActions: true,
         gridWidth: gridWidth,
         selectionMode: selecting,
         selected: selected,
+        onLongPress: work.available ? onSelect : null,
         onTap: selecting
             ? (work.available ? onSelect : null)
             : () => openCollectionWork(context, ref, work),
-        trailingActions: selecting
-            ? null
-            : LibraryLikeCardActions(
-                compact: gridWidth != null,
-                addLabel: i18n.tr('add'),
-                playLabel: i18n.tr('play'),
-                onAdd: work.available
-                    ? () => addCollectionWorksToPlaylist(context, ref, [work])
-                    : null,
-                onPlay: work.available
-                    ? () => playCollection(
-                        context,
-                        ref,
-                        [work],
-                        name: work.displayTitle(
-                          ref.read(workNameDisplayProvider),
-                        ),
-                      )
-                    : null,
-              ),
       ),
     );
   }

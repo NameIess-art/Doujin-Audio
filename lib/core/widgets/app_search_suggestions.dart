@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'app_buttons.dart';
 import 'app_entry_ink_well.dart';
 import 'app_search_filters.dart';
@@ -665,9 +666,9 @@ class AppElementChip extends StatelessWidget {
   }) : _resolvedStyle = resolvedStyle,
        _fixedHeight = fixedHeight;
 
-  static const _paddingWidth = 16.0;
+  static const _paddingWidth = 24.0;
   static const _verticalPadding = 12.0;
-  static const _minHeight = 28.0;
+  static const _minHeight = AppControlMetrics.chipMinHeight;
   static const _radius = BorderRadius.all(Radius.circular(8));
   final String label;
   final double maxWidth;
@@ -1158,7 +1159,6 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
     final elements = parseSearchElements(widget.draft);
     final translate = widget.translate;
     final mediaPadding = MediaQuery.paddingOf(context);
-    const chipPadding = EdgeInsets.all(8);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16 + mediaPadding.left,
@@ -1183,8 +1183,6 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
                   child: ChoiceChip(
                     mouseCursor: WidgetStateMouseCursor.clickable,
                     label: Text('${translate(key)} $count'),
-                    padding: chipPadding,
-                    labelPadding: EdgeInsets.zero,
                     showCheckmark: false,
                     selected: widget.matchAll == all,
                     onSelected: (_) => widget.onSelected(all),
@@ -1211,15 +1209,13 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
                             _showFilters
                                 ? Icons.expand_less_rounded
                                 : Icons.expand_more_rounded,
-                            size: 14,
+                            size: AppControlMetrics.chipIconSize,
                             color: filtersSelected
                                 ? cs.primary
                                 : cs.onSurfaceVariant,
                           ),
                         ],
                       ),
-                      padding: chipPadding,
-                      labelPadding: EdgeInsets.zero,
                       selected: filtersSelected,
                       showCheckmark: false,
                       mouseCursor: WidgetStateMouseCursor.clickable,

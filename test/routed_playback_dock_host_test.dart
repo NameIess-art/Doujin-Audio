@@ -1039,4 +1039,64 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'portrait dock fade mask slides off with departing detail page and clears immediately on non-sliding pop',
+    (tester) async {
+      final navigator = await _pumpHost(
+        tester,
+        TargetPlatform.android,
+        dockCollapsed: false,
+      );
+      final maskFinder = find.byKey(
+        const ValueKey<String>('routed_playback_dock_fade_mask'),
+      );
+
+      // 1. Sliding route (e.g. work detail): mask tracks the page's left edge
+      // so it never overlaps the exposed main menu bar on the left.
+      unawaited(navigator.currentState!.push(_detailRoute(navigator)));
+      await tester.pumpAndSettle();
+      expect(maskFinder, findsOneWidget);
+      expect(tester.getRect(maskFinder).left, closeTo(0, 0.01));
+
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(_dock, findsOneWidget);
+      expect(maskFinder, findsOneWidget);
+      expect(tester.getRect(maskFinder).left, greaterThan(40));
+
+      await tester.pumpAndSettle();
+      expect(_dock, findsNothing);
+      expect(maskFinder, findsNothing);
+
+      // 2. Non-sliding route (e.g. search): mask dissolves before the main
+      // menu bar emerges underneath during pop.
+      unawaited(
+        navigator.currentState!.push(
+          buildAppPageRoute<void>(
+            context: navigator.currentContext!,
+            settings: const RouteSettings(name: appSearchRouteName),
+            slide: false,
+            child: const Scaffold(body: Text('Search')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(maskFinder, findsOneWidget);
+
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(_dock, findsOneWidget);
+      expect(maskFinder, findsNothing);
+
+      await tester.pumpAndSettle();
+      expect(_dock, findsNothing);
+      await tester.pump(UiInteractionCoordinator.instance.idleDelay);
+      expect(UiInteractionCoordinator.instance.isInteracting, isFalse);
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }

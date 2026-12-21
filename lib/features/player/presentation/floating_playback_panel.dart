@@ -1377,13 +1377,14 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     );
   }
 
-  ButtonStyle _toolStyle(ColorScheme colors) => appTextButtonStyle(
-    style: TextButton.styleFrom(
-      minimumSize: const Size(0, 30),
-      padding: const EdgeInsets.symmetric(horizontal: 7),
-      foregroundColor: colors.onSurfaceVariant,
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  ButtonStyle _toolStyle(ColorScheme colors) => appCompactTextButtonStyle(
+    minHeight: 32,
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    foregroundColor: colors.onSurfaceVariant,
+    textStyle: const TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      leadingDistribution: TextLeadingDistribution.even,
     ),
   );
 

@@ -299,7 +299,7 @@ class _NetworkSettingsControlsState
                         isInvalid: isPortInvalid,
                       ),
                       SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: AppControlMetrics.modalTilePadding,
                         title: Text(i18n.tr('network_proxy_authentication')),
                         value: _authentication,
                         onChanged: _saving
@@ -660,7 +660,7 @@ class _LanServerSettingsCardState
           children: [
             SwitchListTile(
               key: const ValueKey('lan-server-enable-switch'),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: AppControlMetrics.modalTilePadding,
               title: Text(i18n.tr('lan_server_enable')),
               subtitle: Text(
                 i18n.tr('lan_server_subtitle'),
@@ -710,7 +710,7 @@ class _LanServerSettingsCardState
               child: Text(i18n.tr('confirm')),
             ),
             SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: AppControlMetrics.modalTilePadding,
               title: Text(i18n.tr('lan_server_require_pin')),
               value: cfg.requireAccessCode,
               onChanged: _busy
@@ -738,20 +738,27 @@ class _LanServerSettingsCardState
                     ),
                     const SizedBox(width: 4),
                     IconButton(
+                      style: appCompactIconButtonStyle(
+                        size: AppControlMetrics.compactIconButtonSize,
+                        iconSize: AppControlMetrics.buttonIconSize,
+                      ),
                       tooltip: i18n.tr(
                         _showPin ? 'hide_password' : 'show_password',
                       ),
                       icon: Icon(
                         _showPin
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 18,
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
                       ),
                       onPressed: () => setState(() => _showPin = !_showPin),
                     ),
                     IconButton(
+                      style: appCompactIconButtonStyle(
+                        size: AppControlMetrics.compactIconButtonSize,
+                        iconSize: AppControlMetrics.buttonIconSize,
+                      ),
                       tooltip: i18n.tr('element_copy'),
-                      icon: const Icon(Icons.content_copy_rounded, size: 18),
+                      icon: const Icon(Icons.content_copy_rounded),
                       onPressed: () {
                         Clipboard.setData(
                           ClipboardData(text: server.accessCode),
@@ -764,8 +771,12 @@ class _LanServerSettingsCardState
                       },
                     ),
                     IconButton(
+                      style: appCompactIconButtonStyle(
+                        size: AppControlMetrics.compactIconButtonSize,
+                        iconSize: AppControlMetrics.buttonIconSize,
+                      ),
                       tooltip: i18n.tr('lan_server_regenerate_pin'),
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      icon: const Icon(Icons.refresh_rounded),
                       onPressed: _busy
                           ? null
                           : () => _update(server.regenerateAccessCode),
@@ -774,7 +785,7 @@ class _LanServerSettingsCardState
                 ),
               ),
             SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: AppControlMetrics.modalTilePadding,
               title: Text(i18n.tr('lan_server_allow_sync')),
               value: cfg.allowSync,
               onChanged: _busy
@@ -786,7 +797,7 @@ class _LanServerSettingsCardState
             if (defaultTargetPlatform == TargetPlatform.windows)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-edit-switch'),
-                contentPadding: EdgeInsets.zero,
+                contentPadding: AppControlMetrics.modalTilePadding,
                 title: Text(i18n.tr('lan_server_allow_edit')),
                 value: cfg.allowRemoteEdit,
                 onChanged: _busy
@@ -800,7 +811,7 @@ class _LanServerSettingsCardState
             else if (defaultTargetPlatform == TargetPlatform.android)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-metadata-edit-switch'),
-                contentPadding: EdgeInsets.zero,
+                contentPadding: AppControlMetrics.modalTilePadding,
                 title: Text(i18n.tr('lan_server_allow_metadata_edit')),
                 value: cfg.allowRemoteMetadataEdit,
                 onChanged: _busy
@@ -829,7 +840,10 @@ class _LanServerSettingsCardState
                       context: context,
                       androidPressHighlight: true,
                       child: ActionChip(
-                        avatar: const Icon(Icons.copy_rounded, size: 14),
+                        avatar: const Icon(
+                          Icons.copy_rounded,
+                          size: AppControlMetrics.chipIconSize,
+                        ),
                         label: Text('http://$ip:$activePort'),
                         onPressed: () {
                           final url = 'http://$ip:$activePort';

@@ -907,14 +907,10 @@ void _showTopFeedback(
                                   ? '${currentData.actionLabel!} (${remainingSeconds}s)'
                                   : currentData.actionLabel!)
                             : null;
-                        final buttonStyle = appTextButtonStyle(
-                          style: TextButton.styleFrom(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: hasSecondaryAction ? 9 : 12,
-                            ),
-                            minimumSize: const Size(0, 36),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: const StadiumBorder(),
+                        final buttonStyle = appCompactTextButtonStyle(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: hasSecondaryAction ? 10 : 12,
+                            vertical: 6,
                           ),
                         );
                         return Dismissible(
@@ -940,14 +936,7 @@ void _showTopFeedback(
                                     ? null
                                     : remainingSeconds,
                                 padding: hasAnyAction
-                                    ? EdgeInsets.fromLTRB(
-                                        10,
-                                        1,
-                                        isRemovalAction
-                                            ? 0
-                                            : (hasIconAction ? 2 : 10),
-                                        1,
-                                      )
+                                    ? const EdgeInsets.fromLTRB(12, 3, 3, 3)
                                     : const EdgeInsets.fromLTRB(
                                         10,
                                         AppFeedbackSurface._verticalPadding,
@@ -991,18 +980,12 @@ void _showTopFeedback(
                                                 currentData.message,
                                                 currentData.actionIcon,
                                               )),
-                                              style: appIconButtonStyle(
-                                                IconButton.styleFrom(
-                                                  minimumSize: const Size(
-                                                    36,
-                                                    36,
-                                                  ),
-                                                  fixedSize: const Size(36, 36),
-                                                  padding: EdgeInsets.zero,
-                                                  tapTargetSize:
-                                                      MaterialTapTargetSize
-                                                          .shrinkWrap,
-                                                ),
+                                              style: appCompactIconButtonStyle(
+                                                size: AppControlMetrics
+                                                    .compactIconButtonSize,
+                                                iconSize:
+                                                    AppControlMetrics
+                                                        .buttonIconSize,
                                               ),
                                               tooltip:
                                                   currentData.actionLabel !=

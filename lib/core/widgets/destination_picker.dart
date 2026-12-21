@@ -9,6 +9,9 @@ Future<T?> showDestinationPicker<T>(
   BuildContext context,
   WidgetBuilder builder,
 ) async {
+  if (defaultTargetPlatform == TargetPlatform.windows) {
+    return showAppDialog<T>(context: context, builder: builder);
+  }
   final dismissal = appMenuDismissal(context);
   if (dismissal != null) {
     await dismissal;
@@ -20,10 +23,10 @@ Future<T?> showDestinationPicker<T>(
     return builder(context);
   }
 
-  final result = await (defaultTargetPlatform == TargetPlatform.windows
-      ? showAppDialog<T>(context: context, builder: buildPicker)
-      : AppBottomSheet.show<T>(context: context, builder: buildPicker));
-  // A nested desktop picker only pops local history on its owner's route.
+  final result = await AppBottomSheet.show<T>(
+    context: context,
+    builder: buildPicker,
+  );
   final route = picker;
   if (result != null && route != null && !route.isActive) {
     await route.completed;
@@ -40,6 +43,7 @@ class DestinationPicker extends StatelessWidget {
     required this.list,
     required this.actions,
     this.emptyLabel,
+    this.centered = false,
   });
 
   final String title;
@@ -48,33 +52,52 @@ class DestinationPicker extends StatelessWidget {
   final Widget list;
   final AppBottomSheetActions actions;
   final String? emptyLabel;
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
-    final desktop = defaultTargetPlatform == TargetPlatform.windows;
+    final inDialog = centered || defaultTargetPlatform == TargetPlatform.windows;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!desktop) AppBottomSheetHeader(icon: icon, title: title),
+        if (!inDialog)
+          Padding(
+            padding: AppBottomSheet.horizontalPadding,
+            child: AppBottomSheetHeader(icon: icon, title: title),
+          ),
         if (emptyLabel case final label?)
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg + AppSpacing.md,
+              vertical: AppSpacing.md,
+            ),
             child: Text(label),
           ),
-        Align(alignment: AlignmentDirectional.centerStart, child: createButton),
+        Padding(
+          padding: AppBottomSheet.horizontalPadding,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: createButton,
+          ),
+        ),
         Flexible(child: list),
-        actions,
+        Padding(padding: AppBottomSheet.horizontalPadding, child: actions),
       ],
     );
-    if (desktop) {
-      return AppDialog(title: title, icon: icon, content: content);
+    if (inDialog) {
+      return AppDialog(
+        title: title,
+        icon: icon,
+        contentPadding: EdgeInsets.zero,
+        content: content,
+      );
     }
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * .78,
         ),
-        child: Padding(padding: AppBottomSheet.contentPadding, child: content),
+        child: Padding(padding: AppBottomSheet.bottomPadding, child: content),
       ),
     );
   }

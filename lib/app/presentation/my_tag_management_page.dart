@@ -440,9 +440,9 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                         child: Container(
-                          padding: const EdgeInsetsDirectional.only(
-                            start: 12,
-                            end: 4,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             color: error == null
@@ -477,7 +477,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                 ),
                               ),
                               TextButton(
-                                style: TextButton.styleFrom(
+                                style: appCompactTextButtonStyle(
                                   foregroundColor: error == null
                                       ? tokens.onWarningContainer
                                       : cs.onErrorContainer,
@@ -705,23 +705,20 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                         ? const SizedBox.shrink()
                                         : IconButton(
                                             onPressed: _search.clear,
-                                            style: appIconButtonStyle(
-                                              IconButton.styleFrom(
-                                                fixedSize: const Size.square(
-                                                  38,
-                                                ),
-                                                minimumSize: const Size.square(
-                                                  38,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                              ),
+                                            style: appCompactIconButtonStyle(
+                                              size: searchHeight,
+                                              iconSize: AppControlMetrics
+                                                  .buttonIconSize,
+                                              shape: HeaderFloatingButton
+                                                  .highlightShape,
+                                              foregroundColor:
+                                                  cs.onSurfaceVariant,
                                             ),
                                             tooltip: MaterialLocalizations.of(
                                               context,
                                             ).deleteButtonTooltip,
                                             icon: const Icon(
                                               Icons.clear_rounded,
-                                              size: 20,
                                             ),
                                           ),
                                   ),

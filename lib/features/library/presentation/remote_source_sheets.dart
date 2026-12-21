@@ -1889,9 +1889,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                     }
 
                     return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
+                      contentPadding: AppControlMetrics.modalTilePadding,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           AppDesignTokens.of(context).radiusCard,
@@ -1918,17 +1916,17 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
+                            style: appCompactIconButtonStyle(),
                             tooltip: i18n.tr('edit'),
-                            icon: const Icon(Icons.edit_rounded, size: 19),
+                            icon: const Icon(Icons.edit_rounded),
                             onPressed: editSource,
                           ),
                           IconButton(
-                            tooltip: i18n.tr('remove'),
-                            icon: Icon(
-                              Icons.delete_outline_rounded,
-                              size: 19,
-                              color: cs.error,
+                            style: appCompactIconButtonStyle(
+                              foregroundColor: cs.error,
                             ),
+                            tooltip: i18n.tr('remove'),
+                            icon: const Icon(Icons.delete_outline_rounded),
                             onPressed: () => showUndoableRemovalFeedback(
                               feedbackContext.mounted
                                   ? feedbackContext

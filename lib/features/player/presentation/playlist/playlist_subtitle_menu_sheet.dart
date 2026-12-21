@@ -960,21 +960,19 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                 .toList(growable: false) ??
             const <({String sourcePath, String name})>[];
         final selectionBusy = _subtitleBusy || generationBusy;
-        const menuPadding = AppBottomSheet.contentPadding;
         Widget buildMenu({
           Key? key,
           required Widget header,
           required Widget body,
           FlexFit bodyFit = FlexFit.loose,
         }) => Padding(
-          padding: menuPadding,
+          padding: AppBottomSheet.bottomPadding,
           child: Column(
             key: key,
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              header,
-              const SizedBox(height: AppBottomSheet.headerSpacing),
+              Padding(padding: AppBottomSheet.headerPadding, child: header),
               Flexible(fit: bodyFit, child: body),
             ],
           ),
@@ -1127,6 +1125,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                         context,
                       ).copyWith(scrollbars: false),
                       child: SingleChildScrollView(
+                        padding: AppBottomSheet.horizontalPadding,
                         key: ValueKey(
                           subtitleFiles != null
                               ? 'subtitle_files'
@@ -1218,6 +1217,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
           child: buildMenu(
             header: buildHeader(selectingScript: false),
             body: SingleChildScrollView(
+              padding: AppBottomSheet.horizontalPadding,
               // Keep tile backgrounds and feedback inside the scroll viewport.
               child: Material(
                 type: MaterialType.transparency,
@@ -1487,8 +1487,8 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                               ),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
+                                  horizontal: 10,
+                                  vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
                                   color: (!hasSubtitle || isOffsetZero)
@@ -1635,10 +1635,14 @@ class _SyncControlButton extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final enabled = onPressed != null;
+    final isAndroid = theme.platform == TargetPlatform.android;
     final style = OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 48),
+      minimumSize: Size(0, isAndroid ? 44 : AppControlMetrics.buttonHeight),
       visualDensity: VisualDensity.standard,
-      padding: appPillPadding,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      tapTargetSize: isAndroid
+          ? MaterialTapTargetSize.padded
+          : MaterialTapTargetSize.shrinkWrap,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(
           AppDesignTokens.of(context).radiusSmall,
@@ -1670,7 +1674,8 @@ class _SyncControlButton extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             fontFeatures: const [FontFeature.tabularFigures()],
-            fontSize: isReset ? 12 : 11,
+            fontSize: 12,
+            leadingDistribution: TextLeadingDistribution.even,
             fontWeight: isReset ? FontWeight.bold : FontWeight.w600,
           ),
         ),

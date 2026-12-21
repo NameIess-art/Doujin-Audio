@@ -178,17 +178,20 @@ class AboutPage extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                  ),
+                                SizedBox(
+                                  width: double.infinity,
                                   child: AppLabelledButton(
                                     OutlinedButton.icon,
                                     onPressed: () =>
                                         unawaited(_openSponsor(context, ref)),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size.fromHeight(
+                                        AppControlMetrics.expandedButtonHeight,
+                                      ),
+                                    ),
                                     icon: const Icon(
                                       Icons.favorite_border_rounded,
-                                      size: 24,
+                                      size: AppControlMetrics.buttonIconSize,
                                     ),
                                     label: Text(i18n.tr('about_reward')),
                                   ),
@@ -229,7 +232,7 @@ class _AboutCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppSettingsCard(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.sm),
+        padding: AppControlMetrics.cardInsetPadding,
         child: SettingsTileTheme(child: Column(children: children)),
       ),
     );

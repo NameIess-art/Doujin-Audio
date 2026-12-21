@@ -104,6 +104,87 @@ class LibraryLikeCardMetrics {
   }
 }
 
+enum WorkSourceRibbonTone { primary, tertiary, primaryContainer }
+
+class WorkSourceRibbon extends StatelessWidget {
+  const WorkSourceRibbon({
+    super.key,
+    required this.label,
+    this.tone = WorkSourceRibbonTone.primary,
+  });
+
+  final WorkSourceRibbonTone tone;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final (background, foreground) = switch (tone) {
+      WorkSourceRibbonTone.primary => (colors.primary, colors.onPrimary),
+      WorkSourceRibbonTone.tertiary => (colors.tertiary, colors.onTertiary),
+      WorkSourceRibbonTone.primaryContainer => (
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
+      ),
+    };
+    return Positioned(
+      top: 0,
+      right: 0,
+      child: IgnorePointer(
+        child: ClipRRect(
+          borderRadius: const BorderRadius.only(
+            topRight: Radius.circular(LibraryLikeCardMetrics.coverRadius),
+          ),
+          child: SizedBox.square(
+            dimension: 60,
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 15,
+                  right: -21,
+                  width: 90,
+                  height: 18,
+                  child: Transform.rotate(
+                    angle: math.pi / 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: background,
+                        boxShadow: [
+                          BoxShadow(
+                            color: colors.shadow.withValues(alpha: 0.35),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1.5),
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: SizedBox(
+                          width: 48,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                color: foreground,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class LibraryLikeSkeletonCard extends StatelessWidget {
   const LibraryLikeSkeletonCard({super.key, this.animate = true});
 

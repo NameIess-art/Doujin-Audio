@@ -9,8 +9,8 @@ import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 
 const EdgeInsets _workMetadataChipPadding = EdgeInsets.symmetric(
-  horizontal: 9,
-  vertical: 4,
+  horizontal: 10,
+  vertical: 6,
 );
 
 class WorkDetailMetadata extends StatelessWidget {

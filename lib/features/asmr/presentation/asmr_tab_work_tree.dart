@@ -95,7 +95,15 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       onAdd: actionsEnabled ? () => unawaited(_runAction(play: false)) : null,
       onPlay: actionsEnabled ? () => unawaited(_runAction(play: true)) : null,
     );
+    final source = widget.work.preferredResource.source;
     final metadataCard = AsmrWorkCardContent(
+      coverOverlay: switch (source) {
+        AsmrCatalogSource.asmrOne => const WorkSourceRibbon(label: 'ASMR.ONE'),
+        AsmrCatalogSource.japaneseAsmr => const WorkSourceRibbon(
+          label: 'JP ASMR',
+          tone: WorkSourceRibbonTone.tertiary,
+        ),
+      },
       work: widget.work,
       selected: widget.isSelected,
       displayMode: widget.displayMode,
@@ -115,6 +123,7 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         customBorder: cardShape,
         excludeMarkedRegions: true,
         lightweight: true,
+        hoverWhileScrolling: true,
         canRequestFocus:
             widget.isSelectionMode ||
             Theme.of(context).platform == TargetPlatform.windows,
@@ -174,12 +183,14 @@ class AsmrWorkCardContent extends ConsumerWidget {
     required this.displayMode,
     this.gridContentWidth,
     this.trailingActions,
+    this.coverOverlay,
   });
   final AsmrWork work;
   final bool selected;
   final WorkLibraryDisplayMode displayMode;
   final double? gridContentWidth;
   final Widget? trailingActions;
+  final Widget? coverOverlay;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -199,14 +210,18 @@ class AsmrWorkCardContent extends ConsumerWidget {
       elementBuilder: ElementActionMenu.workCard,
       displayMode: displayMode,
       gridContentWidth: gridContentWidth,
-      coverBuilder: (coverWidth) => AsmrWorkCover(
-        workKey: work.workKey,
-        urls: work.browseCoverUrls,
-        width: coverWidth,
-        duration: work.duration,
-        listenStatus: work.listenStatus,
-        isSelected: selected,
-      ),
+      coverBuilder: (coverWidth) {
+        final cover = AsmrWorkCover(
+          workKey: work.workKey,
+          urls: work.browseCoverUrls,
+          width: coverWidth,
+          duration: work.duration,
+          listenStatus: work.listenStatus,
+          isSelected: selected,
+        );
+        if (coverOverlay == null) return cover;
+        return Stack(clipBehavior: Clip.none, children: [cover, ?coverOverlay]);
+      },
       accentColor: cs.primary,
       trailingActions: trailingActions,
     );

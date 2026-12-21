@@ -258,7 +258,7 @@ List<ItemCommand> libraryItemActions(
     language,
     {
       if (playable) ...{
-        ItemAction.play: items.length > 1
+        ItemAction.play: items.length > 1 || first.firstTrack == null
             ? () => playCollection(context, ref, [
                 for (final item in items) item.collectionWork(ref),
               ], name: work.title)

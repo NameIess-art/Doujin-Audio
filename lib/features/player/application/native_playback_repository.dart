@@ -247,6 +247,12 @@ class NativePlaybackRepository {
   void detachVideoSurface(String sessionId) =>
       _bridge.detachVideoSurface(sessionId);
 
+  void setBackgroundMode(bool background) =>
+      _bridge.setBackgroundMode(background);
+
+  void setBackgroundProgressRequired(bool required) =>
+      _bridge.setBackgroundProgressRequired(required);
+
   Future<NativeResult<void>> clearAll() => _bridge.clearAll();
 
   Future<NativeResult<void>> setPlaybackBehavior({

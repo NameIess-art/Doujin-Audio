@@ -939,10 +939,7 @@ class _RemoteLibraryBrowseViewState
                                   children: [
                                     AppPillButton(
                                       style: FilledButton.styleFrom(
-                                        minimumSize: const Size(96, 42),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
-                                        ),
+                                        minimumSize: const Size(96, 0),
                                       ),
                                       onPressed: () {
                                         if (projection.hasError) {
@@ -1003,7 +1000,7 @@ class _RemoteLibraryBrowseViewState
                   child: CustomScrollView(
                     controller: widget.scrollController,
                     clipBehavior: Clip.none,
-                    cacheExtent: 160,
+                    cacheExtent: 480,
                     physics: physics,
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,

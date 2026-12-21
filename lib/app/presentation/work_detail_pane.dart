@@ -157,9 +157,9 @@ class WorkDetailPane extends StatelessWidget {
         final coveringAnimation = paneState.$2;
         // The main body fills this MediaQuery. Update route metrics before
         // layout, so resizing cannot rebuild navigator overlays during layout.
-        final size = isOpen || isLandscape
-            ? MediaQuery.sizeOf(context)
-            : Size.zero;
+        // When closed, the offstage pane and outline painter do not depend on
+        // viewport size, so avoid rebuilding on every live window resize frame.
+        final size = isOpen ? MediaQuery.sizeOf(context) : Size.zero;
         final preference = detailWidthPreference;
         double contentWidthFor(double currentSidebarWidth) =>
             (size.width - currentSidebarWidth).clamp(0.0, size.width);
@@ -312,13 +312,8 @@ class WorkDetailPane extends StatelessWidget {
                         ),
                       ),
                       if (isOpen && preference != null)
-                        AnimatedBuilder(
-                          animation: detailWidthAnimation,
-                          builder: (context, _) {
-                            final currentSidebarWidth =
-                                sidebarWidthListenable?.value ?? sidebarWidth;
-                            final paneWidth = paneWidthFor(currentSidebarWidth);
-                            if (paneWidth <= 0) return const SizedBox.shrink();
+                        Builder(
+                          builder: (context) {
                             final colors = Theme.of(context).colorScheme;
                             final coverAnim = navigation.coveringAnimation;
                             final isWindows =
@@ -328,6 +323,8 @@ class WorkDetailPane extends StatelessWidget {
                                 ? _WorkDetailResizeHandle.desktopWidth
                                 : _WorkDetailResizeHandle.touchWidth;
                             void adjustByDelta(double dx) {
+                              final currentSidebarWidth =
+                                  sidebarWidthListenable?.value ?? sidebarWidth;
                               final contentWidth = contentWidthFor(
                                 currentSidebarWidth,
                               );
@@ -369,15 +366,32 @@ class WorkDetailPane extends StatelessWidget {
                                       child: handle,
                                     ),
                             );
-                            return Positioned(
-                              right:
-                                  paneWidth + (_dividerWidth - handleWidth) / 2,
-                              width: handleWidth,
-                              top: 0,
-                              bottom: 0,
-                              child: isWindows
-                                  ? animatedHandle
-                                  : Center(child: animatedHandle),
+                            final positionedChild = isWindows
+                                ? animatedHandle
+                                : Center(child: animatedHandle);
+                            return AnimatedBuilder(
+                              animation: detailWidthAnimation,
+                              child: positionedChild,
+                              builder: (context, child) {
+                                final currentSidebarWidth =
+                                    sidebarWidthListenable?.value ??
+                                    sidebarWidth;
+                                final paneWidth = paneWidthFor(
+                                  currentSidebarWidth,
+                                );
+                                if (paneWidth <= 0) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Positioned(
+                                  right:
+                                      paneWidth +
+                                      (_dividerWidth - handleWidth) / 2,
+                                  width: handleWidth,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: child!,
+                                );
+                              },
                             );
                           },
                         ),

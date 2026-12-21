@@ -589,4 +589,58 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   });
+
+  testWidgets(
+    'Windows live resize defers scroll-anchor jumps until resizing completes',
+    (tester) async {
+      final store = BrowsePageStateStore();
+      final controller = ScrollController();
+      final resizing = ValueNotifier<bool>(false);
+      addTearDown(resizing.dispose);
+      addTearDown(controller.dispose);
+      Widget buildPage(double extent) => ProviderScope(
+        overrides: [
+          browsePageStateStoreProvider.overrideWithValue(store),
+          windowsWindowControlsProvider.overrideWithValue(
+            defaultWindowsWindowControls(resizing: resizing),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: BrowsePageScroll(
+              pageKey: 'page',
+              controller: controller,
+              anchorIds: [for (var i = 0; i < 40; i++) '$i'],
+              child: ListView.builder(
+                controller: controller,
+                itemExtent: extent,
+                itemCount: 40,
+                itemBuilder: (_, index) => BrowseAnchor(
+                  id: '$index',
+                  child: Text('item $index'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(buildPage(80));
+      await tester.pumpAndSettle();
+      controller.jumpTo(640);
+      await tester.pumpAndSettle();
+      expect(store.stateFor('page')['anchor'], '8');
+
+      resizing.value = true;
+      await tester.pumpWidget(buildPage(160));
+      await tester.pump(const Duration(milliseconds: 100));
+      // Mid-drag extent changes must not issue a jumpTo bounce.
+      expect(controller.offset, 640);
+
+      resizing.value = false;
+      await tester.pumpAndSettle();
+      expect(controller.offset, 1280);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 }

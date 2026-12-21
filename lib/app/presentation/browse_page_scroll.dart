@@ -71,6 +71,21 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
   Key? _contentKey;
   int? _columnCount;
   GlobalKey? _masonryGridKey;
+  ValueListenable<bool>? _windowResizingListenable;
+  bool _pendingResizeAnchorRestore = false;
+
+  bool get _isWindowResizing => _windowResizingListenable?.value ?? false;
+
+  void _handleWindowResizingChanged() {
+    if (_isWindowResizing) {
+      _metricsRestoreTimer?.cancel();
+      _metricsRestoreTimer = null;
+      return;
+    }
+    if (!mounted || !_pendingResizeAnchorRestore) return;
+    _pendingResizeAnchorRestore = false;
+    _scheduleDebouncedAnchorRestore();
+  }
 
   double? _masonryAnchorDestination(String anchor, double? anchorOffset) {
     final index = _anchorIndices[anchor];
@@ -138,6 +153,11 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
     super.initState();
     _store = ref.read(browsePageStateStoreProvider);
     _epoch = _store.epoch;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      final resizing = ref.read(windowsWindowControlsProvider).resizing;
+      _windowResizingListenable = resizing;
+      resizing.addListener(_handleWindowResizingChanged);
+    }
     WidgetsBinding.instance.addObserver(this);
     _store.update(widget.pageKey, widget.displayState, epoch: _epoch);
     _scheduleRestore();
@@ -175,6 +195,10 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
         !widget.restoreReady ||
         _restoreScheduled ||
         (_restored && _anchorRestored)) {
+      return;
+    }
+    if (_restored && _isWindowResizing) {
+      _pendingResizeAnchorRestore = true;
       return;
     }
     _restoreScheduled = true;
@@ -349,6 +373,8 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
   void dispose() {
     _metricsRestoreTimer?.cancel();
     _metricsRestoreTimer = null;
+    _windowResizingListenable?.removeListener(_handleWindowResizingChanged);
+    _windowResizingListenable = null;
     _save();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -379,7 +405,13 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
                 _restored &&
                 !(widget.controller.hasClients &&
                     widget.controller.position.isScrollingNotifier.value)) {
-              if (previous.$1 != dimensions.$1) {
+              if (_isWindowResizing) {
+                // Defer scroll-anchor jumps until the live window drag ends so
+                // horizontal and vertical resizes do not bounce list content.
+                _metricsRestoreTimer?.cancel();
+                _metricsRestoreTimer = null;
+                _pendingResizeAnchorRestore = true;
+              } else if (previous.$1 != dimensions.$1) {
                 // Debounce viewport height drags so continuous window resizing
                 // does not issue a next-frame jumpTo on every resize frame.
                 _scheduleDebouncedAnchorRestore();
@@ -405,6 +437,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
             if (notification is ScrollStartNotification && !_applyingRestore) {
               _metricsRestoreTimer?.cancel();
               _metricsRestoreTimer = null;
+              _pendingResizeAnchorRestore = false;
               if (widget.controller.position.isScrollingNotifier.value) {
                 // A fresh interaction after clearing begins a new snapshot.
                 _epoch = _store.epoch;

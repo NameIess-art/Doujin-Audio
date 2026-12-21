@@ -301,9 +301,8 @@ class NativePlaybackService : MediaSessionService() {
                     }
                     if (interactive) {
                         onPlaybackWake("screen_on")
-                    } else if (hasPlaybackToKeepAlive()) {
-                        statePersistence.persistNow()
-                    }
+                        if (foregroundCoordinator.isStarted) foregroundCoordinator.startOrUpdate() else if (notificationHost.pausedSession != null) foregroundCoordinator.refreshPausedNotification()
+                    } else if (hasPlaybackToKeepAlive()) statePersistence.persistNow()
                 }
 
                 override fun onDeviceIdleModeChanged(deviceIdle: Boolean) {
@@ -511,10 +510,14 @@ class NativePlaybackService : MediaSessionService() {
     }
     private var attemptedStickyPlaybackRestore = false
     private var playbackBehavior = StoredPlaybackBehavior()
+    private var playbackBehaviorExplicitlySet = false
     override fun onCreate() {
         super.onCreate()
         NativePlaybackUsageLedger.get(this).preloadAsync()
-        playbackBehavior = NativePlaybackStateStore.loadPlaybackBehavior(applicationContext)
+        NativePlaybackMediaCache.prewarmAsync(applicationContext)
+        playbackBehavior = NativePlaybackStateStore.resolvePlaybackBehaviorOnCreate(applicationContext) { loaded ->
+            mainHandler.post { if (!playbackBehaviorExplicitlySet && instance === this) applyPlaybackBehavior(loaded, persist = false) }
+        }
         audioDeviceDisconnectMonitor.start()
         audioDeviceDisconnectMonitor.watchHeadphones(playbackBehavior.headphonesOnly)
         progressHeartbeat.start()
@@ -571,14 +574,25 @@ class NativePlaybackService : MediaSessionService() {
     internal fun updateWidgetCover(id: String, path: String, colors: Map<*, *>?) =
         notificationHost.updateWidgetCover(id, path, colors)
 
+    private fun applyPlaybackBehavior(next: StoredPlaybackBehavior, persist: Boolean) {
+        val privacyChanged = next.privatePlayback != playbackBehavior.privatePlayback
+        playbackBehavior = next
+        if (persist) NativePlaybackStateStore.savePlaybackBehavior(applicationContext, next)
+        audioDeviceDisconnectMonitor.watchHeadphones(next.headphonesOnly)
+        enforcePlaybackOutput()
+        if (!privacyChanged) return
+        mediaSessionHost.refreshPrivacy(notificationHost.pausedSession)
+        foregroundCoordinator.sync()
+        notificationHost.syncWidgetForDesktop()
+    }
+
     internal fun updatePlaybackSubtitle(sessionId: String, path: String, text: String?): Map<String, Any?> {
         if (notificationHost.updatePlaybackSubtitle(sessionId, path, text)) {
+            val interactive = progressHeartbeat.isScreenInteractive()
             if (foregroundCoordinator.isStarted) {
                 mediaSessionHost.refreshMetadataForPlayer(sessionManager.get(sessionId)?.playerOrNull())
-                foregroundCoordinator.startOrUpdate()
-            } else {
-                foregroundCoordinator.refreshPausedNotification()
-            }
+                notificationHost.updateActiveSubtitleNotification(interactive)
+            } else notificationHost.updatePausedSubtitleNotification(interactive)
         }
         return okResult(null)
     }
@@ -1256,41 +1270,26 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     fun setPlaybackBehavior(
-        privatePlayback: Boolean,
-        pauseOnAudioDeviceDisconnect: Boolean,
-        requestAudioFocus: Boolean,
-        pauseOnTransientAudioFocusLoss: Boolean,
-        resumeAfterTransientAudioFocusGain: Boolean,
-        headphonesOnly: Boolean
+        privatePlayback: Boolean, pauseOnAudioDeviceDisconnect: Boolean, requestAudioFocus: Boolean,
+        pauseOnTransientAudioFocusLoss: Boolean, resumeAfterTransientAudioFocusGain: Boolean, headphonesOnly: Boolean
     ): Map<String, Any?> {
         val previouslyRequestedAudioFocus = playbackBehavior.requestAudioFocus
-        val privacyChanged = privatePlayback != playbackBehavior.privatePlayback
-        val nextBehavior = StoredPlaybackBehavior(
-            privatePlayback = privatePlayback,
-            headphonesOnly = headphonesOnly,
-            pauseOnAudioDeviceDisconnect = pauseOnAudioDeviceDisconnect,
-            requestAudioFocus = requestAudioFocus,
-            pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss,
-            resumeAfterTransientAudioFocusGain = resumeAfterTransientAudioFocusGain
+        playbackBehaviorExplicitlySet = true
+        applyPlaybackBehavior(
+            StoredPlaybackBehavior(
+                privatePlayback = privatePlayback, headphonesOnly = headphonesOnly,
+                pauseOnAudioDeviceDisconnect = pauseOnAudioDeviceDisconnect, requestAudioFocus = requestAudioFocus,
+                pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss, resumeAfterTransientAudioFocusGain = resumeAfterTransientAudioFocusGain
+            ),
+            persist = true
         )
-        playbackBehavior = nextBehavior
-        NativePlaybackStateStore.savePlaybackBehavior(applicationContext, nextBehavior)
-        audioDeviceDisconnectMonitor.watchHeadphones(headphonesOnly)
-        enforcePlaybackOutput()
-        if (privacyChanged) {
-            mediaSessionHost.refreshPrivacy(notificationHost.pausedSession)
-            foregroundCoordinator.sync()
-            notificationHost.syncWidgetForDesktop()
-        }
         if (!requestAudioFocus) {
             focusRecovery.abandon(reason = "mix_with_others_enabled")
             statePublisher.publishAllSessionStates()
             statePersistence.schedulePersist()
-        } else if (!previouslyRequestedAudioFocus && hasActivePlayback()) {
-            if (!focusRecovery.requestIfNeeded()) {
-                logInfo("audio_focus_policy_restore_denied")
-                focusRecovery.onFocusChange(AudioManager.AUDIOFOCUS_LOSS)
-            }
+        } else if (!previouslyRequestedAudioFocus && hasActivePlayback() && !focusRecovery.requestIfNeeded()) {
+            logInfo("audio_focus_policy_restore_denied")
+            focusRecovery.onFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         }
         return okResult(null)
     }

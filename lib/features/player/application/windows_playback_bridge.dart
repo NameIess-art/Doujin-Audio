@@ -156,6 +156,9 @@ class WindowsPlaybackBridge
   final _configuredProxyUrl = Expando<String>();
   final _configuredBufferTuning = Expando<bool>();
   final _appliedAudioFilters = Expando<String>();
+  final _appliedChapterBounds = Expando<(String, String)>();
+  final _verifiedSpatialImpulsePath = Expando<String>();
+  final _impulseExistsCache = <String, bool>{};
   final _snapshots = StreamController<NativePlaybackSnapshot>.broadcast();
   final _progress = StreamController<NativePlaybackProgressUpdate>.broadcast();
   final _clock = Stopwatch()..start();
@@ -203,6 +206,8 @@ class WindowsPlaybackBridge
   final _retiring = <Future<void>>{};
   String? _focusedSessionId;
   bool _listening = false;
+  bool _backgroundMode = false;
+  bool _backgroundProgressRequired = false;
   bool _pauseOnDisconnect = true;
   bool _headphonesOnly = false;
   final Future<String?> Function() _headphoneOutput;
@@ -355,6 +360,52 @@ class WindowsPlaybackBridge
   void startListening() => _listening = true;
   @override
   Future<void> stopListening() async => _listening = false;
+
+  @override
+  void setBackgroundMode(bool background) {
+    if (_backgroundMode == background) return;
+    _backgroundMode = background;
+    if (!background) {
+      // Returning to foreground: allow immediate progress updates and push the
+      // latest position for any active playing session.
+      for (final session in _sessions.values) {
+        session.lastProgressElapsed = null;
+        if (_listening &&
+            !_progress.isClosed &&
+            _isCurrent(session) &&
+            !session.opening &&
+            session.pendingStart == null &&
+            session.player?.state.playing == true &&
+            session.position != session.lastProgressPosition) {
+          final nowElapsed = _elapsed;
+          session.lastProgressPosition = session.position;
+          session.lastProgressElapsed = nowElapsed;
+          _progress.add(
+            NativePlaybackProgressUpdate(
+              sessionId: session.id,
+              position: session.position,
+              bufferedPosition: session.relativePosition(
+                session.player!.state.buffer,
+              ),
+              duration: session.currentDuration,
+              nativeElapsedRealtimeMs: nowElapsed.inMilliseconds,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  void setBackgroundProgressRequired(bool required) {
+    if (_backgroundProgressRequired == required) return;
+    _backgroundProgressRequired = required;
+    if (required && _backgroundMode) {
+      for (final session in _sessions.values) {
+        session.lastProgressElapsed = null;
+      }
+    }
+  }
 
   void _emit(_WindowsPlaybackSession session) {
     _updateUsage(session);
@@ -1062,11 +1113,13 @@ class WindowsPlaybackBridge
       if (platform is NativePlayer) {
         if (_configuredBufferTuning[platform] != true) {
           _configuredBufferTuning[platform] = true;
-          await platform.setProperty('cache', 'yes');
-          await platform.setProperty('demuxer-max-bytes', '64MiB');
-          await platform.setProperty('demuxer-max-back-bytes', '32MiB');
-          await platform.setProperty('demuxer-readahead-secs', '30');
-          await platform.setProperty('network-timeout', '15');
+          await Future.wait<void>([
+            platform.setProperty('cache', 'yes'),
+            platform.setProperty('demuxer-max-bytes', '64MiB'),
+            platform.setProperty('demuxer-max-back-bytes', '32MiB'),
+            platform.setProperty('demuxer-readahead-secs', '30'),
+            platform.setProperty('network-timeout', '15'),
+          ]);
         }
         if (sampleRemoteUri != null) {
           final bypassProxy = await AppNetwork.instance
@@ -1105,8 +1158,10 @@ class WindowsPlaybackBridge
       if (platform is NativePlayer && session.videoController == null) {
         // libmpv output needs an attached render context. Keep background video
         // loaded with null output until VideoController installs that context.
-        await platform.setProperty('vo', 'null');
-        await platform.setProperty('vid', hasVideo ? 'auto' : 'no');
+        await Future.wait<void>([
+          platform.setProperty('vo', 'null'),
+          platform.setProperty('vid', hasVideo ? 'auto' : 'no'),
+        ]);
       }
       if (!_isCurrent(session) || generation != session.generation) {
         throw ArgumentError('Playback preparation was superseded');
@@ -1124,8 +1179,10 @@ class WindowsPlaybackBridge
       await session.mapNativeEntries(player);
       await _applyMode(session, force: true);
       if (platform is NativePlayer) {
-        await platform.setProperty('volume-max', '300');
-        await platform.setProperty('audio-pitch-correction', 'yes');
+        await Future.wait<void>([
+          platform.setProperty('volume-max', '300'),
+          platform.setProperty('audio-pitch-correction', 'yes'),
+        ]);
       }
       await _applyEffects(session, session.effects);
       await player.setVolume(session.volume * session.fade * 100);
@@ -1151,12 +1208,20 @@ class WindowsPlaybackBridge
         if (!_isCurrent(session) || !identical(session.player, player)) return;
         final index = int.tryParse(await platform.getProperty('playlist-pos'));
         if (index == null || index < 0) return;
-        final id = int.tryParse(
-          await platform.getProperty('playlist/$index/id'),
-        );
-        final queueIndex =
-            (id != null ? session.nativeQueueIndices[id] : null) ??
-            (session.stopAfterCurrentTrack ? session.index : index);
+        final int queueIndex;
+        if (session.stopAfterCurrentTrack) {
+          queueIndex = session.index;
+        } else if (!session.shuffle &&
+            session.nativeOrderMatchesLogical &&
+            session.nativeQueueIndices.length == session.queue.length) {
+          queueIndex = index;
+        } else {
+          final id = int.tryParse(
+            await platform.getProperty('playlist/$index/id'),
+          );
+          queueIndex =
+              (id != null ? session.nativeQueueIndices[id] : null) ?? index;
+        }
         if (queueIndex < 0 || queueIndex >= session.queue.length) return;
         final reference = _WindowsPlaybackSession.referenceFor(
           session.queue[queueIndex],
@@ -1164,16 +1229,19 @@ class WindowsPlaybackBridge
         // media_kit rebuilds Media objects from URLs when shuffling, dropping
         // their clipping fields. Reapply or clear bounds before mpv opens each
         // entry so chapter clipping never leaks to subsequent normal tracks.
-        if (!reference.isChapter) {
-          await platform.setProperty('start', 'none');
-          await platform.setProperty('end', 'none');
-          return;
-        }
-        await platform.setProperty('start', '${reference.startMs / 1000}');
-        await platform.setProperty(
-          'end',
-          reference.endMs != null ? '${reference.endMs! / 1000}' : 'none',
-        );
+        final startValue = reference.isChapter
+            ? '${reference.startMs / 1000}'
+            : 'none';
+        final endValue = reference.isChapter && reference.endMs != null
+            ? '${reference.endMs! / 1000}'
+            : 'none';
+        final bounds = (startValue, endValue);
+        if (_appliedChapterBounds[platform] == bounds) return;
+        await Future.wait<void>([
+          platform.setProperty('start', startValue),
+          platform.setProperty('end', endValue),
+        ]);
+        _appliedChapterBounds[platform] = bounds;
       });
     }
     session.subscriptions.addAll([
@@ -1386,6 +1454,7 @@ class WindowsPlaybackBridge
           return;
         }
         final position = session.relativePosition(absolutePosition);
+        final positionChanged = position != session.position;
         if (position > session.position &&
             player.state.playing &&
             session.error == null) {
@@ -1393,21 +1462,29 @@ class WindowsPlaybackBridge
           session.retryStartedAt = null;
         }
         session.position = position;
-        if (_listening &&
-            !_progress.isClosed &&
-            (player.state.playing || session.wantsPlay) &&
+        if (!_listening || _progress.isClosed) return;
+        // Stop pushing progress ticks while hidden in background unless global
+        // subtitles actively need periodic cue updates.
+        if (_backgroundMode && !_backgroundProgressRequired) return;
+        if (!player.state.playing && !positionChanged) return;
+        if ((player.state.playing || session.wantsPlay || positionChanged) &&
             position != session.lastProgressPosition) {
           final nowElapsed = _elapsed;
           final previousPosition = session.lastProgressPosition;
           final previousElapsed = session.lastProgressElapsed;
+          final minInterval = _backgroundMode
+              ? const Duration(milliseconds: 250)
+              : const Duration(milliseconds: 32);
+          final jumpThreshold = _backgroundMode
+              ? const Duration(milliseconds: 500)
+              : const Duration(milliseconds: 250);
           final jumped =
               previousPosition == null ||
               position < previousPosition ||
-              (position - previousPosition).abs() >=
-                  const Duration(milliseconds: 250);
+              (position - previousPosition).abs() >= jumpThreshold;
           final elapsedDue =
               previousElapsed == null ||
-              nowElapsed - previousElapsed >= const Duration(milliseconds: 32);
+              nowElapsed - previousElapsed >= minInterval;
           if (jumped || elapsedDue) {
             session.lastProgressPosition = position;
             session.lastProgressElapsed = nowElapsed;
@@ -1545,16 +1622,30 @@ class WindowsPlaybackBridge
     }
     final filter = windowsAudioFilter(effects, spatialImpulsePath: impulsePath);
     if (_appliedAudioFilters[platform] == filter) return;
-    if (impulsePath != null && !await File(impulsePath).exists()) {
-      throw FileSystemException('Missing spatial audio response', impulsePath);
+    if (impulsePath != null) {
+      final exists =
+          _impulseExistsCache[impulsePath] ?? await File(impulsePath).exists();
+      if (!exists) {
+        throw FileSystemException('Missing spatial audio response', impulsePath);
+      }
+      _impulseExistsCache[impulsePath] = true;
     }
     await platform.setProperty('af', filter);
     if (impulsePath != null) {
-      // media_kit's setter does not expose libmpv's return code.
-      final graph = filter.substring(filter.indexOf('%', 'lavfi=%'.length) + 1);
-      if (!(await platform.getProperty('af')).endsWith(graph)) {
-        throw StateError('libmpv rejected the spatial audio filter');
+      if (_verifiedSpatialImpulsePath[platform] != impulsePath) {
+        // media_kit's setter does not expose libmpv's return code. Verify
+        // acceptance once per impulse response path to avoid round-trips on
+        // every EQ/spatial drag tick.
+        final graph = filter.substring(
+          filter.indexOf('%', 'lavfi=%'.length) + 1,
+        );
+        if (!(await platform.getProperty('af')).endsWith(graph)) {
+          throw StateError('libmpv rejected the spatial audio filter');
+        }
+        _verifiedSpatialImpulsePath[platform] = impulsePath;
       }
+    } else {
+      _verifiedSpatialImpulsePath[platform] = null;
     }
     _appliedAudioFilters[platform] = filter;
   }

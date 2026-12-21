@@ -18,42 +18,56 @@ typedef PersistedCollectionRow = ({
 extension AppDatabaseCollections on AppDatabase {
   Stream<void> get collectionChanges => _collectionChanges.stream;
 
-  Future<List<PersistedCollectionRow>> readCollections() => _runDatabaseRead(
-    (db) async {
-      final rows = await _portableCollections(db, visibleOnly: true);
-      // Older clients inferred bindings by RJ code, including for foreign works.
-      // Keep those rows intact but never publish them as local library targets.
-      final device = await db.query(
-        'app_kv_settings',
-        columns: ['value'],
-        where: 'key = ?',
-        whereArgs: [_crossPlatformSyncDeviceIdKey],
-        limit: 1,
-      );
-      final localId = device.firstOrNull?['value'];
-      final origins = <String, String>{};
-      for (final row in rows) {
-        final data = row.data;
-        if (row.kind != 'item' || data?['source'] != 'local') continue;
-        final origin = data!.putIfAbsent('origin', () => row.author);
-        origins[data['work']!] = origin;
-      }
-      for (final binding in await db.query('work_collection_bindings')) {
-        final data = _collectionData(binding['data'] as String);
-        final origin = origins[binding['id']];
-        // A full restore rotates the sync ID but keeps local media bindings.
-        if (origin == null || origin != (data['owner'] ?? localId)) continue;
-        rows.add((
-          kind: 'binding',
-          id: binding['id'] as String,
-          data: data,
-          modified: 0,
-          author: '',
-        ));
-      }
-      return rows;
-    },
-  );
+  Future<List<PersistedCollectionRow>> readCollections() =>
+      _runDatabaseReadSync((db) {
+        final rows = <PersistedCollectionRow>[];
+        for (final table in _collectionTables) {
+          for (final row in db.select(
+            'SELECT kind, id, data, modified, author '
+            'FROM $table WHERE data IS NOT NULL',
+          )) {
+            final kind = row['kind'] as String;
+            _collectionTable(kind);
+            rows.add((
+              kind: kind,
+              id: row['id'] as String,
+              data: _collectionData(row['data'] as String),
+              modified: row['modified'] as int,
+              author: row['author'] as String,
+            ));
+          }
+        }
+        // Older clients inferred bindings by RJ code, including for foreign works.
+        // Keep those rows intact but never publish them as local library targets.
+        final device = db.select(
+          'SELECT value FROM app_kv_settings WHERE key = ? LIMIT 1',
+          [_crossPlatformSyncDeviceIdKey],
+        );
+        final localId = device.firstOrNull?['value'];
+        final origins = <String, String>{};
+        for (final row in rows) {
+          final data = row.data;
+          if (row.kind != 'item' || data?['source'] != 'local') continue;
+          final origin = data!.putIfAbsent('origin', () => row.author);
+          origins[data['work']!] = origin;
+        }
+        for (final binding in db.select(
+          'SELECT id, data FROM work_collection_bindings',
+        )) {
+          final data = _collectionData(binding['data'] as String);
+          final origin = origins[binding['id']];
+          // A full restore rotates the sync ID but keeps local media bindings.
+          if (origin == null || origin != (data['owner'] ?? localId)) continue;
+          rows.add((
+            kind: 'binding',
+            id: binding['id'] as String,
+            data: data,
+            modified: 0,
+            author: '',
+          ));
+        }
+        return rows;
+      });
 
   Future<void> writeCollections(
     List<({String kind, String id, Map<String, String>? data})> changes,

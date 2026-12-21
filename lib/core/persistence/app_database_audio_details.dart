@@ -5,8 +5,8 @@ extension AppDatabaseAudioDetails on AppDatabase {
     required String targetType,
     required String targetPath,
   }) async {
-    return _runDatabaseRead((db) async {
-      final records = await _loadAudioDetailRecords(db, <(String, String)>[
+    return _runDatabaseReadSync((db) {
+      final records = _loadAudioDetailRecordsSync(db, <(String, String)>[
         (targetType, PathMatcher.normalize(targetPath)),
       ]);
       return records.isEmpty ? null : records.first;
@@ -16,11 +16,15 @@ extension AppDatabaseAudioDetails on AppDatabase {
   Future<List<AudioDetailRecord>> loadAudioDetailRecords(
     Iterable<(String, String)> targets,
   ) async {
-    final normalized = targets
-        .map((target) => (target.$1, PathMatcher.normalize(target.$2)))
-        .toList(growable: false);
-    if (normalized.isEmpty) return const <AudioDetailRecord>[];
-    return _runDatabaseRead((db) => _loadAudioDetailRecords(db, normalized));
+    final targetList = targets.toList(growable: false);
+    if (targetList.isEmpty) return const <AudioDetailRecord>[];
+    return _runDatabaseReadSync((db) {
+      final normalized = [
+        for (final target in targetList)
+          (target.$1, PathMatcher.normalize(target.$2)),
+      ];
+      return _loadAudioDetailRecordsSync(db, normalized);
+    });
   }
 
   /// Queries only `duration_ms` for the requested `(targetType, targetPath)`
@@ -29,17 +33,18 @@ extension AppDatabaseAudioDetails on AppDatabase {
   Future<Map<String, int>> loadAudioDetailDurations(
     Iterable<(String, String)> targets,
   ) async {
-    final pathsByType = <String, Set<String>>{};
-    for (final target in targets) {
-      pathsByType
-          .putIfAbsent(target.$1, () => <String>{})
-          .add(PathMatcher.normalize(target.$2));
-    }
-    if (pathsByType.isEmpty) return const <String, int>{};
-    return _runDatabaseRead((db) async {
+    final targetList = targets.toList(growable: false);
+    if (targetList.isEmpty) return const <String, int>{};
+    return _runDatabaseReadSync((db) {
+      final pathsByType = <String, Set<String>>{};
+      for (final target in targetList) {
+        pathsByType
+            .putIfAbsent(target.$1, () => <String>{})
+            .add(PathMatcher.normalize(target.$2));
+      }
       final result = <String, int>{};
       for (final entry in pathsByType.entries) {
-        final rows = await _queryWhereIn(
+        final rows = _queryWhereInSync(
           db,
           'audio_details',
           'target_path',
@@ -62,12 +67,14 @@ extension AppDatabaseAudioDetails on AppDatabase {
   Future<List<AudioDetailRecord>> loadAudioDetailSearchRecords(
     Iterable<(String, String)> targets,
   ) async {
-    final normalized = targets
-        .map((target) => (target.$1, PathMatcher.normalize(target.$2)))
-        .toList(growable: false);
-    if (normalized.isEmpty) return const <AudioDetailRecord>[];
-    return _runDatabaseRead(
-      (db) => _loadAudioDetailRecords(
+    final targetList = targets.toList(growable: false);
+    if (targetList.isEmpty) return const <AudioDetailRecord>[];
+    return _runDatabaseReadSync((db) {
+      final normalized = [
+        for (final target in targetList)
+          (target.$1, PathMatcher.normalize(target.$2)),
+      ];
+      return _loadAudioDetailRecordsSync(
         db,
         normalized,
         parentColumns: const <String>[
@@ -84,8 +91,8 @@ extension AppDatabaseAudioDetails on AppDatabase {
           'review_text',
           'review_updated_at_ms',
         ],
-      ),
-    );
+      );
+    });
   }
 
   Future<List<AudioDetailRecord>> loadAudioDetailsByListenStatus(
@@ -93,14 +100,13 @@ extension AppDatabaseAudioDetails on AppDatabase {
   ) {
     final normalized = listenStatus.trim();
     if (normalized.isEmpty) return Future.value(const <AudioDetailRecord>[]);
-    return _runDatabaseRead((db) async {
-      final parentRows = await db.query(
-        'audio_details',
-        where: 'listen_status = ?',
-        whereArgs: [normalized],
+    return _runDatabaseReadSync((db) {
+      final parentRows = db.select(
+        'SELECT * FROM audio_details WHERE listen_status = ?',
+        [normalized],
       );
       if (parentRows.isEmpty) return const <AudioDetailRecord>[];
-      return _hydrateAudioDetailParentRows(db, parentRows);
+      return _hydrateAudioDetailParentRowsSync(db, parentRows);
     });
   }
 
@@ -589,6 +595,75 @@ Future<Map<String, CrossPlatformTrackIdentity>> _loadTimeSegmentPortableKeys(
   };
 }
 
+List<AudioDetailRecord> _loadAudioDetailRecordsSync(
+  SyncSqliteDatabase db,
+  Iterable<(String, String)> targets, {
+  List<String>? parentColumns,
+}) {
+  final pathsByType = <String, Set<String>>{};
+  for (final target in targets) {
+    pathsByType.putIfAbsent(target.$1, () => <String>{}).add(target.$2);
+  }
+  if (pathsByType.isEmpty) return const <AudioDetailRecord>[];
+
+  final parentRows = <Map<String, Object?>>[];
+  for (final entry in pathsByType.entries) {
+    parentRows.addAll(
+      _queryWhereInSync(
+        db,
+        'audio_details',
+        'target_path',
+        entry.value,
+        columns: parentColumns,
+        extraWhere: 'target_type = ?',
+        prefixArgs: [entry.key],
+      ),
+    );
+  }
+  if (parentRows.isEmpty) return const <AudioDetailRecord>[];
+  return _hydrateAudioDetailParentRowsSync(db, parentRows);
+}
+
+List<AudioDetailRecord> _hydrateAudioDetailParentRowsSync(
+  SyncSqliteDatabase db,
+  List<Map<String, Object?>> parentRows,
+) {
+  final matchedPathsByType = <String, List<String>>{};
+  for (final row in parentRows) {
+    matchedPathsByType
+        .putIfAbsent(row['target_type'] as String, () => <String>[])
+        .add(row['target_path'] as String);
+  }
+
+  final valuesByTable = <String, Map<String, List<String>>>{};
+  for (final (table, valueColumn) in const [
+    ('audio_detail_voice_actors', 'voice_actor'),
+    ('audio_detail_tags', 'tag'),
+  ]) {
+    final byTarget = <String, List<String>>{};
+    for (final entry in matchedPathsByType.entries) {
+      for (final chunk in _stringChunks(entry.value)) {
+        final placeholders = _sqlPlaceholders(chunk.length);
+        final rows = db.select(
+          'SELECT target_path, $valueColumn FROM $table '
+          'WHERE target_type = ? AND target_path IN ($placeholders) '
+          'ORDER BY target_path, sort_order',
+          [entry.key, ...chunk],
+        );
+        for (final row in rows) {
+          final key = '${entry.key}\x1F${row['target_path']}';
+          byTarget
+              .putIfAbsent(key, () => <String>[])
+              .add(row[valueColumn]! as String);
+        }
+      }
+    }
+    valuesByTable[table] = byTarget;
+  }
+
+  return _audioDetailRecordsFromRows(parentRows, valuesByTable);
+}
+
 Future<List<AudioDetailRecord>> _loadAudioDetailRecords(
   DatabaseExecutor db,
   Iterable<(String, String)> targets, {
@@ -630,7 +705,7 @@ Future<List<AudioDetailRecord>> _hydrateAudioDetailParentRows(
   }
 
   final valuesByTable = <String, Map<String, List<String>>>{};
-  for (final (table, valueColumn) in [
+  for (final (table, valueColumn) in const [
     ('audio_detail_voice_actors', 'voice_actor'),
     ('audio_detail_tags', 'tag'),
   ]) {
@@ -656,6 +731,13 @@ Future<List<AudioDetailRecord>> _hydrateAudioDetailParentRows(
     valuesByTable[table] = byTarget;
   }
 
+  return _audioDetailRecordsFromRows(parentRows, valuesByTable);
+}
+
+List<AudioDetailRecord> _audioDetailRecordsFromRows(
+  List<Map<String, Object?>> parentRows,
+  Map<String, Map<String, List<String>>> valuesByTable,
+) {
   return parentRows
       .map((row) {
         final key = '${row['target_type']}\x1F${row['target_path']}';

@@ -612,6 +612,17 @@ struct DesktopIntegration::TrayState {
       }
     }
   }
+
+  static void CALLBACK RemoveWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
+    CallbackMayRunLong(instance);
+    const std::unique_ptr<HWND> target(static_cast<HWND*>(context));
+    if (!target || !*target) return;
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = *target;
+    icon.uID = 1;
+    Shell_NotifyIconW(NIM_DELETE, &icon);
+  }
 };
 
 DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* messenger) : window_(window) {
@@ -917,7 +928,7 @@ DesktopIntegration::~DesktopIntegration() {
     request->result.reset();
   }
   scheduled_tasks_.reset();
-  RemoveTray();
+  RemoveTray(true);
   SetThreadExecutionState(ES_CONTINUOUS);
 }
 void DesktopIntegration::OpenContainingFolder(const Map& args,
@@ -1019,7 +1030,7 @@ void DesktopIntegration::AddTray(bool explorer_restarted) {
     tray_state_->RunAdd();
   }
 }
-void DesktopIntegration::RemoveTray() {
+void DesktopIntegration::RemoveTray(bool wait_for_completion) {
   if (!tray_state_) return;
   bool should_delete = false;
   HWND target = nullptr;
@@ -1034,6 +1045,13 @@ void DesktopIntegration::RemoveTray() {
     }
   }
   if (should_delete && target) {
+    if (!wait_for_completion) {
+      auto owner = std::make_unique<HWND>(target);
+      if (TrySubmitThreadpoolCallback(TrayState::RemoveWorker, owner.get(), nullptr)) {
+        owner.release();
+        return;
+      }
+    }
     NOTIFYICONDATAW icon{};
     icon.cbSize = sizeof(icon);
     icon.hWnd = target;
@@ -1105,7 +1123,7 @@ void DesktopIntegration::EndSession() {
     EndMenu();
   }
   if (subtitles_) subtitles_->SavePlacement();
-  RemoveTray();
+  RemoveTray(true);
   SetThreadExecutionState(ES_CONTINUOUS);
   power_flags_ = ES_CONTINUOUS;
   const char* status = !completion->finished ? "DoujinAudio: endSession timed out after 4 seconds\n"
@@ -1273,7 +1291,14 @@ bool DesktopIntegration::LayoutFloatingContent() {
   RECT content_client{};
   GetClientRect(content_, &content_client);
   if (content_client.right != client.right || content_client.bottom != height) {
-    MoveWindow(content_, 0, 0, client.right, height, TRUE);
+    SetWindowPos(
+        content_,
+        nullptr,
+        0,
+        0,
+        client.right,
+        height,
+        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW);
   }
   return true;
 }
@@ -1378,6 +1403,7 @@ LRESULT DesktopIntegration::CaptionHit(POINT screen) const {
 }
 LRESULT CALLBACK DesktopIntegration::ContentProc(HWND content, UINT message, WPARAM wp,
                                                  LPARAM lp, UINT_PTR, DWORD_PTR data) {
+  if (message == WM_ERASEBKGND) return 1;
   // Windows needs the top-level hit for resizing and the Snap Layout flyout.
   if (message == WM_NCHITTEST &&
       reinterpret_cast<const DesktopIntegration*>(data)->CaptionHit(
@@ -1476,24 +1502,52 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
   const double logical_diameter = geometry.collapsed_height * (1.0 - progress) +
                                   2.0 * geometry.expanded_radius * progress;
   const int diameter = static_cast<int>(std::lround(logical_diameter * dpi / 96.0));
-  HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
-  if (!region) winrt::throw_last_error();
+  const bool position_changed = entering || (!floating_moving_ && (rect.left != x || rect.top != y));
+  const bool size_changed =
+      entering || (rect.right - rect.left) != width || (rect.bottom - rect.top) != height;
+  const bool region_changed =
+      entering || applied_floating_pixel_width_ != width ||
+      applied_floating_pixel_height_ != height || applied_floating_rgn_diameter_ != diameter;
+  if (!position_changed && !size_changed && !region_changed) {
+    floating_height_ = logical_height;
+    return;
+  }
+
+  HRGN region = nullptr;
+  if (region_changed) {
+    region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+    if (!region) winrt::throw_last_error();
+  }
   const bool shrinking_vertically =
       !entering && (rect.right - rect.left) == width && (rect.bottom - rect.top) > height;
-  if (shrinking_vertically) {
+  if (region && shrinking_vertically) {
     if (!SetWindowRgn(window_, region, FALSE)) {
       DeleteObject(region);
       throw std::runtime_error("Failed to clip floating player");
     }
     region = nullptr;
+    applied_floating_pixel_width_ = width;
+    applied_floating_pixel_height_ = height;
+    applied_floating_rgn_diameter_ = diameter;
   }
-  if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, flags)) {
-    if (region) DeleteObject(region);
-    winrt::throw_last_error();
+  if (position_changed || size_changed) {
+    UINT effective_flags = flags;
+    if (!position_changed) effective_flags |= SWP_NOMOVE;
+    if (!size_changed) effective_flags |= SWP_NOSIZE;
+    if (!entering) effective_flags |= SWP_NOCOPYBITS;
+    if (!SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, effective_flags)) {
+      if (region) DeleteObject(region);
+      winrt::throw_last_error();
+    }
   }
-  if (region && !SetWindowRgn(window_, region, TRUE)) {
-    DeleteObject(region);
-    throw std::runtime_error("Failed to clip floating player");
+  if (region) {
+    if (!SetWindowRgn(window_, region, entering ? TRUE : FALSE)) {
+      DeleteObject(region);
+      throw std::runtime_error("Failed to clip floating player");
+    }
+    applied_floating_pixel_width_ = width;
+    applied_floating_pixel_height_ = height;
+    applied_floating_rgn_diameter_ = diameter;
   }
   floating_height_ = logical_height;
 }
@@ -1525,6 +1579,9 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
     floating_player_ = false;
     floating_moving_ = false;
     floating_height_ = 0;
+    applied_floating_pixel_width_ = 0;
+    applied_floating_pixel_height_ = 0;
+    applied_floating_rgn_diameter_ = -1;
     SetWindowRgn(window_, nullptr, TRUE);
     const auto corners = DWMWCP_DEFAULT;
     DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
@@ -1610,15 +1667,27 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
       desktop_->InvokeMethod("floatingPlayerDragging", std::make_unique<Value>(floating_moving_));
     }
   }
-  // Entering the system move loop precedes the first WM_SIZING/WM_SIZE pair.
-  // Publish the resize boundary here so Flutter freezes layout before the
-  // first live-size frame instead of after one frame has already reflowed.
-  if (message == WM_ENTERSIZEMOVE && !floating_player_ && ready_ && !window_resizing_) {
+  // Track the system size/move loop without treating plain title-bar drags as
+  // resize events; publish windowResizing only once WM_SIZING fires or the
+  // client dimensions actually change.
+  if (message == WM_ENTERSIZEMOVE && !floating_player_) {
+    in_size_move_ = true;
+    RECT client{};
+    if (GetClientRect(window_, &client)) {
+      size_move_client_size_ = {client.right - client.left, client.bottom - client.top};
+    } else {
+      size_move_client_size_ = {0, 0};
+    }
+  } else if (message == WM_SIZING && !floating_player_ && in_size_move_ && ready_ &&
+             !window_resizing_) {
     window_resizing_ = true;
     desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(true));
-  } else if (message == WM_EXITSIZEMOVE && window_resizing_) {
-    window_resizing_ = false;
-    desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(false));
+  } else if (message == WM_EXITSIZEMOVE) {
+    in_size_move_ = false;
+    if (window_resizing_) {
+      window_resizing_ = false;
+      desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(false));
+    }
   }
   if (floating_player_ && (message == WM_DPICHANGED || message == WM_DISPLAYCHANGE ||
                            (message == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA))) {
@@ -1642,6 +1711,34 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     // Flutter surface cover the complete window so the native frame cannot
     // appear as a visible border. Resize hit testing is handled below.
     return 0;
+  }
+  if (message == WM_WINDOWPOSCHANGING && window_resizing_ && content_ &&
+      !floating_player_ && IsWindowVisible(window_) && !IsIconic(window_)) {
+    // When dragging the left/top edges or growing the window, resize the
+    // Flutter child before the parent commits its new bounds to DWM so the
+    // newly rendered frame and window move land together without frame jump.
+    const auto* pos = reinterpret_cast<const WINDOWPOS*>(lp);
+    if (pos && !(pos->flags & (SWP_NOSIZE | SWP_HIDEWINDOW)) &&
+        pos->cx > 0 && pos->cy > 0) {
+      RECT current{};
+      if (GetWindowRect(window_, &current)) {
+        const LONG current_w = current.right - current.left;
+        const LONG current_h = current.bottom - current.top;
+        const bool size_changed = pos->cx != current_w || pos->cy != current_h;
+        const bool origin_moved =
+            !(pos->flags & SWP_NOMOVE) &&
+            (pos->x != current.left || pos->y != current.top);
+        const bool growing = pos->cx >= current_w && pos->cy >= current_h;
+        if (size_changed && (origin_moved || growing)) {
+          RECT child_client{};
+          if (!GetClientRect(content_, &child_client) ||
+              child_client.right != pos->cx || child_client.bottom != pos->cy) {
+            SetWindowPos(content_, nullptr, 0, 0, pos->cx, pos->cy,
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW);
+          }
+        }
+      }
+    }
   }
   if (message == WM_NCHITTEST) {
     const LRESULT hit = CaptionHit({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
@@ -1693,6 +1790,16 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
   }
   if (message == WM_SIZE) {
     if (wp != SIZE_MINIMIZED) hide_when_tray_ready_ = false;
+    if (in_size_move_ && !floating_player_ && ready_ && !window_resizing_ &&
+        wp != SIZE_MINIMIZED) {
+      const LONG next_width = LOWORD(lp);
+      const LONG next_height = HIWORD(lp);
+      if (next_width != size_move_client_size_.cx ||
+          next_height != size_move_client_size_.cy) {
+        window_resizing_ = true;
+        desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(true));
+      }
+    }
     UpdateHitTestBounds();
     PublishWindowMaximized();
   }

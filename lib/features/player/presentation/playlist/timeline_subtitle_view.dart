@@ -66,7 +66,8 @@ class TimelineSubtitleView extends StatefulWidget {
   const TimelineSubtitleView({
     super.key,
     required this.cues,
-    required this.playbackSubtitleIndex,
+    this.playbackSubtitleIndex = 0,
+    this.playbackSubtitleIndexListenable,
     required this.onSeek,
     this.isLandscape = false,
     this.onInitialFrameReady,
@@ -74,6 +75,7 @@ class TimelineSubtitleView extends StatefulWidget {
 
   final List<SubtitleCue> cues;
   final int playbackSubtitleIndex;
+  final ValueListenable<int>? playbackSubtitleIndexListenable;
   final Future<void> Function(Duration position) onSeek;
   final bool isLandscape;
   final VoidCallback? onInitialFrameReady;
@@ -109,12 +111,14 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   int _windowStart = 0;
   int _windowEnd = 0;
   List<double> _itemExtents = const <double>[];
-  List<double> _itemCenters = const <double>[];
+  List<double> _itemMidpoints = const <double>[];
   List<double> _itemOffsets = const <double>[];
+  double _maxItemExtent = _minimumItemExtent;
   double _viewportHeight = _minimumViewportHeight;
   double _leadingPadding = _minimumItemExtent / 2;
   double _trailingPadding = _minimumItemExtent / 2;
-  (Object, int, int, double, double?, TextScaler, TextDirection, TextStyle)?
+  double? _lastAvailableHeight;
+  (Object, int, int, double, TextScaler, TextDirection, TextStyle)?
   _layoutSignature;
   Timer? _returnTimer;
   bool _isBrowsing = false;
@@ -133,6 +137,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
 
   int get _lastIndex => max(0, widget.cues.length - 1);
   int get _windowLength => _windowEnd - _windowStart;
+  int get _currentPlaybackIndex =>
+      widget.playbackSubtitleIndexListenable?.value ??
+      widget.playbackSubtitleIndex;
   bool get _hasCurrentWindowLayout =>
       _layoutSignature?.$2 == _windowStart &&
       _layoutSignature?.$3 == _windowEnd;
@@ -149,16 +156,64 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   void initState() {
     super.initState();
     _focusedIndexNotifier = ValueNotifier<int>(
-      widget.cues.isEmpty
-          ? 0
-          : widget.playbackSubtitleIndex.clamp(0, _lastIndex),
+      widget.cues.isEmpty ? 0 : _currentPlaybackIndex.clamp(0, _lastIndex),
     );
     _resetWindowAround(_focusedIndex);
+    widget.playbackSubtitleIndexListenable?.addListener(
+      _handlePlaybackSubtitleIndexChanged,
+    );
+  }
+
+  void _handlePlaybackSubtitleIndexChanged() {
+    if (!mounted || widget.cues.isEmpty) return;
+    final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
+    if (_isBrowsing || _isPointerDown) {
+      if (_focusedIndex == playbackIndex) {
+        _returnTimer?.cancel();
+        if (_isBrowsing) setState(() => _isBrowsing = false);
+      }
+      return;
+    }
+    if (_focusedIndex == playbackIndex) return;
+    _focusedIndex = playbackIndex;
+    final windowReset = !_windowContains(playbackIndex);
+    if (windowReset) {
+      setState(() {
+        _resetWindowAround(playbackIndex);
+      });
+    } else {
+      _extendWindowNearFocusedIndex();
+    }
+    if (!_initialFrameReady && widget.onInitialFrameReady != null) {
+      _scheduleLayoutAlignment();
+      return;
+    }
+    if (windowReset) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            !_isBrowsing &&
+            !_isPointerDown &&
+            widget.cues.isNotEmpty) {
+          _scrollToIndex(playbackIndex, animate: false);
+        }
+      });
+    } else {
+      _scrollToIndex(playbackIndex);
+    }
   }
 
   @override
   void didUpdateWidget(covariant TimelineSubtitleView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.playbackSubtitleIndexListenable !=
+        widget.playbackSubtitleIndexListenable) {
+      oldWidget.playbackSubtitleIndexListenable?.removeListener(
+        _handlePlaybackSubtitleIndexChanged,
+      );
+      widget.playbackSubtitleIndexListenable?.addListener(
+        _handlePlaybackSubtitleIndexChanged,
+      );
+    }
     if (widget.cues.isEmpty) {
       _returnTimer?.cancel();
       _returnTimer = null;
@@ -168,7 +223,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       _resetWindowAround(0);
       return;
     }
-    final playbackIndex = widget.playbackSubtitleIndex.clamp(0, _lastIndex);
+    final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
     if (!identical(oldWidget.cues, widget.cues)) {
       if (_layoutSignature != null && _scrollController.isWheelScrolling) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -189,7 +244,10 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       }
       return;
     }
-    if (oldWidget.playbackSubtitleIndex != widget.playbackSubtitleIndex) {
+    final oldPlaybackIndex =
+        oldWidget.playbackSubtitleIndexListenable?.value ??
+        oldWidget.playbackSubtitleIndex;
+    if (oldPlaybackIndex != _currentPlaybackIndex) {
       _focusedIndex = playbackIndex;
       final windowReset = !_windowContains(playbackIndex);
       if (windowReset) {
@@ -215,6 +273,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   void dispose() {
     _scrollAnimationGen++;
     _returnTimer?.cancel();
+    widget.playbackSubtitleIndexListenable?.removeListener(
+      _handlePlaybackSubtitleIndexChanged,
+    );
     _cachedEdgeFadeShader = null;
     _cachedEdgeFadeBounds = null;
     _cachedEdgeFadeTop = null;
@@ -275,7 +336,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       ),
     );
 
-    final playbackIndex = widget.playbackSubtitleIndex.clamp(0, _lastIndex);
+    final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
     if (_focusedIndex == playbackIndex) {
       setState(() => _isBrowsing = false);
     } else {
@@ -298,7 +359,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     if (!_scrollController.hasClients ||
         _isProgrammaticScroll ||
         _scrollController.isWheelScrolling ||
-        _itemCenters.isEmpty ||
+        _itemMidpoints.isEmpty ||
         !_hasCurrentWindowLayout) {
       return;
     }
@@ -358,7 +419,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       _isSnapping = false;
     }
     if (!mounted || !_isBrowsing || widget.cues.isEmpty) return;
-    final playbackIndex = widget.playbackSubtitleIndex.clamp(0, _lastIndex);
+    final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
     if (_focusedIndex == playbackIndex) {
       setState(() => _isBrowsing = false);
       return;
@@ -371,7 +432,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     _returnTimer = null;
     _wheelTargetIndex = null;
     if (!mounted || widget.cues.isEmpty) return;
-    final playbackIndex = widget.playbackSubtitleIndex.clamp(0, _lastIndex);
+    final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
     setState(() => _isBrowsing = false);
     _scrollToIndex(playbackIndex);
   }
@@ -394,7 +455,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     }
     _extendWindowNearFocusedIndex();
     if (!_scrollController.hasClients ||
-        _itemCenters.isEmpty ||
+        _itemMidpoints.isEmpty ||
         !_hasCurrentWindowLayout) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
@@ -479,21 +540,21 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   }
 
   int _nearestWindowItemIndex(double viewportCenter) {
+    final target = viewportCenter - _leadingPadding;
     var low = 0;
-    var high = _itemCenters.length;
+    var high = _itemMidpoints.length;
     while (low < high) {
       final mid = low + ((high - low) >> 1);
-      if (_itemCenters[mid] < viewportCenter) {
+      if (_itemMidpoints[mid] < target) {
         low = mid + 1;
       } else {
         high = mid;
       }
     }
     if (low == 0) return 0;
-    if (low == _itemCenters.length) return _itemCenters.length - 1;
+    if (low == _itemMidpoints.length) return _itemMidpoints.length - 1;
     final previous = low - 1;
-    return viewportCenter - _itemCenters[previous] <=
-            _itemCenters[low] - viewportCenter
+    return target - _itemMidpoints[previous] <= _itemMidpoints[low] - target
         ? previous
         : low;
   }
@@ -502,7 +563,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       index >= _windowStart && index < _windowEnd;
 
   double _centerOffsetFor(int index) =>
-      _itemCenters[index - _windowStart] - (_viewportHeight / 2);
+      _leadingPadding + _itemMidpoints[index - _windowStart] - (_viewportHeight / 2);
 
   static int _expansionThreshold(double viewportHeight) =>
       (viewportHeight / (2 * _minimumItemExtent)).ceil() +
@@ -559,9 +620,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
 
   void _invalidateLayoutMetrics() {
     _layoutSignature = null;
+    _lastAvailableHeight = null;
     _itemExtents = const <double>[];
-    _itemCenters = const <double>[];
+    _itemMidpoints = const <double>[];
     _itemOffsets = const <double>[];
+    _maxItemExtent = _minimumItemExtent;
   }
 
   static TextStyle _layoutMetricsStyle(TextStyle style) => TextStyle(
@@ -600,14 +663,33 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     );
   }
 
-  void _updateLayoutMetrics(
-    List<double> itemExtents, {
-    double? availableHeight,
-  }) {
+  void _updateItemLayoutMetrics(List<double> itemExtents) {
     if (itemExtents.isEmpty) {
       _itemExtents = const [];
-      _itemCenters = const [];
+      _itemMidpoints = const [];
       _itemOffsets = const [];
+      _maxItemExtent = _minimumItemExtent;
+      return;
+    }
+    var offset = 0.0;
+    var maxExtent = _minimumItemExtent;
+    final itemMidpoints = <double>[];
+    final itemOffsets = <double>[offset];
+    for (final extent in itemExtents) {
+      if (extent > maxExtent) maxExtent = extent;
+      itemMidpoints.add(offset + (extent / 2));
+      offset += extent;
+      itemOffsets.add(offset);
+    }
+    _itemExtents = itemExtents;
+    _itemMidpoints = itemMidpoints;
+    _itemOffsets = itemOffsets;
+    _maxItemExtent = maxExtent;
+  }
+
+  void _updateViewportMetrics(double? availableHeight) {
+    _lastAvailableHeight = availableHeight;
+    if (_itemExtents.isEmpty) {
       _viewportHeight = (availableHeight != null && availableHeight.isFinite)
           ? max(0.0, availableHeight)
           : _minimumViewportHeight;
@@ -615,29 +697,13 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       _trailingPadding = 0.0;
       return;
     }
-    final contentMinHeight = max(
-      _minimumViewportHeight,
-      itemExtents.reduce(max),
-    );
+    final contentMinHeight = max(_minimumViewportHeight, _maxItemExtent);
     final viewportHeight = (availableHeight != null && availableHeight.isFinite)
         ? max(0.0, availableHeight)
         : contentMinHeight;
-    final leadingPadding = max(0.0, (viewportHeight - itemExtents.first) / 2);
-    final trailingPadding = max(0.0, (viewportHeight - itemExtents.last) / 2);
-    var offset = 0.0;
-    final itemCenters = <double>[];
-    final itemOffsets = <double>[offset];
-    for (final extent in itemExtents) {
-      itemCenters.add(leadingPadding + offset + (extent / 2));
-      offset += extent;
-      itemOffsets.add(offset);
-    }
-    _itemExtents = itemExtents;
-    _itemCenters = itemCenters;
-    _itemOffsets = itemOffsets;
     _viewportHeight = viewportHeight;
-    _leadingPadding = leadingPadding;
-    _trailingPadding = trailingPadding;
+    _leadingPadding = max(0.0, (viewportHeight - _itemExtents.first) / 2);
+    _trailingPadding = max(0.0, (viewportHeight - _itemExtents.last) / 2);
   }
 
   void _scheduleLayoutAlignment() {
@@ -654,7 +720,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         return;
       }
       if (!_windowContains(_focusedIndex) ||
-          _itemCenters.length != _windowLength) {
+          _itemMidpoints.length != _windowLength) {
         return;
       }
       final position = _scrollController.position;
@@ -789,40 +855,44 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         }
         final textScaler = MediaQuery.textScalerOf(context);
         final textDirection = Directionality.of(context);
-        // Strip color/paint-only properties so theme color transitions reuse
-        // cached cue heights without re-running TextPainter layout every frame.
+        // Strip color/paint-only properties and availableHeight so theme color
+        // transitions and vertical viewport animations (e.g., portrait segment
+        // panel expand/collapse) reuse cached cue heights without re-running
+        // TextPainter layout or rebuilding extent/offset lists every frame.
         final metricsStyle = _layoutMetricsStyle(focusedTextStyle);
         final layoutSignature = (
           widget.cues,
           _windowStart,
           _windowEnd,
           textWidth,
-          availableHeight,
           textScaler,
           textDirection,
           metricsStyle,
         );
+        final heightChanged = _lastAvailableHeight != availableHeight;
         if (_layoutSignature != layoutSignature) {
           final previous = _layoutSignature;
           final sameText =
               previous != null &&
               identical(previous.$1, widget.cues) &&
-              previous.$6 == textScaler &&
-              previous.$7 == textDirection &&
-              previous.$8 == metricsStyle;
+              previous.$5 == textScaler &&
+              previous.$6 == textDirection &&
+              previous.$7 == metricsStyle;
           final canReuse = sameText && previous.$4 == textWidth;
           if (!sameText) {
             _measuredCueExtents.clear();
           } else if (!canReuse) {
             // An unwrapped paragraph has the same height at either width.
             final narrower = min(previous.$4, textWidth);
-            _measuredCueExtents.removeWhere((_, metrics) => metrics.unwrappedWidth > narrower);
+            _measuredCueExtents.removeWhere(
+              (_, metrics) => metrics.unwrappedWidth > narrower,
+            );
           }
-          final previousCenter =
+          final previousMidpoint =
               canReuse &&
                   _focusedIndex >= previous.$2 &&
                   _focusedIndex < previous.$3
-              ? _itemCenters[_focusedIndex - previous.$2]
+              ? _leadingPadding + _itemMidpoints[_focusedIndex - previous.$2]
               : null;
           _layoutSignature = layoutSignature;
           TextPainter? sharedPainter;
@@ -844,14 +914,16 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           } finally {
             sharedPainter?.dispose();
           }
-          _updateLayoutMetrics(itemExtents, availableHeight: availableHeight);
-          if (previousCenter != null &&
+          _updateItemLayoutMetrics(itemExtents);
+          _updateViewportMetrics(availableHeight);
+          if (previousMidpoint != null &&
               _scrollController.hasClients &&
-              previous!.$5 == availableHeight) {
+              !heightChanged) {
             // Rebase the scroll position before paint when the leading rows
             // change. The dimension update also reanchors a ballistic fling.
-            final shift =
-                _itemCenters[_focusedIndex - _windowStart] - previousCenter;
+            final nextCenter =
+                _leadingPadding + _itemMidpoints[_focusedIndex - _windowStart];
+            final shift = nextCenter - previousMidpoint;
             if (shift != 0) {
               final position = _scrollController.position;
               position
@@ -860,6 +932,25 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
             }
           } else {
             _scheduleLayoutAlignment();
+          }
+        } else if (heightChanged) {
+          // Only viewport height changed: update padding/viewport in O(1)
+          // without rebuilding item extents or scheduling redundant jumpTo()
+          // storms when the centered offset is unchanged.
+          _updateViewportMetrics(availableHeight);
+          if (!_scrollController.hasClients) {
+            _scheduleLayoutAlignment();
+          } else if (_windowContains(_focusedIndex) &&
+              _itemMidpoints.length == _windowLength) {
+            final contentHeight =
+                _leadingPadding + _itemOffsets.last + _trailingPadding;
+            final maxExtent = max(0.0, contentHeight - _viewportHeight);
+            final targetOffset = _centerOffsetFor(
+              _focusedIndex,
+            ).clamp(0.0, maxExtent).toDouble();
+            if ((_scrollController.offset - targetOffset).abs() >= 0.5) {
+              _scheduleLayoutAlignment();
+            }
           }
         }
         final narrowLandscape =
@@ -882,60 +973,63 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
               onPointerCancel: _handlePointerReleased,
               child: Stack(
                 children: [
-                  ShaderMask(
-                    key: const ValueKey('subtitle_timeline_edge_fade'),
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: fadeTop
-                        ? _edgeFadeShaderTopAndBottom
-                        : _edgeFadeShaderBottomOnly,
-                    child: ScrollActivityGate(
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: _handleScrollNotification,
-                        child: ScrollConfiguration(
-                          behavior: ScrollConfiguration.of(
-                            context,
-                          ).copyWith(scrollbars: false),
-                          child: RepaintBoundary(
-                            child: ScrollToTopListView.builder(
-                              key: const ValueKey('subtitle_timeline_list'),
-                              controller: _scrollController,
-                              addAutomaticKeepAlives: false,
-                              padding: EdgeInsets.only(
-                                top: _leadingPadding,
-                                bottom: _trailingPadding,
+                  RepaintBoundary(
+                    child: ShaderMask(
+                      key: const ValueKey('subtitle_timeline_edge_fade'),
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: fadeTop
+                          ? _edgeFadeShaderTopAndBottom
+                          : _edgeFadeShaderBottomOnly,
+                      child: ScrollActivityGate(
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: _handleScrollNotification,
+                          child: ScrollConfiguration(
+                            behavior: ScrollConfiguration.of(
+                              context,
+                            ).copyWith(scrollbars: false),
+                            child: RepaintBoundary(
+                              child: ScrollToTopListView.builder(
+                                key: const ValueKey('subtitle_timeline_list'),
+                                controller: _scrollController,
+                                addAutomaticKeepAlives: false,
+                                padding: EdgeInsets.only(
+                                  top: _leadingPadding,
+                                  bottom: _trailingPadding,
+                                ),
+                                itemExtentBuilder: (index, _) =>
+                                    _itemExtents[index],
+                                rowOffsets: _itemOffsets,
+                                itemCount: _windowLength,
+                                findChildIndexCallback: (key) {
+                                  if (key is! ValueKey<int>) return null;
+                                  final local = key.value - _windowStart;
+                                  return local >= 0 && local < _windowLength
+                                      ? local
+                                      : null;
+                                },
+                                itemBuilder: (context, localIndex) {
+                                  final index = _windowStart + localIndex;
+                                  final cue = widget.cues[index];
+                                  return _TimelineSubtitleRow(
+                                    key: ValueKey<int>(index),
+                                    index: index,
+                                    text: cue.text,
+                                    focusedIndexNotifier: _focusedIndexNotifier,
+                                    isBrowsing: _isBrowsing,
+                                    isLandscape: widget.isLandscape,
+                                    textLeftInset: textLeftInset,
+                                    textHorizontalPadding:
+                                        _textHorizontalPadding,
+                                    focusedBrowsingRightPadding:
+                                        focusedBrowsingRightPadding,
+                                    textVerticalPadding: _textVerticalPadding,
+                                    focusedTextStyle: focusedTextStyle,
+                                    unfocusedTextStyle: unfocusedTextStyle,
+                                    onSeekFocused: _seekToFocusedSubtitle,
+                                    onBrowseToIndex: _browseToIndex,
+                                  );
+                                },
                               ),
-                              itemExtentBuilder: (index, _) =>
-                                  _itemExtents[index],
-                              rowOffsets: _itemOffsets,
-                              itemCount: _windowLength,
-                              findChildIndexCallback: (key) {
-                                if (key is! ValueKey<int>) return null;
-                                final local = key.value - _windowStart;
-                                return local >= 0 && local < _windowLength
-                                    ? local
-                                    : null;
-                              },
-                              itemBuilder: (context, localIndex) {
-                                final index = _windowStart + localIndex;
-                                final cue = widget.cues[index];
-                                return _TimelineSubtitleRow(
-                                  key: ValueKey<int>(index),
-                                  index: index,
-                                  text: cue.text,
-                                  focusedIndexNotifier: _focusedIndexNotifier,
-                                  isBrowsing: _isBrowsing,
-                                  isLandscape: widget.isLandscape,
-                                  textLeftInset: textLeftInset,
-                                  textHorizontalPadding: _textHorizontalPadding,
-                                  focusedBrowsingRightPadding:
-                                      focusedBrowsingRightPadding,
-                                  textVerticalPadding: _textVerticalPadding,
-                                  focusedTextStyle: focusedTextStyle,
-                                  unfocusedTextStyle: unfocusedTextStyle,
-                                  onSeekFocused: _seekToFocusedSubtitle,
-                                  onBrowseToIndex: _browseToIndex,
-                                );
-                              },
                             ),
                           ),
                         ),

@@ -38,7 +38,7 @@ void main() {
   tearDown(() => db.close());
 
   test('schema starts from version 28', () {
-    expect(AppDatabase.schemaVersion, 30);
+    expect(AppDatabase.schemaVersion, 31);
   });
 
   test('v27 backups gain all collection tables without losing data', () async {
@@ -4679,6 +4679,221 @@ void main() {
         ),
         isEmpty,
       );
+      expect(await db.query('library_search_fts_keys'), isEmpty);
+    },
+  );
+
+  test(
+    'v30 to v31 upgrade and restore creates source_path index and backfills FTS5 key lookup',
+    () async {
+      final directory = await createTempTestDir('v30_to_v31_upgrade_');
+      final legacyPath = '${directory.path}/v30.db';
+      final legacy = await SqliteDatabase.open(legacyPath);
+      await AppDatabase.createSchemaForTest(legacy);
+      final legacyAppDb = AppDatabase.test(legacy);
+
+      final trackPath = PathMatcher.normalize('/library/work_v30/01.mp3');
+      await legacyAppDb.upsertTracks([
+        MusicTrack(
+          path: trackPath,
+          displayName: 'Track 01',
+          groupKey: '/library/work_v30',
+          groupTitle: 'Work V30',
+          groupSubtitle: 'RJ303030',
+          isSingle: false,
+          duration: const Duration(minutes: 3),
+        ),
+      ]);
+      await legacyAppDb.replaceLibraryWorkIndex([
+        LibraryWorkIndexRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/library/work_v30',
+          sourceRoot: '/library',
+          title: 'Work V30 Whisper',
+          trackCount: 1,
+          durationMs: 180000,
+          hasSubtitle: false,
+          sourceFingerprint: 'fp-v30',
+          entries: [
+            LibraryWorkEntryRecord(
+              sourcePath: trackPath,
+              relativePath: '01.mp3',
+              parentPath: '',
+              name: '01.mp3',
+              kind: 'audio',
+              durationMs: 180000,
+            ),
+          ],
+        ),
+      ]);
+
+      // Simulate a genuine v30 database without v31's index and lookup table.
+      await legacy.execute('DROP INDEX idx_library_work_entries_source_path');
+      await legacy.execute('DROP TABLE library_search_fts_keys');
+      await legacy.setVersion(30);
+      await legacy.close();
+
+      expect(
+        await appDatabase.validateAndMigrateRestoreCandidate(legacyPath),
+        30,
+      );
+
+      final migrated = await SqliteDatabase.open(legacyPath);
+      addTearDown(migrated.close);
+      final migratedDb = AppDatabase.test(migrated);
+
+      expect(await migrated.getVersion(), AppDatabase.schemaVersion);
+      final indexes = (await migrated.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'index'",
+      )).map((row) => row['name']).toSet();
+      expect(indexes, contains('idx_library_work_entries_source_path'));
+
+      final ftsRows = await migrated.rawQuery(
+        'SELECT rowid, target_type, target_match_key FROM library_search_fts',
+      );
+      final keyRows = await migrated.query('library_search_fts_keys');
+      expect(keyRows, hasLength(1));
+      expect(keyRows.single['fts_rowid'], ftsRows.single['rowid']);
+      expect(keyRows.single['target_type'], ftsRows.single['target_type']);
+      expect(
+        keyRows.single['target_match_key'],
+        ftsRows.single['target_match_key'],
+      );
+
+      // Incremental FTS5 update and deletion must stay synchronized via rowid.
+      final expectedTarget = (
+        'library_root_folder',
+        PathMatcher.normalize('/library/work_v30'),
+      );
+      await migratedDb.upsertAudioDetailRecord(
+        AudioDetailRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/library/work_v30',
+          rjCode: 'RJ303030',
+          workTitle: 'Updated Title',
+          circleName: 'Circle V31',
+          cardCoverSelected: false,
+          voiceActors: const ['VA One'],
+          tags: const ['TagAlpha'],
+        ),
+      );
+      expect(
+        await migratedDb.searchLibraryWorkTargets(
+          requiredTerms: const ['RJ303030', 'TagAlpha'],
+          optionalTerms: const [],
+        ),
+        {expectedTarget},
+      );
+      expect(await migrated.query('library_search_fts_keys'), hasLength(1));
+
+      await migratedDb.replaceLibraryWorkIndex(
+        const [],
+        removedTargets: [expectedTarget],
+      );
+      expect(
+        await migratedDb.searchLibraryWorkTargets(
+          requiredTerms: const ['Whisper'],
+          optionalTerms: const [],
+        ),
+        isEmpty,
+      );
+      expect(await migrated.query('library_search_fts_keys'), isEmpty);
+    },
+  );
+
+  test(
+    'updateTrackPlaybackHistory and FTS5 rowid delete avoid table scans in EXPLAIN QUERY PLAN',
+    () async {
+      final trackPath = PathMatcher.normalize('/library/plan_work/01.mp3');
+      final track = MusicTrack(
+        path: trackPath,
+        displayName: '01.mp3',
+        groupKey: '/library/plan_work',
+        groupTitle: 'Plan Work',
+        groupSubtitle: '',
+        isSingle: false,
+        duration: const Duration(minutes: 2),
+      );
+      await appDatabase.upsertTracks([track]);
+      await appDatabase.replaceLibraryWorkIndex([
+        LibraryWorkIndexRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/library/plan_work',
+          sourceRoot: '/library',
+          title: 'Plan Work',
+          trackCount: 1,
+          durationMs: 120000,
+          hasSubtitle: false,
+          sourceFingerprint: 'fp-plan',
+          entries: [
+            LibraryWorkEntryRecord(
+              sourcePath: trackPath,
+              relativePath: '01.mp3',
+              parentPath: '',
+              name: '01.mp3',
+              kind: 'audio',
+              durationMs: 120000,
+            ),
+          ],
+        ),
+      ]);
+
+      final updatePlanRows = await db.rawQuery(
+        '''
+        EXPLAIN QUERY PLAN
+        UPDATE library_work_index
+        SET last_played_at_ms = CASE
+          WHEN last_played_at_ms IS NULL OR last_played_at_ms < ?
+          THEN ?
+          ELSE last_played_at_ms END
+        WHERE (target_type, target_match_key) IN (
+          SELECT target_type, target_match_key
+          FROM library_work_entries
+          WHERE source_path = ?
+        )
+        ''',
+        [5000, 5000, trackPath],
+      );
+      final updatePlan = updatePlanRows
+          .map((row) => row['detail'] as String)
+          .join(' | ');
+      expect(updatePlan, contains('idx_library_work_entries_source_path'));
+      expect(updatePlan, isNot(contains('SCAN library_work_index')));
+      expect(updatePlan, isNot(contains('SCAN library_work_entries')));
+
+      // Verify runtime behavior of updateTrackPlaybackHistory.
+      final playedAt = DateTime.fromMillisecondsSinceEpoch(987654);
+      await appDatabase.updateTrackPlaybackHistory([
+        track.copyWith(
+          lastPlayedAt: playedAt,
+          lastPlayedPosition: const Duration(seconds: 30),
+        ),
+      ]);
+      final card = (await appDatabase.loadLibraryWorkCards()).single;
+      expect(card.lastPlayedAtMs, 987654);
+
+      // Verify FTS5 key lookup uses its covering index without table scan.
+      final ftsKeyPlanRows = await db.rawQuery(
+        'EXPLAIN QUERY PLAN '
+        'SELECT fts_rowid FROM library_search_fts_keys '
+        'WHERE target_type = ? AND target_match_key IN (?, ?)',
+        ['library_root_folder', 'k1', 'k2'],
+      );
+      final ftsKeyPlan = ftsKeyPlanRows
+          .map((row) => row['detail'] as String)
+          .join(' | ');
+      expect(ftsKeyPlan, contains('USING COVERING INDEX'));
+      expect(ftsKeyPlan, isNot(contains('SCAN library_search_fts_keys')));
+
+      final ftsDeletePlanRows = await db.rawQuery(
+        'EXPLAIN QUERY PLAN '
+        'DELETE FROM library_search_fts WHERE rowid IN (?, ?)',
+        [1, 2],
+      );
+      final ftsDeletePlan = ftsDeletePlanRows
+          .map((row) => row['detail'] as String)
+          .join(' | ');
+      expect(ftsDeletePlan, contains('VIRTUAL TABLE INDEX 1:'));
     },
   );
 }

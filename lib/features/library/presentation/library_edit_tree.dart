@@ -359,9 +359,7 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
                                       onPressed: _requestDiskSnapshotRefresh,
                                       style: FilledButton.styleFrom(
                                         minimumSize: const Size(0, 36),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                        ),
+                                        padding: appPillPadding,
                                         backgroundColor: cs.secondaryContainer,
                                         foregroundColor:
                                             cs.onSecondaryContainer,

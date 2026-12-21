@@ -269,11 +269,8 @@ void _expectThemeSessionResetButtonStyle(WidgetTester tester, Finder finder) {
   final colorScheme = Theme.of(tester.element(finder)).colorScheme;
   const enabled = <WidgetState>{};
 
-  expect(
-    style.padding!.resolve(enabled),
-    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-  );
-  expect(style.minimumSize!.resolve(enabled), const Size.fromHeight(48));
+  expect(style.padding!.resolve(enabled), appPillPadding);
+  expect(style.minimumSize!.resolve(enabled), const Size.fromHeight(0));
   expect(tester.getSize(finder).height, 48);
   expect(style.shape!.resolve(enabled), const StadiumBorder());
   expect(style.visualDensity, VisualDensity.standard);

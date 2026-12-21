@@ -52,6 +52,7 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,7 +95,7 @@ void main() {
   );
 
   testWidgets(
-    'work counts merge local and online RJ records and omit unrated status',
+    'work counts merge RJ records and multi-select spans local and online works',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       final controller = _InterestController(createTestAsmrServices());
@@ -223,6 +224,66 @@ void main() {
           tester.getTopLeft(cards.last),
         );
       }
+      Future<void> selectCard(Finder card) async {
+        if (grid) {
+          await tester.tap(
+            card,
+            kind: PointerDeviceKind.mouse,
+            buttons: kSecondaryMouseButton,
+          );
+        } else {
+          await tester.longPress(card);
+        }
+        await pumpAndSettleWithAsync(tester);
+        await tester.tap(
+          find.text(fixture.languageProvider.tr('select_multiple')),
+        );
+        await pumpAndSettleWithAsync(tester);
+      }
+
+      final selectAll = find.byKey(
+        const ValueKey('my_batch_select_all_button'),
+      );
+      Iterable<bool> selection() => tester
+          .widgetList<CollectionWorkTile>(cards)
+          .map((tile) => tile.selected);
+      await selectCard(cards.first);
+      expect(selection(), [true, false]);
+      expect(find.byType(LibraryLikeCardActions), findsNothing);
+      await tester.tap(selectAll);
+      await pumpAndSettleWithAsync(tester);
+      expect(selection(), [true, true]);
+      final queue = find.byKey(const ValueKey('my_batch_queue_button'));
+      if (queue.evaluate().isEmpty) {
+        await tester.tap(find.byKey(const ValueKey('my_batch_more_button')));
+        await pumpAndSettleWithAsync(tester);
+        await tester.tap(
+          find.text(fixture.languageProvider.tr('append_playback_queue')),
+        );
+      } else {
+        await tester.tap(queue);
+      }
+      await pumpAndSettleWithAsync(tester);
+      expect(find.byKey(const ValueKey('queue_target_new')), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await pumpAndSettleWithAsync(tester);
+      expect(selection(), [true, true]);
+      await tester.tap(cards.first);
+      await pumpAndSettleWithAsync(tester);
+      expect(selection(), [false, true]);
+      if (grid) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      } else {
+        await tester.binding.handlePopRoute();
+      }
+      await pumpAndSettleWithAsync(tester);
+      expect(selectAll, findsNothing);
+      expect(find.byType(LibraryLikeCardActions), findsNWidgets(2));
+      await selectCard(cards.last);
+      await tester.tap(listening);
+      await pumpAndSettleWithAsync(tester);
+      expect(selectAll, findsNothing);
+      expect(selection(), [false]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

@@ -229,6 +229,8 @@ class AsmrDownloadTransferService {
           },
         );
         _store.notifyProgressChanged(workId);
+        var lastReportedFraction = -1.0;
+        var lastReportAtMs = 0;
         try {
           await _hlsAudioTransfer.save(
             reference: item.mediaReference!,
@@ -240,12 +242,22 @@ class AsmrDownloadTransferService {
               bytes,
             ),
             onProgress: (fraction) {
+              final clamped = fraction.clamp(0.0, 1.0);
+              final nowMs = DateTime.now().millisecondsSinceEpoch;
+              if (clamped < 1.0 &&
+                  lastReportedFraction >= 0 &&
+                  nowMs - lastReportAtMs < 120 &&
+                  (clamped - lastReportedFraction).abs() < 0.01) {
+                return;
+              }
+              lastReportedFraction = clamped;
+              lastReportAtMs = nowMs;
               final latest = _store[workId];
               if (latest == null) return;
               _store[workId] = latest.copyWith(
                 fileProgressFractions: {
                   ...latest.fileProgressFractions,
-                  item.relativePath: fraction,
+                  item.relativePath: clamped,
                 },
               );
               _store.notifyProgressChanged(workId);

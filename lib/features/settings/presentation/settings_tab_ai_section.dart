@@ -195,36 +195,45 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
       );
       return;
     }
+    final selectedModel = _model.text.trim();
     final selected = await showAppDialog<String>(
       context: context,
       builder: (dialogContext) => AppDialog(
         title: i18n.tr('translation_select_model_title'),
         icon: Icons.auto_awesome_outlined,
-        scrollable: true,
         content: Theme(
           data: AppEntryInkWell.entryTheme(dialogContext),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final item in models)
-                ListTile(
+          child: SizedBox(
+            width: double.maxFinite,
+            height: (models.length * 48.0).clamp(96.0, 360.0),
+            child: ListView.builder(
+              addAutomaticKeepAlives: false,
+              itemExtent: 48,
+              itemCount: models.length,
+              itemBuilder: (context, index) {
+                final item = models[index];
+                return ListTile(
                   dense: true,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(
                       AppDesignTokens.of(dialogContext).radiusCard,
                     ),
                   ),
-                  title: Text(item),
-                  trailing: item == _model.text.trim()
+                  title: Text(
+                    item,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: item == selectedModel
                       ? Icon(
                           Icons.check_rounded,
                           color: Theme.of(dialogContext).colorScheme.primary,
                         )
                       : null,
                   onTap: () => Navigator.pop(dialogContext, item),
-                ),
-            ],
+                );
+              },
+            ),
           ),
         ),
         actions: AppDialogActions(
@@ -1135,7 +1144,7 @@ ButtonStyle _aiCompactTonalButtonStyle(
     style: FilledButton.styleFrom(
       minimumSize: Size(64, height),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: appPillPadding,
     ),
     colorScheme: cs,
     platform: theme.platform,

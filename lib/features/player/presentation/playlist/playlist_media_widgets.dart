@@ -458,7 +458,16 @@ class _SessionCoverProgressRingState
     if (_stepResolution != nextResolution) {
       _stepResolution = nextResolution;
       _positionGate?.animationStepResolution = nextResolution;
-      _quantizedStep.value = _computeQuantizedStep();
+      final nextStep = _computeQuantizedStep();
+      if (_quantizedStep.value != nextStep) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final currentStep = _computeQuantizedStep();
+          if (_quantizedStep.value != currentStep) {
+            _quantizedStep.value = currentStep;
+          }
+        });
+      }
     }
     final insets = 2 * (widget.strokeWidth + widget.gap);
     final innerW = (w - insets).clamp(0.0, double.infinity);

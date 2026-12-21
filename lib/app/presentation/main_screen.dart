@@ -111,11 +111,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
   );
   static const _mobilePlaybackExpandedKey = 'mobile_playback_expanded';
   static const _mobilePlaybackRaisedKey = 'mobile_playback_raised';
-  bool? _mobilePlaybackExpanded;
+  final _mobilePlaybackExpanded = ValueNotifier<bool?>(null);
   final _mobilePlaybackRaised = ValueNotifier<bool?>(null);
   Listenable? _mobileDockVisibilitySource;
   Listenable? _mobileDockVisibilityListenable;
-  bool get _isMobilePlaybackExpanded => _mobilePlaybackExpanded ?? false;
+  bool get _isMobilePlaybackExpanded => _mobilePlaybackExpanded.value ?? false;
   bool get _isMobilePlaybackRaised => _mobilePlaybackRaised.value ?? false;
   late final ValueNotifier<int> _activePageIndex;
   late final ValueNotifier<double?> _pageDragPosition;
@@ -381,11 +381,11 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _syncSidebarExpand(animate: false);
       }
       final expanded =
-          _mobilePlaybackExpanded ??
+          _mobilePlaybackExpanded.value ??
           AppPreferences.getBoolSync(_mobilePlaybackExpandedKey) ??
           false;
       if (expanded != _isMobilePlaybackExpanded) {
-        _mobilePlaybackExpanded = expanded;
+        _mobilePlaybackExpanded.value = expanded;
       }
       _mobilePlaybackRaised.value ??= AppPreferences.getBoolSync(
         _mobilePlaybackRaisedKey,
@@ -405,9 +405,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
         AppPreferences.getBool(_mobilePlaybackRaisedKey),
       ]).then((values) {
         if (!mounted) return;
-        final expanded = _mobilePlaybackExpanded ?? values[0] ?? false;
+        final expanded = _mobilePlaybackExpanded.value ?? values[0] ?? false;
         if (expanded != _isMobilePlaybackExpanded) {
-          setState(() => _mobilePlaybackExpanded = expanded);
+          _mobilePlaybackExpanded.value = expanded;
         }
         _mobilePlaybackRaised.value ??= values[1];
       });
@@ -472,6 +472,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
     if (_windowResizingListenable!.value) {
       _desktopResizeReleaseTimer?.cancel();
       _desktopResizeReleaseTimer = null;
+      _metricsRecoveryTimer?.cancel();
+      _metricsRecoveryTimer = null;
+      _metricsWarmupTimer?.cancel();
+      _metricsWarmupTimer = null;
       // Freeze only shell decisions. Pane and dock constraints stay live.
       // The native notification arrives before the first WM_SIZE, so capture
       // the stable geometry once and rebuild immediately at that boundary.
@@ -494,6 +498,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _syncSidebarLayoutState();
         setState(() {});
       }
+      _recoverAfterMetricsChange();
     });
   }
 
@@ -721,7 +726,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _showMobilePlayback() {
     if (_isMobilePlaybackExpanded) return;
-    setState(() => _mobilePlaybackExpanded = true);
+    _mobilePlaybackExpanded.value = true;
     unawaited(AppPreferences.setBool(_mobilePlaybackExpandedKey, true));
   }
 
@@ -736,7 +741,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _showMobileDestinations() {
     if (!_isMobilePlaybackExpanded) return;
-    setState(() => _mobilePlaybackExpanded = false);
+    _mobilePlaybackExpanded.value = false;
     unawaited(AppPreferences.setBool(_mobilePlaybackExpandedKey, false));
   }
 
@@ -768,6 +773,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _detailWidthPreference.dispose();
     _permissionActionController.dispose();
     _pageDragPosition.dispose();
+    _mobilePlaybackExpanded.dispose();
     _mobilePlaybackRaised.dispose();
     _activePageIndex.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -776,7 +782,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   void didChangeMetrics() {
-    if (_isKeyboardVisible) {
+    if (_isKeyboardVisible || (_windowResizingListenable?.value ?? false)) {
       _metricsRecoveryTimer?.cancel();
       _metricsWarmupTimer?.cancel();
       return;
@@ -1297,53 +1303,49 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                                 detailFraction: detailFraction,
                                               )
                                             : constraints.maxWidth;
+                                        final mediaQuery = MediaQuery.of(
+                                          context,
+                                        );
                                         return SizedBox(
                                           key: const ValueKey(
                                             'main_content_region',
                                           ),
                                           width: contentWidth,
                                           height: constraints.maxHeight,
-                                          child: Builder(
-                                            builder: (context) {
-                                              final mediaQuery = MediaQuery.of(
-                                                context,
-                                              );
-                                              return MediaQuery(
-                                                data: mediaQuery.copyWith(
-                                                  size: Size(
-                                                    contentWidth,
-                                                    constraints.maxHeight,
-                                                  ),
-                                                  padding: splitContent
-                                                      ? mediaQuery.padding
-                                                            .copyWith(right: 0)
-                                                      : mediaQuery.padding,
-                                                  viewPadding: splitContent
-                                                      ? mediaQuery.viewPadding
-                                                            .copyWith(right: 0)
-                                                      : mediaQuery.viewPadding,
+                                          child: MediaQuery(
+                                            data: mediaQuery.copyWith(
+                                              size: Size(
+                                                contentWidth,
+                                                constraints.maxHeight,
+                                              ),
+                                              padding: splitContent
+                                                  ? mediaQuery.padding
+                                                        .copyWith(right: 0)
+                                                  : mediaQuery.padding,
+                                              viewPadding: splitContent
+                                                  ? mediaQuery.viewPadding
+                                                        .copyWith(right: 0)
+                                                  : mediaQuery.viewPadding,
+                                            ),
+                                            child: ColoredBox(
+                                              color: isLandscape
+                                                  ? landscapeNavigationBackground(
+                                                      Theme.of(
+                                                        context,
+                                                      ).colorScheme,
+                                                    )
+                                                  : Colors.transparent,
+                                              child: ClipRRect(
+                                                key: const ValueKey(
+                                                  'main_content_clip',
                                                 ),
-                                                child: ColoredBox(
-                                                  color: isLandscape
-                                                      ? landscapeNavigationBackground(
-                                                          Theme.of(
-                                                            context,
-                                                          ).colorScheme,
-                                                        )
-                                                      : Colors.transparent,
-                                                  child: ClipRRect(
-                                                    key: const ValueKey(
-                                                      'main_content_clip',
-                                                    ),
-                                                    borderRadius: contentRadius,
-                                                    clipBehavior: isLandscape
-                                                        ? Clip.antiAlias
-                                                        : Clip.none,
-                                                    child: mainContent,
-                                                  ),
-                                                ),
-                                              );
-                                            },
+                                                borderRadius: contentRadius,
+                                                clipBehavior: isLandscape
+                                                    ? Clip.antiAlias
+                                                    : Clip.none,
+                                                child: mainContent,
+                                              ),
+                                            ),
                                           ),
                                         );
                                       },

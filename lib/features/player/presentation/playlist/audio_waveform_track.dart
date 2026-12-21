@@ -92,6 +92,14 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
   final Uint8List peaks;
   Size? _size;
   final _bars = Path();
+  final _paint = Paint();
+  double? _cachedShaderWidth;
+  double? _cachedPlayedStop;
+  double? _cachedBufferedStop;
+  Color? _cachedActiveColor;
+  Color? _cachedBufferedColor;
+  Color? _cachedInactiveColor;
+  Shader? _cachedShader;
 
   // Keep the geometry stable while playback and buffering move the clip edges.
   void _layout(Size size) {
@@ -162,50 +170,76 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
     final inactiveColor = sliderTheme.inactiveTrackColor!;
     final playedStop = (played / rect.width).clamp(0.0, 1.0);
     final bufferedStop = (buffered / rect.width).clamp(playedStop, 1.0);
-    final paint = Paint();
-    if (playedStop >= 1.0) {
-      paint.color = activeColor;
-    } else if (bufferedStop <= 0.0) {
-      paint.color = inactiveColor;
+    // Quantize stops to half-pixel increments so sub-pixel progress ticks reuse
+    // the cached linear gradient shader without reallocating lists/shaders.
+    final quantizedPlayed = (playedStop * rect.width * 2).round() /
+        (rect.width * 2);
+    final quantizedBuffered = max(
+      quantizedPlayed,
+      (bufferedStop * rect.width * 2).round() / (rect.width * 2),
+    );
+    if (quantizedPlayed >= 1.0) {
+      _paint
+        ..shader = null
+        ..color = activeColor;
+    } else if (quantizedBuffered <= 0.0) {
+      _paint
+        ..shader = null
+        ..color = inactiveColor;
     } else {
-      final colors = <Color>[];
-      final stops = <double>[];
-      if (playedStop > 0.0) {
-        colors
-          ..add(activeColor)
-          ..add(activeColor);
-        stops
-          ..add(0.0)
-          ..add(playedStop);
+      if (_cachedShader == null ||
+          _cachedShaderWidth != rect.width ||
+          _cachedPlayedStop != quantizedPlayed ||
+          _cachedBufferedStop != quantizedBuffered ||
+          _cachedActiveColor != activeColor ||
+          _cachedBufferedColor != bufferedColor ||
+          _cachedInactiveColor != inactiveColor) {
+        final colors = <Color>[];
+        final stops = <double>[];
+        if (quantizedPlayed > 0.0) {
+          colors
+            ..add(activeColor)
+            ..add(activeColor);
+          stops
+            ..add(0.0)
+            ..add(quantizedPlayed);
+        }
+        if (quantizedBuffered > quantizedPlayed) {
+          colors
+            ..add(bufferedColor)
+            ..add(bufferedColor);
+          stops
+            ..add(quantizedPlayed)
+            ..add(quantizedBuffered);
+        }
+        if (quantizedBuffered < 1.0) {
+          colors
+            ..add(inactiveColor)
+            ..add(inactiveColor);
+          stops
+            ..add(quantizedBuffered)
+            ..add(1.0);
+        }
+        _cachedShaderWidth = rect.width;
+        _cachedPlayedStop = quantizedPlayed;
+        _cachedBufferedStop = quantizedBuffered;
+        _cachedActiveColor = activeColor;
+        _cachedBufferedColor = bufferedColor;
+        _cachedInactiveColor = inactiveColor;
+        _cachedShader = ui.Gradient.linear(
+          Offset.zero,
+          Offset(rect.width, 0),
+          colors,
+          stops,
+        );
       }
-      if (bufferedStop > playedStop) {
-        colors
-          ..add(bufferedColor)
-          ..add(bufferedColor);
-        stops
-          ..add(playedStop)
-          ..add(bufferedStop);
-      }
-      if (bufferedStop < 1.0) {
-        colors
-          ..add(inactiveColor)
-          ..add(inactiveColor);
-        stops
-          ..add(bufferedStop)
-          ..add(1.0);
-      }
-      paint.shader = ui.Gradient.linear(
-        Offset.zero,
-        Offset(rect.width, 0),
-        colors,
-        stops,
-      );
+      _paint.shader = _cachedShader;
     }
     final canvas = context.canvas;
     canvas.save();
     canvas.translate(rtl ? rect.right : rect.left, rect.center.dy);
     if (rtl) canvas.scale(-1, 1);
-    canvas.drawPath(_bars, paint);
+    canvas.drawPath(_bars, _paint);
     canvas.restore();
   }
 }

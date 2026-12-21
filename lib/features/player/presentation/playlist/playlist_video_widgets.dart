@@ -382,7 +382,28 @@ class _SessionVideoFullscreenPageState
     _routeOpaque = settled;
   }
 
+  AnimationStatus? _cachedInlineRectStatus;
+  Size? _cachedInlineRectViewport;
+  Rect? _cachedInlineRect;
+  bool _hasCachedInlineRect = false;
+
+  Rect? _resolveCachedInlineRect(Size viewportSize) {
+    final resolver = widget.resolveInlineRect;
+    if (resolver == null) return null;
+    final status = _boundRouteAnimation?.status;
+    if (!_hasCachedInlineRect ||
+        _cachedInlineRectViewport != viewportSize ||
+        _cachedInlineRectStatus != status) {
+      _cachedInlineRect = resolver(viewportSize);
+      _cachedInlineRectViewport = viewportSize;
+      _cachedInlineRectStatus = status;
+      _hasCachedInlineRect = true;
+    }
+    return _cachedInlineRect;
+  }
+
   void _handleRouteStatusChanged(AnimationStatus status) {
+    _hasCachedInlineRect = false;
     final opaque = status == AnimationStatus.completed;
     _routeTransitionActive.value = !opaque;
     if (_routeOpaque == opaque || !mounted) return;
@@ -1279,9 +1300,7 @@ class _SessionVideoFullscreenPageState
                                   );
                                   final fromRect = t >= 0.999
                                       ? null
-                                      : widget.resolveInlineRect?.call(
-                                          viewportSize,
-                                        );
+                                      : _resolveCachedInlineRect(viewportSize);
                                   final rect = _resolveVideoGeometry(
                                     viewportSize,
                                     fullscreenRect,

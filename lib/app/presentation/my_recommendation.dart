@@ -363,7 +363,21 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
             ?.id,
       ),
     );
-    final current = id == null ? null : ref.watch(playbackSessionProvider(id));
+    final current = id == null
+        ? null
+        : ref.watch(
+            playbackSessionProvider(id).select(
+              (s) => s == null
+                  ? null
+                  : (
+                      id: s.id,
+                      currentTrackPath: s.currentTrackPath,
+                      playbackRequested: s.playbackRequested,
+                      isPlaybackLoading: s.isPlaybackLoading,
+                      customQueueTracks: s.customQueueTracks,
+                    ),
+            ),
+          );
     final match = _tracks.indexWhere(
       (t) => t.path == current?.currentTrackPath,
     );
@@ -524,51 +538,10 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                           },
                           child: Text(i18n.tr('my_retry')),
                         ),
-                      StreamBuilder<Duration>(
+                      _BannerWorkProgress(
                         key: ValueKey((session?.id, track?.path)),
-                        stream: session?.positionStream,
-                        initialData:
-                            session?.position ??
-                            track?.lastPlayedPosition ??
-                            Duration.zero,
-                        builder: (context, snapshot) {
-                          final length =
-                              (session?.duration ??
-                                      track?.duration ??
-                                      Duration.zero)
-                                  .inMilliseconds;
-                          final position = (snapshot.data ?? Duration.zero)
-                              .inMilliseconds
-                              .clamp(0, math.max(0, length))
-                              .toInt();
-                          String time(int ms) =>
-                              formatDurationCompact(Duration(milliseconds: ms));
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SliderTheme(
-                                data: sessionDetailProgressSliderTheme(
-                                  context,
-                                  Theme.of(context).colorScheme.primary,
-                                ),
-                                child: Slider(
-                                  value: position.toDouble(),
-                                  max: math.max(1, length).toDouble(),
-                                  onChanged: session == null || length <= 0
-                                      ? null
-                                      : (value) => playback.seekSession(
-                                          session.id,
-                                          Duration(milliseconds: value.round()),
-                                        ),
-                                ),
-                              ),
-                              Text(
-                                '${time(position)} / ${time(math.max(0, length))}',
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                            ],
-                          );
-                        },
+                        sessionId: session?.id,
+                        track: track,
                       ),
                       if (!compact) controls,
                     ],
@@ -588,6 +561,157 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
           ],
         );
       },
+    );
+  }
+}
+
+class _BannerWorkProgress extends ConsumerStatefulWidget {
+  const _BannerWorkProgress({
+    super.key,
+    required this.sessionId,
+    required this.track,
+  });
+
+  final String? sessionId;
+  final MusicTrack? track;
+
+  @override
+  ConsumerState<_BannerWorkProgress> createState() =>
+      _BannerWorkProgressState();
+}
+
+class _BannerWorkProgressState extends ConsumerState<_BannerWorkProgress> {
+  PlaybackPositionUiGate? _gate;
+  final ValueNotifier<double?> _dragValue = ValueNotifier<double?>(null);
+  bool _tickerModeEnabled = true;
+
+  void _syncGate(PlaybackSessionSnapshot? session) {
+    if (session == null) {
+      _gate?.dispose();
+      _gate = null;
+      return;
+    }
+    if (_gate == null) {
+      _gate = PlaybackPositionUiGate(
+        session: session,
+        includeBufferedPosition: false,
+      )..tickerModeEnabled = _tickerModeEnabled;
+    } else {
+      _gate!.updateSession(session);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerModeEnabled != enabled) {
+      _tickerModeEnabled = enabled;
+      _gate?.tickerModeEnabled = enabled;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _BannerWorkProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionId != widget.sessionId ||
+        oldWidget.track?.path != widget.track?.path) {
+      _dragValue.value = null;
+      if (widget.sessionId == null) _syncGate(null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _gate?.dispose();
+    _dragValue.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sessionId = widget.sessionId;
+    PlaybackSessionSnapshot? session;
+    if (sessionId != null) {
+      ref.watch(
+        playbackSessionProvider(sessionId).select(
+          (s) => s == null
+              ? null
+              : (
+                  id: s.id,
+                  path: s.currentTrackPath,
+                  duration: s.duration,
+                  playing: s.effectivePlaying,
+                  processing: s.state.processing,
+                  speed: s.effectiveSpeed,
+                  stream: s.progressStream,
+                ),
+        ),
+      );
+      session = ref.read(playbackSessionProvider(sessionId));
+    }
+    _syncGate(session);
+    final gate = _gate;
+    final playback = ref.read(playbackFacadeProvider);
+    final track = widget.track;
+
+    Widget buildContent(Duration rawPosition, Duration? sessionDuration) {
+      final length = (sessionDuration ?? track?.duration ?? Duration.zero)
+          .inMilliseconds;
+      final clampedLength = math.max(0, length);
+      final sliderMax = math.max(1, length).toDouble();
+      return ValueListenableBuilder<double?>(
+        valueListenable: _dragValue,
+        builder: (context, dragValue, _) {
+          final position = (dragValue?.round() ?? rawPosition.inMilliseconds)
+              .clamp(0, clampedLength);
+          String time(int ms) =>
+              formatDurationCompact(Duration(milliseconds: ms));
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SliderTheme(
+                data: sessionDetailProgressSliderTheme(
+                  context,
+                  Theme.of(context).colorScheme.primary,
+                ),
+                child: Slider(
+                  value: position.toDouble().clamp(0.0, sliderMax),
+                  max: sliderMax,
+                  onChangeStart: sessionId == null || length <= 0
+                      ? null
+                      : (value) => _dragValue.value = value,
+                  onChanged: sessionId == null || length <= 0
+                      ? null
+                      : (value) => _dragValue.value = value,
+                  onChangeEnd: sessionId == null || length <= 0
+                      ? null
+                      : (value) {
+                          final target = Duration(milliseconds: value.round());
+                          _dragValue.value = null;
+                          gate?.syncPosition(target);
+                          unawaited(playback.seekSession(sessionId, target));
+                        },
+                ),
+              ),
+              Text(
+                '${time(position)} / ${time(clampedLength)}',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          );
+        },
+      );
+    }
+
+    return RepaintBoundary(
+      child: gate == null
+          ? buildContent(track?.lastPlayedPosition ?? Duration.zero, null)
+          : ListenableBuilder(
+              listenable: gate,
+              builder: (context, _) =>
+                  buildContent(gate.value.position, gate.value.duration),
+            ),
     );
   }
 }

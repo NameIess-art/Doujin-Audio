@@ -287,7 +287,7 @@ class _PermissionStatusButton extends StatelessWidget {
               foregroundColor: color,
               backgroundColor: backgroundColor,
               minimumSize: const Size(0, 36),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: appPillPadding,
               shape: const StadiumBorder(),
               textStyle: theme.textTheme.labelSmall?.copyWith(
                 fontWeight: FontWeight.w800,
@@ -324,8 +324,8 @@ class _PermissionStatusPlaceholder extends StatelessWidget {
     return ExcludeSemantics(
       child: ShimmerLoader(
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: appPillPadding,
           decoration: BoxDecoration(
             color: baseColor,
             borderRadius: BorderRadius.circular(tokens.radiusCapsule),

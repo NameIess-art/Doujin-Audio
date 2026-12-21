@@ -2,6 +2,7 @@
 #include <flutter_windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <winrt/base.h>
 
@@ -209,7 +210,8 @@ void SubtitleWindow::Show(bool visible) {
     ShowWindow(window_, SW_HIDE);
     hovered_ = false;
     ReleaseSurface();
-    std::vector<DWORD>().swap(background_pixels_);
+    std::vector<std::pair<int, int>>().swap(glyph_row_spans_);
+    std::vector<uint8_t>().swap(shadow_row_non_zero_);
     std::vector<uint8_t>().swap(shadow_blur_h1_);
     std::vector<uint8_t>().swap(shadow_blur_a_);
     std::vector<uint8_t>().swap(shadow_blur_b_);
@@ -443,8 +445,10 @@ void SubtitleWindow::ReleaseSurface() {
   previous_output_bitmap_ = nullptr;
   pixels_ = nullptr;
   surface_width_ = surface_rows_ = 0;
+  uploaded_width_ = uploaded_rows_ = 0;
   surface_capacity_width_ = surface_capacity_rows_ = 0;
   surface_uploaded_ = false;
+  active_strip_cache_ = nullptr;
 }
 bool SubtitleWindow::EnsureSurface(HDC screen, int width, int rows) {
   const auto next_capacity = [this](int size, int capacity, int min_shrink) {
@@ -550,10 +554,9 @@ bool SubtitleWindow::EnsureMaskSurface(HDC screen, int width, int rows) {
   return true;
 }
 void SubtitleWindow::ClearStripCache() {
-  std::vector<DWORD>().swap(cached_top_strip_);
-  std::vector<DWORD>().swap(cached_middle_row_);
-  strip_width_ = 0;
-  strip_top_rows_ = 0;
+  unclamped_strip_cache_.Clear();
+  clamped_strip_cache_.Clear();
+  active_strip_cache_ = nullptr;
 }
 
 void SubtitleWindow::SyncHoverState() {
@@ -610,30 +613,40 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
     return target + static_cast<size_t>(y) * stride;
   };
 
-  // When only height changed (e.g. 1-line <-> 2-line cue) and radius is not
-  // height-clamped, reuse cached rounded corner strips and middle row directly.
+  // Reuse cached rounded-rect strips for both multi-line (height-unclamped)
+  // and 1-line pill (height-clamped) subtitles so 1-line <-> 2-line transitions
+  // avoid recomputing per-pixel SDF sqrt and premultiplied blends on the UI thread.
   const bool height_unclamped =
       radius < half_height && rows >= 2 * edge_span && edge_span > 0;
+  const bool has_middle = top_rows < rows - top_rows;
   const UINT dpi = surface_dpi_ > 0 ? surface_dpi_ : SafeWindowDpi(window_);
-  if (height_unclamped &&
-      strip_top_rows_ == top_rows &&
-      strip_width_ == width &&
-      strip_dpi_ == dpi &&
-      strip_font_size_ == font_size_ &&
-      strip_border_depth_ == border_depth_ &&
-      strip_background_ == background_ &&
-      strip_opacity_ == opacity_ &&
-      strip_hovered_ == hovered_ &&
-      cached_top_strip_.size() == static_cast<size_t>(top_rows) * width &&
-      cached_middle_row_.size() == static_cast<size_t>(width)) {
+  BackgroundStripCache& cache =
+      height_unclamped ? unclamped_strip_cache_ : clamped_strip_cache_;
+  const bool cache_hit =
+      cache.valid &&
+      cache.top_rows == top_rows &&
+      cache.width == width &&
+      (height_unclamped || cache.rows == rows) &&
+      cache.dpi == dpi &&
+      cache.font_size == font_size_ &&
+      cache.border_depth == border_depth_ &&
+      cache.background == background_ &&
+      cache.opacity == opacity_ &&
+      cache.hovered == hovered_ &&
+      cache.top_strip.size() == static_cast<size_t>(top_rows) * width &&
+      (!has_middle || cache.middle_row.size() == static_cast<size_t>(width));
+  if (cache_hit) {
     for (int y = 0; y < top_rows; ++y) {
-      const DWORD* src = cached_top_strip_.data() + static_cast<size_t>(y) * width;
+      const DWORD* src = cache.top_strip.data() + static_cast<size_t>(y) * width;
       std::copy_n(src, width, row_at(y));
       std::copy_n(src, width, row_at(rows - y - 1));
     }
-    for (int y = top_rows; y < rows - top_rows; ++y) {
-      std::copy_n(cached_middle_row_.data(), width, row_at(y));
+    if (has_middle) {
+      for (int y = top_rows; y < rows - top_rows; ++y) {
+        std::copy_n(cache.middle_row.data(), width, row_at(y));
+      }
     }
+    active_strip_cache_ = &cache;
     background_dirty_ = false;
     return;
   }
@@ -671,30 +684,55 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
     paint_row(y);
     std::copy_n(row_at(y), width, row_at(rows - y - 1));
   }
-  if (top_rows < rows - top_rows) {
+  if (has_middle) {
     paint_row(top_rows);
     for (int y = top_rows + 1; y < rows - top_rows; ++y) {
       std::copy_n(row_at(top_rows), width, row_at(y));
     }
   }
-  if (height_unclamped && !resizing_) {
-    cached_top_strip_.resize(static_cast<size_t>(top_rows) * width);
+  if (!resizing_) {
+    cache.top_strip.resize(static_cast<size_t>(top_rows) * width);
     for (int y = 0; y < top_rows; ++y) {
       std::copy_n(row_at(y), width,
-                  cached_top_strip_.data() + static_cast<size_t>(y) * width);
+                  cache.top_strip.data() + static_cast<size_t>(y) * width);
     }
-    cached_middle_row_.assign(row_at(top_rows), row_at(top_rows) + width);
-    strip_width_ = width;
-    strip_top_rows_ = top_rows;
-    strip_dpi_ = dpi;
-    strip_font_size_ = font_size_;
-    strip_border_depth_ = border_depth_;
-    strip_background_ = background_;
-    strip_opacity_ = opacity_;
-    strip_hovered_ = hovered_;
+    if (has_middle) {
+      cache.middle_row.assign(row_at(top_rows), row_at(top_rows) + width);
+    } else {
+      cache.middle_row.clear();
+    }
+    cache.width = width;
+    cache.rows = height_unclamped ? 0 : rows;
+    cache.top_rows = top_rows;
+    cache.dpi = dpi;
+    cache.font_size = font_size_;
+    cache.border_depth = border_depth_;
+    cache.background = background_;
+    cache.opacity = opacity_;
+    cache.hovered = hovered_;
+    cache.valid = true;
+    active_strip_cache_ = &cache;
+  } else {
+    active_strip_cache_ = nullptr;
   }
   background_dirty_ = false;
 }
+
+void SubtitleWindow::RestoreBackgroundRect(DWORD* target, size_t stride,
+                                           int width, int rows,
+                                           const RECT& restore) const {
+  if (!active_strip_cache_ || restore.right <= restore.left ||
+      restore.bottom <= restore.top) {
+    return;
+  }
+  const LONG copy_width = restore.right - restore.left;
+  for (LONG y = restore.top; y < restore.bottom; ++y) {
+    const DWORD* background_row = active_strip_cache_->Row(y, rows);
+    std::copy_n(background_row + restore.left, copy_width,
+                target + static_cast<size_t>(y) * stride + restore.left);
+  }
+}
+
 void SubtitleWindow::Paint(HDC screen) {
   if (!window_) return;
   RECT rect; GetClientRect(window_, &rect);
@@ -707,6 +745,9 @@ void SubtitleWindow::Paint(HDC screen) {
     surface_dpi_ = dpi;
     background_dirty_ = content_dirty_ = true;
   }
+  if (!resizing_ && !background_dirty_ && active_strip_cache_ == nullptr) {
+    background_dirty_ = true;
+  }
   const bool background_changed = background_dirty_;
   const bool was_content_dirty = content_dirty_;
   if (!background_changed && !was_content_dirty && surface_uploaded_) return;
@@ -715,34 +756,23 @@ void SubtitleWindow::Paint(HDC screen) {
   const size_t stride = surface_capacity_width_;
   bool background_painted_directly = false;
   if (resizing_) {
-    // During live resize, avoid populating and copying background_pixels_ on
-    // every drag frame; paint straight into the DIB and rebuild the cache once
-    // in WM_EXITSIZEMOVE.
+    // During live resize, paint straight into the DIB and populate the strip
+    // cache once in WM_EXITSIZEMOVE.
     if (background_changed || was_content_dirty) {
       PaintBackground(pixels_, stride, width, rows, scale);
       background_painted_directly = true;
     }
   } else if (background_changed) {
-    const size_t pixel_count = static_cast<size_t>(width) * rows;
-    if (background_pixels_.capacity() > pixel_count * 4) {
-      std::vector<DWORD>(pixel_count).swap(background_pixels_);
-    } else if (background_pixels_.size() != pixel_count) {
-      background_pixels_.resize(pixel_count);
-    }
-    PaintBackground(background_pixels_.data(), width, width, rows, scale);
+    // Paint directly into the output DIB from the strip cache (single copy
+    // instead of copying into an intermediate full-window background buffer).
+    PaintBackground(pixels_, stride, width, rows, scale);
+    background_painted_directly = true;
   }
-  if (was_content_dirty || (background_changed && !background_painted_directly)) {
+  if (was_content_dirty || background_changed) {
     if (!background_painted_directly) {
       // Only the previous caption's clipped text and shadow can differ from the
       // cached background when the window geometry and appearance are unchanged.
-      const RECT restore = background_changed ? rect : painted_text_bounds_;
-      if (restore.right > restore.left && restore.bottom > restore.top) {
-        for (LONG y = restore.top; y < restore.bottom; ++y) {
-          const auto* background_row = background_pixels_.data() + static_cast<size_t>(y) * width;
-          std::copy_n(background_row + restore.left, restore.right - restore.left,
-              pixels_ + y * stride + restore.left);
-        }
-      }
+      RestoreBackgroundRect(pixels_, stride, width, rows, painted_text_bounds_);
     }
     painted_text_bounds_ = {};
     RECT text_rect = rect;
@@ -770,7 +800,8 @@ void SubtitleWindow::Paint(HDC screen) {
         const bool reuse_mask = mask_ready_ && !resizing_;
         if (!reuse_mask) {
           for (int y = 0; y < text_h; ++y) {
-            std::fill_n(coverage_ + static_cast<size_t>(y) * mask_stride, text_w, 0);
+            std::memset(coverage_ + static_cast<size_t>(y) * mask_stride, 0,
+                        static_cast<size_t>(text_w) * sizeof(DWORD));
           }
           auto previous = SelectObject(mask_dc_, font_);
           SetBkMode(mask_dc_, TRANSPARENT);
@@ -807,18 +838,34 @@ void SubtitleWindow::Paint(HDC screen) {
           }
           GdiFlush();
           // DrawText lays out across the window, but only pixels touched by the
-          // glyphs and their shadow need compositing.
+          // glyphs and their shadow need compositing. Record per-row spans so
+          // blank gap rows skip the CPU shadow blur completely.
           glyph_bounds_ = {text_w, text_h, 0, 0};
+          glyph_row_spans_.assign(static_cast<size_t>(text_h), {text_w, 0});
           for (int y = 0; y < text_h; ++y) {
-            const auto* row = coverage_ + static_cast<size_t>(y) * mask_stride;
-            const auto* first = std::find_if(row, row + text_w,
-                [](DWORD pixel) { return (pixel & 255) != 0; });
-            if (first == row + text_w) continue;
-            const auto* last = row + text_w;
-            while ((last[-1] & 255) == 0) --last;
-            glyph_bounds_.left = std::min(glyph_bounds_.left, static_cast<LONG>(first - row));
-            glyph_bounds_.right = std::max(glyph_bounds_.right, static_cast<LONG>(last - row));
-            glyph_bounds_.top = std::min(glyph_bounds_.top, static_cast<LONG>(y));
+            const DWORD* row = coverage_ + static_cast<size_t>(y) * mask_stride;
+            int first = 0;
+            // Scan two 32-bit pixels at a time to skip blank margins quickly.
+            while (first + 1 < text_w) {
+              uint64_t pair;
+              std::memcpy(&pair, row + first, sizeof(pair));
+              if (pair != 0) break;
+              first += 2;
+            }
+            while (first < text_w && (row[first] & 255u) == 0) ++first;
+            if (first >= text_w) continue;
+            int last = text_w;
+            while (last - 2 >= first) {
+              uint64_t pair;
+              std::memcpy(&pair, row + last - 2, sizeof(pair));
+              if (pair != 0) break;
+              last -= 2;
+            }
+            while (last > first && (row[last - 1] & 255u) == 0) --last;
+            glyph_row_spans_[static_cast<size_t>(y)] = {first, last};
+            glyph_bounds_.left = std::min<LONG>(glyph_bounds_.left, first);
+            glyph_bounds_.right = std::max<LONG>(glyph_bounds_.right, last);
+            glyph_bounds_.top = std::min<LONG>(glyph_bounds_.top, y);
             glyph_bounds_.bottom = y + 1;
           }
           SelectObject(mask_dc_, previous);
@@ -850,24 +897,36 @@ void SubtitleWindow::Paint(HDC screen) {
           const LONG h_rows = sy_max >= sy_min ? (sy_max - sy_min + 1) : 0;
           // During live horizontal drag-resize, use a direct offset shadow so
           // the main UI thread skips the 4-pass CPU blur until WM_EXITSIZEMOVE.
-          const bool fast_resize_shadow = resizing_;
-          if (!reuse_mask && !fast_resize_shadow && h_rows > 0) {
-            // A box sum is bounded by 255 * win. Reuse the exact rounded
-            // quotient for all four passes instead of dividing per pixel.
+          const bool fast_resize_shadow = resizing_ || blur_r <= 0;
+          const bool use_blurred_shadow = !fast_resize_shadow && h_rows > 0;
+          if (!reuse_mask && use_blurred_shadow) {
+            // A box sum is bounded by 255 * win. Reuse exact rounded quotients
+            // and pre-scaled shadow alpha LUT for all four passes.
             const size_t sum_count = static_cast<size_t>(255) * win + 1;
             if (box_average_.size() != sum_count) {
               box_average_.resize(sum_count);
+              box_average_shadow_.resize(sum_count);
               for (size_t sum = 0; sum < sum_count; ++sum) {
-                box_average_[sum] = static_cast<uint8_t>((sum + blur_r) / win);
+                const uint8_t avg = static_cast<uint8_t>((sum + blur_r) / win);
+                box_average_[sum] = avg;
+                box_average_shadow_[sum] = static_cast<uint8_t>(Div255(static_cast<DWORD>(avg) * 128u));
               }
             }
+            const uint8_t* const avg_lut = box_average_.data();
             const LONG mid_w = bw + blur_r * 2;
             const LONG lx_base = (bx0 - text_rect.left) - blur_r;
             shadow_blur_h1_.resize(static_cast<size_t>(mid_w));
             shadow_blur_a_.resize(static_cast<size_t>(std::max(h_rows, bh)) * bw);
+            shadow_row_non_zero_.assign(static_cast<size_t>(h_rows), 0);
+            uint8_t* const h1 = shadow_blur_h1_.data();
             for (LONG r = 0; r < h_rows; ++r) {
-              const auto* mask_row =
-                  coverage_ + static_cast<size_t>(sy_min + r) * mask_stride;
+              const LONG src_y = sy_min + r;
+              if (src_y < glyph_bounds.top || src_y >= glyph_bounds.bottom) continue;
+              const auto [span_l, span_r] = glyph_row_spans_[static_cast<size_t>(src_y)];
+              if (span_l >= span_r) continue;
+              shadow_row_non_zero_[static_cast<size_t>(r)] = 1;
+              const DWORD* const mask_row =
+                  coverage_ + static_cast<size_t>(src_y) * mask_stride;
               const auto sample_mask = [mask_row, text_w](LONG lx) -> uint32_t {
                 return (lx >= 0 && lx < text_w) ? (mask_row[lx] & 255u) : 0u;
               };
@@ -875,121 +934,156 @@ void SubtitleWindow::Paint(HDC screen) {
               for (int k = -blur_r; k <= blur_r; ++k) {
                 sum += sample_mask(lx_base + k);
               }
-              for (LONG j = 0; j < mid_w; ++j) {
-                shadow_blur_h1_[j] = box_average_[sum];
-                if (j + 1 < mid_w) {
-                  sum += sample_mask(lx_base + j + blur_r + 1)
-                      - sample_mask(lx_base + j - blur_r);
-                }
+              // Split H1 into clamped left/right borders and a branchless interior.
+              const LONG j_last = mid_w - 1;
+              const LONG safe_begin = std::clamp<LONG>(blur_r - lx_base, 0, j_last);
+              const LONG safe_end = std::clamp<LONG>(text_w - 1 - blur_r - lx_base, safe_begin, j_last);
+              LONG j = 0;
+              for (; j < safe_begin; ++j) {
+                h1[j] = avg_lut[sum];
+                sum += sample_mask(lx_base + j + blur_r + 1)
+                    - sample_mask(lx_base + j - blur_r);
               }
-              uint8_t* dst = shadow_blur_a_.data() + static_cast<size_t>(r) * bw;
+              for (; j < safe_end; ++j) {
+                h1[j] = avg_lut[sum];
+                sum += (mask_row[lx_base + j + blur_r + 1] & 255u)
+                    - (mask_row[lx_base + j - blur_r] & 255u);
+              }
+              for (; j < j_last; ++j) {
+                h1[j] = avg_lut[sum];
+                sum += sample_mask(lx_base + j + blur_r + 1)
+                    - sample_mask(lx_base + j - blur_r);
+              }
+              h1[j_last] = avg_lut[sum];
+
+              uint8_t* const dst = shadow_blur_a_.data() + static_cast<size_t>(r) * bw;
               sum = 0;
               for (int k = 0; k < win; ++k) {
-                sum += shadow_blur_h1_[k];
+                sum += h1[k];
               }
-              for (LONG col = 0; col < bw; ++col) {
-                dst[col] = box_average_[sum];
-                if (col + 1 < bw) {
-                  sum += shadow_blur_h1_[col + win] - shadow_blur_h1_[col];
-                }
+              const LONG col_last = bw - 1;
+              for (LONG col = 0; col < col_last; ++col) {
+                dst[col] = avg_lut[sum];
+                sum += static_cast<uint32_t>(h1[col + win]) - static_cast<uint32_t>(h1[col]);
               }
+              dst[col_last] = avg_lut[sum];
             }
           }
           const LONG vy0 = (by0 - text_rect.top) - shadow_dy - blur_r;
           const LONG v1_rows = bh + blur_r * 2;
-          if (!reuse_mask && !fast_resize_shadow && h_rows > 0) {
+          if (!reuse_mask && use_blurred_shadow) {
+            const uint8_t* const avg_lut = box_average_.data();
             shadow_blur_b_.resize(static_cast<size_t>(v1_rows) * bw);
             shadow_col_sums_.assign(static_cast<size_t>(bw), 0);
+            uint32_t* const col_sums = shadow_col_sums_.data();
             const auto a_row = [&](LONG sy) -> const uint8_t* {
-              return (sy >= sy_min && sy <= sy_max)
-                  ? (shadow_blur_a_.data() + static_cast<size_t>(sy - sy_min) * bw)
-                  : nullptr;
+              if (sy < sy_min || sy > sy_max) return nullptr;
+              const size_t idx = static_cast<size_t>(sy - sy_min);
+              if (!shadow_row_non_zero_[idx]) return nullptr;
+              return shadow_blur_a_.data() + idx * bw;
             };
             for (int k = -blur_r; k <= blur_r; ++k) {
               if (const auto* src = a_row(vy0 + k)) {
-                for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] += src[col];
+                for (LONG col = 0; col < bw; ++col) col_sums[col] += src[col];
               }
             }
             for (LONG i = 0; i < v1_rows; ++i) {
-              uint8_t* dst = shadow_blur_b_.data() + static_cast<size_t>(i) * bw;
+              uint8_t* const dst = shadow_blur_b_.data() + static_cast<size_t>(i) * bw;
               for (LONG col = 0; col < bw; ++col) {
-                dst[col] = box_average_[shadow_col_sums_[col]];
+                dst[col] = avg_lut[col_sums[col]];
               }
               if (i + 1 < v1_rows) {
                 const LONG sy = vy0 + i;
-                if (const auto* add_row = a_row(sy + blur_r + 1)) {
-                  for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] += add_row[col];
-                }
-                if (const auto* sub_row = a_row(sy - blur_r)) {
-                  for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] -= sub_row[col];
+                const auto* add_row = a_row(sy + blur_r + 1);
+                const auto* sub_row = a_row(sy - blur_r);
+                if (add_row && sub_row) {
+                  for (LONG col = 0; col < bw; ++col) {
+                    col_sums[col] += static_cast<uint32_t>(add_row[col]) - static_cast<uint32_t>(sub_row[col]);
+                  }
+                } else if (add_row) {
+                  for (LONG col = 0; col < bw; ++col) col_sums[col] += add_row[col];
+                } else if (sub_row) {
+                  for (LONG col = 0; col < bw; ++col) col_sums[col] -= sub_row[col];
                 }
               }
             }
-            shadow_col_sums_.assign(static_cast<size_t>(bw), 0);
+            std::memset(col_sums, 0, static_cast<size_t>(bw) * sizeof(uint32_t));
             for (int k = 0; k < win; ++k) {
               const auto* src = shadow_blur_b_.data() + static_cast<size_t>(k) * bw;
-              for (LONG col = 0; col < bw; ++col) shadow_col_sums_[col] += src[col];
+              for (LONG col = 0; col < bw; ++col) col_sums[col] += src[col];
             }
           }
-          for (LONG r_out = 0; r_out < bh; ++r_out) {
-            const LONG y = by0 + r_out;
-            auto* output_row = pixels_ + y * stride;
-            const LONG local_y = y - text_rect.top;
-            const auto* glyph_row = (local_y >= 0 && local_y < text_h)
-                ? (coverage_ + static_cast<size_t>(local_y) * mask_stride)
-                : nullptr;
-            const LONG shadow_y = local_y - shadow_dy;
-            const auto* fast_shadow_row =
-                (fast_resize_shadow && shadow_y >= 0 && shadow_y < text_h)
-                    ? (coverage_ + static_cast<size_t>(shadow_y) * mask_stride)
-                    : nullptr;
-            // The horizontal intermediate is dead after the first vertical
-            // pass. Reuse its storage for the final per-pixel shadow alpha.
-            auto* shadow = !fast_resize_shadow && h_rows > 0
-                ? shadow_blur_a_.data() + static_cast<size_t>(r_out) * bw
-                : nullptr;
-            for (LONG col = 0; col < bw; ++col) {
-              const LONG x = bx0 + col;
-              const LONG local_x = x - text_rect.left;
-              const DWORD a = (glyph_row && local_x >= 0 && local_x < text_w)
-                  ? (glyph_row[local_x] & 255)
-                  : 0;
-              DWORD alpha_s = 0;
-              if (shadow) {
-                if (!reuse_mask) {
-                  shadow[col] = static_cast<uint8_t>(Div255(box_average_[shadow_col_sums_[col]] * 128));
-                }
-                alpha_s = shadow[col];
-              } else if (fast_shadow_row && local_x >= 0 && local_x < text_w) {
-                alpha_s = Div255((fast_shadow_row[local_x] & 255u) * 128);
-              }
-              if (a == 0 && alpha_s == 0) continue;
-              DWORD destination = output_row[x];
-              if (alpha_s > 0) {
-                const DWORD inv_s = 255 - alpha_s;
-                destination =
-                    ((alpha_s + Div255((destination >> 24) * inv_s)) << 24)
-                    | (Div255(((destination >> 16) & 255) * inv_s) << 16)
-                    | (Div255(((destination >> 8) & 255) * inv_s) << 8)
-                    | Div255((destination & 255) * inv_s);
-              }
-              if (a == 0) {
-                output_row[x] = destination;
-                continue;
-              }
-              const DWORD inverse = 255 - a;
-              output_row[x] = ((a + Div255((destination >> 24) * inverse)) << 24)
+          const uint8_t* const shadow_lut =
+              use_blurred_shadow ? box_average_shadow_.data() : nullptr;
+          uint32_t* const col_sums =
+              use_blurred_shadow ? shadow_col_sums_.data() : nullptr;
+          const LONG local_x0 = bx0 - text_rect.left;
+          const auto blend_pixel = [red, green, blue](DWORD destination, DWORD a, DWORD alpha_s) -> DWORD {
+            if (alpha_s > 0) {
+              const DWORD inv_s = 255 - alpha_s;
+              destination =
+                  ((alpha_s + Div255((destination >> 24) * inv_s)) << 24)
+                  | (Div255(((destination >> 16) & 255) * inv_s) << 16)
+                  | (Div255(((destination >> 8) & 255) * inv_s) << 8)
+                  | Div255((destination & 255) * inv_s);
+            }
+            if (a == 0) return destination;
+            const DWORD inverse = 255 - a;
+            return ((a + Div255((destination >> 24) * inverse)) << 24)
                 | (Div255(red * a + ((destination >> 16) & 255) * inverse) << 16)
                 | (Div255(green * a + ((destination >> 8) & 255) * inverse) << 8)
                 | (Div255(blue * a + (destination & 255) * inverse));
-            }
-            if (!reuse_mask && shadow && r_out + 1 < bh) {
-              const auto* add_row =
-                  shadow_blur_b_.data() + static_cast<size_t>(r_out + win) * bw;
-              const auto* sub_row =
-                  shadow_blur_b_.data() + static_cast<size_t>(r_out) * bw;
+          };
+          for (LONG r_out = 0; r_out < bh; ++r_out) {
+            const LONG y = by0 + r_out;
+            DWORD* const output_row = pixels_ + static_cast<size_t>(y) * stride + bx0;
+            const LONG local_y = y - text_rect.top;
+            const DWORD* const glyph_row = (local_y >= 0 && local_y < text_h)
+                ? (coverage_ + static_cast<size_t>(local_y) * mask_stride)
+                : nullptr;
+            if (use_blurred_shadow) {
+              // The horizontal intermediate is dead after the first vertical
+              // pass. Reuse its storage for the final per-pixel shadow alpha.
+              uint8_t* const shadow =
+                  shadow_blur_a_.data() + static_cast<size_t>(r_out) * bw;
+              if (!reuse_mask) {
+                for (LONG col = 0; col < bw; ++col) {
+                  shadow[col] = shadow_lut[col_sums[col]];
+                }
+              }
               for (LONG col = 0; col < bw; ++col) {
-                shadow_col_sums_[col] += add_row[col] - sub_row[col];
+                const LONG local_x = local_x0 + col;
+                const DWORD a = (glyph_row && local_x >= 0 && local_x < text_w)
+                    ? (glyph_row[local_x] & 255u)
+                    : 0u;
+                const DWORD alpha_s = shadow[col];
+                if (a == 0 && alpha_s == 0) continue;
+                output_row[col] = blend_pixel(output_row[col], a, alpha_s);
+              }
+              if (!reuse_mask && r_out + 1 < bh) {
+                const auto* add_row =
+                    shadow_blur_b_.data() + static_cast<size_t>(r_out + win) * bw;
+                const auto* sub_row =
+                    shadow_blur_b_.data() + static_cast<size_t>(r_out) * bw;
+                for (LONG col = 0; col < bw; ++col) {
+                  col_sums[col] += static_cast<uint32_t>(add_row[col]) - static_cast<uint32_t>(sub_row[col]);
+                }
+              }
+            } else {
+              const LONG shadow_y = local_y - shadow_dy;
+              const DWORD* const fast_shadow_row =
+                  (fast_resize_shadow && shadow_y >= 0 && shadow_y < text_h)
+                      ? (coverage_ + static_cast<size_t>(shadow_y) * mask_stride)
+                      : nullptr;
+              for (LONG col = 0; col < bw; ++col) {
+                const LONG local_x = local_x0 + col;
+                const bool in_bounds = local_x >= 0 && local_x < text_w;
+                const DWORD a = (glyph_row && in_bounds) ? (glyph_row[local_x] & 255u) : 0u;
+                const DWORD alpha_s = (fast_shadow_row && in_bounds)
+                    ? Div255((fast_shadow_row[local_x] & 255u) * 128u)
+                    : 0u;
+                if (a == 0 && alpha_s == 0) continue;
+                output_row[col] = blend_pixel(output_row[col], a, alpha_s);
               }
             }
           }
@@ -1002,12 +1096,17 @@ void SubtitleWindow::Paint(HDC screen) {
   RECT bounds; GetWindowRect(window_, &bounds);
   POINT position{bounds.left, bounds.top}, source{}; SIZE size{width, rows};
   BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-  const bool partial = surface_uploaded_ && !background_changed && !resizing_;
+  const bool partial = surface_uploaded_ && !background_changed && !resizing_ &&
+      uploaded_width_ == width && uploaded_rows_ == rows;
   RECT dirty{};
   if (partial && !UnionRect(&dirty, &previous_text_bounds, &painted_text_bounds_)) return;
   const UPDATELAYEREDWINDOWINFO update{sizeof(update), screen, &position, &size,
       output_dc_, &source, 0, &blend, ULW_ALPHA, partial ? &dirty : nullptr};
   surface_uploaded_ = UpdateLayeredWindowIndirect(window_, &update) != FALSE;
+  if (surface_uploaded_) {
+    uploaded_width_ = width;
+    uploaded_rows_ = rows;
+  }
 }
 LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
   auto self = reinterpret_cast<SubtitleWindow*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));

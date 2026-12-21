@@ -7,16 +7,19 @@
 #include <propsys.h>
 #include <roapi.h>
 #include <shlwapi.h>
+#include <wincodec.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <wrl/implements.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cwchar>
 #include <functional>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 using namespace winrt::Windows::Media;
@@ -24,14 +27,154 @@ namespace {
 constexpr int kControlId = 0x4100;
 constexpr UINT kMediaAction = WM_APP + 41;
 constexpr UINT kAudioEndpointChanged = WM_APP + 44;
+constexpr UINT kTaskbarCoverReady = WM_APP + 53;
 const UINT kTaskbarButtonCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
 constexpr UINT kHotkeyKeys[] = {VK_SPACE, VK_LEFT, VK_RIGHT, VK_UP};
 constexpr const char* kHotkeyActions[] = {"toggle", "previous", "next", "showWindow"};
 
-// The notification gateway supplies opaque RGBA pixels at this size.
+// The taskbar thumbnail uses a fixed-size opaque 4:3 BGRA surface.
 constexpr int kCoverWidth = 320;
 constexpr int kCoverHeight = 240;
 constexpr wchar_t kPreviewOwner[] = L"DoujinAudio.WindowPreviewOwner";
+
+bool DecodeTaskbarCoverWic(const std::wstring& path,
+                           std::vector<DWORD>& out_pixels) {
+  if (path.empty()) return false;
+  using Microsoft::WRL::ComPtr;
+  ComPtr<IWICImagingFactory> factory;
+  HRESULT hr = CoCreateInstance(
+      CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+      IID_PPV_ARGS(&factory));
+  if (FAILED(hr)) return false;
+
+  ComPtr<IWICBitmapDecoder> decoder;
+  hr = factory->CreateDecoderFromFilename(
+      path.c_str(), nullptr, GENERIC_READ,
+      WICDecodeMetadataCacheOnDemand, &decoder);
+  if (FAILED(hr)) return false;
+
+  ComPtr<IWICBitmapFrameDecode> frame;
+  hr = decoder->GetFrame(0, &frame);
+  if (FAILED(hr)) return false;
+
+  WICBitmapTransformOptions transform = WICBitmapTransformRotate0;
+  ComPtr<IWICMetadataQueryReader> metadata_reader;
+  if (SUCCEEDED(frame->GetMetadataQueryReader(&metadata_reader))) {
+    PROPVARIANT prop;
+    PropVariantInit(&prop);
+    const wchar_t* const kOrientationQueries[] = {
+        L"/app1/ifd/{ushort=274}",
+        L"/ifd/{ushort=274}",
+    };
+    for (const wchar_t* query : kOrientationQueries) {
+      if (SUCCEEDED(metadata_reader->GetMetadataByName(query, &prop))) {
+        if (prop.vt == VT_UI2) {
+          switch (prop.uiVal) {
+            case 2: transform = WICBitmapTransformFlipHorizontal; break;
+            case 3: transform = WICBitmapTransformRotate180; break;
+            case 4: transform = WICBitmapTransformFlipVertical; break;
+            case 5:
+              transform = static_cast<WICBitmapTransformOptions>(
+                  WICBitmapTransformRotate90 | WICBitmapTransformFlipHorizontal);
+              break;
+            case 6: transform = WICBitmapTransformRotate90; break;
+            case 7:
+              transform = static_cast<WICBitmapTransformOptions>(
+                  WICBitmapTransformRotate270 | WICBitmapTransformFlipHorizontal);
+              break;
+            case 8: transform = WICBitmapTransformRotate270; break;
+            default: break;
+          }
+        }
+        PropVariantClear(&prop);
+        break;
+      }
+      PropVariantClear(&prop);
+    }
+  }
+
+  ComPtr<IWICBitmapSource> pipeline = frame;
+  if (transform != WICBitmapTransformRotate0) {
+    ComPtr<IWICBitmapFlipRotator> rotator;
+    hr = factory->CreateBitmapFlipRotator(&rotator);
+    if (SUCCEEDED(hr) && SUCCEEDED(rotator->Initialize(pipeline.Get(), transform))) {
+      pipeline = rotator;
+    }
+  }
+
+  UINT width = 0, height = 0;
+  hr = pipeline->GetSize(&width, &height);
+  if (FAILED(hr) || width == 0 || height == 0) return false;
+
+  const double src_w = static_cast<double>(width);
+  const double src_h = static_cast<double>(height);
+  const double target_aspect = static_cast<double>(kCoverWidth) / kCoverHeight;
+  UINT crop_w = width;
+  UINT crop_h = height;
+  if (src_w / src_h > target_aspect) {
+    crop_w = (std::max)(1u, static_cast<UINT>(std::lround(src_h * target_aspect)));
+  } else {
+    crop_h = (std::max)(1u, static_cast<UINT>(std::lround(src_w / target_aspect)));
+  }
+  crop_w = (std::min)(crop_w, width);
+  crop_h = (std::min)(crop_h, height);
+  if (crop_w != width || crop_h != height) {
+    ComPtr<IWICBitmapClipper> clipper;
+    hr = factory->CreateBitmapClipper(&clipper);
+    if (FAILED(hr)) return false;
+    const WICRect clip_rect{
+        static_cast<INT>((width - crop_w) / 2),
+        static_cast<INT>((height - crop_h) / 2),
+        static_cast<INT>(crop_w),
+        static_cast<INT>(crop_h),
+    };
+    hr = clipper->Initialize(pipeline.Get(), &clip_rect);
+    if (FAILED(hr)) return false;
+    pipeline = clipper;
+  }
+
+  if (crop_w != static_cast<UINT>(kCoverWidth) ||
+      crop_h != static_cast<UINT>(kCoverHeight)) {
+    ComPtr<IWICBitmapScaler> scaler;
+    hr = factory->CreateBitmapScaler(&scaler);
+    if (FAILED(hr)) return false;
+    hr = scaler->Initialize(
+        pipeline.Get(), kCoverWidth, kCoverHeight,
+        WICBitmapInterpolationModeFant);
+    if (FAILED(hr)) return false;
+    pipeline = scaler;
+  }
+
+  // Premultiplied BGRA over black is identical to forcing alpha = 0xFF.
+  ComPtr<IWICFormatConverter> converter;
+  hr = factory->CreateFormatConverter(&converter);
+  if (FAILED(hr)) return false;
+  hr = converter->Initialize(
+      pipeline.Get(), GUID_WICPixelFormat32bppPBGRA,
+      WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+  if (FAILED(hr)) return false;
+
+  out_pixels.resize(static_cast<size_t>(kCoverWidth) * kCoverHeight);
+  constexpr UINT kStride = static_cast<UINT>(kCoverWidth) * 4u;
+  constexpr UINT kBufferBytes = kStride * static_cast<UINT>(kCoverHeight);
+  hr = converter->CopyPixels(
+      nullptr, kStride, kBufferBytes,
+      reinterpret_cast<BYTE*>(out_pixels.data()));
+  if (FAILED(hr)) {
+    out_pixels.clear();
+    return false;
+  }
+  auto* words = reinterpret_cast<uint64_t*>(out_pixels.data());
+  const size_t word_count = out_pixels.size() / 2;
+  constexpr uint64_t kAlphaMask64 = 0xff000000ff000000ULL;
+  for (size_t i = 0; i < word_count; ++i) {
+    words[i] |= kAlphaMask64;
+  }
+  if (out_pixels.size() & 1) {
+    out_pixels.back() |= 0xff000000u;
+  }
+  return true;
+}
 
 uint64_t HashBytes(const uint8_t* data, size_t size) {
   uint64_t hash = 14695981039346656037ULL;
@@ -75,15 +218,33 @@ HBITMAP RenderPreviewBitmap(int width, int height, bool reject_blank, Paint pain
   if (painted) {
     auto colors = static_cast<DWORD*>(pixels);
     const size_t pixel_count = static_cast<size_t>(width) * height;
-    bool has_color = !reject_blank;
+    auto* words = static_cast<uint64_t*>(pixels);
+    const size_t word_count = pixel_count / 2;
+    constexpr uint64_t kRgbMask64 = 0x00ffffff00ffffffULL;
+    constexpr uint64_t kAlphaMask64 = 0xff000000ff000000ULL;
+    uint64_t color_accum = 0;
     // DWM uses the alpha channel, which GDI capture and scaling may clear.
-    // Merge the non-blank check and opaque alpha fill into a single scan.
-    for (size_t i = 0; i < pixel_count; ++i) {
-      const DWORD pixel = colors[i];
-      if (!has_color && (pixel & 0x00ffffff) != 0) has_color = true;
-      colors[i] = pixel | 0xff000000;
+    // Use branchless 64-bit word ops so MSVC vectorizes the scan across pairs of pixels.
+    if (reject_blank) {
+      for (size_t i = 0; i < word_count; ++i) {
+        const uint64_t pair = words[i];
+        color_accum |= (pair & kRgbMask64);
+        words[i] = pair | kAlphaMask64;
+      }
+      if (pixel_count & 1) {
+        const DWORD last = colors[pixel_count - 1];
+        color_accum |= (last & 0x00ffffffu);
+        colors[pixel_count - 1] = last | 0xff000000u;
+      }
+    } else {
+      for (size_t i = 0; i < word_count; ++i) {
+        words[i] |= kAlphaMask64;
+      }
+      if (pixel_count & 1) {
+        colors[pixel_count - 1] |= 0xff000000u;
+      }
     }
-    if (has_color) {
+    if (!reject_blank || color_accum != 0) {
       return bitmap;
     }
   }
@@ -488,18 +649,118 @@ struct MediaControls::EndpointState
   }
 };
 
+struct MediaControls::CoverDecodeState
+    : public std::enable_shared_from_this<MediaControls::CoverDecodeState> {
+  struct Completed {
+    uint64_t generation = 0;
+    std::string key;
+    std::vector<DWORD> pixels;
+    bool ok = false;
+  };
+
+  std::mutex mutex;
+  HWND window = nullptr;
+  bool shutting_down = false;
+  bool worker_running = false;
+  bool has_pending = false;
+  uint64_t pending_generation = 0;
+  std::string pending_path;
+  std::string pending_key;
+  std::optional<Completed> completed;
+
+  void Submit(uint64_t generation, std::string path, std::string key) {
+    bool should_start = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (shutting_down || !window) return;
+      pending_generation = generation;
+      pending_path = std::move(path);
+      pending_key = std::move(key);
+      has_pending = true;
+      if (!worker_running) {
+        worker_running = true;
+        should_start = true;
+      }
+    }
+    if (!should_start) return;
+    auto owner = std::make_unique<std::shared_ptr<CoverDecodeState>>(shared_from_this());
+    if (TrySubmitThreadpoolCallback(DecodeWorker, owner.get(), nullptr)) {
+      owner.release();
+    } else {
+      std::lock_guard<std::mutex> lock(mutex);
+      worker_running = false;
+      has_pending = false;
+    }
+  }
+
+  static void CALLBACK DecodeWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
+    CallbackMayRunLong(instance);
+    const std::unique_ptr<std::shared_ptr<CoverDecodeState>> owner(
+        static_cast<std::shared_ptr<CoverDecodeState>*>(context));
+    (*owner)->Run();
+  }
+
+  void Run() {
+    const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool should_uninit = SUCCEEDED(com_hr);
+    for (;;) {
+      uint64_t generation = 0;
+      std::string utf8_path;
+      std::string key;
+      HWND target = nullptr;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (shutting_down || !window || !has_pending) {
+          worker_running = false;
+          has_pending = false;
+          break;
+        }
+        has_pending = false;
+        generation = pending_generation;
+        utf8_path = std::move(pending_path);
+        key = std::move(pending_key);
+        target = window;
+      }
+      std::vector<DWORD> pixels;
+      bool ok = false;
+      try {
+        const std::wstring wide_path(winrt::to_hstring(utf8_path));
+        ok = DecodeTaskbarCoverWic(wide_path, pixels);
+      } catch (...) {
+        ok = false;
+        pixels.clear();
+      }
+      bool post_result = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!shutting_down && window && (!has_pending || pending_generation == generation)) {
+          completed = Completed{generation, std::move(key), std::move(pixels), ok};
+          target = window;
+          post_result = true;
+        }
+      }
+      if (post_result && target) {
+        PostMessage(target, kTaskbarCoverReady, 0, 0);
+      }
+    }
+    if (should_uninit) CoUninitialize();
+  }
+};
+
 namespace {
 const flutter::EncodableValue* Find(const flutter::EncodableMap& map, const char* key) {
   auto it = map.find(flutter::EncodableValue(key)); return it == map.end() ? nullptr : &it->second;
 }
-std::string Text(const flutter::EncodableMap& map, const char* key) {
-  auto v = Find(map, key); auto s = v ? std::get_if<std::string>(v) : nullptr; return s ? *s : "";
+std::string_view TextView(const flutter::EncodableMap& map, const char* key) {
+  auto v = Find(map, key); auto s = v ? std::get_if<std::string>(v) : nullptr; return s ? std::string_view(*s) : std::string_view{};
 }
 bool Flag(const flutter::EncodableMap& map, const char* key) {
   auto v = Find(map,key); auto b = v ? std::get_if<bool>(v) : nullptr; return b && *b;
 }
 }
 MediaControls::MediaControls(HWND window) : window_(window) {
+  cover_decode_state_ = std::make_shared<CoverDecodeState>();
+  cover_decode_state_->window = window_;
   if (SetPropW(window_, kPreviewOwner, this)) {
     window_minmax_hook_ = SetWindowsHookExW(WH_CBT, BeforeWindowMinMax, nullptr,
                                            GetCurrentThreadId());
@@ -581,6 +842,14 @@ MediaControls::~MediaControls() {
       icon = nullptr;
     }
   }
+  if (cover_decode_state_) {
+    std::lock_guard<std::mutex> lock(cover_decode_state_->mutex);
+    cover_decode_state_->shutting_down = true;
+    cover_decode_state_->window = nullptr;
+    cover_decode_state_->has_pending = false;
+    cover_decode_state_->completed.reset();
+  }
+  cover_decode_state_.reset();
   if (endpoint_state_) {
     Microsoft::WRL::ComPtr<IAgileReference> agile;
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
@@ -661,12 +930,38 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
   if (message == kAudioEndpointChanged) {
     if (wp == 1) return "audioOutputChanged";
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
-    if (endpoint_state_) {
+    if (cover_decode_state_) {
+    std::lock_guard<std::mutex> lock(cover_decode_state_->mutex);
+    cover_decode_state_->shutting_down = true;
+    cover_decode_state_->window = nullptr;
+    cover_decode_state_->has_pending = false;
+    cover_decode_state_->completed.reset();
+  }
+  cover_decode_state_.reset();
+  if (endpoint_state_) {
       std::lock_guard<std::mutex> lock(endpoint_state_->mutex);
       listener = endpoint_state_->listener;
     }
     if (listener && listener->ConsumeDisconnect()) {
       return "deviceDisconnected";
+    }
+    return std::string();
+  }
+  if (message == kTaskbarCoverReady) {
+    std::optional<CoverDecodeState::Completed> result;
+    if (cover_decode_state_) {
+      std::lock_guard<std::mutex> lock(cover_decode_state_->mutex);
+      result = std::move(cover_decode_state_->completed);
+      cover_decode_state_->completed.reset();
+    }
+    if (result && result->generation == cover_generation_ &&
+        !private_playback_ && active_) {
+      pending_cover_key_.clear();
+      if (result->ok) {
+        ApplyDecodedThumbnailCover(std::move(result->pixels), result->key);
+      } else {
+        SetThumbnailCover(nullptr, nullptr);
+      }
     }
     return std::string();
   }
@@ -741,7 +1036,7 @@ HICON MediaControls::CachedButtonIcon(int button, bool playing, bool dark) {
 void MediaControls::SetThumbnailLabels(const std::array<std::wstring, 4>& labels) {
   if (thumbnail_labels_ == labels) return;
   thumbnail_labels_ = labels;
-  thumbnail_state_.reset();
+  thumbnail_button_mask_.reset();
   UpdateThumbnailButtons();
 }
 
@@ -749,9 +1044,13 @@ void MediaControls::UpdateThumbnailButtons() {
   if (!taskbar_) return;
   const bool playing = CanToggle() && any_playing_;
   const bool available[] = {CanSkipPrevious(), CanToggle(), CanSkipNext()};
-  const std::array<bool, 5> next_state{
-      playing, available[0], available[1], available[2], taskbar_dark_};
-  if (thumbnail_added_ && thumbnail_state_ == next_state) return;
+  const uint32_t next_mask =
+      (playing ? 1u : 0u) |
+      (available[0] ? 2u : 0u) |
+      (available[1] ? 4u : 0u) |
+      (available[2] ? 8u : 0u) |
+      (taskbar_dark_ ? 16u : 0u);
+  if (thumbnail_added_ && thumbnail_button_mask_ == next_mask) return;
   const wchar_t* tips[] = {thumbnail_labels_[0].c_str(),
       thumbnail_labels_[playing ? 2 : 1].c_str(), thumbnail_labels_[3].c_str()};
   const UINT ids[] = {kControlId + 1, kControlId, kControlId + 2};
@@ -767,7 +1066,39 @@ void MediaControls::UpdateThumbnailButtons() {
   const auto result = thumbnail_added_
       ? taskbar_->ThumbBarUpdateButtons(window_, 3, buttons)
       : taskbar_->ThumbBarAddButtons(window_, 3, buttons);
-  if (SUCCEEDED(result)) { thumbnail_added_ = true; thumbnail_state_ = next_state; }
+  if (SUCCEEDED(result)) { thumbnail_added_ = true; thumbnail_button_mask_ = next_mask; }
+}
+
+void MediaControls::SetThumbnailCoverPath(const std::string& path,
+                                          const std::string* cover_key) {
+  if (private_playback_) return;
+  const std::string& key = (cover_key && !cover_key->empty()) ? *cover_key : path;
+  if ((!thumbnail_cover_.empty() && thumbnail_cover_key_ == key) ||
+      pending_cover_key_ == key) {
+    return;
+  }
+  ++cover_generation_;
+  pending_cover_key_ = key;
+  if (cover_decode_state_) {
+    cover_decode_state_->Submit(cover_generation_, path, key);
+  }
+}
+
+void MediaControls::ApplyDecodedThumbnailCover(std::vector<DWORD> pixels,
+                                               const std::string& cover_key) {
+  if (pixels.size() != static_cast<size_t>(kCoverWidth) * kCoverHeight) return;
+  const bool had_cover = !thumbnail_cover_.empty();
+  thumbnail_cover_hash_.reset();
+  thumbnail_cover_key_ = cover_key;
+  thumbnail_cover_ = std::move(pixels);
+  const BOOL has_cover = TRUE;
+  if (!had_cover) {
+    DwmSetWindowAttribute(window_, DWMWA_HAS_ICONIC_BITMAP, &has_cover,
+                          sizeof(has_cover));
+    DwmSetWindowAttribute(window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &has_cover,
+                          sizeof(has_cover));
+  }
+  DwmInvalidateIconicBitmaps(window_);
 }
 
 void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
@@ -777,6 +1108,8 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
       thumbnail_cover_key_ == *cover_key) {
     return;
   }
+  ++cover_generation_;
+  pending_cover_key_.clear();
   const auto bytes = cover ? std::get_if<std::vector<uint8_t>>(cover) : nullptr;
   if (private_playback_) {
     thumbnail_cover_hash_.reset();
@@ -851,7 +1184,7 @@ void MediaControls::CaptureWindowPreview(bool force) {
   RECT client{};
   if (!GetClientRect(window_, &client)) return;
   if (client.right <= 0 || client.bottom <= 0) return;
-  constexpr ULONGLONG kPreviewReuseMs = 500;
+  constexpr ULONGLONG kPreviewReuseMs = 2000;
   const ULONGLONG now = GetTickCount64();
   if (!force && window_preview_ &&
       window_preview_width_ == client.right &&
@@ -880,7 +1213,7 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
   const auto items = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
   if (!items) throw std::invalid_argument("items");
   const flutter::EncodableMap* selected = nullptr;
-  const auto main_id = Text(payload, "mainSessionId");
+  const auto main_id = TextView(payload, "mainSessionId");
   bool any_playing = false;
   bool selected_playing = false;
   bool matched = false;
@@ -894,7 +1227,7 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
     if (!playing) throw std::invalid_argument("playing");
     any_playing |= *playing;
     if (!matched) {
-      matched = Text(*map, "id") == main_id;
+      matched = TextView(*map, "id") == main_id;
       if (!selected || matched) {
         selected = map;
         selected_playing = *playing;
@@ -908,10 +1241,19 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
     private_playback_ = privacy;
     SetThumbnailCover(nullptr, nullptr);
   }
-  if (const auto cover = Find(payload, "taskbarCover"); cover && !privacy) {
+  if (!privacy) {
     const auto key_val = Find(payload, "taskbarCoverKey");
     const auto key = key_val ? std::get_if<std::string>(key_val) : nullptr;
-    SetThumbnailCover(cover, key);
+    if (const auto cover_path_val = Find(payload, "taskbarCoverPath")) {
+      const auto cover_path = std::get_if<std::string>(cover_path_val);
+      if (cover_path && !cover_path->empty()) {
+        SetThumbnailCoverPath(*cover_path, key);
+      } else {
+        SetThumbnailCover(nullptr, nullptr);
+      }
+    } else if (const auto cover = Find(payload, "taskbarCover")) {
+      SetThumbnailCover(cover, key);
+    }
   }
   if (!initialized_) {
     pending_session_ = PendingSession{*selected, selected_playing};
@@ -921,11 +1263,27 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
 }
 
 void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool playing) {
+  const bool next_has_next = Flag(selected, "hasNext");
+  const bool next_has_previous = Flag(selected, "hasPrevious");
+  const auto status = playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused;
+  const auto title = TextView(selected, "title");
+  const auto subtitle = TextView(selected, "subtitle");
+  const auto art = TextView(selected, "artPath");
   active_ = true;
-  has_next_ = Flag(selected, "hasNext");
-  has_previous_ = Flag(selected, "hasPrevious");
+  has_next_ = next_has_next;
+  has_previous_ = next_has_previous;
   UpdateThumbnailButtons();
   if (!controls_) return;
+  if (smtc_enabled_ &&
+      smtc_next_enabled_ == has_next_ &&
+      smtc_previous_enabled_ == has_previous_ &&
+      smtc_status_ == status &&
+      metadata_ready_ &&
+      title_ == title &&
+      subtitle_ == subtitle &&
+      art_path_ == art) {
+    return;
+  }
   try {
     if (!smtc_enabled_) {
       controls_.IsEnabled(true);
@@ -939,14 +1297,10 @@ void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool pla
       controls_.IsPreviousEnabled(has_previous_);
       smtc_previous_enabled_ = has_previous_;
     }
-    const auto status = playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused;
     if (smtc_status_ != status) {
       controls_.PlaybackStatus(status);
       smtc_status_ = status;
     }
-    const auto title = Text(selected, "title");
-    const auto subtitle = Text(selected, "subtitle");
-    const auto art = Text(selected, "artPath");
     if (metadata_ready_ && title_ == title && subtitle_ == subtitle && art_path_ == art) return;
     auto updater = controls_.DisplayUpdater();
     if (!metadata_ready_) {
@@ -962,7 +1316,7 @@ void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool pla
     if (!metadata_ready_ || art_path_ != art) {
       if (!art.empty()) {
         try {
-          if (const auto uri = LocalPathToFileUri(art)) {
+          if (const auto uri = LocalPathToFileUri(std::string(art))) {
             updater.Thumbnail(
                 winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromUri(
                     winrt::Windows::Foundation::Uri(*uri)));
@@ -977,6 +1331,9 @@ void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool pla
       }
     }
     updater.Update();
-    title_ = title; subtitle_ = subtitle; art_path_ = art; metadata_ready_ = true;
+    title_.assign(title.data(), title.size());
+    subtitle_.assign(subtitle.data(), subtitle.size());
+    art_path_.assign(art.data(), art.size());
+    metadata_ready_ = true;
   } catch (const winrt::hresult_error&) {}
 }

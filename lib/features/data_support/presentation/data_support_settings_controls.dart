@@ -20,6 +20,7 @@ import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/logging/app_log_service.dart';
 import '../application/data_backup_service.dart';
 import '../application/data_support_file_service.dart';
+import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/media/path_display.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -49,7 +50,13 @@ class _DataSupportSettingsControlsState
   void initState() {
     super.initState();
     _fileService = ref.read(dataSupportFileServiceProvider);
-    unawaited(ref.read(crossPlatformSyncServiceProvider).initialize());
+    UiInteractionCoordinator.instance.scheduleCommit(
+      key: 'data_support_sync_init_${identityHashCode(this)}',
+      commit: () {
+        if (!mounted) return;
+        unawaited(ref.read(crossPlatformSyncServiceProvider).initialize());
+      },
+    );
   }
 
   Future<void> _exportDiagnostics() async {

@@ -18,7 +18,9 @@ import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../asmr/application/asmr_library_controller.dart';
 import '../../asmr/domain/asmr_models.dart';
 import '../../asmr/presentation/asmr_providers.dart';
+import '../../library/presentation/library_card_artwork.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../settings/presentation/settings_providers.dart';
 import '../application/collection_playback.dart';
 import '../domain/collection_work.dart';
 import 'collection_tile.dart';
@@ -53,7 +55,9 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
   static const _category = AsmrCategoryType.collected;
   AsmrLibraryController? _online;
   List<CollectionWork> _allLocal = const [];
+  List<String> _allLocalSearchKeys = const [];
   List<CollectionWork> _visible = const [];
+  Timer? _searchDebounce;
   bool _busy = true, _failed = false, _more = false;
   int _request = 0;
   int _layoutGeneration = 0;
@@ -72,6 +76,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _online?.endSearchSession();
     _scroll.dispose();
     _field.dispose();
@@ -98,15 +103,18 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
         }
         if (!mounted || request != _request) return;
         final removals = ref.read(undoableRemovalStateProvider);
+        final hiddenLibraryPaths = {
+          for (final key in removals.hiddenKeys)
+            if (key.namespace == 'library') key.id,
+        };
         _allLocal = localCollectionWorks(library)
-            .where(
-              (work) => !removals.hiddenKeys.any(
-                (key) =>
-                    key.namespace == 'library' &&
-                    key.id == work.target!.targetPath,
-              ),
-            )
-            .toList();
+            .where((work) => !hiddenLibraryPaths.contains(work.target!.targetPath))
+            .toList(growable: false);
+        _allLocalSearchKeys = [
+          for (final work in _allLocal)
+            '${work.title}\x00${work.code}\x00${work.target?.targetPath ?? ''}'
+                .toLowerCase(),
+        ];
         _filterLocal(_field.text);
       } else {
         final controller = _online;
@@ -162,15 +170,30 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
 
   void _filterLocal(String value) {
     final needle = value.trim().toLowerCase();
-    _visible = needle.isEmpty
-        ? _allLocal
-        : _allLocal
-              .where((work) => work.matchesNameOrCode(needle))
-              .toList();
+    if (needle.isEmpty) {
+      _visible = _allLocal;
+    } else {
+      final matched = <CollectionWork>[];
+      for (var i = 0; i < _allLocal.length; i++) {
+        if (_allLocalSearchKeys[i].contains(needle) ||
+            _allLocal[i].matchesNameOrCode(needle)) {
+          matched.add(_allLocal[i]);
+        }
+      }
+      _visible = matched;
+    }
     _layoutGeneration++;
   }
 
-  void _search(String value) {
+  void _search(String value, {bool debounce = false}) {
+    _searchDebounce?.cancel();
+    if (debounce && widget.local && value.trim().isNotEmpty) {
+      _searchDebounce = Timer(const Duration(milliseconds: 140), () {
+        if (!mounted) return;
+        _search(value);
+      });
+      return;
+    }
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (widget.local) {
       setState(() => _filterLocal(value));
@@ -250,97 +273,112 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                 );
               }
 
-              return WorkCardThemeScope.provide(
-                context,
-                listTagLineMaxWidth: isGridMode
-                    ? null
-                    : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                        constraints.maxWidth,
-                        columnCount: columns,
-                      ),
-                child: CustomScrollView(
-                  controller: _scroll,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        LibraryLikeCardMetrics.listHorizontalPadding,
-                        AppSearchPageScaffold.controlsTopInset(
-                          context,
-                          hasSecondRow: false,
+              final workNameDisplay = ref.watch(workNameDisplayProvider);
+              final coverResolution = ref.watch(coverImageResolutionProvider);
+              final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+              return LibraryCardRenderScope(
+                language: language.language,
+                workNameDisplay: workNameDisplay,
+                coverResolution: coverResolution,
+                devicePixelRatio: devicePixelRatio,
+                i18n: language,
+                child: WorkCardThemeScope.provide(
+                  context,
+                  listTagLineMaxWidth: isGridMode
+                      ? null
+                      : LibraryLikeCardMetrics.listTagLineMaxWidth(
+                          constraints.maxWidth,
+                          columnCount: columns,
                         ),
-                        LibraryLikeCardMetrics.listHorizontalPadding,
-                        _more || _failed || _busy
-                            ? 0
-                            : inset + (showConfirm ? 64 : 0),
-                      ),
-                      sliver: isGridMode
-                          ? SliverMasonryGrid.builder(
-                              crossAxisCount: columns,
-                              layoutKey: _layoutGeneration,
-                              estimatedItemExtent:
-                                  LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                    coverLogicalWidth!,
-                                  ),
-                              addAutomaticKeepAlives: false,
-                              itemCount: _visible.length,
-                              itemBuilder: (context, index) =>
-                                  buildTile(_visible[index]),
-                            )
-                          : SliverFixedExtentList.builder(
-                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                              itemCount: rowCount,
-                              itemBuilder: (context, rowIndex) {
-                                if (columns <= 1) {
-                                  return buildTile(_visible[rowIndex]);
-                                }
-                                final start = rowIndex * columns;
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (var col = 0; col < columns; col++) ...[
-                                      if (col > 0)
-                                        const SizedBox(
-                                          width: kResponsiveLibraryCardSpacing,
-                                        ),
-                                      Expanded(
-                                        child: start + col < _visible.length
-                                            ? RepaintBoundary(
-                                                child: buildTile(
-                                                  _visible[start + col],
-                                                ),
-                                              )
-                                            : const SizedBox.shrink(),
-                                      ),
-                                    ],
-                                  ],
-                                );
-                              },
-                            ),
-                    ),
-                    if (_more || _failed || _busy)
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    cacheExtent: 480,
+                    slivers: [
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
                           LibraryLikeCardMetrics.listHorizontalPadding,
-                          AppSpacing.xs,
+                          AppSearchPageScaffold.controlsTopInset(
+                            context,
+                            hasSecondRow: false,
+                          ),
                           LibraryLikeCardMetrics.listHorizontalPadding,
-                          inset + (showConfirm ? 64 : 0),
+                          _more || _failed || _busy
+                              ? 0
+                              : inset + (showConfirm ? 64 : 0),
                         ),
-                        sliver: SliverToBoxAdapter(
-                          child: _busy
-                              ? const LinearProgressIndicator()
-                              : TextButton(
-                                  onPressed: () =>
-                                      _load(more: _more, retry: _failed),
-                                  child: Text(
-                                    language.tr(
-                                      _failed ? 'retry' : 'my_load_more',
+                        sliver: isGridMode
+                            ? SliverMasonryGrid.builder(
+                                crossAxisCount: columns,
+                                layoutKey: _layoutGeneration,
+                                estimatedItemExtent:
+                                    LibraryLikeCardMetrics.estimatedGridTileExtent(
+                                      coverLogicalWidth!,
+                                    ),
+                                addAutomaticKeepAlives: false,
+                                itemCount: _visible.length,
+                                itemBuilder: (context, index) =>
+                                    buildTile(_visible[index]),
+                              )
+                            : SliverFixedExtentList.builder(
+                                itemExtent:
+                                    LibraryLikeCardMetrics.rootTileHeight,
+                                addAutomaticKeepAlives: false,
+                                addRepaintBoundaries: columns <= 1,
+                                itemCount: rowCount,
+                                itemBuilder: (context, rowIndex) {
+                                  if (columns <= 1) {
+                                    return buildTile(_visible[rowIndex]);
+                                  }
+                                  final start = rowIndex * columns;
+                                  return Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (var col = 0; col < columns; col++) ...[
+                                        if (col > 0)
+                                          const SizedBox(
+                                            width: kResponsiveLibraryCardSpacing,
+                                          ),
+                                        Expanded(
+                                          child: start + col < _visible.length
+                                              ? RepaintBoundary(
+                                                  child: buildTile(
+                                                    _visible[start + col],
+                                                  ),
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
+                              ),
+                      ),
+                      if (_more || _failed || _busy)
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            LibraryLikeCardMetrics.listHorizontalPadding,
+                            AppSpacing.xs,
+                            LibraryLikeCardMetrics.listHorizontalPadding,
+                            inset + (showConfirm ? 64 : 0),
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: _busy
+                                ? const LinearProgressIndicator()
+                                : TextButton(
+                                    onPressed: () =>
+                                        _load(more: _more, retry: _failed),
+                                    child: Text(
+                                      language.tr(
+                                        _failed ? 'retry' : 'my_load_more',
+                                      ),
                                     ),
                                   ),
-                                ),
+                          ),
                         ),
-                      ),
-                  ],
-                ).withWindowsSmoothScroll(),
+                    ],
+                  ).withWindowsSmoothScroll(),
+                ),
               );
             },
           );
@@ -351,7 +389,11 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
       hintText: language.tr('asmr_search_hint'),
       translate: language.tr,
       onChanged: (value) {
-        if (widget.local || value.isEmpty) _search(value);
+        if (widget.local) {
+          _search(value, debounce: _allLocal.length > 100);
+        } else if (value.isEmpty) {
+          _search(value);
+        }
       },
       onSubmitted: _search,
       showConfirmButton: !widget.local,

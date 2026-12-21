@@ -96,6 +96,7 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
       }
     }
     _backgroundMode = value;
+    nativeRepository.setBackgroundMode(value);
     for (final session in _service.sessions.values) {
       session.lastPersistedPositionBucket =
           session.lastKnownPosition.inSeconds ~/ positionBucketSeconds;

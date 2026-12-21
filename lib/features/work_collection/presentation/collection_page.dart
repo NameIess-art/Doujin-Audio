@@ -575,7 +575,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
                 child: CustomScrollView(
                   controller: _groupsScroll,
                   primary: false,
-                  cacheExtent: 160,
+                  cacheExtent: 480,
                   slivers: [
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(

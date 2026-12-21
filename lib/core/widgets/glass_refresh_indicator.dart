@@ -356,6 +356,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
   late Animation<double> _positionFactor;
   late Animation<double> _scaleFactor;
   late Animation<double> _dragOpacity;
+  late Listenable _indicatorListenable;
   late Animation<double> _value;
   late Animation<Color?> _valueColor;
 
@@ -407,6 +408,10 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
 
     _scaleController = AnimationController(vsync: this);
     _scaleFactor = _scaleController.drive(_oneToZeroTween);
+    _indicatorListenable = Listenable.merge(<Listenable>[
+      _positionController,
+      _scaleController,
+    ]);
   }
 
   @protected
@@ -776,10 +781,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                   ? Alignment.topCenter
                   : Alignment.bottomCenter,
               child: AnimatedBuilder(
-                animation: Listenable.merge(<Listenable>[
-                  _positionController,
-                  _scaleController,
-                ]),
+                animation: _indicatorListenable,
                 builder: (BuildContext context, Widget? child) {
                   // A normal upward drag also prepares refresh state at the
                   // edge. Mount artwork only once the pull becomes visible.
@@ -787,7 +789,18 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                       !showIndeterminateIndicator) {
                     return const SizedBox.shrink();
                   }
+                  final opacity =
+                      (_scaleFactor.value * _dragOpacity.value).clamp(0.0, 1.0);
+                  if (opacity <= 0.001) {
+                    return const SizedBox.shrink();
+                  }
                   final cs = Theme.of(context).colorScheme;
+                  final baseIndicatorColor = _valueColor.value ?? cs.primary;
+                  final effectiveValueColor = AlwaysStoppedAnimation<Color>(
+                    baseIndicatorColor.withValues(
+                      alpha: baseIndicatorColor.a * opacity,
+                    ),
+                  );
                   final Widget innerIndicator = RefreshProgressIndicator(
                     semanticsLabel:
                         widget.semanticsLabel ??
@@ -798,34 +811,42 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                     value: showIndeterminateIndicator
                         ? null
                         : _value.value,
-                    valueColor: _valueColor,
+                    valueColor: effectiveValueColor,
                     backgroundColor: Colors.transparent,
                     strokeWidth: widget.strokeWidth,
                     elevation: 0.0,
                   );
 
                   final tokens = AppDesignTokens.of(context);
+                  final surfaceColor =
+                      widget.backgroundColor ?? cs.surfaceContainerHigh;
+                  // Fade blur and surface alpha directly instead of wrapping
+                  // BackdropFilter inside nested FadeTransition OpacityLayers.
                   final Widget materialIndicator = DecoratedBox(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: cs.outlineVariant.withValues(
-                          alpha: tokens.subtleBorderAlpha,
+                          alpha: tokens.subtleBorderAlpha * opacity,
                         ),
                       ),
                     ),
                     child: AppGlassSurface(
                       enabled: tokens.barGlassEnabled,
-                      backgroundColor:
-                          widget.backgroundColor ?? cs.surfaceContainerHigh,
+                      backgroundColor: surfaceColor.withValues(
+                        alpha: surfaceColor.a * opacity,
+                      ),
                       borderRadius: BorderRadius.circular(100),
                       blurSigma: 4,
+                      blurProgress: opacity,
                       child: innerIndicator,
                     ),
                   );
 
-                  final Widget cupertinoIndicator =
-                      CupertinoActivityIndicator(color: widget.color);
+                  final Widget cupertinoIndicator = Opacity(
+                    opacity: opacity,
+                    child: CupertinoActivityIndicator(color: widget.color),
+                  );
 
                   final Widget indicatorWidget = switch (widget._indicatorType) {
                     _IndicatorType.material => materialIndicator,
@@ -841,16 +862,12 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                       (_isIndicatorAtTop! ? 1.0 : -1.0) *
                       (_positionFactor.value * widget.displacement);
 
-                  return Transform.translate(
-                    offset: Offset(0.0, translationY),
-                    child: FadeTransition(
-                      opacity: _scaleFactor,
-                      child: FadeTransition(
-                        opacity: _dragOpacity,
-                        child: ScaleTransition(
-                          scale: _scaleFactor,
-                          child: indicatorWidget,
-                        ),
+                  return RepaintBoundary(
+                    child: Transform.translate(
+                      offset: Offset(0.0, translationY),
+                      child: ScaleTransition(
+                        scale: _scaleFactor,
+                        child: indicatorWidget,
                       ),
                     ),
                   );

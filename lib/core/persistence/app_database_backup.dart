@@ -691,8 +691,12 @@ Future<void> _validateRestoreSchema(
     )).map((row) => row['name']).toSet();
     for (final table in requiredTables) {
       final name = table['name']! as String;
-      // FTS5 shadow tables are managed internally by SQLite.
-      if (name.startsWith('library_search_fts_')) continue;
+      if (name == 'library_search_fts_keys') {
+        if (version < 31) continue;
+      } else if (name.startsWith('library_search_fts_')) {
+        // FTS5 shadow tables are managed internally by SQLite.
+        continue;
+      }
       if (name == 'library_search_fts') {
         if (version < 30) continue;
         if (!candidateTables.contains(name)) {

@@ -214,9 +214,15 @@ final class AsmrDownloadTaskPersistence {
     Map<String, AsmrDownloadProgressCheckpoint> progressOverlay = const {};
     if (progressPayload != null && progressPayload.isNotEmpty) {
       try {
-        final decodedProgress = decodePersistedDownloadProgressCheckpoints(
-          progressPayload,
-        );
+        final decodedProgress = progressPayload.length >= 4096
+            ? await compute(
+                decodePersistedDownloadProgressCheckpoints,
+                progressPayload,
+              )
+            : decodePersistedDownloadProgressCheckpoints(progressPayload);
+        if (isDisposed?.call() ?? false) {
+          return (tasks: const <PersistedDownloadTask>[], fromFile: fromFile);
+        }
         final progressGeneration = decodedProgress.snapshotGeneration;
         final generationMatches = tasksGeneration == null
             ? (progressGeneration == null || progressGeneration == 0)

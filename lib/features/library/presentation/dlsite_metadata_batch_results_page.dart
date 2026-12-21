@@ -231,6 +231,7 @@ class _DlsiteMetadataBatchResultsPageState
                         key: const ValueKey<String>(
                           'batch_metadata_results_list',
                         ),
+                        addAutomaticKeepAlives: false,
                         padding: EdgeInsets.fromLTRB(
                           leftPadding,
                           topInset,

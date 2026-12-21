@@ -22,6 +22,8 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
 import com.doujin.audio.player.session.NativePlaybackSession
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class PausedNotificationSession(
     val sessionId: String,
@@ -49,7 +51,27 @@ internal class NativeForegroundPlaybackNotification(
         const val REQUEST_CODE_PLAY_PAUSE = 11072
         const val REQUEST_CODE_NEXT = 11073
         const val REQUEST_CODE_DISMISS = 11074
+
+        private val notifyExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "doujin-notification-notify").apply { isDaemon = true }
+        }
     }
+
+    private data class CachedTransportIntent(
+        val command: String,
+        val sessionId: String,
+        val pendingIntent: PendingIntent
+    )
+
+    private val transportIntentCache = HashMap<Int, CachedTransportIntent>(4)
+    private var cachedContentSessionId: String? = null
+    private var hasCachedContentIntent = false
+    private var cachedContentIntent: PendingIntent? = null
+
+    private val notifyGeneration = AtomicLong(0L)
+    private val asyncNotifyLock = Any()
+    private var pendingAsyncNotification: Pair<Long, Notification>? = null
+    private var asyncNotifyScheduled = false
 
     fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -104,6 +126,10 @@ internal class NativeForegroundPlaybackNotification(
         playbackIntended: Boolean = false,
         artwork: Bitmap? = null
     ) {
+        notifyGeneration.incrementAndGet()
+        synchronized(asyncNotifyLock) {
+            pendingAsyncNotification = null
+        }
         startForeground(
             buildPlaybackNotification(
                 session = session,
@@ -120,16 +146,13 @@ internal class NativeForegroundPlaybackNotification(
         playbackIntended: Boolean = false,
         artwork: Bitmap? = null
     ) {
-        val manager = service.getSystemService(NotificationManager::class.java) ?: return
-        manager.notify(
-            NOTIFICATION_ID,
-            buildPlaybackNotification(
-                session = session,
-                mediaSession = mediaSession,
-                playbackIntended = playbackIntended,
-                artwork = artwork
-            )
+        val notification = buildPlaybackNotification(
+            session = session,
+            mediaSession = mediaSession,
+            playbackIntended = playbackIntended,
+            artwork = artwork
         )
+        postNotification(notification)
     }
 
     private fun buildPlaybackNotification(
@@ -168,9 +191,12 @@ internal class NativeForegroundPlaybackNotification(
         artwork: Bitmap? = null
     ) {
         if (wasForeground) {
+            notifyGeneration.incrementAndGet()
+            synchronized(asyncNotifyLock) {
+                pendingAsyncNotification = null
+            }
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_DETACH)
         }
-        val manager = service.getSystemService(NotificationManager::class.java) ?: return
         runCatching {
             val notification = buildNotification(
                 mediaSession = mediaSession,
@@ -187,15 +213,24 @@ internal class NativeForegroundPlaybackNotification(
                 deleteIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_DISMISS, paused.sessionId, REQUEST_CODE_DISMISS),
                 artwork = artwork
             )
-            manager.notify(NOTIFICATION_ID, notification)
+            if (wasForeground) {
+                service.getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+            } else {
+                postNotification(notification)
+            }
         }
     }
 
-    fun startBootstrap(mediaSession: MediaSession?) =
+    fun startBootstrap(mediaSession: MediaSession?) {
+        notifyGeneration.incrementAndGet()
+        synchronized(asyncNotifyLock) {
+            pendingAsyncNotification = null
+        }
         startForeground(buildNotification(
             mediaSession = mediaSession,
             subtitle = resolveString(R.string.keep_alive_playback_active, "Background playback active")
         ))
+    }
 
     private fun startForeground(notification: Notification) = ServiceCompat.startForeground(
         service,
@@ -205,10 +240,58 @@ internal class NativeForegroundPlaybackNotification(
     )
 
     fun stop(wasStarted: Boolean) {
+        val stopGeneration = notifyGeneration.incrementAndGet()
+        synchronized(asyncNotifyLock) {
+            pendingAsyncNotification = null
+        }
         if (wasStarted) {
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
-        service.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        val manager = service.getSystemService(NotificationManager::class.java)
+        manager?.cancel(NOTIFICATION_ID)
+        if (Build.FINGERPRINT != "robolectric" && manager != null) {
+            // Drain behind any in-flight async notify() so a racing background IPC
+            // can never leave a stale notification after stop().
+            notifyExecutor.execute {
+                if (notifyGeneration.get() == stopGeneration) {
+                    runCatching { manager.cancel(NOTIFICATION_ID) }
+                }
+            }
+        }
+    }
+
+    private fun postNotification(notification: Notification) {
+        val manager = service.getSystemService(NotificationManager::class.java) ?: return
+        val generation = notifyGeneration.incrementAndGet()
+        if (Build.FINGERPRINT == "robolectric") {
+            runCatching { manager.notify(NOTIFICATION_ID, notification) }
+            return
+        }
+        val shouldSubmit: Boolean
+        synchronized(asyncNotifyLock) {
+            pendingAsyncNotification = generation to notification
+            shouldSubmit = !asyncNotifyScheduled
+            asyncNotifyScheduled = true
+        }
+        if (shouldSubmit) {
+            notifyExecutor.execute { drainAsyncNotifications(manager) }
+        }
+    }
+
+    private fun drainAsyncNotifications(manager: NotificationManager) {
+        while (true) {
+            val next = synchronized(asyncNotifyLock) {
+                val item = pendingAsyncNotification
+                pendingAsyncNotification = null
+                if (item == null) {
+                    asyncNotifyScheduled = false
+                }
+                item
+            } ?: return
+            val (generation, notification) = next
+            if (notifyGeneration.get() != generation) continue
+            runCatching { manager.notify(NOTIFICATION_ID, notification) }
+        }
     }
 
     fun isPosted(): Boolean? {
@@ -222,12 +305,30 @@ internal class NativeForegroundPlaybackNotification(
     }
 
     private fun transportPendingIntent(command: String, sessionId: String, requestCode: Int): PendingIntent {
+        val cached = transportIntentCache[requestCode]
+        if (cached != null && cached.command == command && cached.sessionId == sessionId) {
+            return cached.pendingIntent
+        }
         return PendingIntent.getService(
             service.applicationContext,
             requestCode,
             transportIntent(command, sessionId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        ).also { pending ->
+            transportIntentCache[requestCode] = CachedTransportIntent(command, sessionId, pending)
+        }
+    }
+
+    private fun contentPendingIntent(sessionId: String?): PendingIntent {
+        val existing = cachedContentIntent
+        if (hasCachedContentIntent && existing != null && cachedContentSessionId == sessionId) {
+            return existing
+        }
+        return PlaybackDetailIntent.create(service, sessionId).also { pending ->
+            cachedContentSessionId = sessionId
+            cachedContentIntent = pending
+            hasCachedContentIntent = true
+        }
     }
 
     // Android requires a MediaStyle foreground notification bound to the active MediaSession
@@ -257,7 +358,7 @@ internal class NativeForegroundPlaybackNotification(
             .setContentTitle(resolvedTitle)
             .setContentText(resolvedSubtitle)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setContentIntent(PlaybackDetailIntent.create(service, sessionId))
+            .setContentIntent(contentPendingIntent(sessionId))
             .setShowWhen(false)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
@@ -265,7 +366,11 @@ internal class NativeForegroundPlaybackNotification(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (!hideMetadata && artwork != null && !artwork.isRecycled) {
+        // On Android 13+, MediaStyle bound to a MediaSession pulls cover artwork
+        // directly from MediaSession's BitmapLoader. Skipping setLargeIcon avoids
+        // marshaling a full uncompressed Bitmap over Binder IPC on every notify().
+        val includeLargeIcon = mediaSession == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        if (includeLargeIcon && !hideMetadata && artwork != null && !artwork.isRecycled) {
             builder.setLargeIcon(artwork)
         }
         if (!ongoing && deleteIntent != null) {

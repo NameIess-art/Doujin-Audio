@@ -1620,12 +1620,9 @@ class _SyncControlButton extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final enabled = onPressed != null;
-    final isWindows = theme.platform == TargetPlatform.windows;
     final style = OutlinedButton.styleFrom(
-      // Match the visible surface to the existing 48 px desktop tap target.
-      minimumSize: Size(0, isWindows ? 48 : 42),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      tapTargetSize: isWindows ? MaterialTapTargetSize.shrinkWrap : null,
+      minimumSize: Size.zero,
+      padding: appPillPadding,
       shape: const StadiumBorder(),
       side: BorderSide(
         color: enabled

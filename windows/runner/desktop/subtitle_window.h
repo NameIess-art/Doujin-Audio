@@ -38,9 +38,44 @@ class SubtitleWindow {
   void SyncHoverState();
   void SyncHitTesting();
   void PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale);
+  void RestoreBackgroundRect(DWORD* target, size_t stride, int width, int rows,
+                             const RECT& restore) const;
   void Paint(HDC screen);
   void CancelResizePaintTimer();
   static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
+  struct BackgroundStripCache {
+    std::vector<DWORD> top_strip;
+    std::vector<DWORD> middle_row;
+    int width = 0;
+    int rows = 0;
+    int top_rows = 0;
+    UINT dpi = 0;
+    double font_size = 0.0;
+    double border_depth = 0.0;
+    COLORREF background = 0;
+    BYTE opacity = 0;
+    bool hovered = false;
+    bool valid = false;
+
+    void Clear() {
+      std::vector<DWORD>().swap(top_strip);
+      std::vector<DWORD>().swap(middle_row);
+      width = 0;
+      rows = 0;
+      top_rows = 0;
+      valid = false;
+    }
+
+    const DWORD* Row(int y, int total_rows) const {
+      if (y < top_rows) {
+        return top_strip.data() + static_cast<size_t>(y) * width;
+      }
+      if (y >= total_rows - top_rows) {
+        return top_strip.data() + static_cast<size_t>(total_rows - y - 1) * width;
+      }
+      return middle_row.data();
+    }
+  };
   HINSTANCE instance_ = nullptr;
   HWND window_ = nullptr;
   std::vector<Entry> entries_;
@@ -60,6 +95,7 @@ class SubtitleWindow {
   std::wstring font_family_;
   DWORD *pixels_ = nullptr, *coverage_ = nullptr;
   int surface_width_ = 0, surface_rows_ = 0;
+  int uploaded_width_ = 0, uploaded_rows_ = 0;
   int surface_capacity_width_ = 0, surface_capacity_rows_ = 0;
   int mask_capacity_width_ = 0, mask_capacity_rows_ = 0;
   UINT surface_dpi_ = 0;
@@ -72,20 +108,17 @@ class SubtitleWindow {
   std::vector<EntryHeight> measured_entries_;
   RECT painted_text_bounds_{}, glyph_bounds_{};
   bool mask_ready_ = false;
-  std::vector<DWORD> background_pixels_;
-  std::vector<DWORD> cached_top_strip_;
-  std::vector<DWORD> cached_middle_row_;
+  BackgroundStripCache unclamped_strip_cache_;
+  BackgroundStripCache clamped_strip_cache_;
+  const BackgroundStripCache* active_strip_cache_ = nullptr;
   std::vector<uint8_t> box_average_;
+  std::vector<uint8_t> box_average_shadow_;
+  std::vector<std::pair<int, int>> glyph_row_spans_;
+  std::vector<uint8_t> shadow_row_non_zero_;
   std::vector<uint8_t> shadow_blur_h1_;
   std::vector<uint8_t> shadow_blur_a_;
   std::vector<uint8_t> shadow_blur_b_;
   std::vector<uint32_t> shadow_col_sums_;
-  int strip_width_ = 0, strip_top_rows_ = 0;
-  UINT strip_dpi_ = 0;
-  double strip_font_size_ = 0.0, strip_border_depth_ = 0.0;
-  COLORREF strip_background_ = 0;
-  BYTE strip_opacity_ = 0;
-  bool strip_hovered_ = false;
   bool background_dirty_ = true, content_dirty_ = true, fitting_text_ = false;
   bool dpi_changing_ = false, sized_during_dpi_change_ = false, resizing_ = false;
   bool in_size_move_ = false;

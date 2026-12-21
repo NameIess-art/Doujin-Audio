@@ -4,7 +4,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, mapEquals;
+    show
+        TargetPlatform,
+        ValueListenable,
+        ValueNotifier,
+        defaultTargetPlatform,
+        mapEquals;
 import 'package:path/path.dart' as path;
 
 import '../../../core/errors/native_result.dart';
@@ -135,8 +140,12 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
   final Map<String, ({String source, String target})> _retargetedReverseIndex =
       <String, ({String source, String target})>{};
   bool _hasNonRemoteRetargetSources = false;
-  int _retargetRevision = 0;
-  int get retargetRevision => _retargetRevision;
+  final ValueNotifier<int> _retargetRevision = ValueNotifier<int>(0);
+  int get retargetRevision => _retargetRevision.value;
+  ValueListenable<int> get retargetRevisionListenable => _retargetRevision;
+  void _bumpRetargetRevision() {
+    if (!_disposed) _retargetRevision.value++;
+  }
   bool get hasRetargetedPaths => _retargetedPathAliases.isNotEmpty;
   final Random _random = Random();
   int _transportCommandSequence = 0;
@@ -981,6 +990,7 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
       attempt(_sessionActivations.close),
       attempt(_persistedUriReferenceRevisionController.close),
     ]);
+    _retargetRevision.dispose();
     if (firstError != null) {
       Error.throwWithStackTrace(firstError!, firstStackTrace!);
     }

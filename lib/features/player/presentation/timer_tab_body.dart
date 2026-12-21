@@ -323,7 +323,6 @@ extension _TimerTabBody on _TimerTabState {
               style: FilledButton.styleFrom(
                 elevation: 0,
                 shadowColor: Colors.transparent,
-                minimumSize: Size.fromHeight(compactMode ? 50 : 56),
                 shape: const StadiumBorder(),
               ),
             ),

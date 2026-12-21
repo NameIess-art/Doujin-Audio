@@ -402,15 +402,19 @@ extension AppDatabaseSync on AppDatabase {
     required String Function() generateDeviceId,
     required Iterable<String> interestSettingKeys,
     Object? skipIfRevision,
-  }) => _runDatabaseWrite((db) async {
-    // total_changes covers local writes on this connection and data_version
-    // covers writes by other connections. Checking outside a write transaction
-    // avoids blocking unrelated reads/writes while preparing the snapshot.
-    Future<Object> revision() async => (
-      db,
-      sqliteFirstIntValue(await db.rawQuery('SELECT total_changes()')),
-      sqliteFirstIntValue(await db.rawQuery('PRAGMA data_version')),
-    );
+  }) async {
+    final db = await _database;
+    // total_changes covers local writes on the writer connection and
+    // data_version covers writes by other connections.
+    Future<Object> revision() async {
+      final (changes, version) = await db.runWriteSync((syncDb) {
+        return (
+          sqliteFirstIntValue(syncDb.select('SELECT total_changes()')),
+          sqliteFirstIntValue(syncDb.select('PRAGMA data_version')),
+        );
+      });
+      return (db, changes, version);
+    }
 
     if (skipIfRevision != null) {
       final current = await revision();
@@ -430,15 +434,19 @@ extension AppDatabaseSync on AppDatabase {
 
     // Concurrent writes during export must force a new snapshot on the next pass.
     final snapshotRevision = await revision();
-    final snapshot = await _exportSyncSnapshotFromExecutor(
-      db,
-      deviceId: deviceId,
-      dayLedgers: dayLedgers,
-      workDayLedgers: workDayLedgers,
-      interestSettingKeys: interestSettingKeys,
+    // Run all read-only snapshot export queries on the WAL read pool so sync
+    // export never blocks user playback or favorite writes on the writer.
+    final snapshot = await db.runRead(
+      (readDb) => _exportSyncSnapshotFromExecutor(
+        readDb,
+        deviceId: deviceId,
+        dayLedgers: dayLedgers,
+        workDayLedgers: workDayLedgers,
+        interestSettingKeys: interestSettingKeys,
+      ),
     );
     return (snapshotRevision, snapshot);
-  });
+  }
 
   Future<PersistedCrossPlatformSyncApplyResult?> applyCrossPlatformSyncData({
     required String Function() generateDeviceId,
@@ -479,15 +487,17 @@ extension AppDatabaseSync on AppDatabase {
     }
     matchingWorks.remove('');
 
-    // Run full-library identity indexing (including background compute())
-    // before entering the SQLite write transaction so unrelated DB reads and
-    // playback writes are not blocked by the sqflite transaction lock.
+    // Run full-library identity indexing on the WAL read pool (including
+    // background compute()) before entering the SQLite write transaction so
+    // unrelated DB reads and playback writes are not blocked by the writer.
     final localIndex = matchingWorks.isEmpty
         ? _LocalTrackIdentityIndex(const [])
-        : await _loadLocalTrackIdentityIndex(
-            db,
-            await _loadTargetRjMap(db),
-            matchingWorks: matchingWorks,
+        : await db.runRead(
+            (readDb) async => _loadLocalTrackIdentityIndex(
+              readDb,
+              await _loadTargetRjMap(readDb),
+              matchingWorks: matchingWorks,
+            ),
           );
 
     final result = await db.transaction((txn) async {
@@ -842,8 +852,7 @@ extension AppDatabaseSync on AppDatabase {
   });
 }
 
-bool _applyTrackState(
-  Batch batch,
+Map<String, Object?>? _computeTrackStateRow(
   _LocalTrackSyncCandidate local,
   PersistedSyncTrackRow merged,
 ) {
@@ -856,7 +865,7 @@ bool _applyTrackState(
     local.favoriteUpdatedAtMs,
     local.isFavorite,
   );
-  if (!applyProgress && !applyRecency && !applyFavorite) return false;
+  if (!applyProgress && !applyRecency && !applyFavorite) return null;
   if (applyProgress) {
     local.positionMs = merged.positionMs;
     local.progressUpdatedAtMs = merged.progressUpdatedAtMs;
@@ -866,30 +875,59 @@ bool _applyTrackState(
     local.isFavorite = merged.isFavorite;
     local.favoriteUpdatedAtMs = merged.favoriteUpdatedAtMs;
   }
-  batch.insert('track_playback_state', {
+  return <String, Object?>{
     'track_id': local.trackId,
     'last_played_position_ms': local.positionMs,
     'last_played_at_ms': local.lastPlayedAtMs,
     'progress_updated_at_ms': local.progressUpdatedAtMs,
     'is_favorite': local.isFavorite ? 1 : 0,
     'favorite_updated_at_ms': local.favoriteUpdatedAtMs,
-  }, conflictAlgorithm: ConflictAlgorithm.replace);
+  };
+}
+
+bool _applyTrackState(
+  Batch batch,
+  _LocalTrackSyncCandidate local,
+  PersistedSyncTrackRow merged,
+) {
+  final row = _computeTrackStateRow(local, merged);
+  if (row == null) return false;
+  batch.insert(
+    'track_playback_state',
+    row,
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+  return true;
+}
+
+bool _applyTrackStateSync(
+  SyncSqliteDatabase db,
+  _LocalTrackSyncCandidate local,
+  PersistedSyncTrackRow merged,
+) {
+  final row = _computeTrackStateRow(local, merged);
+  if (row == null) return false;
+  db.insert(
+    'track_playback_state',
+    row,
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
   return true;
 }
 
 // A peer shard may already be checkpointed before its files are first scanned.
-Future<Set<String>> _restoreScannedPlayback(
-  DatabaseExecutor db,
+Set<String> _restoreScannedPlaybackSync(
+  SyncSqliteDatabase db,
   List<String> paths,
-) async {
+) {
   if (paths.isEmpty ||
-      (await db.rawQuery('SELECT 1 FROM sync_track_states LIMIT 1')).isEmpty) {
+      db.select('SELECT 1 FROM sync_track_states LIMIT 1').isEmpty) {
     return const {};
   }
   final updated = <String>{};
   for (final chunk in _stringChunks(paths)) {
-    final index = await _loadLocalTrackIdentityIndex(db, null, paths: chunk);
-    final states = await _queryWhereIn(
+    final index = _loadLocalTrackIdentityIndexSync(db, null, paths: chunk);
+    final states = _queryWhereInSync(
       db,
       'sync_track_states',
       'work_key',
@@ -902,7 +940,6 @@ Future<Set<String>> _restoreScannedPlayback(
       exact[state.syncKey] = state;
       byStem[state.stemKey] = byStem.containsKey(state.stemKey) ? null : state;
     }
-    final batch = db.batch();
     for (final item in index.tracks) {
       final key = item.identity;
       final state =
@@ -910,11 +947,10 @@ Future<Set<String>> _restoreScannedPlayback(
           (index.byStemKey[key.stemSyncKey]?.length == 1
               ? byStem[key.stemSyncKey]
               : null);
-      if (state != null && _applyTrackState(batch, item, state)) {
+      if (state != null && _applyTrackStateSync(db, item, state)) {
         updated.add(item.path);
       }
     }
-    if (batch.length > 0) await batch.commit(noResult: true);
   }
   return updated;
 }
@@ -1361,6 +1397,36 @@ CrossPlatformTrackIdentity? _resolveIdentityFromPortableKey(String? key) {
   );
 }
 
+Map<String, String> _loadTargetRjMapSync(
+  SyncSqliteDatabase db, {
+  Iterable<String>? targets,
+}) {
+  const fields = ['target_path', 'rj_code'];
+  final rows = targets == null
+      ? db.select("SELECT target_path, rj_code FROM audio_details WHERE rj_code != ''")
+      : _queryWhereInSync(
+          db,
+          'audio_details',
+          'target_path',
+          targets,
+          columns: fields,
+          extraWhere:
+              "target_type IN ('libraryRootFolder', 'singleAudioFile') "
+              "AND rj_code != ''",
+        );
+  final map = <String, String>{};
+  for (final row in rows) {
+    final targetPath = row['target_path'] as String? ?? '';
+    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
+      row['rj_code'] as String?,
+    );
+    if (targetPath.isNotEmpty && rj != null) {
+      map[PathMatcher.equivalenceKey(targetPath)] = rj;
+    }
+  }
+  return map;
+}
+
 Future<Map<String, String>> _loadTargetRjMap(
   DatabaseExecutor db, {
   Iterable<String>? targets,
@@ -1585,6 +1651,64 @@ class _LocalTrackIdentityIndex {
 
   _LocalTrackSyncCandidate? firstForWorkKey(String workKey) =>
       byWorkKey[workKey];
+}
+
+_LocalTrackIdentityIndex _loadLocalTrackIdentityIndexSync(
+  SyncSqliteDatabase db,
+  Map<String, String>? rjByTargetKey, {
+  List<String>? paths,
+  Set<String>? matchingWorks,
+  bool onlyWithSyncState = false,
+}) {
+  final where = switch (paths) {
+    final paths? => 'WHERE t.path IN (${_sqlPlaceholders(paths.length)})',
+    null when onlyWithSyncState =>
+      '''
+      WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
+        OR p.favorite_updated_at_ms > 0 OR p.progress_updated_at_ms > 0 OR p.is_favorite != 0
+    ''',
+    null => '',
+  };
+  final tracksWithPlayback = onlyWithSyncState
+      ? 'track_playback_state p JOIN tracks t ON p.track_id = t.id'
+      : 'tracks t LEFT JOIN track_playback_state p ON p.track_id = t.id';
+  final rows = db.select('''
+    SELECT
+      t.id AS track_id,
+      t.path,
+      t.display_name,
+      t.group_key,
+      t.group_title,
+      t.group_subtitle,
+      t.is_single,
+      p.last_played_position_ms,
+      p.last_played_at_ms,
+      p.is_favorite,
+      p.favorite_updated_at_ms,
+      p.progress_updated_at_ms,
+      r.remote_metadata_kind,
+      r.remote_metadata_json
+    FROM $tracksWithPlayback
+    LEFT JOIN track_remote_metadata r ON r.track_id = t.id
+    $where
+    ${onlyWithSyncState ? '' : 'ORDER BY t.id'}
+  ''', paths);
+  final targetRj =
+      rjByTargetKey ??
+      _loadTargetRjMapSync(
+        db,
+        targets: {
+          for (final row in rows) ...[
+            row['path'] as String,
+            row['group_key'] as String,
+          ],
+        },
+      );
+  return _indexLocalSyncTracks((
+    rows: rows,
+    targetRj: targetRj,
+    matchingWorks: matchingWorks,
+  ));
 }
 
 Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(

@@ -195,6 +195,10 @@ class PlaybackSession {
   double? volumeBeforeMute;
   int volumeCommandGeneration = 0;
   Future<void>? volumeCommandCompletion;
+  double? queuedVolume;
+  bool queuedVolumePersist = false;
+  bool queuedVolumeNotify = false;
+  Completer<bool>? queuedVolumeCompleter;
   double? confirmedVolume;
   double? pendingVolume;
   bool channelSwapEnabled = false;
@@ -229,6 +233,10 @@ class PlaybackSession {
   double speed = 1.0;
   int speedCommandGeneration = 0;
   Future<void>? speedCommandCompletion;
+  double? queuedSpeed;
+  bool queuedSpeedPersist = false;
+  bool queuedSpeedNotify = false;
+  Completer<void>? queuedSpeedCompleter;
   Future<bool>? temporarySpeedCommand;
   double? temporarySpeed;
   double? confirmedSpeed;

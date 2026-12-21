@@ -267,6 +267,16 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
 
   Object? _timelineWidthCacheKey;
   double _cachedTimelineWidth = 0;
+  bool _checkMoreQueued = false;
+
+  void _scheduleCheckMore() {
+    if (_checkMoreQueued) return;
+    _checkMoreQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkMoreQueued = false;
+      if (mounted) _checkMore();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -275,17 +285,23 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     final theme = Theme.of(context);
 
     ref.watch(appLanguageStateProvider);
-    final state = ref.watch(listeningActivityProvider);
+    final activity = ref.watch(
+      listeningActivityProvider.select(
+        (state) => (
+          history: state.value?.history,
+          hasError: state.hasError,
+          isLoading: state.isLoading,
+        ),
+      ),
+    );
     final history = _resetting
         ? const <ListeningHistoryEntry>[]
-        : state.value?.history ?? const <ListeningHistoryEntry>[];
+        : activity.history ?? const <ListeningHistoryEntry>[];
     final top = AppPageHeaderMetrics.contentTopInset(
       context,
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkMore();
-    });
+    _scheduleCheckMore();
     DateTime? playedAt(int index) => history[index].lastPlayedAt?.toLocal();
     final timeStyle = theme.textTheme.labelSmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -350,6 +366,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                   animateInitial: true,
                   child: ListView.builder(
                     controller: _scroll,
+                    addAutomaticKeepAlives: false,
                     padding: EdgeInsets.fromLTRB(
                       16,
                       top,
@@ -359,16 +376,17 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                     itemCount: history.length + 1,
                     itemBuilder: (context, index) {
                       if (index == history.length) {
-                        if (_failed || state.hasError) {
+                        if (_failed || activity.hasError) {
                           return Center(
                             child: TextButton(
-                              onPressed: () =>
-                                  _load(reset: _resetting || state.hasError),
+                              onPressed: () => _load(
+                                reset: _resetting || activity.hasError,
+                              ),
                               child: Text(i18n.tr('my_retry')),
                             ),
                           );
                         }
-                        if (_loading || state.isLoading) {
+                        if (_loading || activity.isLoading) {
                           return const SizedBox.shrink();
                         }
                         return history.isEmpty
@@ -478,7 +496,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                       Expanded(
                         child: HeaderTopCapsule(
                           title: i18n.tr('my_history'),
-                          loading: _loading || state.isLoading,
+                          loading: _loading || activity.isLoading,
                         ),
                       ),
                     ],

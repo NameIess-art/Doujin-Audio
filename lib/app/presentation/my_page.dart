@@ -44,6 +44,8 @@ import '../../features/library/presentation/library_removal_feedback.dart';
 import '../../features/library/presentation/library_tab_ui_helpers.dart';
 import '../../features/library/presentation/remote_source_sheets.dart'
     show remoteItemActions;
+import '../../features/player/application/playback_session_snapshot.dart';
+import '../../features/player/presentation/playback_position_ui_gate.dart';
 import '../../features/player/presentation/playback_providers.dart';
 import '../../features/player/presentation/queue_picker.dart';
 import '../../features/settings/application/settings_state.dart';
@@ -164,7 +166,38 @@ class _MyPageState extends ConsumerState<MyPage>
   int get _page => _category.value;
   WorkListenStatus? _status;
   final _expandedInterests = <MyInterestType>{};
+  int _interestRevision = 0;
   final _selected = <MyInterestType, String>{};
+  Set<String> _selectedWorkIds = const {};
+
+  void _exitSelection() {
+    if (mounted && _selectedWorkIds.isNotEmpty) {
+      setState(() => _selectedWorkIds = const {});
+    }
+  }
+
+  void _toggleWork(String id) {
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+    setState(() {
+      final next = {..._selectedWorkIds};
+      if (!next.add(id)) next.remove(id);
+      _selectedWorkIds = next;
+    });
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (_selectedWorkIds.isEmpty ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !shouldHandleSelectionEscape(context, active: _isTabActive)) {
+      return false;
+    }
+    _exitSelection();
+    return true;
+  }
+
   final _recommendationKey = GlobalKey();
   final _chartKey = GlobalKey();
   void _go(
@@ -174,9 +207,11 @@ class _MyPageState extends ConsumerState<MyPage>
     bool scrollToStart = false,
   }) {
     setState(() {
+      _selectedWorkIds = const {};
       _category.value = index;
       if (focus != null) {
         _selected[MyInterestType.values[index - 1]] = focus.key;
+        _interestRevision++;
       }
       if (index == 4 && status != null) _status = status;
     });
@@ -213,6 +248,7 @@ class _MyPageState extends ConsumerState<MyPage>
   void initState() {
     super.initState();
     _isActive = _isTabActive;
+    HardwareKeyboard.instance.addHandler(_handleKey);
     widget.activeTabIndexListenable?.addListener(_handleActiveTabChanged);
     final controller = ref.read(mainScreenControllerProvider);
     initTabState(controller.scrollToTopTab, controller.stopScrollTab);
@@ -251,6 +287,7 @@ class _MyPageState extends ConsumerState<MyPage>
   bool _applyActiveState(bool nextActive) {
     if (nextActive == _isActive) return false;
     if (!nextActive) {
+      _selectedWorkIds = const {};
       _cachedActivity = ref.read(listeningActivityProvider);
     }
     _isActive = nextActive;
@@ -278,6 +315,7 @@ class _MyPageState extends ConsumerState<MyPage>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
     widget.activeTabIndexListenable?.removeListener(_handleActiveTabChanged);
     disposeTabState();
     _category.dispose();
@@ -362,72 +400,80 @@ class _MyPageState extends ConsumerState<MyPage>
       context,
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
     );
-    return ScrollActivityGate(
-      deferVisualUpdates: true,
-      child: PageHeaderInset(
-        topInset: top,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: buildScrollToTopTransition(
-                AppPageContentTransition(
-                  child: AppFadeThroughIndexedStack.lazy(
-                    duration: kAppMotionFast,
-                    indexListenable: _category,
-                    itemCount: _scrolls.length,
-                    contentRevision: (
-                      _page,
-                      _status,
-                      _selected[_typeForPage(_page)],
-                      _expandedInterests.contains(_typeForPage(_page)),
-                      _isActive,
-                      top,
-                    ),
-                    itemBuilder: (context, index) => Consumer(
-                      builder: (context, ref, _) =>
-                          _buildSection(context, ref, index, top),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: TopPageHeader(
-                icon: Icons.person_rounded,
-                topCapsuleTitle: i18n.tr('nav_my'),
-                collapseController: _scroll,
-                titleWidget: _MyTabs(
-                  labels: [
-                    for (final key in [
-                      'work_status_all',
-                      'my_tags',
-                      'my_voices',
-                      'my_circles',
-                      'my_works',
-                    ])
-                      i18n.tr(key),
-                  ],
-                  selected: _page,
-                  onSelect: _go,
-                ),
-                trailing: HeaderFloatingButton(
-                  child: IconButton(
-                    tooltip: i18n.tr('my_history'),
-                    icon: const Icon(Icons.history_rounded),
-                    onPressed: () => Navigator.of(context).push<void>(
-                      buildAppPageRoute<void>(
-                        context: context,
-                        child: const MyHistoryPage(),
+    return PopScope(
+      canPop: _selectedWorkIds.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _exitSelection();
+      },
+      child: ScrollActivityGate(
+        deferVisualUpdates: true,
+        child: PageHeaderInset(
+          topInset: top,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: buildScrollToTopTransition(
+                  AppPageContentTransition(
+                    child: AppFadeThroughIndexedStack.lazy(
+                      duration: kAppMotionFast,
+                      indexListenable: _category,
+                      itemCount: _scrolls.length,
+                      // Do not include _page here: changing sub-tabs must retain
+                      // prepared sub-tab trees inside AppFadeThroughIndexedStack.
+                      contentRevision: (
+                        _status,
+                        _selectedWorkIds,
+                        _interestRevision,
+                        _isActive,
+                        top,
+                      ),
+                      itemBuilder: (context, index) => Consumer(
+                        builder: (context, ref, _) =>
+                            _buildSection(context, ref, index, top),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+              if (_selectedWorkIds.isEmpty)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TopPageHeader(
+                    icon: Icons.person_rounded,
+                    topCapsuleTitle: i18n.tr('nav_my'),
+                    collapseController: _scroll,
+                    titleWidget: _MyTabs(
+                      labels: [
+                        for (final key in [
+                          'work_status_all',
+                          'my_tags',
+                          'my_voices',
+                          'my_circles',
+                          'my_works',
+                        ])
+                          i18n.tr(key),
+                      ],
+                      selected: _page,
+                      onSelect: _go,
+                    ),
+                    trailing: HeaderFloatingButton(
+                      child: IconButton(
+                        tooltip: i18n.tr('my_history'),
+                        icon: const Icon(Icons.history_rounded),
+                        onPressed: () => Navigator.of(context).push<void>(
+                          buildAppPageRoute<void>(
+                            context: context,
+                            child: const MyHistoryPage(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -592,7 +638,11 @@ class _MyPageState extends ConsumerState<MyPage>
             'my_folders',
             'my_collections_button',
           ),
-          null => (snapshot!.records.length, 'work_status_all', 'my-filter-all'),
+          null => (
+            snapshot!.records.length,
+            'work_status_all',
+            'my-filter-all',
+          ),
           _ => (
             counts[status] ?? 0,
             workListenStatusTranslationKey(status),
@@ -623,7 +673,10 @@ class _MyPageState extends ConsumerState<MyPage>
                 } else if (overview) {
                   _go(4, status: status);
                 } else {
-                  setState(() => _status = status);
+                  setState(() {
+                    _selectedWorkIds = const {};
+                    _status = status;
+                  });
                   if (_scroll.hasClients) _scroll.jumpTo(0);
                 }
               },
@@ -768,7 +821,11 @@ class _MyPageState extends ConsumerState<MyPage>
                   maxWidth: double.infinity,
                   accentColor: colors.primary,
                   selected: active?.key == tag.key,
-                  onPressed: () => setState(() => _selected[type] = tag.key),
+                  onPressed: () => setState(() {
+                    _selectedWorkIds = const {};
+                    _selected[type] = tag.key;
+                    _interestRevision++;
+                  }),
                 ),
         );
       }
@@ -851,6 +908,7 @@ class _MyPageState extends ConsumerState<MyPage>
                         } else {
                           _expandedInterests.add(type);
                         }
+                        _interestRevision++;
                       }),
                     ),
                   ),
@@ -869,13 +927,6 @@ class _MyPageState extends ConsumerState<MyPage>
                 iconAlignment: IconAlignment.end,
                 icon: const Icon(Icons.chevron_right_rounded, size: 18),
                 label: Text(i18n.tr('my_view_all')),
-                style: appTextButtonStyle(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.all(AppSpacing.xs),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
                 onPressed: () => _go(type.index + 1, scrollToStart: true),
               )
             : UnifiedPopupMenuButton<bool>(
@@ -1031,7 +1082,8 @@ class _MyPageState extends ConsumerState<MyPage>
         ref.watch(workLibraryDisplayModeProvider) ==
             WorkLibraryDisplayMode.grid;
     final bottom = MobileOverlayInset.of(context) + 16;
-    return LayoutBuilder(
+    final selecting = page == _page && _selectedWorkIds.isNotEmpty;
+    final content = LayoutBuilder(
       builder: (context, box) {
         const inset = LibraryLikeCardMetrics.listHorizontalPadding;
         final inner = box.maxWidth - 2 * inset;
@@ -1054,6 +1106,9 @@ class _MyPageState extends ConsumerState<MyPage>
             key: ValueKey(work.id),
             work: work,
             gridWidth: cover,
+            selecting: selecting,
+            selected: selecting && _selectedWorkIds.contains(work.id),
+            onSelect: () => _toggleWork(work.id),
           );
         }
 
@@ -1137,6 +1192,96 @@ class _MyPageState extends ConsumerState<MyPage>
         );
       },
     );
+    return Stack(
+      children: [
+        Positioned.fill(child: content),
+        if (selecting)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _selectionHeader(context, ref, tiles),
+          ),
+      ],
+    );
+  }
+
+  Widget _selectionHeader(
+    BuildContext context,
+    WidgetRef ref,
+    List<MyWork> tiles,
+  ) {
+    final ids = _selectedWorkIds;
+    final available = tiles
+        .map((entry) => entry.work)
+        .where((work) => work.available);
+    final chosen = available.where((work) => ids.contains(work.id)).toList();
+    if (chosen.length != ids.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && identical(ids, _selectedWorkIds)) {
+          setState(
+            () => _selectedWorkIds = chosen.map((work) => work.id).toSet(),
+          );
+        }
+      });
+    }
+    if (chosen.isEmpty) return const SizedBox.shrink();
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final name = chosen.length == 1
+        ? chosen.first.displayTitle(ref.watch(workNameDisplayProvider))
+        : i18n.tr('my_works');
+    final canCollect =
+        canCollectWorks(ref, watch: true) &&
+        chosen.every(
+          (work) =>
+              work.lan == null ||
+              ref
+                  .read(remoteLibraryControllerProvider)
+                  .canCollectRemoteWork(work.lan!),
+        );
+    final collected =
+        canCollect && chosen.length == 1 && isWorkCollected(ref, chosen.first);
+    void exit() {
+      if (identical(ids, _selectedWorkIds)) _exitSelection();
+    }
+
+    final actions = resolveItemActions(
+      i18n,
+      {
+        ItemAction.play: () => playCollection(context, ref, chosen, name: name),
+        ItemAction.playlist: () =>
+            addCollectionWorksToPlaylist(context, ref, chosen, onAdded: exit),
+        ItemAction.queue: () => addWorksToQueue(
+          context,
+          ref,
+          chosen,
+          queueName: name,
+          onAdded: exit,
+        ),
+        if (canCollect)
+          (collected ? ItemAction.collected : ItemAction.collect): () async {
+            if (await chooseWorkGroups(context, ref, chosen)) exit();
+          },
+      },
+      count: chosen.length,
+      selecting: true,
+    );
+    return LibrarySelectionHeader(
+      keyPrefix: 'my',
+      icon: Icons.person_rounded,
+      i18n: i18n,
+      selectedCount: chosen.length,
+      allSelected: chosen.length == available.length,
+      onSelectAll: () => setState(
+        () => _selectedWorkIds = available.map((work) => work.id).toSet(),
+      ),
+      onExit: _exitSelection,
+      leading: ItemActionBar(
+        prefix: 'my_',
+        actions: actions,
+        selectedCount: chosen.length,
+      ),
+    );
   }
 }
 
@@ -1180,16 +1325,23 @@ class _PersonalWorkTile extends ConsumerWidget {
     required super.key,
     required this.work,
     required this.gridWidth,
+    required this.selecting,
+    required this.selected,
+    required this.onSelect,
   });
+  final bool selecting, selected;
+  final VoidCallback onSelect;
   final CollectionWork work;
   final double? gridWidth;
 
   /// Mirrors the menu of the source library card so My shows the same actions.
   List<ItemCommand> _sourceActions(BuildContext context, WidgetRef ref) {
     if (work.online case final online?) {
-      return asmrWorkActions(context, ref, online);
+      return asmrWorkActions(context, ref, online, select: onSelect);
     }
-    if (work.lan case final lan?) return remoteItemActions(context, ref, [lan]);
+    if (work.lan case final lan?) {
+      return remoteItemActions(context, ref, [lan], select: onSelect);
+    }
     final target = work.target;
     if (target == null) return const [];
     final library = ref.read(libraryFacadeProvider);
@@ -1209,6 +1361,7 @@ class _PersonalWorkTile extends ConsumerWidget {
               : LibraryRemovalTarget.track,
         ),
       ],
+      select: onSelect,
       pinned: (item) => ref
           .read(settingsRepositoryProvider)
           .pinnedLibraryPaths
@@ -1235,28 +1388,36 @@ class _PersonalWorkTile extends ConsumerWidget {
     return UnifiedContextMenuRegion(
       shape: LibraryLikeCardMetrics.cardShape,
       openOnAndroidLongPress: true,
-      enabled: !work.remoteOffline && work.available,
+      enabled: !selecting && work.available,
       buildEntries: () => _sourceActions(context, ref),
       child: CollectionWorkTile(
         work: work,
         gridWidth: gridWidth,
-        onTap: () => openCollectionWork(context, ref, work),
-        trailingActions: LibraryLikeCardActions(
-          compact: gridWidth != null,
-          addLabel: i18n.tr('add'),
-          playLabel: i18n.tr('play'),
-          onAdd: work.available
-              ? () => addCollectionWorksToPlaylist(context, ref, [work])
-              : null,
-          onPlay: work.available
-              ? () => playCollection(
-                  context,
-                  ref,
-                  [work],
-                  name: work.displayTitle(ref.read(workNameDisplayProvider)),
-                )
-              : null,
-        ),
+        selectionMode: selecting,
+        selected: selected,
+        onTap: selecting
+            ? (work.available ? onSelect : null)
+            : () => openCollectionWork(context, ref, work),
+        trailingActions: selecting
+            ? null
+            : LibraryLikeCardActions(
+                compact: gridWidth != null,
+                addLabel: i18n.tr('add'),
+                playLabel: i18n.tr('play'),
+                onAdd: work.available
+                    ? () => addCollectionWorksToPlaylist(context, ref, [work])
+                    : null,
+                onPlay: work.available
+                    ? () => playCollection(
+                        context,
+                        ref,
+                        [work],
+                        name: work.displayTitle(
+                          ref.read(workNameDisplayProvider),
+                        ),
+                      )
+                    : null,
+              ),
       ),
     );
   }

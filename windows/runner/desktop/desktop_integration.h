@@ -35,7 +35,7 @@ class DesktopIntegration {
   void CompleteDeferredInit();
   void CompleteDeferredMediaInit();
   void AddTray(bool explorer_restarted = false);
-  void RemoveTray();
+  void RemoveTray(bool wait_for_completion = false);
   void ShowTrayMenu();
   void ShowSystemMenu(POINT point);
   void SetFullscreen(bool enabled);
@@ -83,6 +83,8 @@ class DesktopIntegration {
   bool ending_session_ = false;
   bool fullscreen_ = false;
   bool floating_player_ = false;
+  bool in_size_move_ = false;
+  SIZE size_move_client_size_{0, 0};
   bool window_resizing_ = false;
   bool floating_moving_ = false;
   struct FloatingGeometry {
@@ -94,6 +96,9 @@ class DesktopIntegration {
   };
   FloatingGeometry floating_geometry_{};
   int floating_height_ = 0;
+  int applied_floating_pixel_width_ = 0;
+  int applied_floating_pixel_height_ = 0;
+  int applied_floating_rgn_diameter_ = -1;
   RECT client_screen_rect_{};
   int resize_border_x_ = 0;
   int resize_border_y_ = 0;

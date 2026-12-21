@@ -541,7 +541,7 @@ class _MembersState extends ConsumerState<_Members> {
                   key: PageStorageKey('collection-${group.id}-$_filter'),
                   controller: _scroll,
                   primary: false,
-                  cacheExtent: 160,
+                  cacheExtent: 480,
                   slivers: [
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(
@@ -576,49 +576,50 @@ class _MembersState extends ConsumerState<_Members> {
                                 animateSize: true,
                               ),
                             )
+                          : columns > 1
+                          ? SliverFixedExtentList.builder(
+                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                              addAutomaticKeepAlives: false,
+                              addRepaintBoundaries: false,
+                              itemCount: rowCount,
+                              itemBuilder: (_, rowIndex) => Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var col = 0; col < columns; col++) ...[
+                                    if (col > 0)
+                                      const SizedBox(
+                                        width: kResponsiveLibraryCardSpacing,
+                                      ),
+                                    Expanded(
+                                      child:
+                                          rowIndex * columns + col <
+                                              items.length
+                                          ? RepaintBoundary(
+                                              child: _tile(
+                                                items[rowIndex * columns + col]
+                                                    .work,
+                                                null,
+                                                animateSize: false,
+                                              ),
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            )
                           : SliverList.builder(
                               addAutomaticKeepAlives: false,
                               itemCount: rowCount,
-                              findChildIndexCallback: columns == 1
-                                  ? (key) => key is ValueKey<String>
-                                        ? itemIndices[key.value]
-                                        : null
+                              findChildIndexCallback: (key) =>
+                                  key is ValueKey<String>
+                                  ? itemIndices[key.value]
                                   : null,
-                              itemBuilder: (_, rowIndex) {
-                                if (columns == 1) {
-                                  return _tile(
-                                    items[rowIndex].work,
-                                    null,
-                                    animateSize: true,
-                                  );
-                                }
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (var col = 0; col < columns; col++) ...[
-                                      if (col > 0)
-                                        const SizedBox(
-                                          width: kResponsiveLibraryCardSpacing,
-                                        ),
-                                      Expanded(
-                                        child:
-                                            rowIndex * columns + col <
-                                                items.length
-                                            ? RepaintBoundary(
-                                                child: _tile(
-                                                  items[rowIndex * columns +
-                                                          col]
-                                                      .work,
-                                                  null,
-                                                  animateSize: false,
-                                                ),
-                                              )
-                                            : const SizedBox.shrink(),
-                                      ),
-                                    ],
-                                  ],
-                                );
-                              },
+                              itemBuilder: (_, rowIndex) => _tile(
+                                items[rowIndex].work,
+                                null,
+                                animateSize: true,
+                              ),
                             ),
                     ),
                   ],

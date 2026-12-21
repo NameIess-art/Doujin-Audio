@@ -301,6 +301,7 @@ extension _MainScreenLayout on _MainScreenState {
       _mobileDockVisibilityListenable = Listenable.merge([
         visibilitySource,
         _mobilePlaybackRaised,
+        _mobilePlaybackExpanded,
       ]);
     }
     return ListenableBuilder(

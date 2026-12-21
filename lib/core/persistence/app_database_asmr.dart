@@ -98,45 +98,23 @@ extension AppDatabaseAsmr on AppDatabase {
     });
   }
 
-  Future<List<AsmrWorkRecord>> loadAsmrWorkList(String listType) async {
-    return _runDatabaseRead((db) async {
-      final rows = await db.rawQuery(
-        '''
-      SELECT w.*
-      FROM asmr_work_lists l
-      INNER JOIN asmr_works w ON w.work_key = l.work_id
-      WHERE l.list_type = ?
-      ORDER BY l.sort_order ASC
-    ''',
-        [listType],
-      );
-      if (rows.isEmpty) return const <AsmrWorkRecord>[];
-      final ids = rows
-          .map((row) => row['work_key'] as String)
-          .toList(growable: false);
-      final voiceActorsById = await _loadAsmrWorkTextValues(
-        db,
-        table: 'asmr_work_voice_actors',
-        idColumn: 'work_id',
-        valueColumn: 'name',
-        ids: ids,
-      );
-      final tagsById = await _loadAsmrWorkTextValues(
-        db,
-        table: 'asmr_work_tags',
-        idColumn: 'work_id',
-        valueColumn: 'tag',
-        ids: ids,
-      );
-      return rows
-          .map(
-            (row) => _asmrWorkFromRow(
-              row,
-              voiceActors: voiceActorsById[row['work_key'] as String],
-              tags: tagsById[row['work_key'] as String],
-            ),
-          )
-          .toList(growable: false);
+  Future<List<AsmrWorkRecord>> loadAsmrWorkList(String listType) {
+    return _runDatabaseReadSync(
+      (db) => _loadAsmrWorkListRecordsSync(db, listType),
+    );
+  }
+
+  /// Queries an ASMR work list and maps each record inside the read-only WAL
+  /// worker isolate in a single IPC round-trip (eliminating UI-isolate JSON
+  /// decoding and `compute()` double-copy). [mapper] must be a sendable
+  /// top-level or static function.
+  Future<List<T>> loadAsmrWorkListMapped<T>(
+    String listType,
+    T Function(AsmrWorkRecord record) mapper,
+  ) {
+    return _runDatabaseReadSync((db) {
+      final records = _loadAsmrWorkListRecordsSync(db, listType);
+      return [for (final record in records) mapper(record)];
     });
   }
 
@@ -684,4 +662,47 @@ extension AppDatabaseAsmr on AppDatabase {
       await batch.commit(noResult: true);
     });
   }
+}
+
+List<AsmrWorkRecord> _loadAsmrWorkListRecordsSync(
+  SyncSqliteDatabase db,
+  String listType,
+) {
+  final rows = db.select(
+    '''
+    SELECT w.*
+    FROM asmr_work_lists l
+    INNER JOIN asmr_works w ON w.work_key = l.work_id
+    WHERE l.list_type = ?
+    ORDER BY l.sort_order ASC
+  ''',
+    [listType],
+  );
+  if (rows.isEmpty) return const <AsmrWorkRecord>[];
+  final ids = rows
+      .map((row) => row['work_key'] as String)
+      .toList(growable: false);
+  final voiceActorsById = _loadAsmrWorkTextValuesSync(
+    db,
+    table: 'asmr_work_voice_actors',
+    idColumn: 'work_id',
+    valueColumn: 'name',
+    ids: ids,
+  );
+  final tagsById = _loadAsmrWorkTextValuesSync(
+    db,
+    table: 'asmr_work_tags',
+    idColumn: 'work_id',
+    valueColumn: 'tag',
+    ids: ids,
+  );
+  return rows
+      .map(
+        (row) => _asmrWorkFromRow(
+          row,
+          voiceActors: voiceActorsById[row['work_key'] as String],
+          tags: tagsById[row['work_key'] as String],
+        ),
+      )
+      .toList(growable: false);
 }

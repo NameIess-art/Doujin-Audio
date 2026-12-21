@@ -201,8 +201,9 @@ class CollectionWorkTile extends ConsumerWidget {
       final library = ref.read(libraryFacadeProvider);
       final prepared = library.resolvedPreparedWork(target);
       final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
+      final Widget localContent;
       if (target.isLibraryRootFolder) {
-        content = RootFolderCardContent(
+        localContent = RootFolderCardContent(
           folderName: title,
           folderPath: target.targetPath,
           folderDuration: Duration(milliseconds: prepared?.durationMs ?? 0),
@@ -224,7 +225,7 @@ class CollectionWorkTile extends ConsumerWidget {
                         track,
                         library.resolvedCoverPathForTrack(track),
                       )));
-        content = useFeatured
+        localContent = useFeatured
             ? SingleMediaFileCardContent(
                 track: track,
                 title: title,
@@ -251,6 +252,9 @@ class CollectionWorkTile extends ConsumerWidget {
                 trailingActions: trailingActions,
               );
       }
+      content = prepared != null
+          ? PreparedLibraryCardScope(work: prepared, child: localContent)
+          : localContent;
     } else {
       final renderScope = LibraryCardRenderScope.maybeOf(context);
       final lang = renderScope != null

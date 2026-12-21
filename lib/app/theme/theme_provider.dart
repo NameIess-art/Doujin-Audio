@@ -192,11 +192,57 @@ ThemeAccentPreset nearestStartupPresetForColor(Color color) {
   return ThemeAccentPreset.purple;
 }
 
+final Map<(int, Brightness, bool, bool, int?, int?), ColorScheme>
+_appColorSchemeCache =
+    <(int, Brightness, bool, bool, int?, int?), ColorScheme>{};
+const int _maxAppColorSchemeCacheEntries = 64;
+
 ColorScheme buildAppColorScheme({
   required Color seedColor,
   required Brightness brightness,
   bool pureBlack = false,
   bool highContrast = false,
+  Color? darkPrimaryOverride,
+  Color? surfaceOverride,
+}) {
+  final effectivePureBlack = pureBlack && brightness == Brightness.dark;
+  final effectiveDarkPrimary =
+      brightness == Brightness.dark && !highContrast
+      ? darkPrimaryOverride
+      : null;
+  final cacheKey = (
+    seedColor.toARGB32(),
+    brightness,
+    effectivePureBlack,
+    highContrast,
+    effectiveDarkPrimary?.toARGB32(),
+    surfaceOverride?.toARGB32(),
+  );
+  final cached = _appColorSchemeCache.remove(cacheKey);
+  if (cached != null) {
+    _appColorSchemeCache[cacheKey] = cached;
+    return cached;
+  }
+  final computed = _computeAppColorScheme(
+    seedColor: seedColor,
+    brightness: brightness,
+    pureBlack: effectivePureBlack,
+    highContrast: highContrast,
+    darkPrimaryOverride: effectiveDarkPrimary,
+    surfaceOverride: surfaceOverride,
+  );
+  if (_appColorSchemeCache.length >= _maxAppColorSchemeCacheEntries) {
+    _appColorSchemeCache.remove(_appColorSchemeCache.keys.first);
+  }
+  _appColorSchemeCache[cacheKey] = computed;
+  return computed;
+}
+
+ColorScheme _computeAppColorScheme({
+  required Color seedColor,
+  required Brightness brightness,
+  required bool pureBlack,
+  required bool highContrast,
   Color? darkPrimaryOverride,
   Color? surfaceOverride,
 }) {
@@ -1374,24 +1420,27 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: buttonInk(
           appButtonStyle(
-            isWindows
-                ? ButtonStyle(
-                    side: WidgetStateProperty.resolveWith(
+            ButtonStyle(
+              minimumSize: const WidgetStatePropertyAll(Size.zero),
+              padding: const WidgetStatePropertyAll(appPillPadding),
+              side: isWindows
+                  ? WidgetStateProperty.resolveWith(
                       (states) =>
                           states.contains(WidgetState.focused) &&
                               !states.contains(WidgetState.disabled)
                           ? BorderSide(color: scheme.primary, width: 2)
                           : null,
-                    ),
-                  )
-                : null,
+                    )
+                  : null,
+            ),
           ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: appSurfaceButtonStyle(
           style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
+            minimumSize: const Size.fromHeight(0),
+            padding: appPillPadding,
             shape: buttonShape,
             textStyle: tabularDigits.copyWith(
               fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
@@ -1405,7 +1454,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: appSurfaceButtonStyle(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
+            minimumSize: const Size.fromHeight(0),
+            padding: appPillPadding,
             shape: buttonShape,
             side: BorderSide(color: scheme.outlineVariant),
             textStyle: tabularDigits.copyWith(
@@ -1421,10 +1471,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
           appTextButtonStyle(
             style:
                 TextButton.styleFrom(
-                  minimumSize: Size(
-                    tokens.minimumTapTarget,
-                    tokens.minimumTapTarget,
-                  ),
+                  minimumSize: Size.zero,
+                  padding: appPillPadding,
                   shape: buttonShape,
                 ).copyWith(
                   side: isWindows

@@ -38,7 +38,7 @@ class _AsmrDownloadProgressInlineButton extends ConsumerWidget {
                           tween: Tween<double>(end: state.progress!),
                           duration: reducedMotion
                               ? Duration.zero
-                              : const Duration(milliseconds: 220),
+                              : const Duration(milliseconds: 110),
                           curve: Curves.easeOutCubic,
                           builder: (context, value, _) =>
                               CircularProgressIndicator(

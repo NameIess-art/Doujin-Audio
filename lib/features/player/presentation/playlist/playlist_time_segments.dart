@@ -590,9 +590,6 @@ class SegmentTimeRow extends StatelessWidget {
             child: FilledButton.tonal(
               style: sessionDetailResetButtonStyle(context).copyWith(
                 minimumSize: const WidgetStatePropertyAll(Size(48, 36)),
-                padding: const WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                ),
               ),
               onPressed: onSet,
               child: Text(label),

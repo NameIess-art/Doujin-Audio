@@ -15,6 +15,8 @@ import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -63,20 +65,66 @@ class CompactPlaybackWidget : PlaybackWidget(R.layout.widget_compact)
 class SquarePlaybackWidget : PlaybackWidget(R.layout.widget_square)
 
 abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        setHasInstances(context, true)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        invalidateInstancesCache(context, syncController = true)
+    }
+
     override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        invalidateInstancesCache(context, syncController = true)
         controller()?.syncSubtitleTarget()
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        if (ids.isNotEmpty()) setHasInstances(context, true)
         val playback = controller()
         playback?.syncWidgetForDesktop()
         playback?.syncSubtitleTarget()
         val state = playback?.widgetState
-        for (id in ids) update(context, manager, id, manager.getAppWidgetOptions(id), state)
+        if (ids.isEmpty()) return
+        if (Build.FINGERPRINT == "robolectric") {
+            for (id in ids) update(context, manager, id, manager.getAppWidgetOptions(id), state)
+            return
+        }
+        val appContext = context.applicationContext ?: context
+        val idsCopy = ids.copyOf()
+        val pendingResult = goAsync()
+        refreshExecutor.execute {
+            try {
+                for (id in idsCopy) update(appContext, manager, id, manager.getAppWidgetOptions(id), state)
+            } catch (error: RuntimeException) {
+                Log.w("PlaybackWidget", "Unable to update ${javaClass.simpleName}", error)
+            } finally {
+                pendingResult?.finish()
+            }
+        }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-        update(context, manager, id, options, controller()?.widgetState)
+        setHasInstances(context, true)
+        val state = controller()?.widgetState
+        if (Build.FINGERPRINT == "robolectric") {
+            update(context, manager, id, options, state)
+            return
+        }
+        val appContext = context.applicationContext ?: context
+        val optionsCopy = Bundle(options)
+        val pendingResult = goAsync()
+        refreshExecutor.execute {
+            try {
+                update(appContext, manager, id, optionsCopy, state)
+            } catch (error: RuntimeException) {
+                Log.w("PlaybackWidget", "Unable to update ${javaClass.simpleName}", error)
+            } finally {
+                pendingResult?.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -247,19 +295,103 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             val controlsOnly: Boolean
         )
 
+        private data class CachedInstances(
+            val owner: Context,
+            val hasAny: Boolean
+        )
+
+        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
         private val refreshLock = Any()
         private var pendingRefresh: PendingRefresh? = null
         private var refreshScheduled = false
+        private val instancesLock = Any()
+        @Volatile
+        private var cachedInstances: CachedInstances? = null
+        private var instancesRefreshScheduled = false
         private val refreshExecutor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "playback-widget-refresh").apply { isDaemon = true }
         }
 
-        fun hasInstances(context: Context): Boolean = try {
-            val manager = AppWidgetManager.getInstance(context)
-            manager != null && providers.any { manager.getAppWidgetIds(ComponentName(context, it.javaClass)).isNotEmpty() }
+        internal fun executeOffMain(task: () -> Unit) {
+            refreshExecutor.execute {
+                try {
+                    task()
+                } catch (error: RuntimeException) {
+                    Log.w("PlaybackWidget", "Background widget task failed", error)
+                }
+            }
+        }
+
+        internal fun setHasInstances(context: Context, hasAny: Boolean) {
+            val appContext = context.applicationContext ?: context
+            cachedInstances = CachedInstances(appContext, hasAny)
+        }
+
+        internal fun invalidateInstancesCache(context: Context, syncController: Boolean = false) {
+            val appContext = context.applicationContext ?: context
+            synchronized(instancesLock) {
+                if (cachedInstances?.owner === appContext) {
+                    cachedInstances = null
+                }
+            }
+            if (Build.FINGERPRINT != "robolectric") {
+                scheduleInstancesRefresh(appContext, syncController = syncController)
+            }
+        }
+
+        private fun queryHasInstancesSync(appContext: Context): Boolean = try {
+            val manager = AppWidgetManager.getInstance(appContext)
+            manager != null && providers.any {
+                manager.getAppWidgetIds(ComponentName(appContext, it.javaClass)).isNotEmpty()
+            }
         } catch (error: RuntimeException) {
             Log.w("PlaybackWidget", "Unable to query installed widgets", error)
             false
+        }
+
+        private fun scheduleInstancesRefresh(appContext: Context, syncController: Boolean) {
+            val shouldSubmit = synchronized(instancesLock) {
+                if (instancesRefreshScheduled) false
+                else {
+                    instancesRefreshScheduled = true
+                    true
+                }
+            }
+            if (!shouldSubmit) return
+            refreshExecutor.execute {
+                val previous = cachedInstances?.takeIf { it.owner === appContext }?.hasAny
+                val detected = queryHasInstancesSync(appContext)
+                synchronized(instancesLock) {
+                    cachedInstances = CachedInstances(appContext, detected)
+                    instancesRefreshScheduled = false
+                }
+                if (syncController || (detected && previous != true)) {
+                    mainHandler.post {
+                        controller()?.let { playback ->
+                            if (detected) playback.syncWidgetForDesktop()
+                            playback.syncSubtitleTarget()
+                        }
+                    }
+                }
+            }
+        }
+
+        fun hasInstances(context: Context): Boolean {
+            val appContext = context.applicationContext ?: context
+            val cached = cachedInstances
+            if (cached != null && cached.owner === appContext) {
+                // In Robolectric tests, ShadowAppWidgetManager.createWidget can register
+                // a widget without invoking onEnabled/onUpdate; keep tests deterministic
+                // while caching all production lookups cleanly in memory.
+                if (Build.FINGERPRINT != "robolectric") return cached.hasAny
+            }
+            if (Build.FINGERPRINT != "robolectric" && Looper.myLooper() == Looper.getMainLooper()) {
+                scheduleInstancesRefresh(appContext, syncController = false)
+                return false
+            }
+            return queryHasInstancesSync(appContext).also {
+                cachedInstances = CachedInstances(appContext, it)
+            }
         }
 
         fun refresh(
@@ -271,6 +403,10 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             val appContext = context.applicationContext ?: context
             if (Build.FINGERPRINT == "robolectric") {
                 applyRefresh(appContext, state, subtitleOnly, controlsOnly)
+                return
+            }
+            val knownInstances = cachedInstances?.takeIf { it.owner === appContext }
+            if (knownInstances != null && !knownInstances.hasAny) {
                 return
             }
             val shouldSubmit: Boolean
@@ -313,10 +449,13 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             controlsOnly: Boolean
         ) {
             val manager = AppWidgetManager.getInstance(context) ?: return
+            var anyPresent = false
+            var querySucceeded = true
             for (provider in providers) {
                 try {
                     val ids = manager.getAppWidgetIds(ComponentName(context, provider.javaClass))
                     if (ids.isEmpty()) continue
+                    anyPresent = true
                     if (subtitleOnly) {
                         val partial = RemoteViews(context.packageName, provider.layout)
                         partial.bindSubtitle(state?.displaySubtitle)
@@ -327,8 +466,21 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                         for (id in ids) provider.update(context, manager, id, manager.getAppWidgetOptions(id), state)
                     }
                 } catch (error: RuntimeException) {
+                    querySucceeded = false
                     // A launcher or binder failure must never roll back foreground playback.
                     Log.w("PlaybackWidget", "Unable to update ${provider.javaClass.simpleName}", error)
+                }
+            }
+            if (querySucceeded || anyPresent) {
+                val previous = cachedInstances?.takeIf { it.owner === context }?.hasAny
+                cachedInstances = CachedInstances(context, anyPresent)
+                if (Build.FINGERPRINT != "robolectric" && anyPresent && previous != true) {
+                    mainHandler.post {
+                        controller()?.let { playback ->
+                            playback.syncWidgetForDesktop()
+                            playback.syncSubtitleTarget()
+                        }
+                    }
                 }
             }
         }

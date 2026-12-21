@@ -457,49 +457,46 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
           hoverColor: Colors.white.withValues(alpha: 0.14),
           splashColor: Colors.white.withValues(alpha: 0.22),
           onTap: enabled ? _commitSelection : null,
-          child: SizedBox(
-            height: 40,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_saving)
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  else
-                    Icon(
-                      isCurrent
-                          ? Icons.check_circle_rounded
-                          : Icons.image_rounded,
-                      size: 18,
-                      color: foregroundColor,
+          child: Padding(
+            padding: appPillPadding,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
                     ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      i18n.tr(
-                        isCurrent
-                            ? 'audio_detail_current_cover'
-                            : 'audio_detail_set_cover',
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: foregroundColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  )
+                else
+                  Icon(
+                    isCurrent
+                        ? Icons.check_circle_rounded
+                        : Icons.image_rounded,
+                    size: 18,
+                    color: foregroundColor,
+                  ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    i18n.tr(
+                      isCurrent
+                          ? 'audio_detail_current_cover'
+                          : 'audio_detail_set_cover',
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: foregroundColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

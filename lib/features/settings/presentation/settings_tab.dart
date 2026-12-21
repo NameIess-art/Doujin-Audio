@@ -465,10 +465,12 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
   final Map<int, GlobalKey> _sectionTitleKeys = <int, GlobalKey>{};
   final _sectionTitleLayerKey = GlobalKey();
   final BackdropKey _sectionTitleBackdropKey = BackdropKey();
+  final ValueNotifier<int> _sectionLayoutRevision = ValueNotifier<int>(0);
 
   @override
   void dispose() {
     _scrollController.dispose();
+    _sectionLayoutRevision.dispose();
     super.dispose();
   }
 
@@ -557,6 +559,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
           _sectionTitleLayerKey,
           titleKeys,
           _scrollController,
+          _sectionLayoutRevision,
         ),
         children: titles,
       );
@@ -565,6 +568,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
         children: [
           NotificationListener<SizeChangedLayoutNotification>(
             onNotification: (_) {
+              _sectionLayoutRevision.value++;
               _sectionTitleLayerKey.currentContext
                   ?.findRenderObject()
                   ?.markNeedsPaint();
@@ -690,29 +694,69 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
 }
 
 class _SettingsSectionTitleLayout extends FlowDelegate {
-  _SettingsSectionTitleLayout(this.layerKey, this.titleKeys, Listenable scroll)
-    : super(repaint: scroll);
+  _SettingsSectionTitleLayout(
+    this.layerKey,
+    this.titleKeys,
+    this.scroll,
+    this.layoutRevision,
+  ) : super(repaint: Listenable.merge([scroll, layoutRevision]));
 
   final GlobalKey layerKey;
   final List<GlobalKey> titleKeys;
+  final ScrollController scroll;
+  final ValueListenable<int> layoutRevision;
+
+  List<double?>? _cachedScrollContentTops;
+  int _cachedRevision = -1;
+  Size? _cachedLayerSize;
 
   @override
   BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
       BoxConstraints(maxWidth: constraints.maxWidth);
 
+  List<double?> _resolveContentTops(RenderBox layer, double scrollOffset) {
+    final revision = layoutRevision.value;
+    final cached = _cachedScrollContentTops;
+    if (cached != null &&
+        cached.length == titleKeys.length &&
+        _cachedRevision == revision &&
+        _cachedLayerSize == layer.size) {
+      return cached;
+    }
+    final next = List<double?>.filled(titleKeys.length, null);
+    var allResolved = true;
+    for (var i = 0; i < titleKeys.length; i++) {
+      final box = titleKeys[i].currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) {
+        allResolved = false;
+        continue;
+      }
+      final top = layer.globalToLocal(box.localToGlobal(Offset.zero)).dy;
+      next[i] = top + scrollOffset;
+    }
+    if (allResolved) {
+      _cachedScrollContentTops = next;
+      _cachedRevision = revision;
+      _cachedLayerSize = layer.size;
+    }
+    return next;
+  }
+
   @override
   void paintChildren(FlowPaintingContext context) {
     final layer = layerKey.currentContext?.findRenderObject();
     if (layer is! RenderBox) return;
+    final scrollOffset = scroll.hasClients ? scroll.offset : 0.0;
+    final contentTops = _resolveContentTops(layer, scrollOffset);
 
-    // Read the slots after layout so a fling cannot paint a title under the
-    // page header before the pinned title is updated.
+    // Derive viewport positions from cached content offsets instead of walking
+    // globalToLocal/localToGlobal transforms on every scroll frame.
     final positions = <({int index, double top})>[];
     int? pinned;
-    for (var i = 0; i < titleKeys.length; i++) {
-      final box = titleKeys[i].currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.hasSize) continue;
-      final top = layer.globalToLocal(box.localToGlobal(Offset.zero)).dy;
+    for (var i = 0; i < contentTops.length; i++) {
+      final contentTop = contentTops[i];
+      if (contentTop == null) continue;
+      final top = contentTop - scrollOffset;
       if (top <= 0) {
         pinned = i;
       } else if (top < context.size.height) {
@@ -745,5 +789,6 @@ class _SettingsSectionTitleLayout extends FlowDelegate {
   @override
   bool shouldRepaint(_SettingsSectionTitleLayout oldDelegate) =>
       layerKey != oldDelegate.layerKey ||
-      !listEquals(titleKeys, oldDelegate.titleKeys);
+      !listEquals(titleKeys, oldDelegate.titleKeys) ||
+      layoutRevision.value != oldDelegate.layoutRevision.value;
 }

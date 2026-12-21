@@ -1062,68 +1062,65 @@ class _DestinationPointerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     const capsule = StadiumBorder();
     final colors = Theme.of(context).colorScheme;
+    final inset = (railMinWidth - 48) / 2;
+    final icon = Align(alignment: Alignment.centerLeft, child: iconButton);
+    final interactiveRow = AppButtonPointerRegion(
+      statesController: pointerStates,
+      cursor: SystemMouseCursors.click,
+      opaque: false,
+      builder: (context, states) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: onPressed,
+        child: IgnorePointer(
+          child: ValueListenableBuilder<Set<WidgetState>>(
+            valueListenable: states,
+            child: icon,
+            builder: (context, value, child) => DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: capsule,
+                color: appSurfaceHighlight(
+                  colors,
+                  Colors.transparent,
+                  pressed:
+                      showPointerFill && value.contains(WidgetState.pressed),
+                  hovered:
+                      showPointerFill && value.contains(WidgetState.hovered),
+                ),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
     return ValueListenableBuilder<double>(
       valueListenable: landscapeWidthListenable,
-      child: Align(alignment: Alignment.centerLeft, child: iconButton),
-      builder: (context, landscapeWidth, icon) {
-        final inset = (railMinWidth - 48) / 2;
-        final interactiveRow = AppButtonPointerRegion(
-          statesController: pointerStates,
-          cursor: SystemMouseCursors.click,
+      child: interactiveRow,
+      builder: (context, landscapeWidth, child) => SizedBox(
+        width: landscapeWidth,
+        height: rowHeight,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.basic,
           opaque: false,
-          builder: (context, states) => GestureDetector(
+          hitTestBehavior: HitTestBehavior.translucent,
+          child: GestureDetector(
+            // Consume taps in the margins before the rectangular rail
+            // destination can activate. Let its scroll view receive drags.
             behavior: HitTestBehavior.translucent,
-            onTap: onPressed,
-            child: IgnorePointer(
-              child: ValueListenableBuilder<Set<WidgetState>>(
-                valueListenable: states,
-                child: icon,
-                builder: (context, value, child) => DecoratedBox(
-                  decoration: ShapeDecoration(
-                    shape: capsule,
-                    color: appSurfaceHighlight(
-                      colors,
-                      Colors.transparent,
-                      pressed:
-                          showPointerFill &&
-                          value.contains(WidgetState.pressed),
-                      hovered:
-                          showPointerFill &&
-                          value.contains(WidgetState.hovered),
-                    ),
-                  ),
-                  child: child,
-                ),
+            onTap: () {},
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
+              child: ClipPath(
+                clipper: landscapeWidth > railMinWidth
+                    ? const ShapeBorderClipper(shape: capsule)
+                    : null,
+                clipBehavior: Clip.none,
+                child: child,
               ),
             ),
           ),
-        );
-        return SizedBox(
-          width: landscapeWidth,
-          height: rowHeight,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.basic,
-            opaque: false,
-            hitTestBehavior: HitTestBehavior.translucent,
-            child: GestureDetector(
-              // Consume taps in the margins before the rectangular rail
-              // destination can activate. Let its scroll view receive drags.
-              behavior: HitTestBehavior.translucent,
-              onTap: () {},
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
-                child: ClipPath(
-                  clipper: landscapeWidth > railMinWidth
-                      ? const ShapeBorderClipper(shape: capsule)
-                      : null,
-                  clipBehavior: Clip.none,
-                  child: interactiveRow,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

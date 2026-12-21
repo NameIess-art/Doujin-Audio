@@ -854,8 +854,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                         'library_search_clear_filters_button',
                       ),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(112, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        minimumSize: const Size(112, 0),
                       ),
                       onPressed: _clearFilters,
                       child: Text(i18n.tr('clear_filters')),
@@ -866,8 +865,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                     ),
                     onPressed: _editSearch,
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(112, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      minimumSize: const Size(112, 0),
                       backgroundColor: Theme.of(
                         context,
                       ).colorScheme.secondaryContainer,

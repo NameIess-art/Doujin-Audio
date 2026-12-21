@@ -221,9 +221,11 @@ class SessionSubtitlePanel extends ConsumerStatefulWidget {
 
 class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
   late final PlaybackPositionUiGate _positionGate;
+  final ValueNotifier<int> _playbackSubtitleIndexNotifier = ValueNotifier<int>(
+    0,
+  );
   SubtitleTrack? _subtitleTrack;
   SubtitleTrack? _subtitleAwaitingFirstFrame;
-  int? _playbackSubtitleIndex;
   String? _loadedPath;
   bool _tickerModeEnabled = true;
   int _loadGeneration = 0;
@@ -293,6 +295,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     _positionGate
       ..removeListener(_handlePositionTick)
       ..dispose();
+    _playbackSubtitleIndexNotifier.dispose();
     super.dispose();
   }
 
@@ -309,10 +312,10 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     final isTrackChanged = _loadedPath != trackPath;
     _loadedPath = trackPath;
     if (isTrackChanged) {
+      _playbackSubtitleIndexNotifier.value = 0;
       setState(() {
         _subtitleTrack = null;
         _subtitleAwaitingFirstFrame = null;
-        _playbackSubtitleIndex = null;
       });
     }
     final subtitles = _subtitleService;
@@ -402,6 +405,9 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
   }) {
     if (!mounted || _loadedPath != trackPath) return;
     if (identical(_subtitleTrack, track) && track != null) return;
+    final initialIndex =
+        _timelineSubtitleIndexAt(track, _positionGate.value.position) ?? 0;
+    _playbackSubtitleIndexNotifier.value = initialIndex;
     setState(() {
       // A cold result replaces the loading state only after the timeline has
       // painted the first viewport at the current cue.
@@ -413,21 +419,16 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
           ? track
           : null;
       _subtitleTrack = track;
-      _playbackSubtitleIndex = _timelineSubtitleIndexAt(
-        track,
-        _positionGate.value.position,
-      );
     });
   }
 
   void _updateSubtitleIndex(Duration position) {
     if (!_tickerModeEnabled) return;
     final track = _subtitleTrack;
-    final nextIndex = _timelineSubtitleIndexAt(track, position);
-    if (_playbackSubtitleIndex == nextIndex) return;
-    setState(() {
-      _playbackSubtitleIndex = nextIndex;
-    });
+    if (track == null || track.timelineCues.isEmpty) return;
+    final nextIndex = _timelineSubtitleIndexAt(track, position) ?? 0;
+    if (_playbackSubtitleIndexNotifier.value == nextIndex) return;
+    _playbackSubtitleIndexNotifier.value = nextIndex;
   }
 
   int? _timelineSubtitleIndexAt(SubtitleTrack? track, Duration position) =>
@@ -464,11 +465,6 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
             _pendingSubtitle != null ||
             !hasResult ||
             (subtitleTrack == null && subtitles.isLoading(trackPath)));
-    final playbackSubtitleIndex =
-        _playbackSubtitleIndex ??
-        (subtitleTrack != null && subtitleTrack.timelineCues.isNotEmpty
-            ? 0
-            : null);
     Widget emptySubtitle() {
       final mutedColor = sessionDetailForeground(
         Theme.of(context).colorScheme,
@@ -607,9 +603,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
           ),
         ),
       );
-    } else if (subtitleTrack != null &&
-        subtitleTrack.timelineCues.isNotEmpty &&
-        playbackSubtitleIndex != null) {
+    } else if (subtitleTrack != null && subtitleTrack.timelineCues.isNotEmpty) {
       preparingTimeline = identical(_subtitleAwaitingFirstFrame, subtitleTrack);
       // Resuming the same audio can prepare its source again while subtitles
       // are already available.
@@ -617,7 +611,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
         key: ValueKey<Object>((widget.session.id, subtitleTrack)),
         cues: subtitleTrack.timelineCues,
         isLandscape: widget.isLandscape,
-        playbackSubtitleIndex: playbackSubtitleIndex,
+        playbackSubtitleIndexListenable: _playbackSubtitleIndexNotifier,
         onInitialFrameReady: preparingTimeline
             ? () {
                 if (mounted &&

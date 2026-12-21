@@ -296,16 +296,22 @@ class _TopPageHeaderState extends State<TopPageHeader> {
             builder: (context, _, child) {
               final collapseT = _computeCollapseProgress();
               final hidden = collapseT > 0.8;
+              final trailingOpacity =
+                  1 - Curves.easeOutCubic.transform(collapseT);
+              final useGlassTrailing =
+                  AppDesignTokens.of(context).barGlassEnabled;
               return IgnorePointer(
                 ignoring: hidden,
                 child: ExcludeFocus(
                   excluding: hidden,
                   child: ExcludeSemantics(
                     excluding: hidden,
-                    child: Opacity(
-                      opacity: 1 - Curves.easeOutCubic.transform(collapseT),
-                      child: child,
-                    ),
+                    child: useGlassTrailing
+                        ? _ModulateOpacity(
+                            opacity: trailingOpacity,
+                            child: child!,
+                          )
+                        : Opacity(opacity: trailingOpacity, child: child),
                   ),
                 ),
               );

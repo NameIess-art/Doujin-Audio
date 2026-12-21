@@ -626,10 +626,11 @@ class FileCachePlatformGateway {
 
   Future<Uint8List?> readDocumentBytes(String filePath) async {
     if (!filePath.startsWith('content://')) {
-      final file = File(filePath);
-      if (!await file.exists()) return null;
       try {
-        return await file.readAsBytes();
+        return await _runWindowsDiscovery<Uint8List?>(
+          () => _readLocalFileBytesSync(filePath),
+          debugName: 'read_document_bytes',
+        );
       } catch (error, stackTrace) {
         AppLogService.warning(
           'read_document_bytes_failed',
@@ -649,6 +650,15 @@ class FileCachePlatformGateway {
     );
     return result.valueOrNull;
   }
+
+  static Uint8List? _readLocalFileBytesSync(String filePath) {
+    final file = File(filePath);
+    if (!file.existsSync()) return null;
+    return file.readAsBytesSync();
+  }
+
+  static String _sha256HexSync(Uint8List bytes) =>
+      sha256.convert(bytes).toString();
 
   Future<bool> stageWorkPdf(String source, String destination) async {
     if (!_isAndroid()) return false;
@@ -1057,10 +1067,11 @@ class FileCachePlatformGateway {
         primary.sourcePath,
       );
     }
-    return (
-      sourcePath: primary.sourcePath,
-      revision: sha256.convert(bytes).toString(),
+    final revision = await _runWindowsDiscovery<String>(
+      () => _sha256HexSync(bytes),
+      debugName: 'primary_subtitle_sha256',
     );
+    return (sourcePath: primary.sourcePath, revision: revision);
   }
 
   Future<String> saveTranscribedSubtitle({

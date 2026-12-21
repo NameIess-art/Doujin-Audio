@@ -3,7 +3,16 @@ part of 'app_database.dart';
 const _listeningHistoryEditedAtKey = 'listening_history_edited_at_v1';
 const _listeningActivityPlaybackAtKey = 'listening_activity_playback_at_v1';
 
+typedef ListeningHistoryRowRecord = ({
+  String workKey,
+  MusicTrack track,
+  int lastPlayedAtMs,
+  int legacyOrder,
+});
+
 extension AppDatabaseListening on AppDatabase {
+  static MusicTrack decodeListeningHistoryTrack(Map<String, Object?> row) =>
+      _listeningHistoryTrackFromRow(row);
   Future<bool> importListeningBatch(
     String batchId,
     List<ListeningDayRecord> days,
@@ -93,68 +102,78 @@ extension AppDatabaseListening on AppDatabase {
   );
 
   Future<List<Map<String, Object?>>> loadListeningDays() =>
-      _runDatabaseRead((db) => db.query('listening_days', orderBy: 'date'));
+      _runDatabaseReadSync(
+        (db) => db.query('listening_days', orderBy: 'date'),
+      );
 
   Future<Map<String, int>> loadListeningWorkTotalMilliseconds(
     Iterable<String> workKeys,
-  ) => _runDatabaseRead((db) async {
+  ) {
     final keys = workKeys.toSet().toList(growable: false);
-    if (keys.isEmpty) return const <String, int>{};
-    final totals = <String, int>{};
-    for (final chunk in _stringChunks(keys)) {
-      final placeholders = List.filled(chunk.length, '?').join(', ');
-      final rows = await db.rawQuery(
-        'SELECT work_key, SUM(milliseconds) AS total_ms '
-        'FROM listening_work_days '
-        'WHERE work_key IN ($placeholders) '
-        'GROUP BY work_key',
-        chunk,
-      );
-      for (final row in rows) {
-        final key = row['work_key'] as String?;
-        final total = (row['total_ms'] as num?)?.toInt() ?? 0;
-        if (key != null && total > 0) {
-          totals[key] = total;
+    if (keys.isEmpty) return Future.value(const <String, int>{});
+    return _runDatabaseReadSync((db) {
+      final totals = <String, int>{};
+      for (final chunk in _stringChunks(keys)) {
+        final placeholders = _sqlPlaceholders(chunk.length);
+        final rows = db.select(
+          'SELECT work_key, SUM(milliseconds) AS total_ms '
+          'FROM listening_work_days '
+          'WHERE work_key IN ($placeholders) '
+          'GROUP BY work_key',
+          chunk,
+        );
+        for (final row in rows) {
+          final key = row['work_key'] as String?;
+          final total = (row['total_ms'] as num?)?.toInt() ?? 0;
+          if (key != null && total > 0) {
+            totals[key] = total;
+          }
         }
       }
-    }
-    return totals;
-  });
+      return totals;
+    });
+  }
 
   Future<Set<String>> loadRecentlyPlayedWorkKeys(
     Iterable<String> workKeys,
     DateTime since,
-  ) => _runDatabaseRead((db) async {
+  ) {
+    final keys = workKeys.toSet().toList(growable: false);
+    if (keys.isEmpty) return Future.value(const <String>{});
     final day = since.toLocal().toIso8601String().split('T').first;
-    final recent = <String>{};
-    for (final chunk in _stringChunks(
-      workKeys.toSet().toList(growable: false),
-    )) {
-      final placeholders = List.filled(chunk.length, '?').join(', ');
-      final history = await db.rawQuery(
-        '''
-        SELECT work_key FROM listening_history
-        WHERE work_key IN ($placeholders) AND last_played_at_ms >= ?
-      ''',
-        [...chunk, since.millisecondsSinceEpoch],
-      );
-      final usage = await db.rawQuery(
-        '''
-        SELECT DISTINCT work_key FROM listening_work_days
-        WHERE work_key IN ($placeholders) AND date > ?
-      ''',
-        [...chunk, day],
-      );
-      recent.addAll(history.map((row) => row['work_key']! as String));
-      recent.addAll(usage.map((row) => row['work_key']! as String));
-    }
-    return recent;
-  });
+    final sinceMs = since.millisecondsSinceEpoch;
+    return _runDatabaseReadSync((db) {
+      final recent = <String>{};
+      for (final chunk in _stringChunks(keys)) {
+        final placeholders = _sqlPlaceholders(chunk.length);
+        final history = db.select(
+          '''
+          SELECT work_key FROM listening_history
+          WHERE work_key IN ($placeholders) AND last_played_at_ms >= ?
+        ''',
+          [...chunk, sinceMs],
+        );
+        final usage = db.select(
+          '''
+          SELECT DISTINCT work_key FROM listening_work_days
+          WHERE work_key IN ($placeholders) AND date > ?
+        ''',
+          [...chunk, day],
+        );
+        for (final row in history) {
+          recent.add(row['work_key']! as String);
+        }
+        for (final row in usage) {
+          recent.add(row['work_key']! as String);
+        }
+      }
+      return recent;
+    });
+  }
 
-  Future<int> countListeningHistory() => _runDatabaseRead(
-    (db) async => sqliteFirstIntValue(
-      await db.rawQuery('SELECT COUNT(*) FROM listening_history'),
-    )!,
+  Future<int> countListeningHistory() => _runDatabaseReadSync(
+    (db) =>
+        sqliteFirstIntValue(db.select('SELECT COUNT(*) FROM listening_history'))!,
   );
 
   Future<List<Map<String, Object?>>> loadListeningHistory({
@@ -162,28 +181,43 @@ extension AppDatabaseListening on AppDatabase {
     int? start,
     int? end,
     (int, int, String)? after,
-  }) => _runDatabaseRead((db) {
-    final conditions = <String>[];
-    final args = <Object>[];
-    if (start != null && end != null) {
-      conditions.add(
-        'last_played_at_ms > 0 AND last_played_at_ms >= ? AND last_played_at_ms < ?',
-      );
-      args.addAll([start, end]);
-    }
-    if (after != null) {
-      conditions.add(
-        '(last_played_at_ms < ? OR (last_played_at_ms = ? AND (legacy_order, work_key) > (?, ?)))',
-      );
-      args.addAll([after.$1, after.$1, after.$2, after.$3]);
-    }
+  }) => _runDatabaseReadSync((db) {
+    final (:where, :args) = _buildListeningHistoryFilter(
+      start: start,
+      end: end,
+      after: after,
+    );
     return db.query(
       'listening_history',
-      where: conditions.isEmpty ? null : conditions.join(' AND '),
-      whereArgs: args.isEmpty ? null : args,
+      where: where,
+      whereArgs: args,
       orderBy: 'last_played_at_ms DESC, legacy_order, work_key',
       limit: limit,
     );
+  });
+
+  /// Queries listening history and decodes `extras_json` into typed
+  /// [MusicTrack] records directly inside the read-only WAL worker isolate.
+  Future<List<ListeningHistoryRowRecord>> loadListeningHistoryRecords({
+    int limit = 40,
+    int? start,
+    int? end,
+    (int, int, String)? after,
+  }) => _runDatabaseReadSync((db) {
+    final (:where, :args) = _buildListeningHistoryFilter(
+      start: start,
+      end: end,
+      after: after,
+    );
+    final sql = StringBuffer('SELECT * FROM listening_history');
+    if (where != null) {
+      sql.write(' WHERE $where');
+    }
+    sql.write(
+      ' ORDER BY last_played_at_ms DESC, legacy_order, work_key LIMIT ?',
+    );
+    final rows = db.select(sql.toString(), [...?args, limit]);
+    return [for (final row in rows) _listeningHistoryRecordFromRow(row)];
   });
 
   Future<Map<String, Object?>?> removeListeningHistoryEntry(String workKey) =>
@@ -245,7 +279,23 @@ extension AppDatabaseListening on AppDatabase {
   );
 
   Future<Map<String, Object?>?> findListeningTrack(String key) =>
-      _runDatabaseRead((db) => _findListeningHistoryEntry(db, key));
+      _runDatabaseReadSync((db) {
+        final rows = db.query(
+          'listening_history',
+          where: 'work_key = ?',
+          whereArgs: [key],
+        );
+        return rows.firstOrNull;
+      });
+
+  Future<MusicTrack?> findListeningHistoryTrack(String key) =>
+      _runDatabaseReadSync((db) {
+        final rows = db.select(
+          'SELECT * FROM listening_history WHERE work_key = ?',
+          [key],
+        );
+        return rows.isEmpty ? null : _listeningHistoryTrackFromRow(rows.first);
+      });
 
   Future<void> seedListeningHistory(
     List<ListeningWorkRecord> works,
@@ -466,4 +516,81 @@ Map<String, Object?> _listeningHistoryTrackUpdateColumns(
     'extras_json': extras.isEmpty ? null : jsonEncode(extras),
     'last_played_at_ms': lastPlayedAtMs,
   };
+}
+
+({String? where, List<Object>? args}) _buildListeningHistoryFilter({
+  int? start,
+  int? end,
+  (int, int, String)? after,
+}) {
+  final conditions = <String>[];
+  final args = <Object>[];
+  if (start != null && end != null) {
+    conditions.add(
+      'last_played_at_ms > 0 AND last_played_at_ms >= ? AND last_played_at_ms < ?',
+    );
+    args.addAll([start, end]);
+  }
+  if (after != null) {
+    conditions.add(
+      '(last_played_at_ms < ? OR (last_played_at_ms = ? AND (legacy_order, work_key) > (?, ?)))',
+    );
+    args.addAll([after.$1, after.$1, after.$2, after.$3]);
+  }
+  return (
+    where: conditions.isEmpty ? null : conditions.join(' AND '),
+    args: args.isEmpty ? null : args,
+  );
+}
+
+ListeningHistoryRowRecord _listeningHistoryRecordFromRow(
+  Map<String, Object?> row,
+) => (
+  workKey: row['work_key'] as String,
+  track: _listeningHistoryTrackFromRow(row),
+  lastPlayedAtMs: row['last_played_at_ms'] as int,
+  legacyOrder: row['legacy_order'] as int,
+);
+
+MusicTrack _listeningHistoryTrackFromRow(Map<String, Object?> row) {
+  final rawExtras = row['extras_json'] as String?;
+  final extras = rawExtras != null && rawExtras.isNotEmpty
+      ? Map<String, dynamic>.from(jsonDecode(rawExtras) as Map)
+      : null;
+  final rawRemoteMetadata = extras?['remoteMetadata'];
+  return MusicTrack(
+    path: row['track_path'] as String? ?? '',
+    displayName: row['display_name'] as String? ?? '',
+    groupKey: row['group_key'] as String? ?? '',
+    groupTitle: row['group_title'] as String? ?? '',
+    groupSubtitle: row['group_subtitle'] as String? ?? '',
+    isSingle: (row['is_single'] as num?)?.toInt() == 1,
+    isVideo: (row['is_video'] as num?)?.toInt() == 1,
+    duration: Duration(
+      milliseconds: (row['duration_ms'] as num?)?.toInt() ?? 0,
+    ),
+    remoteCoverUrl: row['remote_cover_url'] as String?,
+    coverCachePath: row['cover_cache_path'] as String?,
+    manualCoverPath: row['manual_cover_path'] as String?,
+    remoteMetadataKind: row['remote_metadata_kind'] as String?,
+    tags: extras == null
+        ? const <String>[]
+        : (extras['tags'] as List?)?.whereType<String>().toList() ??
+              const <String>[],
+    remoteMetadata: rawRemoteMetadata is Map
+        ? Map<String, dynamic>.from(rawRemoteMetadata)
+        : null,
+    lyricsPath: extras?['lyricsPath'] as String?,
+    isFavorite: extras?['isFavorite'] == true,
+    lastPlayedPosition: Duration(
+      milliseconds: (extras?['lastPlayedPositionMs'] as num?)?.toInt() ?? 0,
+    ),
+    fileSizeBytes: (extras?['fileSizeBytes'] as num?)?.toInt(),
+    modifiedAt: extras?['modifiedAt'] is String
+        ? DateTime.tryParse(extras!['modifiedAt'] as String)
+        : null,
+    scannedAt: extras?['scannedAt'] is String
+        ? DateTime.tryParse(extras!['scannedAt'] as String)
+        : null,
+  );
 }

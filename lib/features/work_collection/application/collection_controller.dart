@@ -70,6 +70,9 @@ class CollectionController extends ChangeNotifier {
   bool ready = false;
   Object? error;
   List<CollectionRow>? _cachedRows;
+  final Expando<CollectionWork> _parsedItemCache = Expando<CollectionWork>(
+    'collection_parsed_item',
+  );
   List<WorkGroup> groups = const [];
   Map<String, String> _localIds = {};
   Map<String, CollectionWork> _bound = {};
@@ -183,12 +186,14 @@ class CollectionController extends ChangeNotifier {
       peers[key] = peers.containsKey(key) ? null : work;
     }
     final resolved = <String, CollectionWork>{};
-    for (final row in rows.where((r) => r.kind == 'item')) {
+    for (final row in rows) {
+      if (row.kind != 'item') continue;
       final d = row.data;
       final groupId = d['group']!;
       if (!names.containsKey(groupId)) continue;
-      final work = resolved.putIfAbsent(d['work']!, () {
-        final reference = CollectionWork.fromItem(d);
+      final workId = d['work']!;
+      final work = resolved.putIfAbsent(workId, () {
+        final reference = _parsedItemCache[d] ??= CollectionWork.fromItem(d);
         if (!reference.isLocal) return reference;
         final localKey = bindings[reference.id];
         final bound = byKey[localKey];

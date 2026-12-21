@@ -271,6 +271,9 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   if (oldVersion < 30 && newVersion >= 30) {
     await _migrateToV30(db);
   }
+  if (oldVersion < 31 && newVersion >= 31) {
+    await _migrateToV31(db);
+  }
 }
 
 Future<void> _createCollectionTables(Database db) async {
@@ -400,7 +403,22 @@ Future<void> _createLibraryWorkIndexTables(Database db) async {
     CREATE INDEX IF NOT EXISTS idx_library_work_entries_parent
     ON library_work_entries(target_type, target_match_key, parent_path, sort_order)
   ''');
+  await _createLibraryWorkEntriesSourcePathIndex(db);
 }
+
+Future<void> _createLibraryWorkEntriesSourcePathIndex(Database db) => db.execute(
+  'CREATE INDEX IF NOT EXISTS idx_library_work_entries_source_path '
+  'ON library_work_entries(source_path, target_type, target_match_key)',
+);
+
+Future<void> _createLibrarySearchFtsKeysTable(Database db) => db.execute('''
+  CREATE TABLE IF NOT EXISTS library_search_fts_keys (
+    fts_rowid INTEGER PRIMARY KEY,
+    target_type TEXT NOT NULL,
+    target_match_key TEXT NOT NULL,
+    UNIQUE(target_type, target_match_key)
+  )
+''');
 
 Future<void> _createLibrarySearchFtsTable(Database db) async {
   await db.execute('''
@@ -418,6 +436,7 @@ Future<void> _createLibrarySearchFtsTable(Database db) async {
       tokenize = 'trigram'
     )
   ''');
+  await _createLibrarySearchFtsKeysTable(db);
 }
 
 Future<void> _createListeningWorkKeyIndex(Database db) => db.execute(
@@ -1581,6 +1600,37 @@ Future<void> _migrateToV30(Database db) async {
   // 4. Create & populate FTS5 trigram full-text search index.
   await _createLibrarySearchFtsTable(db);
   await _rebuildLibrarySearchFts(db);
+}
+
+Future<void> _migrateToV31(Database db) async {
+  // 1. Covering index on library_work_entries(source_path, ...) so playback
+  // history updates resolve affected works without scanning library_work_index.
+  await _createLibraryWorkEntriesSourcePathIndex(db);
+
+  // 2. Maintain a compact (target_type, target_match_key) -> fts_rowid lookup
+  // table so incremental FTS5 updates/deletes use O(log N) rowid probes
+  // instead of scanning UNINDEXED columns in library_search_fts_content.
+  await _createLibrarySearchFtsKeysTable(db);
+  await db.execute('''
+    INSERT OR IGNORE INTO library_search_fts_keys (
+      fts_rowid, target_type, target_match_key
+    )
+    SELECT rowid, target_type, target_match_key
+    FROM library_search_fts
+  ''');
+  final ftsCount =
+      sqliteFirstIntValue(
+        await db.rawQuery('SELECT COUNT(*) FROM library_search_fts'),
+      ) ??
+      0;
+  final keyCount =
+      sqliteFirstIntValue(
+        await db.rawQuery('SELECT COUNT(*) FROM library_search_fts_keys'),
+      ) ??
+      0;
+  if (ftsCount != keyCount) {
+    await _rebuildLibrarySearchFts(db);
+  }
 }
 
 Map<String, Object?> _listeningHistoryRowFromLegacyJson(

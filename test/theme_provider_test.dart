@@ -1077,6 +1077,42 @@ void main() {
     expect(theme.scrollbarTheme.radius, const Radius.circular(AppRadius.small));
   });
 
+  testWidgets(
+    'pill ink wraps icon and label while the tap target stays padded',
+    (tester) async {
+      final provider = ThemeProvider(loadPersistedState: false);
+      addTearDown(provider.dispose);
+      final theme = provider.lightTheme;
+      for (final alignment in IconAlignment.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Center(
+                child: TextButton.icon(
+                  onPressed: () {},
+                  iconAlignment: alignment,
+                  icon: const Icon(Icons.create_new_folder_rounded),
+                  label: const Text('Create'),
+                ),
+              ),
+            ),
+          ),
+        );
+        final button = find.bySubtype<TextButton>();
+        final surface = tester.getRect(
+          find.descendant(of: button, matching: find.byType(Material)),
+        );
+        final content = tester.getRect(find.text('Create')).expandToInclude(
+          tester.getRect(find.byIcon(Icons.create_new_folder_rounded)),
+        );
+        expect(surface, content.inflate(8));
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      }
+    },
+    variant: kBothPlatforms,
+  );
+
   test('button tap targets and dense input height', () async {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
     await AppPreferences.init();
@@ -1087,10 +1123,15 @@ void main() {
       theme.iconButtonTheme.style?.minimumSize?.resolve(<WidgetState>{}),
       Size.square(tokens.minimumTapTarget),
     );
-    expect(
-      theme.textButtonTheme.style?.minimumSize?.resolve(<WidgetState>{}),
-      Size.square(tokens.minimumTapTarget),
-    );
+    for (final style in [
+      theme.textButtonTheme.style!,
+      theme.elevatedButtonTheme.style!,
+      theme.filledButtonTheme.style!,
+      theme.outlinedButtonTheme.style!,
+    ]) {
+      expect(style.minimumSize!.resolve({})!.height, 0);
+      expect(style.padding!.resolve({}), const EdgeInsets.all(8));
+    }
     expect(theme.inputDecorationTheme.constraints?.minHeight, 44);
     expect(
       theme.filledButtonTheme.style?.shape?.resolve(const <WidgetState>{}),

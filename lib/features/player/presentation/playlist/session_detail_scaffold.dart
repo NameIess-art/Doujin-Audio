@@ -466,9 +466,16 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         final reducedMotion = MediaQuery.disableAnimationsOf(context);
         final iconSize = isLandscape && !compactLandscape ? 20.0 : 18.0;
         final spacing = isLandscape ? 8.0 : 6.0;
-        Widget badgeIcon(IconData icon) => Padding(
+        final iconColor = IconTheme.of(context).color;
+        Widget badgeIcon(IconData icon, {double opacity = 1.0}) => Padding(
           padding: EdgeInsets.only(left: spacing),
-          child: Icon(icon, size: iconSize),
+          child: Icon(
+            icon,
+            size: iconSize,
+            color: opacity >= 1.0
+                ? iconColor
+                : iconColor?.withValues(alpha: iconColor.a * opacity),
+          ),
         );
 
         for (final badge in badges.entries) {
@@ -486,8 +493,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                   tween: Tween(begin: 0.0, end: badge.value ? 1.0 : 0.0),
                   duration: kAppFadeDuration,
                   curve: kAppFadeCurve,
-                  child: badgeIcon(badge.key),
-                  builder: (context, progress, child) {
+                  builder: (context, progress, _) {
                     if (progress == 0) {
                       return const SizedBox.shrink();
                     }
@@ -500,7 +506,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                           alignment: Alignment.centerRight,
                           minWidth: badgeWidth,
                           maxWidth: badgeWidth,
-                          child: Opacity(opacity: progress, child: child),
+                          child: badgeIcon(badge.key, opacity: progress),
                         ),
                       ),
                     );

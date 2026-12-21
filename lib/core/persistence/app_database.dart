@@ -48,7 +48,7 @@ const int _sqliteInClauseBatchSize = 900;
 class AppDatabase {
   AppDatabase._({Future<Database> Function()? opener}) : _opener = opener;
 
-  static const int schemaVersion = 30;
+  static const int schemaVersion = 31;
   static const String fileName = 'audio_player.db';
 
   @visibleForTesting
@@ -185,6 +185,16 @@ class AppDatabase {
     T Function(SyncSqliteDatabase db) operation,
   ) async {
     return (await _database).runReadSync(operation);
+  }
+
+  Future<T> _runDatabaseWriteSync<T>(
+    T Function(SyncSqliteDatabase db) operation, {
+    bool transactional = false,
+  }) async {
+    return (await _database).runWriteSync(
+      operation,
+      transactional: transactional,
+    );
   }
 
   Future<void> close() async {

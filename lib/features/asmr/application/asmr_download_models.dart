@@ -225,7 +225,9 @@ class AsmrDownloadTaskSnapshot {
     return (bytes / fraction.clamp(0.0, 1.0)).ceil();
   }
 
-  int? get estimatedTotalBytes {
+  late final int? estimatedTotalBytes = _computeEstimatedTotalBytes();
+
+  int? _computeEstimatedTotalBytes() {
     if (!hasUnknownFileSizes) return totalBytes;
     var total = totalBytes;
     for (final entry in fileTotalBytes.entries) {

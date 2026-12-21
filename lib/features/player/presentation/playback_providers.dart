@@ -42,7 +42,20 @@ final playbackSubtitleServiceProvider = Provider<PlaybackSubtitleService>((
 final subtitleOverlayControllerProvider = Provider<SubtitleOverlayController>((
   ref,
 ) {
-  final controller = SubtitleOverlayController();
+  final controller = SubtitleOverlayController(
+    onRuntimeActiveChanged: (active) {
+      if (!ref.mounted) return;
+      try {
+        ref
+            .read(playbackFacadeProvider)
+            .nativeRepository
+            .setBackgroundProgressRequired(active);
+      } on UnimplementedError {
+        // Standalone test containers may read subtitleOverlayControllerProvider
+        // without mounting PlaybackFacade.
+      }
+    },
+  );
   ref.onDispose(controller.dispose);
   return controller;
 });

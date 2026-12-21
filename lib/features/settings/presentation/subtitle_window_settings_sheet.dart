@@ -107,16 +107,11 @@ class _SubtitleWindowSettingsSheetState
     );
 
     final notifier = _notifier;
-    Widget buildPreviewCard({double? maxHeight}) => Consumer(
-      builder: (context, ref, _) => SubtitleWindowPreviewCard(
-        height: _previewHeight,
-        maxHeight: maxHeight,
-        settings: ref.watch(subtitleSettingsProvider),
-        title: i18n.tr('subtitle_window_preview'),
-        sampleText: i18n.tr('subtitle_preview_sample'),
-        // While dragging a slider, the preview must track the current value.
-        animateChanges: !notifier.isEditingAppearance,
-      ),
+    Widget buildPreviewCard({double? maxHeight}) => SubtitleWindowPreviewCard(
+      height: _previewHeight,
+      maxHeight: maxHeight,
+      title: i18n.tr('subtitle_window_preview'),
+      sampleText: i18n.tr('subtitle_preview_sample'),
     );
     final controls = <Widget>[
       Consumer(

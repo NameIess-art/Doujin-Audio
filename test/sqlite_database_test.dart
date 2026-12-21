@@ -4,6 +4,10 @@ import 'dart:io';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/persistence/persistence_records.dart';
+import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
+import 'package:doujin_audio/features/player/domain/listening_activity.dart';
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_listening_activity_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -259,6 +263,272 @@ void main() {
         interestSettingKeys: const [],
       );
       expect(snapshot, isNotNull);
+    },
+  );
+
+  test(
+    'sync read methods return identical hydrated data on :memory: and file-backed WAL databases',
+    () async {
+      final dir = await createTempTestDir('app_db_sync_parity_');
+      final dbFile = p.join(dir.path, AppDatabase.fileName);
+
+      final memRaw = await SqliteDatabase.open(inMemoryDatabasePath);
+      await AppDatabase.createSchemaForTest(memRaw);
+      final memDb = AppDatabase.test(memRaw);
+      addTearDown(memRaw.close);
+
+      final walDb = AppDatabase.forTest(
+        opener: () => SqliteDatabase.open(
+          dbFile,
+          version: AppDatabase.schemaVersion,
+          readPoolSize: 2,
+          onConfigure: (db) async {
+            await db.rawQuery('PRAGMA busy_timeout = 5000');
+            await db.rawQuery('PRAGMA journal_mode = WAL');
+            await db.execute('PRAGMA synchronous = NORMAL');
+            await db.execute('PRAGMA foreign_keys = ON');
+          },
+          onCreate: (db, version) => AppDatabase.createSchemaForTest(db),
+        ),
+      );
+      addTearDown(walDb.close);
+
+      const type = 'library_root_folder';
+      final workPath = p.join(dir.path, 'RJ777888');
+      final trackPath = p.join(workPath, '01.mp3');
+      final track = MusicTrack(
+        path: trackPath,
+        displayName: 'Track 01',
+        groupKey: workPath,
+        groupTitle: 'Parity Work',
+        groupSubtitle: 'RJ777888',
+        isSingle: false,
+        duration: const Duration(minutes: 4),
+        tags: const ['ear-cleaning', 'whisper'],
+        lyricsPath: p.join(workPath, '01.lrc'),
+        isFavorite: true,
+        lastPlayedPosition: const Duration(seconds: 75),
+        lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(1700001234000),
+        remoteMetadataKind: 'asmr.one',
+        remoteMetadata: const {'workId': 777888, 'circle': 'ParityCircle'},
+      );
+      final workRecord = LibraryWorkIndexRecord(
+        targetType: type,
+        targetPath: workPath,
+        sourceRoot: dir.path,
+        title: 'Parity Work',
+        trackCount: 1,
+        durationMs: track.duration.inMilliseconds,
+        hasSubtitle: true,
+        sourceFingerprint: 'fp-parity',
+        entries: [
+          LibraryWorkEntryRecord(
+            sourcePath: trackPath,
+            relativePath: '01.mp3',
+            parentPath: '',
+            name: '01.mp3',
+            kind: 'audio',
+            durationMs: track.duration.inMilliseconds,
+          ),
+        ],
+      );
+      final detailRecord = AudioDetailRecord(
+        targetType: type,
+        targetPath: workPath,
+        rjCode: 'RJ777888',
+        workTitle: 'Parity Work Title',
+        circleName: 'ParityCircle',
+        voiceActors: const ['VA A', 'VA B'],
+        tags: const ['ASMR', 'Binaural'],
+        cardCoverSelected: false,
+        duration: const Duration(minutes: 4),
+        listenStatus: 'listening',
+        userRating: 5,
+        reviewText: 'Great audio',
+        reviewUpdatedAt: DateTime.fromMillisecondsSinceEpoch(1700002000000),
+      );
+      final asmrWork = AsmrWork(
+        id: 777888,
+        resources: const [
+          AsmrWorkResource(
+            source: AsmrCatalogSource.asmrOne,
+            id: 777888,
+            code: 'RJ777888',
+            pageUrl: 'https://asmr.one/work/RJ777888',
+          ),
+        ],
+        title: 'Online Parity Work',
+        circleName: 'ParityCircle',
+        sourceId: 'RJ777888',
+        sourceType: 'asmr',
+        sourceUrl: 'https://asmr.one/work/RJ777888',
+        coverUrl: 'https://example.com/cover.jpg',
+        thumbnailUrl: 'https://example.com/thumb.jpg',
+        mainCoverUrl: 'https://example.com/main.jpg',
+        releaseDate: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+        createDate: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+        duration: const Duration(minutes: 10),
+        dlCount: 100,
+        reviewCount: 10,
+        rating: 4.8,
+        voiceActors: const ['VA A'],
+        tags: const ['Tag1', 'Tag2'],
+        hasSubtitle: true,
+        isFavorite: true,
+      );
+
+      Future<void> seed(AppDatabase appDb) async {
+        await appDb.commitLibraryBatch(
+          tracks: [track],
+          entries: [
+            LibraryEntryRecord(
+              libraryPath: dir.path,
+              path: trackPath,
+              kind: 'track',
+              state: 'active',
+            ),
+          ],
+          catalogSettings: const {'parity_key': 'parity_val'},
+        );
+        await appDb.replaceLibraryWorkIndex([workRecord]);
+        await appDb.upsertAudioDetailRecord(detailRecord);
+        await appDb.writeCollections([
+          (
+            kind: 'group',
+            id: 'g1',
+            data: const {'name': 'Favs', 'created': '1700000000000'},
+          ),
+          (
+            kind: 'item',
+            id: 'g1:online:777888',
+            data: const {
+              'group': 'g1',
+              'work': 'online:777888',
+              'title': 'Online Parity Work',
+              'source': 'online',
+              'onlineId': '777888',
+              'created': '1700000000001',
+              'tags': '["Tag1","Tag2"]',
+              'voiceActors': '["VA A"]',
+              'resources': '[{"source":"asmrOne","id":777888,"code":"RJ777888"}]',
+            },
+          ),
+          (
+            kind: 'item',
+            id: 'g1:local:1',
+            data: const {
+              'group': 'g1',
+              'work': 'local:1',
+              'title': 'Parity Work',
+              'source': 'local',
+              'created': '1700000000002',
+            },
+          ),
+          (
+            kind: 'binding',
+            id: 'local:1',
+            data: {'path': workPath, 'type': 'libraryRootFolder'},
+          ),
+        ]);
+        await SqliteAsmrRepository(
+          database: appDb,
+        ).saveWorkList('favorites', [asmrWork]);
+        await SqliteListeningActivityRepository(database: appDb).importBatch(
+          'parity-batch',
+          [
+            ListeningDayContribution(
+              date: '2026-12-20',
+              totalMs: 120000,
+              works: [
+                ListeningWorkContribution(
+                  workKey: 'rj:RJ777888',
+                  track: track,
+                  milliseconds: 120000,
+                  lastPlayedAtMs: 1700001234000,
+                ),
+              ],
+            ),
+          ],
+        );
+      }
+
+      await seed(memDb);
+      await seed(walDb);
+
+      Future<Map<String, Object?>> snapshotReads(AppDatabase appDb) async {
+        final asmrRepo = SqliteAsmrRepository(database: appDb);
+        final listeningRepo = SqliteListeningActivityRepository(
+          database: appDb,
+        );
+        final work = (await appDb.loadLibraryWorkIndex(type, workPath))!;
+        final cards = await appDb.loadLibraryWorkCards();
+        final targetCards = await appDb.loadLibraryWorkCardsForTargets([
+          (type, workPath),
+        ]);
+        final fullIndexes = await appDb.loadLibraryWorkIndexes();
+        final searchIndexes = await appDb.loadLibraryWorkIndexes(
+          forSearch: true,
+        );
+        final details = await appDb.loadAudioDetailRecords([(type, workPath)]);
+        final searchDetails = await appDb.loadAudioDetailSearchRecords([
+          (type, workPath),
+        ]);
+        final listeningDetails = await appDb.loadAudioDetailsByListenStatus(
+          'listening',
+        );
+        final collections = await appDb.readCollections();
+        final asmrWorks = await asmrRepo.loadWorkList('favorites');
+        final history = await listeningRepo.loadHistory();
+        final foundTrack = await listeningRepo.findTrack('rj:RJ777888');
+        final (rev1, export1) = await appDb.exportCrossPlatformSyncSnapshot(
+          generateDeviceId: () => 'dev-parity',
+          interestSettingKeys: const [],
+        );
+        final (_, export2) = await appDb.exportCrossPlatformSyncSnapshot(
+          generateDeviceId: () => 'dev-parity',
+          interestSettingKeys: const [],
+          skipIfRevision: rev1,
+        );
+        return {
+          'workTitle': work.title,
+          'workEntryCount': work.entries.length,
+          'workDetailRj': work.detail?.rjCode,
+          'workFirstTrack': work.firstTrack?.path,
+          'cardsCount': cards.length,
+          'cardsDetailTags': cards.single.detail?.tags,
+          'targetCardsFirstTrack': targetCards.single.firstTrack?.path,
+          'fullIndexesDetailVas': fullIndexes.single.detail?.voiceActors,
+          'searchIndexesEntries': searchIndexes.single.entries.length,
+          'detailsReview': details.single.reviewText,
+          'searchDetailsRj': searchDetails.single.rjCode,
+          'listeningDetailsRating': listeningDetails.single.userRating,
+          'collectionKinds': collections.map((r) => '${r.kind}:${r.id}').toList()
+            ..sort(),
+          'collectionResources': collections
+              .firstWhere((r) => r.id == 'g1:online:777888')
+              .data?['resources'],
+          'asmrTitle': asmrWorks.single.title,
+          'asmrResources': asmrWorks.single.resources
+              .map((r) => '${r.source.name}:${r.id}:${r.code}')
+              .toList(),
+          'asmrVas': asmrWorks.single.voiceActors,
+          'asmrTags': asmrWorks.single.tags,
+          'historyWorkKey': history.single.workKey,
+          'historyTags': history.single.track.tags,
+          'historyRemoteMeta': history.single.track.remoteMetadata,
+          'historyPosMs': history.single.track.lastPlayedPosition.inMilliseconds,
+          'historyFav': history.single.track.isFavorite,
+          'foundTrackLyrics': foundTrack?.lyricsPath,
+          'exportHasSnapshot': export1 != null,
+          'exportSkippedSameRev': export2 == null,
+        };
+      }
+
+      final memResult = await snapshotReads(memDb);
+      final walResult = await snapshotReads(walDb);
+      expect(walResult, equals(memResult));
+      expect(walResult['exportHasSnapshot'], isTrue);
+      expect(walResult['exportSkippedSameRev'], isTrue);
     },
   );
 }

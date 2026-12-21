@@ -1553,22 +1553,24 @@ class AppFeedbackSurface extends StatelessWidget {
     );
     final Widget leadingIcon = countdownFraction == null
         ? iconChip
-        : TweenAnimationBuilder<double>(
-            tween: Tween<double>(
-              begin: countdownFraction,
-              end: countdownFraction,
-            ),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            child: iconChip,
-            builder: (context, fraction, child) => CustomPaint(
-              foregroundPainter: _FeedbackCountdownRingPainter(
-                fraction: fraction,
-                color: accent,
+        : RepaintBoundary(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(
+                begin: countdownFraction,
+                end: countdownFraction,
               ),
-              child: child,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: iconChip,
+              builder: (context, fraction, child) => CustomPaint(
+                foregroundPainter: _FeedbackCountdownRingPainter(
+                  fraction: fraction,
+                  color: accent,
+                ),
+                child: child,
+              ),
             ),
           );
 

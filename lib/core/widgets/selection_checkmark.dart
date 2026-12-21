@@ -22,7 +22,7 @@ class SelectionCheckmark extends StatefulWidget {
 class _SelectionCheckmarkState extends State<SelectionCheckmark>
     with SingleTickerProviderStateMixin {
   AnimationController? _strokeController;
-  Animation<double>? _strokeProgress;
+  CurvedAnimation? _strokeProgress;
   late bool _wasEverSelected = widget.isSelected;
   bool _animateInitialMount = false;
 
@@ -65,6 +65,7 @@ class _SelectionCheckmarkState extends State<SelectionCheckmark>
 
   @override
   void dispose() {
+    _strokeProgress?.dispose();
     _strokeController?.dispose();
     super.dispose();
   }

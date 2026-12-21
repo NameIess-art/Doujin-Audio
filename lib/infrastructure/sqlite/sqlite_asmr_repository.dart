@@ -34,13 +34,8 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
   Future<void> saveSettings(Map<String, String> values) =>
       _database.saveAppSettings(values);
   @override
-  Future<List<AsmrWork>> loadWorkList(String listType) async {
-    final records = await _database.loadAsmrWorkList(listType);
-    if (records.length < _asmrWorkComputeThreshold) {
-      return _worksFromRecords(records);
-    }
-    return compute(_worksFromRecords, records);
-  }
+  Future<List<AsmrWork>> loadWorkList(String listType) =>
+      _database.loadAsmrWorkListMapped(listType, _workFromRecord);
 
   @override
   Future<void> saveWorkList(String listType, List<AsmrWork> works) async {
@@ -155,9 +150,6 @@ class SqliteAsmrRepository implements AsmrPersistenceRepository {
     return _database.clearAsmrTablesForTest();
   }
 }
-
-List<AsmrWork> _worksFromRecords(List<AsmrWorkRecord> records) =>
-    records.map(_workFromRecord).toList(growable: false);
 
 List<AsmrWorkRecord> _worksToRecords(List<AsmrWork> works) =>
     works.map(_workToRecord).toList(growable: false);

@@ -387,7 +387,7 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
         target: normalizedNewPath,
       );
       _retargetedReverseIndex[newKey] = pair;
-      _retargetRevision++;
+      _bumpRetargetRevision();
       return;
     }
     final aliases = <String, String>{};
@@ -417,7 +417,7 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
       ..clear()
       ..addAll(aliases);
     _rebuildRetargetedPathIndexes();
-    _retargetRevision++;
+    _bumpRetargetRevision();
   }
 
   String resolveRetargetedPath(String value) {
@@ -536,7 +536,7 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
         _retargetedPathAliases.remove(cached);
       }
       removedAny = true;
-      _retargetRevision++;
+      _bumpRetargetRevision();
     }
     if (removedAny) {
       _rebuildRetargetedPathIndexes();
@@ -549,7 +549,7 @@ extension PlaybackQueuePathCoordinator on PlaybackFacade {
     _retargetedForwardIndex.clear();
     _retargetedReverseIndex.clear();
     _hasNonRemoteRetargetSources = false;
-    _retargetRevision++;
+    _bumpRetargetRevision();
   }
 
   Future<void> retargetPath(String oldPath, String newPath) async {

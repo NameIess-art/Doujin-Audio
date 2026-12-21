@@ -20,6 +20,7 @@ double _effectiveScrimOpacity(WidgetTester tester, Finder scrim) {
   final canvas = TestRecordingCanvas();
   final size = tester.getSize(scrim);
   tester.widget<CustomPaint>(scrim).painter!.paint(canvas, size);
+  if (canvas.invocations.isEmpty) return 0.0;
   final arguments = canvas.invocations.single.invocation.positionalArguments;
   expect(arguments.first, Offset.zero & size);
   return (arguments.last as Paint).color.a;

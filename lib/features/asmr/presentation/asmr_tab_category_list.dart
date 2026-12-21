@@ -497,6 +497,16 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       _pendingDisposedLoadControllers.add(controller);
       if (!mounted) {
         _disposePendingLoadControllers();
+      } else if (_pendingDisposedLoadControllers.length >= 6 &&
+          _loadingBatchControllers.isEmpty) {
+        // Reclaim accumulated pagination controllers once idle without
+        // detaching any mounted FadeTransition mid-frame.
+        setState(() => _loadAnimationRevision++);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_loadingBatchControllers.isEmpty) {
+            _disposePendingLoadControllers();
+          }
+        });
       }
     });
   }
@@ -660,7 +670,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
           card.searchQuery != widget.searchQuery ||
           card.actionsAvailable != playbackAvailable ||
           !identical(card.selectionListenable, widget.selectionListenable)) {
-        if (_workCardCache.length >= 128) {
+        if (_workCardCache.length >= 192) {
           _workCardCache.removeWhere(
             (id, _) => _itemKeys[id]?.currentContext == null,
           );
@@ -705,7 +715,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
       // removal host and decoded cover, when it moves to another row.
       var key = _itemKeys[work.workKey];
       if (key == null) {
-        if (_itemKeys.length >= 128) {
+        if (_itemKeys.length >= 192) {
           final staleIds = <String>[];
           _itemKeys.forEach((id, itemKey) {
             if (itemKey.currentContext == null) {
@@ -1511,10 +1521,7 @@ class _AsmrFavoritesStatusFilterBar extends StatelessWidget {
                       },
                       borderRadius: radius,
                       child: Ink(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 5,
-                        ),
+                        padding: appPillPadding,
                         decoration: BoxDecoration(
                           color: bg,
                           borderRadius: radius,

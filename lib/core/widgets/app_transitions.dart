@@ -5677,7 +5677,7 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
 
   final GlobalKey _boundaryKey = GlobalKey();
   late final AnimationController _controller;
-  late final Animation<double> _progress;
+  late final CurvedAnimation _progress;
   ui.Image? _snapshot;
   Offset _localOrigin = Offset.zero;
 
@@ -5704,6 +5704,7 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
 
   @override
   void dispose() {
+    _progress.dispose();
     _controller.dispose();
     _disposeSnapshot();
     super.dispose();
@@ -5775,12 +5776,14 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
           Positioned.fill(
             child: IgnorePointer(
               child: ExcludeSemantics(
-                child: CustomPaint(
-                  key: const ValueKey<String>('app_theme_circular_reveal'),
-                  painter: _ThemeCircularRevealPainter(
-                    snapshot: snapshot,
-                    origin: _localOrigin,
-                    progress: _progress,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    key: const ValueKey<String>('app_theme_circular_reveal'),
+                    painter: _ThemeCircularRevealPainter(
+                      snapshot: snapshot,
+                      origin: _localOrigin,
+                      progress: _progress,
+                    ),
                   ),
                 ),
               ),

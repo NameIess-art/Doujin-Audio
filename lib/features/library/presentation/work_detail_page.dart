@@ -2294,13 +2294,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   onAction: onAction,
                 );
               }
-              final tile = FadeTransition(
-                key: item.rowKey,
-                opacity: interactive && _entryLoadBatches.isNotEmpty
-                    ? _entryLoadOpacity(id)
-                    : const AlwaysStoppedAnimation<double>(1),
-                child: entryTile,
-              );
+              final Widget tile = interactive && _entryLoadBatches.isNotEmpty
+                  ? FadeTransition(
+                      key: item.rowKey,
+                      opacity: _entryLoadOpacity(id),
+                      child: entryTile,
+                    )
+                  : KeyedSubtree(key: item.rowKey, child: entryTile);
               return interactive ? tile : ExcludeFocus(child: tile);
             },
             childCount: entries.length,

@@ -105,6 +105,23 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
   String? _deletingSegmentId;
   int _segmentDraftGeneration = 0;
   final Set<(String, String)> _pendingNewSegmentNames = <(String, String)>{};
+  Stream<Object?>? _retargetSourceStream;
+  Stream<int>? _retargetRevisionStream;
+
+  Stream<int> _resolveRetargetRevisionStream(
+    PlaybackSessionSnapshot session,
+    PlaybackFacade playback,
+  ) {
+    final source = session.progressStream;
+    if (!identical(_retargetSourceStream, source) ||
+        _retargetRevisionStream == null) {
+      _retargetSourceStream = source;
+      _retargetRevisionStream = source
+          .map((_) => playback.retargetRevision)
+          .distinct();
+    }
+    return _retargetRevisionStream!;
+  }
 
   @override
   String get switcherSessionId => widget.session.id;
@@ -870,9 +887,8 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
       }
       // The playback cache can finish without changing the logical track.
       return StreamBuilder<int>(
-        stream: session.progressStream
-            .map((_) => playback.retargetRevision)
-            .distinct(),
+        stream: _resolveRetargetRevisionStream(session, playback),
+        initialData: playback.retargetRevision,
         builder: (context, _) => withWaveform(),
       );
     }

@@ -165,6 +165,32 @@ internal class NativePlaybackNotificationHost(
         return true
     }
 
+    fun updateActiveSubtitleNotification(isScreenInteractive: Boolean) {
+        if (!isScreenInteractive && android.os.Build.FINGERPRINT != "robolectric") return
+        val session = foregroundSession() ?: return
+        val mediaSession = mediaSessionHost().current()
+        val intended = isPlaybackIntended(session.sessionId)
+        val artwork = if (mediaSession == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            artworkFor(session.artUri)
+        } else {
+            null
+        }
+        notification.updatePlayback(session, mediaSession, intended, artwork)
+    }
+
+    fun updatePausedSubtitleNotification(isScreenInteractive: Boolean) {
+        val paused = pausedSession ?: return
+        mediaSessionHost().updatePausedSnapshot(paused)
+        if (!isScreenInteractive && android.os.Build.FINGERPRINT != "robolectric") return
+        val mediaSession = mediaSessionHost().current()
+        val artwork = if (mediaSession == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            artworkFor(paused.artUri)
+        } else {
+            null
+        }
+        notification.showPaused(paused, mediaSession, wasForeground = false, artwork = artwork)
+    }
+
     fun initialize() {
         notification.ensureChannel()
         PlaybackWidget.refresh(context, null)

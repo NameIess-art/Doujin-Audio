@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui show Shader;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
@@ -19,6 +20,7 @@ import '../../../core/media/music_track.dart';
 import '../../../core/media/path_display.dart';
 import '../../../core/media/time_text_formatters.dart';
 import '../../../core/platform/windows_floating_player_geometry.dart';
+import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -30,6 +32,7 @@ import '../../library/application/library_organizer.dart';
 import '../../library/presentation/library_providers.dart';
 import '../application/audio_state_services.dart';
 import '../application/playback_session_snapshot.dart';
+import '../application/playback_subtitle_service.dart';
 import '../application/session_switcher_tree.dart';
 import 'playback_position_ui_gate.dart';
 import 'playback_providers.dart';
@@ -183,6 +186,30 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
     duration: const Duration(milliseconds: 220),
   )..addListener(_resize);
   late final _reverseMotion = ReverseAnimation(_motion);
+  double _glowAlpha = 0.24;
+  double? _cachedGlowAlpha;
+  Rect? _cachedGlowRect;
+  ui.Shader? _cachedGlowShader;
+
+  ui.Shader _glowShaderCallback(Rect rect) {
+    final cached = _cachedGlowShader;
+    if (cached != null &&
+        _cachedGlowRect == rect &&
+        _cachedGlowAlpha == _glowAlpha) {
+      return cached;
+    }
+    final shader = RadialGradient(
+      center: const Alignment(-.8, -.4),
+      radius: 1.8,
+      colors: [
+        Colors.white.withValues(alpha: _glowAlpha),
+        Colors.transparent,
+      ],
+    ).createShader(rect);
+    _cachedGlowRect = rect;
+    _cachedGlowAlpha = _glowAlpha;
+    return _cachedGlowShader = shader;
+  }
 
   @override
   void initState() {
@@ -269,6 +296,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
   @override
   void dispose() {
     _disposed = true;
+    _cachedGlowShader = null;
     widget.dragging.removeListener(_dragChanged);
     _collapse?.cancel();
     _motion.dispose();
@@ -468,17 +496,8 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                   left: 0,
                   right: 0,
                   height: FloatingPlayerGeometry.expandedHeight.toDouble(),
-                  child: ListenableBuilder(
-                    listenable: subtitles,
-                    builder: (context, _) {
-                      final available =
-                          trackPath.isNotEmpty &&
-                          subtitles
-                                  .overlaySubtitleAvailability(trackPath)
-                                  .available ==
-                              true;
-                      if (session == null) {
-                        return Align(
+                  child: session == null
+                      ? Align(
                           alignment: Alignment.topCenter,
                           child: SizedBox(
                             height: FloatingPlayerGeometry.collapsedHeight
@@ -504,36 +523,31 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                               ),
                             ),
                           ),
-                        );
-                      }
-                      return _FloatingTrack(
-                        key: ValueKey((session.id, trackPath)),
-                        session: session,
-                        title: title,
-                        cover: cover,
-                        i18n: i18n,
-                        motion: _motion,
-
-                        windowActions: windowActions,
-                        sessions: sessions,
-                        playingIds: playingIds,
-                        selectSession: (id) =>
-                            setState(() => _selectedSessionId = id),
-                        hold: _hold,
-                        subtitlesExpanded: available && _showSubtitles,
-                        onToggleSubtitles: available
-                            ? () => setState(
-                                () => _showSubtitles = !_showSubtitles,
-                              )
-                            : null,
-                      );
-                    },
-                  ),
+                        )
+                      : _FloatingTrack(
+                          key: ValueKey((session.id, trackPath)),
+                          session: session,
+                          title: title,
+                          cover: cover,
+                          i18n: i18n,
+                          motion: _motion,
+                          reverseMotion: _reverseMotion,
+                          windowActions: windowActions,
+                          sessions: sessions,
+                          playingIds: playingIds,
+                          selectSession: (id) =>
+                              setState(() => _selectedSessionId = id),
+                          hold: _hold,
+                          subtitles: subtitles,
+                          showSubtitles: _showSubtitles,
+                          onToggleSubtitles: () =>
+                              setState(() => _showSubtitles = !_showSubtitles),
+                        ),
                 ),
               ],
             ),
           );
-          final glowAlpha = tokens.pureBlack && isDark
+          _glowAlpha = tokens.pureBlack && isDark
               ? 0.14
               : isDark
               ? 0.24
@@ -567,14 +581,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                           child: IgnorePointer(
                             child: ShaderMask(
                               blendMode: BlendMode.dstIn,
-                              shaderCallback: (rect) => RadialGradient(
-                                center: const Alignment(-.8, -.4),
-                                radius: 1.8,
-                                colors: [
-                                  Colors.white.withValues(alpha: glowAlpha),
-                                  Colors.transparent,
-                                ],
-                              ).createShader(rect),
+                              shaderCallback: _glowShaderCallback,
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [artwork],
@@ -669,31 +676,33 @@ class _FloatingTrack extends ConsumerStatefulWidget {
     required this.session,
     required this.title,
     required this.motion,
+    required this.reverseMotion,
     required this.hold,
-
     required this.sessions,
     required this.playingIds,
     required this.selectSession,
     required this.windowActions,
     required this.cover,
     required this.i18n,
-    required this.subtitlesExpanded,
+    required this.subtitles,
+    required this.showSubtitles,
     required this.onToggleSubtitles,
   });
 
   final PlaybackSessionSnapshot session;
   final String title;
   final Animation<double> motion;
+  final Animation<double> reverseMotion;
   final void Function(_Hold, bool) hold;
-
   final List<PlaybackDirectoryEntry> sessions;
   final Set<String> playingIds;
   final ValueChanged<String> selectSession;
   final Widget windowActions;
   final Widget cover;
   final AppLanguageProvider i18n;
-  final bool subtitlesExpanded;
-  final VoidCallback? onToggleSubtitles;
+  final PlaybackSubtitleService subtitles;
+  final bool showSubtitles;
+  final VoidCallback onToggleSubtitles;
 
   @override
   ConsumerState<_FloatingTrack> createState() => _FloatingTrackState();
@@ -710,7 +719,32 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   late final _pastRestartThreshold = ValueNotifier<bool>(
     _progress.value.position.inSeconds > 3,
   );
+  late final _elapsedSecond = ValueNotifier<({int seconds, bool hasHours})>(
+    _readElapsedSecond(),
+  );
+  late final _showCompactProgress = ValueNotifier<bool>(
+    widget.motion.value < 1.0,
+  );
+  final _dragVolumePercent = ValueNotifier<int?>(null);
   bool _openingTrackSwitcher = false;
+
+  String get _volumeCommitKey => 'floating_volume:${widget.session.id}';
+
+  ({int seconds, bool hasHours}) _readElapsedSecond() {
+    final elapsed = _progress.value.position;
+    final duration = _progress.value.duration ?? Duration.zero;
+    return (
+      seconds: elapsed.inSeconds,
+      hasHours: duration.inHours > 0 || elapsed.inHours > 0,
+    );
+  }
+
+  void _handleMotionChanged() {
+    final showCompact = widget.motion.value < 1.0;
+    if (_showCompactProgress.value != showCompact) {
+      _showCompactProgress.value = showCompact;
+    }
+  }
 
   bool _sessionsOpen = false;
   List<SessionSwitcherNode>? _tracks;
@@ -738,13 +772,18 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   @override
   void initState() {
     super.initState();
-    _progress.addListener(_syncRestartThreshold);
+    _progress.addListener(_syncProgressDerivedState);
+    widget.motion.addListener(_handleMotionChanged);
   }
 
-  void _syncRestartThreshold() {
+  void _syncProgressDerivedState() {
     final past = _progress.value.position.inSeconds > 3;
     if (_pastRestartThreshold.value != past) {
       _pastRestartThreshold.value = past;
+    }
+    final nextElapsed = _readElapsedSecond();
+    if (_elapsedSecond.value != nextElapsed) {
+      _elapsedSecond.value = nextElapsed;
     }
   }
 
@@ -894,6 +933,11 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   @override
   void didUpdateWidget(covariant _FloatingTrack oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.motion != widget.motion) {
+      oldWidget.motion.removeListener(_handleMotionChanged);
+      widget.motion.addListener(_handleMotionChanged);
+      _handleMotionChanged();
+    }
     if (_tracks != null &&
         (_trackSession?.queueVersion != widget.session.queueVersion ||
             _trackSession?.currentQueueIndex !=
@@ -901,21 +945,37 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       _closeMenu();
     }
     _progress.updateSession(widget.session);
-    _syncRestartThreshold();
+    _syncProgressDerivedState();
   }
 
   @override
   void dispose() {
     _hintDelay?.cancel();
     _volumeDelay?.cancel();
+    widget.motion.removeListener(_handleMotionChanged);
+    final pendingDragPercent = _dragVolumePercent.value;
+    if (pendingDragPercent != null) {
+      UiInteractionCoordinator.instance.cancelThrottledCommit(_volumeCommitKey);
+      unawaited(
+        ref
+            .read(playbackFacadeProvider)
+            .setSessionVolume(
+              widget.session.id,
+              sessionVolumeGainFromDisplayValue(pendingDragPercent / 100),
+            ),
+      );
+    }
     if (_volumeOpen) widget.hold(_Hold.volume, false);
     if (_menuOpen) widget.hold(_Hold.menu, false);
     widget.hold(_Hold.playlist, false);
     widget.hold(_Hold.focus, false);
     _progress
-      ..removeListener(_syncRestartThreshold)
+      ..removeListener(_syncProgressDerivedState)
       ..dispose();
     _pastRestartThreshold.dispose();
+    _elapsedSecond.dispose();
+    _showCompactProgress.dispose();
+    _dragVolumePercent.dispose();
     super.dispose();
   }
 
@@ -1149,19 +1209,34 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                           onPressed: () => _volumeVisible(true),
                         ),
                       ),
-                      _FloatingControl(
-                        label: i18n.tr(
-                          widget.onToggleSubtitles == null
-                              ? 'no_subtitle_for_track'
-                              : widget.subtitlesExpanded
-                              ? 'floating_subtitles_collapse'
-                              : 'floating_subtitles_expand',
-                        ),
-                        icon: widget.subtitlesExpanded
-                            ? Icons.subtitles_rounded
-                            : Icons.subtitles_outlined,
-                        active: widget.subtitlesExpanded,
-                        onPressed: widget.onToggleSubtitles,
+                      ListenableBuilder(
+                        listenable: widget.subtitles,
+                        builder: (context, _) {
+                          final trackPath = session.currentTrackPath;
+                          final available =
+                              trackPath.isNotEmpty &&
+                              widget.subtitles
+                                      .overlaySubtitleAvailability(trackPath)
+                                      .available ==
+                                  true;
+                          final expanded = available && widget.showSubtitles;
+                          return _FloatingControl(
+                            label: i18n.tr(
+                              !available
+                                  ? 'no_subtitle_for_track'
+                                  : expanded
+                                  ? 'floating_subtitles_collapse'
+                                  : 'floating_subtitles_expand',
+                            ),
+                            icon: expanded
+                                ? Icons.subtitles_rounded
+                                : Icons.subtitles_outlined,
+                            active: expanded,
+                            onPressed: available
+                                ? widget.onToggleSubtitles
+                                : null,
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -1324,65 +1399,111 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               color: colors.primary.withValues(alpha: .08),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Row(
-              children: [
-                _FloatingControl(
-                  label: i18n.tr(volume == 0 ? 'unmute' : 'mute'),
-                  icon: sessionVolumeIcon(session.volume),
-                  onPressed: () =>
-                      unawaited(playback.toggleSessionMute(session.id)),
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 5,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 10,
-                      ),
-                    ),
-                    child: Slider(
-                      value: volume.toDouble(),
-                      max: sessionVolumeDisplayMaximumPercent.toDouble(),
-                      onChangeStart: (_) {
-                        _adjusting = true;
-                        _volumeDelay?.cancel();
-                      },
-                      onChanged: (v) => _setVolume(v.round(), showHint: false),
-                      onChangeEnd: (_) {
-                        _adjusting = false;
-                        if (!_overVolume) _hoverVolume(false);
+            child: ValueListenableBuilder<int?>(
+              valueListenable: _dragVolumePercent,
+              builder: (context, dragPercent, _) {
+                final displayPercent = dragPercent ?? volume;
+                final displayGain = dragPercent == null
+                    ? session.volume
+                    : sessionVolumeGainFromDisplayValue(dragPercent / 100);
+                return Row(
+                  children: [
+                    _FloatingControl(
+                      label: i18n.tr(displayPercent == 0 ? 'unmute' : 'mute'),
+                      icon: sessionVolumeIcon(displayGain),
+                      onPressed: () {
+                        UiInteractionCoordinator.instance.cancelThrottledCommit(
+                          _volumeCommitKey,
+                        );
+                        _dragVolumePercent.value = null;
+                        unawaited(playback.toggleSessionMute(session.id));
                       },
                     ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: SizedBox(
-                    width: 40,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '$volume%',
-                        maxLines: 1,
-                        textAlign: TextAlign.right,
-                        style: _floatingTimeStyle(
-                          colors,
-                        ).copyWith(color: colors.onSurfaceVariant),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 5,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 10,
+                          ),
+                        ),
+                        child: Slider(
+                          value: displayPercent.toDouble(),
+                          max: sessionVolumeDisplayMaximumPercent.toDouble(),
+                          onChangeStart: (_) {
+                            _adjusting = true;
+                            _volumeDelay?.cancel();
+                            _dragVolumePercent.value = displayPercent;
+                          },
+                          onChanged: (v) {
+                            final nextPercent = v.round();
+                            if (_dragVolumePercent.value == nextPercent) return;
+                            _dragVolumePercent.value = nextPercent;
+                            final gain = sessionVolumeGainFromDisplayValue(
+                              nextPercent / 100,
+                            );
+                            UiInteractionCoordinator.instance
+                                .scheduleThrottledCommit(
+                                  key: _volumeCommitKey,
+                                  interval: const Duration(milliseconds: 48),
+                                  commit: () => unawaited(
+                                    playback.setSessionVolume(
+                                      session.id,
+                                      gain,
+                                      persist: false,
+                                      notify: false,
+                                    ),
+                                  ),
+                                );
+                          },
+                          onChangeEnd: (v) {
+                            _adjusting = false;
+                            UiInteractionCoordinator.instance
+                                .cancelThrottledCommit(_volumeCommitKey);
+                            final finalPercent = v.round();
+                            _dragVolumePercent.value = null;
+                            unawaited(
+                              playback.setSessionVolume(
+                                session.id,
+                                sessionVolumeGainFromDisplayValue(
+                                  finalPercent / 100,
+                                ),
+                              ),
+                            );
+                            if (!_overVolume) _hoverVolume(false);
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                ),
-
-                _FloatingControl(
-                  label: i18n.tr('back'),
-                  icon: Icons.keyboard_arrow_down_rounded,
-                  onPressed: () => _volumeVisible(false),
-                ),
-              ],
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: SizedBox(
+                        width: 40,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            '$displayPercent%',
+                            maxLines: 1,
+                            textAlign: TextAlign.right,
+                            style: _floatingTimeStyle(
+                              colors,
+                            ).copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        ),
+                      ),
+                    ),
+                    _FloatingControl(
+                      label: i18n.tr('back'),
+                      icon: Icons.keyboard_arrow_down_rounded,
+                      onPressed: () => _volumeVisible(false),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -1438,31 +1559,29 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                     height: 34,
                     child: _FloatingMotionCrossfade(
                       motion: widget.motion,
+                      reverseMotion: widget.reverseMotion,
                       compact: IgnorePointer(
                         child: Align(
                           alignment: Alignment.centerRight,
-                          child: ListenableBuilder(
-                            listenable: _progress,
-                            builder: (context, _) {
-                              final elapsed = _progress.value.position;
-                              final duration =
-                                  _progress.value.duration ?? Duration.zero;
-                              return SizedBox(
-                                width:
-                                    duration.inHours > 0 || elapsed.inHours > 0
-                                    ? 54
-                                    : 34,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerRight,
-                                  child: Text(
-                                    formatDurationCompact(elapsed),
-                                    style: _floatingTimeStyle(colors),
+                          child:
+                              ValueListenableBuilder<
+                                ({int seconds, bool hasHours})
+                              >(
+                                valueListenable: _elapsedSecond,
+                                builder: (context, elapsed, _) => SizedBox(
+                                  width: elapsed.hasHours ? 54 : 34,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      formatDurationCompact(
+                                        Duration(seconds: elapsed.seconds),
+                                      ),
+                                      style: _floatingTimeStyle(colors),
+                                    ),
                                   ),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
                         ),
                       ),
                       expanded: widget.windowActions,
@@ -1476,26 +1595,36 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
             left: 60,
             right: 16,
             bottom: 5,
-            child: FadeTransition(
-              opacity: ReverseAnimation(widget.motion),
-              child: ListenableBuilder(
-                listenable: _progress,
-                builder: (context, _) {
-                  final total = _progress.value.duration?.inMilliseconds ?? 0;
-                  return LinearProgressIndicator(
-                    minHeight: 2,
-                    borderRadius: BorderRadius.circular(999),
-                    value: total <= 0
-                        ? 0
-                        : (_progress.value.position.inMilliseconds / total)
-                              .clamp(0, 1),
-                    color: colors.primary,
-                    backgroundColor: colors.onSurface.withValues(
-                      alpha: isDark ? 0.14 : 0.12,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showCompactProgress,
+              builder: (context, visible, _) {
+                if (!visible) return const SizedBox.shrink();
+                return FadeTransition(
+                  opacity: widget.reverseMotion,
+                  child: RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: _progress,
+                      builder: (context, _) {
+                        final total =
+                            _progress.value.duration?.inMilliseconds ?? 0;
+                        return LinearProgressIndicator(
+                          minHeight: 2,
+                          borderRadius: BorderRadius.circular(999),
+                          value: total <= 0
+                              ? 0
+                              : (_progress.value.position.inMilliseconds /
+                                        total)
+                                    .clamp(0, 1),
+                          color: colors.primary,
+                          backgroundColor: colors.onSurface.withValues(
+                            alpha: isDark ? 0.14 : 0.12,
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -1582,7 +1711,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       positionGate: _progress,
       builder: (context, text) {
         final colors = Theme.of(context).colorScheme;
-        final line = widget.subtitlesExpanded
+        final line = widget.showSubtitles
             ? text?.replaceAll(_subtitleWhitespace, ' ').trim() ?? ''
             : '';
         return AnimatedSwitcher(

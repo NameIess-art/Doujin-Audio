@@ -33,6 +33,10 @@ class MediaControls {
   HICON CachedButtonIcon(int button, bool playing, bool dark);
   void SetThumbnailCover(const flutter::EncodableValue* cover,
                          const std::string* cover_key);
+  void SetThumbnailCoverPath(const std::string& path,
+                             const std::string* cover_key);
+  void ApplyDecodedThumbnailCover(std::vector<DWORD> pixels,
+                                  const std::string& cover_key);
   void SupplyThumbnail(int max_width, int max_height);
   void CaptureWindowPreview(bool force = false);
   static LRESULT CALLBACK BeforeWindowMinMax(int code, WPARAM wp, LPARAM lp);
@@ -55,11 +59,15 @@ class MediaControls {
   std::array<std::wstring, 4> thumbnail_labels_;
   bool thumbnail_added_ = false;
   bool any_playing_ = false;
-  std::optional<std::array<bool, 5>> thumbnail_state_;
+  std::optional<uint32_t> thumbnail_button_mask_;
   bool taskbar_dark_ = false;
   std::vector<DWORD> thumbnail_cover_;
   std::optional<uint64_t> thumbnail_cover_hash_;
   std::string thumbnail_cover_key_;
+  std::string pending_cover_key_;
+  uint64_t cover_generation_ = 0;
+  struct CoverDecodeState;
+  std::shared_ptr<CoverDecodeState> cover_decode_state_;
   std::array<HICON, 8> button_icons_{};
   bool active_ = false;
   bool has_next_ = false;

@@ -242,7 +242,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
             tween: Tween<double>(end: progress!.clamp(0.0, 1.0)),
             duration: reducedMotion
                 ? Duration.zero
-                : const Duration(milliseconds: 220),
+                : const Duration(milliseconds: 110),
             curve: Curves.easeOutCubic,
             builder: (context, animatedProgress, _) => LinearProgressIndicator(
               value: animatedProgress,

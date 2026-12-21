@@ -440,6 +440,10 @@ abstract interface class NativePlaybackBridgeBase {
 
   void detachVideoSurface(String sessionId);
 
+  void setBackgroundMode(bool background);
+
+  void setBackgroundProgressRequired(bool required);
+
   Future<NativeResult<NativePlaybackBundleSnapshot>> snapshot();
 }
 
@@ -481,6 +485,12 @@ class NativePlaybackBridge
 
   @override
   void detachVideoSurface(String sessionId) {}
+
+  @override
+  void setBackgroundMode(bool background) {}
+
+  @override
+  void setBackgroundProgressRequired(bool required) {}
 
   static const MethodChannel _methods = MethodChannel(
     NativePlaybackChannel.name,

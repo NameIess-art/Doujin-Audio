@@ -634,9 +634,10 @@ class _SessionDetailThemeTween {
     required this.end,
   });
 
-  // Quantize intermediate theme frames so high-refresh displays keep a smooth
-  // ~32fps color fade without rebuilding the entire detail subtree 45+ times.
-  static const int _interpolationSteps = 12;
+  // Keep the background veil smooth at native refresh rate via _DetailSurface
+  // while limiting full-tree ThemeData rebuilds to a single midpoint step plus
+  // the final destination theme.
+  static const int _interpolationSteps = 2;
 
   final ThemeData base;
   final ThemeData begin;

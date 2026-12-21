@@ -114,17 +114,23 @@ class AppEditPanel extends StatelessWidget {
 
         final reducedMotion =
             MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        // Follow OS-animated keyboard insets directly without a chasing tween;
+        // only animate panel-mode transitions when the keyboard is settled.
+        final content = Align(
+          alignment: Alignment.topCenter,
+          child: AppEditPanelSurface(
+            surfaceKey: surfaceKey,
+            child: builder(context, editHeight, inputHeight),
+          ),
+        );
+        if (reducedMotion || keyboardHeight > 0) {
+          return Padding(padding: EdgeInsets.only(top: top), child: content);
+        }
         return AnimatedPadding(
-          duration: reducedMotion ? Duration.zero : kAppMotionFast,
+          duration: kAppMotionFast,
           curve: kAppSpringCurve,
           padding: EdgeInsets.only(top: top),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: AppEditPanelSurface(
-              surfaceKey: surfaceKey,
-              child: builder(context, editHeight, inputHeight),
-            ),
-          ),
+          child: content,
         );
       },
     );

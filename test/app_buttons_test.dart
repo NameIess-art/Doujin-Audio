@@ -572,7 +572,12 @@ void main() {
               button,
             ).where((feature) => feature is! InkHighlight);
             if (enabled) {
-              expect(fill.single.referenceBox.size, bounds.size);
+              final surface = tester.getRect(
+                find.descendant(of: button, matching: find.byType(Material)),
+              );
+              expect(fill.single.referenceBox.size, surface.size);
+              expect(surface.center, bounds.center);
+              expect(bounds.height, greaterThanOrEqualTo(48));
               expect(
                 fill.single.customBorder,
                 text == null ? isA<CircleBorder>() : isA<StadiumBorder>(),

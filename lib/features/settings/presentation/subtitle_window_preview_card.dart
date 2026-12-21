@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -8,20 +9,23 @@ import '../../../app/state/subtitle_settings_provider.dart';
 class SubtitleWindowPreviewCard extends StatelessWidget {
   const SubtitleWindowPreviewCard({
     super.key,
-    required this.settings,
+    this.settings,
     required this.height,
     this.maxHeight,
     required this.title,
     required this.sampleText,
-    required this.animateChanges,
+    this.animateChanges,
   });
 
-  final SubtitleSettingsState settings;
+  /// Optional static settings snapshot; when null, watches
+  /// [subtitleSettingsProvider] inside the inner preview boundary so slider
+  /// drags never repaint the outer shadow, gradient, clip, or decorative orbs.
+  final SubtitleSettingsState? settings;
   final double height;
   final double? maxHeight;
   final String title;
   final String sampleText;
-  final bool animateChanges;
+  final bool? animateChanges;
 
   @override
   Widget build(BuildContext context) {
@@ -101,26 +105,56 @@ class SubtitleWindowPreviewCard extends StatelessWidget {
                       Flexible(
                         child: Center(
                           heightFactor: 1,
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final horizontalChrome =
-                                  40.0 + settings.borderDepth * 8.0;
-                              final availableTextWidth =
-                                  (constraints.maxWidth - horizontalChrome)
-                                      .clamp(0.0, 480.0);
-                              final visual = SubtitleWindowVisual(
-                                settings: settings,
-                                text: sampleText,
-                                maxTextWidth: availableTextWidth,
-                                animateChanges: animateChanges,
-                                fallbackBackgroundColor: Colors.black,
-                              );
-                              if (maxHeight == null) return visual;
-                              return FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: visual,
-                              );
-                            },
+                          child: RepaintBoundary(
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                Widget buildVisual(
+                                  SubtitleSettingsState activeSettings,
+                                  bool animate,
+                                ) {
+                                  final horizontalChrome =
+                                      40.0 + activeSettings.borderDepth * 8.0;
+                                  final availableTextWidth =
+                                      (constraints.maxWidth - horizontalChrome)
+                                          .clamp(0.0, 480.0);
+                                  final visual = SubtitleWindowVisual(
+                                    settings: activeSettings,
+                                    text: sampleText,
+                                    maxTextWidth: availableTextWidth,
+                                    animateChanges: animate,
+                                    fallbackBackgroundColor: Colors.black,
+                                  );
+                                  if (maxHeight == null) return visual;
+                                  return FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: visual,
+                                  );
+                                }
+
+                                final providedSettings = settings;
+                                if (providedSettings != null) {
+                                  return buildVisual(
+                                    providedSettings,
+                                    animateChanges ?? true,
+                                  );
+                                }
+                                return Consumer(
+                                  builder: (context, ref, _) {
+                                    final liveSettings = ref.watch(
+                                      subtitleSettingsProvider,
+                                    );
+                                    final notifier = ref.read(
+                                      subtitleSettingsProvider.notifier,
+                                    );
+                                    return buildVisual(
+                                      liveSettings,
+                                      animateChanges ??
+                                          !notifier.isEditingAppearance,
+                                    );
+                                  },
+                                );
+                              },
+                            ),
                           ),
                         ),
                       ),

@@ -588,7 +588,7 @@ class _NetworkSettingsControlsState
             style: appSurfaceButtonStyle(
               style: FilledButton.styleFrom(
                 minimumSize: const Size(64, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: appPillPadding,
               ),
               colorScheme: cs,
               platform: theme.platform,

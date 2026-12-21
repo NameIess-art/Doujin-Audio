@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui show Image, ImageFilter, PictureRecorder;
 
@@ -55,7 +56,7 @@ class _SessionDetailBlurredCoverBackgroundState
     }
   }
 
-  Widget _buildBackground(Widget image) {
+  Widget _buildBackground(Widget image, {Object? sourceKey}) {
     final isDark = widget.isDark;
     return Stack(
       fit: StackFit.expand,
@@ -69,6 +70,7 @@ class _SessionDetailBlurredCoverBackgroundState
             child: SessionDetailBlurredCoverSurface(
               sigma: isDark ? _darkBlurSigma : _lightBlurSigma,
               scale: isDark ? 1.12 : 1.08,
+              sourceKey: sourceKey,
               child: image,
             ),
           ),
@@ -82,7 +84,10 @@ class _SessionDetailBlurredCoverBackgroundState
     final preview = widget.coverPreview;
     if (preview == null) return const _SessionDetailBackgroundVeil();
     // The route owns this decoded cover and only supplies it for its track.
-    return _buildBackground(RawImage(image: preview, fit: BoxFit.cover));
+    return _buildBackground(
+      RawImage(image: preview, fit: BoxFit.cover),
+      sourceKey: widget.initialCoverPath,
+    );
   }
 
   @override
@@ -111,7 +116,7 @@ class _SessionDetailBlurredCoverBackgroundState
             resolvedFrameBuilder: (context, image, frame, synchronous) =>
                 frame == null && !synchronous
                 ? _buildPreview(context)
-                : _buildBackground(image),
+                : _buildBackground(image, sourceKey: path),
           ),
         ),
       ),
@@ -126,6 +131,7 @@ class SessionDetailBlurredCoverSurface extends SingleChildRenderObjectWidget {
     super.key,
     required this.sigma,
     required this.scale,
+    this.sourceKey,
     required super.child,
   });
 
@@ -133,10 +139,15 @@ class SessionDetailBlurredCoverSurface extends SingleChildRenderObjectWidget {
 
   final double sigma;
   final double scale;
+  final Object? sourceKey;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      RenderSessionDetailBlurredCover(sigma: sigma, scale: scale);
+      RenderSessionDetailBlurredCover(
+        sigma: sigma,
+        scale: scale,
+        sourceKey: sourceKey,
+      );
 
   @override
   void updateRenderObject(
@@ -145,7 +156,8 @@ class SessionDetailBlurredCoverSurface extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..sigma = sigma
-      ..scale = scale;
+      ..scale = scale
+      ..sourceKey = sourceKey;
   }
 }
 
@@ -153,15 +165,20 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
   RenderSessionDetailBlurredCover({
     required double sigma,
     required double scale,
+    Object? sourceKey,
   }) : _sigma = sigma,
-       _scale = scale;
+       _scale = scale,
+       _sourceKey = sourceKey;
 
   double _sigma;
   double get sigma => _sigma;
   set sigma(double value) {
     if (_sigma == value) return;
     _sigma = value;
-    _invalidateCache();
+    // Keep the previous blurred texture visible while the new sigma renders
+    // asynchronously instead of flashing blank.
+    _generation++;
+    _clearPending();
     markNeedsPaint();
   }
 
@@ -173,22 +190,51 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  Object? _sourceKey;
+  Object? get sourceKey => _sourceKey;
+  set sourceKey(Object? value) {
+    if (_sourceKey == value) return;
+    _sourceKey = value;
+    markNeedsPaint();
+  }
+
   ui.Image? _cachedSource;
   ui.Image? _blurredTexture;
+  Object? _cachedSourceKey;
   double? _cachedSigma;
   int _cachedWidth = 0;
   int _cachedHeight = 0;
+
+  ui.Image? _pendingSource;
+  Object? _pendingSourceKey;
+  double? _pendingSigma;
+  int _pendingWidth = 0;
+  int _pendingHeight = 0;
+  int _generation = 0;
+  bool _disposed = false;
 
   @visibleForTesting
   Size? get debugBlurredTextureSize => _blurredTexture == null
       ? null
       : Size(_cachedWidth.toDouble(), _cachedHeight.toDouble());
 
+  void _clearPending() {
+    _pendingSource?.dispose();
+    _pendingSource = null;
+    _pendingSourceKey = null;
+    _pendingSigma = null;
+    _pendingWidth = 0;
+    _pendingHeight = 0;
+  }
+
   void _invalidateCache() {
+    _generation++;
+    _clearPending();
     _cachedSource?.dispose();
     _cachedSource = null;
     _blurredTexture?.dispose();
     _blurredTexture = null;
+    _cachedSourceKey = null;
     _cachedSigma = null;
     _cachedWidth = 0;
     _cachedHeight = 0;
@@ -196,6 +242,7 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
 
   @override
   void dispose() {
+    _disposed = true;
     _invalidateCache();
     super.dispose();
   }
@@ -210,7 +257,7 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     return found;
   }
 
-  ui.Image _ensureBlurredTexture(ui.Image source) {
+  void _scheduleBlurredTextureIfNeeded(ui.Image source) {
     final sourceW = source.width.toDouble();
     final sourceH = source.height.toDouble();
     final longest = math.max(sourceW, sourceH);
@@ -221,23 +268,49 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     final targetW = math.max(1, (sourceW * downscale).round());
     final targetH = math.max(1, (sourceH * downscale).round());
 
-    final existing = _blurredTexture;
-    if (existing != null &&
-        _cachedSource != null &&
-        source.isCloneOf(_cachedSource!) &&
+    final currentKey = _sourceKey;
+    final matchesCachedImage =
+        _cachedSource != null && source.isCloneOf(_cachedSource!);
+    final matchesCachedKey =
+        currentKey != null && _cachedSourceKey == currentKey;
+    if (_blurredTexture != null &&
         _cachedSigma == _sigma &&
-        _cachedWidth == targetW &&
-        _cachedHeight == targetH) {
-      return existing;
+        ((matchesCachedImage &&
+                _cachedWidth == targetW &&
+                _cachedHeight == targetH) ||
+            matchesCachedKey)) {
+      return;
     }
 
-    _invalidateCache();
+    final matchesPendingImage =
+        _pendingSource != null && source.isCloneOf(_pendingSource!);
+    final matchesPendingKey =
+        currentKey != null && _pendingSourceKey == currentKey;
+    if (_pendingSource != null &&
+        _pendingSigma == _sigma &&
+        ((matchesPendingImage &&
+                _pendingWidth == targetW &&
+                _pendingHeight == targetH) ||
+            matchesPendingKey)) {
+      return;
+    }
+
+    final generation = ++_generation;
+    _clearPending();
+    final sourceClone = source.clone();
+    _pendingSource = sourceClone;
+    _pendingSourceKey = currentKey;
+    _pendingSigma = _sigma;
+    _pendingWidth = targetW;
+    _pendingHeight = targetH;
+
     final targetSize = Size(targetW.toDouble(), targetH.toDouble());
     final bounds = Offset.zero & targetSize;
     // Scale sigma relative to a canonical 600px reference viewport so blur
     // intensity stays consistent regardless of source cover resolution and
     // never invalidates on window resize.
-    final scaledSigma = _sigma * (math.max(targetW, targetH) / 600.0);
+    final sigma = _sigma;
+    final scaledSigma = sigma * (math.max(targetW, targetH) / 600.0);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder, bounds);
     final filterPaint = Paint()
@@ -248,22 +321,49 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
       );
     canvas.saveLayer(bounds, filterPaint);
     canvas.drawImageRect(
-      source,
+      sourceClone,
       Rect.fromLTWH(0, 0, sourceW, sourceH),
       bounds,
       Paint()..filterQuality = FilterQuality.low,
     );
     canvas.restore();
     final picture = recorder.endRecording();
-    final blurred = picture.toImageSync(targetW, targetH);
-    picture.dispose();
 
-    _cachedSource = source.clone();
-    _blurredTexture = blurred;
-    _cachedSigma = _sigma;
-    _cachedWidth = targetW;
-    _cachedHeight = targetH;
-    return blurred;
+    unawaited(
+      picture
+          .toImage(targetW, targetH)
+          .then(
+            (blurred) {
+              picture.dispose();
+              if (_disposed || generation != _generation) {
+                blurred.dispose();
+                return;
+              }
+              final readySource = _pendingSource;
+              _pendingSource = null;
+              _pendingSourceKey = null;
+              _pendingSigma = null;
+              _pendingWidth = 0;
+              _pendingHeight = 0;
+
+              _cachedSource?.dispose();
+              _blurredTexture?.dispose();
+              _cachedSource = readySource;
+              _blurredTexture = blurred;
+              _cachedSourceKey = currentKey;
+              _cachedSigma = sigma;
+              _cachedWidth = targetW;
+              _cachedHeight = targetH;
+              markNeedsPaint();
+            },
+            onError: (Object _, StackTrace _) {
+              picture.dispose();
+              if (!_disposed && generation == _generation) {
+                _clearPending();
+              }
+            },
+          ),
+    );
   }
 
   @override
@@ -271,10 +371,15 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     if (child == null || size.isEmpty) return;
     final source = _findRenderImage(child)?.image;
     if (source == null) {
-      super.paint(context, offset);
-      return;
+      if (_blurredTexture == null) {
+        super.paint(context, offset);
+        return;
+      }
+    } else {
+      _scheduleBlurredTextureIfNeeded(source);
     }
-    final blurred = _ensureBlurredTexture(source);
+    final blurred = _blurredTexture;
+    if (blurred == null) return;
     final destBounds = offset & size;
     final scaledWidth = size.width * _scale;
     final scaledHeight = size.height * _scale;

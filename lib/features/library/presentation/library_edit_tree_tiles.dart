@@ -93,6 +93,8 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
   final _searchCollapsedPaths = <String>{};
   final _rowIndices = <String, int>{};
   List<_LibraryEditTreeRow> _rows = [];
+  List<_LibraryEditTreeRow>? _cachedProjectedRows;
+  Map<String, int> _cachedProjectedIndices = const {};
   static const _minMotionRowHeight = 48.0;
   late final FileTreeExpansionMotion<String, _LibraryEditTreeRow> _motion;
   List<LibraryEditTreeNode>? _countedNodes;
@@ -291,26 +293,46 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
     return _includedTrackCounts;
   }
 
+  Map<String, int> _indicesForRows(List<_LibraryEditTreeRow> rows) {
+    if (identical(rows, _rows)) return _rowIndices;
+    final cached = _cachedProjectedRows;
+    if (cached != null &&
+        cached.length == rows.length &&
+        (rows.isEmpty ||
+            (identical(cached.first, rows.first) &&
+                identical(cached.last, rows.last)))) {
+      var same = true;
+      for (var i = 0; i < rows.length; i++) {
+        if (!identical(cached[i], rows[i])) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return _cachedProjectedIndices;
+    }
+    final next = <String, int>{
+      for (var i = 0; i < rows.length; i++) rows[i].node.pathValue: i,
+    };
+    _cachedProjectedRows = rows;
+    _cachedProjectedIndices = next;
+    return next;
+  }
+
   @override
   Widget build(BuildContext context) {
     final counts = widget.includedCounts ?? _countsForUnprojectedNodes();
     final rows = _motion.project(
       context,
       _rows,
-      parentIndex: (rows, key) {
-        if (identical(rows, _rows)) return _rowIndices[key];
-        final index = rows.indexWhere((row) => row.node.pathValue == key);
-        return index < 0 ? null : index;
-      },
+      parentIndex: (rows, key) => _indicesForRows(rows)[key],
       depth: (row) => row.depth,
       minRowHeight: _minMotionRowHeight,
     );
-    final indices = identical(rows, _rows)
-        ? _rowIndices
-        : {for (var i = 0; i < rows.length; i++) rows[i].node.pathValue: i};
+    final indices = _indicesForRows(rows);
     final offset = widget.leading == null ? 0 : 1;
     return ListView.builder(
       padding: widget.padding,
+      addAutomaticKeepAlives: false,
       itemCount: offset + (rows.isEmpty ? 1 : rows.length),
       findChildIndexCallback: (key) {
         if (key is! ValueKey<String>) return null;

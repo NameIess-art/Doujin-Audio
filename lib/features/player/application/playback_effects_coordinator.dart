@@ -18,12 +18,11 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
       return true;
     }
     session.confirmedVolume ??= session.volume;
-    final generation = ++session.volumeCommandGeneration;
-    final previousCommand = session.volumeCommandCompletion;
+    session.volumeCommandGeneration++;
     session.volume = nextVolume;
     session.pendingVolume = nextVolume;
     if (changed && notify) _notifySessionStateChanged(session);
-    if (previousCommand == null &&
+    if (session.volumeCommandCompletion == null &&
         session.loadedPath == null &&
         !session.effectivePlaying) {
       session.pendingVolume = null;
@@ -31,50 +30,109 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
       if (persist) await flushSessionStatePersistence(sessionId: session.id);
       return true;
     }
-    // Keep optimistic input immediate, but order native writes so a later
-    // failure can roll back to the last acknowledged command, not another drag.
-    Future<NativeResult<NativePlaybackSnapshot>> send() async {
-      if (previousCommand != null) await previousCommand;
-      if (!isRegisteredSession(session)) {
-        return const NativeFailure('Session removed');
-      }
-      final response = await nativeRepository.setVolume(session.id, nextVolume);
-      if (isRegisteredSession(session) && response.isOk) {
-        session.confirmedVolume = response.valueOrNull?.volume ?? nextVolume;
-      }
-      return response;
-    }
 
-    final command = send();
-    final completion = command.then<void>((_) {});
-    session.volumeCommandCompletion = completion;
-    final response = await command;
-    if (identical(session.volumeCommandCompletion, completion)) {
-      session.volumeCommandCompletion = null;
+    // Coalesce rapid updates while a native write is in flight so intermediate
+    // superseded values are dropped and only the latest target is dispatched.
+    session
+      ..queuedVolume = nextVolume
+      ..queuedVolumePersist = session.queuedVolumePersist || persist
+      ..queuedVolumeNotify = session.queuedVolumeNotify || notify;
+    final completer = session.queuedVolumeCompleter ??= Completer<bool>();
+    if (session.volumeCommandCompletion == null) {
+      late final Future<void> drain;
+      drain = _drainSessionVolumeSync(session).whenComplete(() {
+        if (identical(session.volumeCommandCompletion, drain)) {
+          session.volumeCommandCompletion = null;
+        }
+      });
+      session.volumeCommandCompletion = drain;
     }
-    if (!isRegisteredSession(session) ||
-        session.volumeCommandGeneration != generation) {
-      return response.isOk;
+    return completer.future;
+  }
+
+  Future<void> _drainSessionVolumeSync(PlaybackSession session) async {
+    var needsPersist = false;
+    try {
+      while (true) {
+        final targetVolume = session.queuedVolume;
+        final completer = session.queuedVolumeCompleter;
+        if (targetVolume == null || completer == null) break;
+        final generation = session.volumeCommandGeneration;
+        final persist = session.queuedVolumePersist;
+        final notify = session.queuedVolumeNotify;
+        session
+          ..queuedVolume = null
+          ..queuedVolumePersist = false
+          ..queuedVolumeNotify = false
+          ..queuedVolumeCompleter = null;
+
+        if (!isRegisteredSession(session)) {
+          if (!completer.isCompleted) completer.complete(false);
+          break;
+        }
+
+        NativeResult<NativePlaybackSnapshot> response;
+        try {
+          response = await nativeRepository.setVolume(session.id, targetVolume);
+        } catch (error, stackTrace) {
+          response = NativeFailure(error.toString(), details: stackTrace);
+        }
+        if (!isRegisteredSession(session)) {
+          if (!completer.isCompleted) completer.complete(false);
+          break;
+        }
+        if (response.isOk) {
+          session.confirmedVolume = response.valueOrNull?.volume ?? targetVolume;
+          if (persist) needsPersist = true;
+        }
+        final superseded =
+            session.volumeCommandGeneration != generation ||
+            session.queuedVolume != null;
+        if (superseded) {
+          if (!completer.isCompleted) completer.complete(response.isOk);
+          continue;
+        }
+        if (response.isFailure) {
+          session.volume = session.confirmedVolume!;
+          session.pendingVolume = null;
+          if (notify) _notifySessionStateChanged(session);
+          _logNativeCommandFailure(
+            'setSessionVolume',
+            response,
+            sessionId: session.id,
+          );
+          if (needsPersist) {
+            needsPersist = false;
+            await flushSessionStatePersistence(sessionId: session.id);
+          }
+          if (!completer.isCompleted) completer.complete(false);
+          if (session.queuedVolume == null) break;
+          continue;
+        }
+        final confirmedVolume = session.confirmedVolume!;
+        session.pendingVolume = confirmedVolume;
+        if ((session.volume - confirmedVolume).abs() >= 0.001) {
+          session.volume = confirmedVolume;
+          if (notify) _notifySessionStateChanged(session);
+        }
+        if (needsPersist) {
+          needsPersist = false;
+          await flushSessionStatePersistence(sessionId: session.id);
+        }
+        if (!completer.isCompleted) completer.complete(true);
+        if (!isRegisteredSession(session)) break;
+      }
+    } finally {
+      final remaining = session.queuedVolumeCompleter;
+      session
+        ..queuedVolume = null
+        ..queuedVolumePersist = false
+        ..queuedVolumeNotify = false
+        ..queuedVolumeCompleter = null;
+      if (remaining != null && !remaining.isCompleted) {
+        remaining.complete(false);
+      }
     }
-    if (response.isFailure) {
-      session.volume = session.confirmedVolume!;
-      session.pendingVolume = null;
-      if (notify) _notifySessionStateChanged(session);
-      _logNativeCommandFailure(
-        'setSessionVolume',
-        response,
-        sessionId: session.id,
-      );
-      return false;
-    }
-    final confirmedVolume = session.confirmedVolume!;
-    session.pendingVolume = confirmedVolume;
-    if ((session.volume - confirmedVolume).abs() >= 0.001) {
-      session.volume = confirmedVolume;
-      if (notify) _notifySessionStateChanged(session);
-    }
-    if (persist) await flushSessionStatePersistence(sessionId: session.id);
-    return true;
   }
 
   Future<void> setSessionSpeed(
@@ -92,12 +150,11 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
       return;
     }
     session.confirmedSpeed ??= session.speed;
-    final generation = ++session.speedCommandGeneration;
-    final previousCommand = session.speedCommandCompletion;
+    session.speedCommandGeneration++;
     session.speed = nextSpeed;
     session.pendingSpeed = nextSpeed;
     if (changed && notify) _notifySessionSettingsChanged(session);
-    if (previousCommand == null &&
+    if (session.speedCommandCompletion == null &&
         session.loadedPath == null &&
         !session.effectivePlaying) {
       session.pendingSpeed = null;
@@ -105,45 +162,105 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
       if (persist) await flushSessionStatePersistence(sessionId: session.id);
       return;
     }
-    Future<NativeResult<NativePlaybackSnapshot>> send() async {
-      if (previousCommand != null) await previousCommand;
-      if (!isRegisteredSession(session)) {
-        return const NativeFailure('Session removed');
-      }
-      final response = await nativeRepository.setSpeed(session.id, nextSpeed);
-      if (isRegisteredSession(session) && response.isOk) {
-        session.confirmedSpeed = response.valueOrNull?.speed ?? nextSpeed;
-      }
-      return response;
-    }
 
-    final command = send();
-    final completion = command.then<void>((_) {});
-    session.speedCommandCompletion = completion;
-    final response = await command;
-    if (identical(session.speedCommandCompletion, completion)) {
-      session.speedCommandCompletion = null;
+    session
+      ..queuedSpeed = nextSpeed
+      ..queuedSpeedPersist = session.queuedSpeedPersist || persist
+      ..queuedSpeedNotify = session.queuedSpeedNotify || notify;
+    final completer = session.queuedSpeedCompleter ??= Completer<void>();
+    if (session.speedCommandCompletion == null) {
+      late final Future<void> drain;
+      drain = _drainSessionSpeedSync(session).whenComplete(() {
+        if (identical(session.speedCommandCompletion, drain)) {
+          session.speedCommandCompletion = null;
+        }
+      });
+      session.speedCommandCompletion = drain;
     }
-    if (!isRegisteredSession(session) ||
-        generation != session.speedCommandGeneration) {
-      return;
+    return completer.future;
+  }
+
+  Future<void> _drainSessionSpeedSync(PlaybackSession session) async {
+    var needsPersist = false;
+    try {
+      while (true) {
+        final targetSpeed = session.queuedSpeed;
+        final completer = session.queuedSpeedCompleter;
+        if (targetSpeed == null || completer == null) break;
+        final generation = session.speedCommandGeneration;
+        final persist = session.queuedSpeedPersist;
+        final notify = session.queuedSpeedNotify;
+        session
+          ..queuedSpeed = null
+          ..queuedSpeedPersist = false
+          ..queuedSpeedNotify = false
+          ..queuedSpeedCompleter = null;
+
+        if (!isRegisteredSession(session)) {
+          if (!completer.isCompleted) completer.complete();
+          break;
+        }
+
+        NativeResult<NativePlaybackSnapshot> response;
+        try {
+          response = await nativeRepository.setSpeed(session.id, targetSpeed);
+        } catch (error, stackTrace) {
+          response = NativeFailure(error.toString(), details: stackTrace);
+        }
+        if (!isRegisteredSession(session)) {
+          if (!completer.isCompleted) completer.complete();
+          break;
+        }
+        if (response.isOk) {
+          session.confirmedSpeed = response.valueOrNull?.speed ?? targetSpeed;
+          if (persist) needsPersist = true;
+        }
+        final superseded =
+            session.speedCommandGeneration != generation ||
+            session.queuedSpeed != null;
+        if (superseded) {
+          if (!completer.isCompleted) completer.complete();
+          continue;
+        }
+        if (response.isFailure) {
+          session.pendingSpeed = null;
+          session.speed = session.confirmedSpeed!;
+          AppLogService.warning(
+            'PlaybackFacade.setSessionSpeed error: ${response.errorOrNull}',
+          );
+          if (notify) _notifySessionSettingsChanged(session);
+          if (needsPersist) {
+            needsPersist = false;
+            await flushSessionStatePersistence(sessionId: session.id);
+          }
+          if (!completer.isCompleted) completer.complete();
+          if (session.queuedSpeed == null) break;
+          continue;
+        }
+        final confirmedSpeed = session.confirmedSpeed!;
+        session.pendingSpeed = confirmedSpeed;
+        if ((session.speed - confirmedSpeed).abs() >= 0.001) {
+          session.speed = confirmedSpeed;
+          if (notify) _notifySessionSettingsChanged(session);
+        }
+        if (needsPersist) {
+          needsPersist = false;
+          await flushSessionStatePersistence(sessionId: session.id);
+        }
+        if (!completer.isCompleted) completer.complete();
+        if (!isRegisteredSession(session)) break;
+      }
+    } finally {
+      final remaining = session.queuedSpeedCompleter;
+      session
+        ..queuedSpeed = null
+        ..queuedSpeedPersist = false
+        ..queuedSpeedNotify = false
+        ..queuedSpeedCompleter = null;
+      if (remaining != null && !remaining.isCompleted) {
+        remaining.complete();
+      }
     }
-    if (response.isFailure) {
-      session.pendingSpeed = null;
-      session.speed = session.confirmedSpeed!;
-      AppLogService.warning(
-        'PlaybackFacade.setSessionSpeed error: ${response.errorOrNull}',
-      );
-      if (notify) _notifySessionSettingsChanged(session);
-      return;
-    }
-    final confirmedSpeed = session.confirmedSpeed!;
-    session.pendingSpeed = confirmedSpeed;
-    if ((session.speed - confirmedSpeed).abs() >= 0.001) {
-      session.speed = confirmedSpeed;
-      if (notify) _notifySessionSettingsChanged(session);
-    }
-    if (persist) await flushSessionStatePersistence(sessionId: session.id);
   }
 
   Future<bool> setSessionTemporarySpeed(String sessionId, double? speed) async {

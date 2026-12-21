@@ -15,6 +15,7 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
+import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../settings/presentation/settings_providers.dart';
@@ -131,27 +132,31 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                                 ),
                               ),
                             )
-                          : ListView.builder(
-                              padding: listPadding,
-                              physics: const ClampingScrollPhysics(),
-                              itemCount: taskIds.length,
-                              itemBuilder: (context, index) {
-                                final maxWidth = AppDesignTokens.of(
-                                  context,
-                                ).readableContentMaxWidth;
-                                return Center(
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: maxWidth,
+                          : ScrollActivityGate(
+                              deferVisualUpdates: true,
+                              child: ListView.builder(
+                                padding: listPadding,
+                                addAutomaticKeepAlives: false,
+                                physics: const ClampingScrollPhysics(),
+                                itemCount: taskIds.length,
+                                itemBuilder: (context, index) {
+                                  final maxWidth = AppDesignTokens.of(
+                                    context,
+                                  ).readableContentMaxWidth;
+                                  return Center(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: maxWidth,
+                                      ),
+                                      child: _DownloadTaskItem(
+                                        key: ValueKey(taskIds[index]),
+                                        workId: taskIds[index],
+                                      ),
                                     ),
-                                    child: _DownloadTaskItem(
-                                      key: ValueKey(taskIds[index]),
-                                      workId: taskIds[index],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ).withWindowsSmoothScroll();
+                                  );
+                                },
+                              ).withWindowsSmoothScroll(),
+                            );
                     },
                   ),
                 );

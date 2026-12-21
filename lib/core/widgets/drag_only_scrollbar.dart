@@ -38,6 +38,13 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   double _cachedRestingThickness = 8.0;
   double _cachedActiveThickness = 8.0;
   bool _hasCachedExpandVisuals = false;
+  TextDirection _cachedTextDirection = TextDirection.ltr;
+
+  @override
+  void didChangeDependencies() {
+    _cachedTextDirection = Directionality.of(context);
+    super.didChangeDependencies();
+  }
 
   // Created on the first state change, when the painter still shows the resting
   // style; starting at 0 lets the first hover or press animate and repaint.
@@ -161,16 +168,30 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   void handleHover(PointerHoverEvent event) {
     super.handleHover(event);
     final box = context.findRenderObject() as RenderBox?;
-    final inHoverStrip = box != null &&
+    final wasHovered = _states.contains(WidgetState.hovered);
+    final inHoverStrip =
+        box != null &&
         box.hasSize &&
-        (Directionality.of(context) == TextDirection.rtl
+        (_cachedTextDirection == TextDirection.rtl
             ? event.localPosition.dx <= _hoverStripWidth
             : event.localPosition.dx >= box.size.width - _hoverStripWidth);
+    if (!inHoverStrip && !wasHovered) {
+      // Fast-path skip when the pointer is well inside the viewport away from
+      // the scrollbar edge.
+      if (box != null &&
+          box.hasSize &&
+          (_cachedTextDirection == TextDirection.rtl
+              ? event.localPosition.dx > _hoverStripWidth * 3
+              : event.localPosition.dx <
+                    box.size.width - _hoverStripWidth * 3)) {
+        return;
+      }
+    }
     final hovered =
         (inHoverStrip &&
             isPointerOverScrollbar(event.position, event.kind, forHover: true)) ||
         isPointerOverThumb(event.position, event.kind);
-    if (hovered != _states.contains(WidgetState.hovered)) {
+    if (hovered != wasHovered) {
       if (hovered) {
         _states.add(WidgetState.hovered);
       } else {

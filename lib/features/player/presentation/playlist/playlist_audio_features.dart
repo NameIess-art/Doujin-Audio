@@ -242,12 +242,15 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
   };
 
   final _padFocus = FocusNode();
-  Offset? _dragPosition;
+  final ValueNotifier<Offset?> _dragPosition = ValueNotifier<Offset?>(null);
+  final ValueNotifier<bool> _padFocused = ValueNotifier<bool>(false);
   int? _activePointer;
 
   @override
   void dispose() {
     _padFocus.dispose();
+    _dragPosition.dispose();
+    _padFocused.dispose();
     super.dispose();
   }
 
@@ -273,159 +276,159 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
 
   void _cancelDrag() {
     _activePointer = null;
-    if (_dragPosition == null) return;
+    if (_dragPosition.value == null) return;
     AppInteractionFeedback.resetContinuous();
-    setState(() => _dragPosition = null);
+    _dragPosition.value = null;
   }
 
   Widget _buildPad({
     required Offset current,
     required String label,
-    required String value,
+    required String Function(Offset preview) valueBuilder,
   }) {
     final colors = Theme.of(context).colorScheme;
     final axisColor = colors.outlineVariant;
-    final position = _dragPosition ?? current;
+    final radiusCard = AppDesignTokens.of(context).radiusCard;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final staticAxes = Stack(
+      fit: StackFit.expand,
+      children: [
+        Center(child: Divider(height: 1, thickness: 1, color: axisColor)),
+        Center(child: VerticalDivider(width: 1, thickness: 1, color: axisColor)),
+      ],
+    );
+    final thumb = SizedBox.square(
+      dimension: _thumbSize,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colors.primary,
+          border: Border.all(color: colors.onPrimary, width: 2),
+        ),
+      ),
+    );
     return Focus(
       focusNode: _padFocus,
-      onFocusChange: (_) => setState(() {}),
+      onFocusChange: (focused) => _padFocused.value = focused,
       onKeyEvent: (_, event) {
         final change = _directions[event.logicalKey];
         if (change == null) return KeyEventResult.ignored;
         if (event is KeyDownEvent || event is KeyRepeatEvent) {
           final next = _takeStep(current, change);
-          if (next != current && _dragPosition == null) _commit(next);
+          if (next != current && _dragPosition.value == null) _commit(next);
         }
         return KeyEventResult.handled;
       },
-      child: Semantics(
-        label: label,
-        value: value,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            Offset positionAt(Offset local) {
-              final width = constraints.maxWidth - _thumbSize;
-              final height = constraints.maxHeight - _thumbSize;
-              return _quantize(
-                Offset(
-                  width > 0 ? (2 * local.dx - constraints.maxWidth) / width : 0,
-                  height > 0
-                      ? (constraints.maxHeight - 2 * local.dy) / height
-                      : 0,
-                ),
-              );
-            }
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          Offset positionAt(Offset local) {
+            final width = constraints.maxWidth - _thumbSize;
+            final height = constraints.maxHeight - _thumbSize;
+            return _quantize(
+              Offset(
+                width > 0 ? (2 * local.dx - constraints.maxWidth) / width : 0,
+                height > 0
+                    ? (constraints.maxHeight - 2 * local.dy) / height
+                    : 0,
+              ),
+            );
+          }
 
-            void preview(Offset local) {
-              final next = positionAt(local);
-              if (_dragPosition == next) return;
-              AppInteractionFeedback.continuous(next);
-              setState(() => _dragPosition = next);
-            }
+          void preview(Offset local) {
+            final next = positionAt(local);
+            if (_dragPosition.value == next) return;
+            AppInteractionFeedback.continuous(next);
+            _dragPosition.value = next;
+          }
 
-            return MouseRegion(
-              cursor: SystemMouseCursors.precise,
-              child: RawGestureDetector(
-                key: const ValueKey('sound_field_pad'),
-                excludeFromSemantics: true,
-                // Reserve drags that start here before the vertical scroll view
-                // applies its smaller drag threshold.
-                gestures: {
-                  EagerGestureRecognizer:
-                      GestureRecognizerFactoryWithHandlers<
-                        EagerGestureRecognizer
-                      >(
-                        () => EagerGestureRecognizer(
-                          allowedButtonsFilter: (buttons) =>
-                              buttons == kPrimaryButton,
-                        ),
-                        (_) {},
+          return MouseRegion(
+            cursor: SystemMouseCursors.precise,
+            child: RawGestureDetector(
+              key: const ValueKey('sound_field_pad'),
+              excludeFromSemantics: true,
+              // Reserve drags that start here before the vertical scroll view
+              // applies its smaller drag threshold.
+              gestures: {
+                EagerGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      EagerGestureRecognizer
+                    >(
+                      () => EagerGestureRecognizer(
+                        allowedButtonsFilter: (buttons) =>
+                            buttons == kPrimaryButton,
                       ),
+                      (_) {},
+                    ),
+              },
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) {
+                  if (_activePointer != null ||
+                      event.buttons != kPrimaryButton) {
+                    return;
+                  }
+                  _activePointer = event.pointer;
+                  _padFocus.requestFocus();
+                  preview(event.localPosition);
                 },
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (event) {
-                    if (_activePointer != null ||
-                        event.buttons != kPrimaryButton) {
-                      return;
-                    }
-                    _activePointer = event.pointer;
-                    _padFocus.requestFocus();
+                onPointerMove: (event) {
+                  if (_activePointer == event.pointer) {
                     preview(event.localPosition);
-                  },
-                  onPointerMove: (event) {
-                    if (_activePointer == event.pointer) {
-                      preview(event.localPosition);
-                    }
-                  },
-                  onPointerUp: (event) {
-                    if (_activePointer != event.pointer) return;
-                    final target = positionAt(event.localPosition);
-                    _cancelDrag();
-                    if (target != current) _commit(target);
-                  },
-                  onPointerCancel: (event) {
-                    if (_activePointer == event.pointer) _cancelDrag();
-                  },
-                  child: DecoratedBox(
+                  }
+                },
+                onPointerUp: (event) {
+                  if (_activePointer != event.pointer) return;
+                  final target = positionAt(event.localPosition);
+                  _cancelDrag();
+                  if (target != current) _commit(target);
+                },
+                onPointerCancel: (event) {
+                  if (_activePointer == event.pointer) _cancelDrag();
+                },
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _padFocused,
+                  builder: (context, hasFocus, child) => DecoratedBox(
                     decoration: BoxDecoration(
                       color: colors.surfaceContainerHighest.withValues(
                         alpha: 0.4,
                       ),
-                      borderRadius: BorderRadius.circular(
-                        AppDesignTokens.of(context).radiusCard,
-                      ),
+                      borderRadius: BorderRadius.circular(radiusCard),
                       border: Border.all(
-                        color: _padFocus.hasFocus ? colors.primary : axisColor,
+                        color: hasFocus ? colors.primary : axisColor,
                       ),
                     ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Center(
-                          child: Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: axisColor,
-                          ),
-                        ),
-                        Center(
-                          child: VerticalDivider(
-                            width: 1,
-                            thickness: 1,
-                            color: axisColor,
-                          ),
-                        ),
-                        AnimatedAlign(
-                          duration:
-                              (_dragPosition != null ||
-                                  MediaQuery.disableAnimationsOf(context))
-                              ? Duration.zero
-                              : kAppMotionFast,
-                          curve: kAppSpringCurve,
-                          alignment: Alignment(position.dx, -position.dy),
-                          child: SizedBox.square(
-                            dimension: _thumbSize,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: colors.primary,
-                                border: Border.all(
-                                  color: colors.onPrimary,
-                                  width: 2,
-                                ),
-                              ),
+                    child: child,
+                  ),
+                  child: ValueListenableBuilder<Offset?>(
+                    valueListenable: _dragPosition,
+                    builder: (context, dragPosition, _) {
+                      final position = dragPosition ?? current;
+                      return Semantics(
+                        label: label,
+                        value: valueBuilder(position),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            staticAxes,
+                            AnimatedAlign(
+                              duration:
+                                  (dragPosition != null || disableAnimations)
+                                  ? Duration.zero
+                                  : kAppMotionFast,
+                              curve: kAppSpringCurve,
+                              alignment: Alignment(position.dx, -position.dy),
+                              child: thumb,
                             ),
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -449,13 +452,16 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
     final right = i18n.tr('sound_field_right');
     final front = i18n.tr('sound_field_front');
     final rear = i18n.tr('sound_field_rear');
-    final preview = _dragPosition ?? current;
-    final semanticValue = [
-      if (preview.dx != 0)
-        '${preview.dx < 0 ? left : right} ${(preview.dx.abs() * 100).round()}%',
-      if (preview.dy != 0)
-        '${preview.dy < 0 ? rear : front} ${(preview.dy.abs() * 100).round()}%',
-    ];
+    final centeredLabel = i18n.tr('sound_field_centered');
+    String describePosition(Offset preview) {
+      final parts = <String>[
+        if (preview.dx != 0)
+          '${preview.dx < 0 ? left : right} ${(preview.dx.abs() * 100).round()}%',
+        if (preview.dy != 0)
+          '${preview.dy < 0 ? rear : front} ${(preview.dy.abs() * 100).round()}%',
+      ];
+      return parts.isEmpty ? centeredLabel : parts.join(', ');
+    }
     const buttonHeight = 48.0;
 
     Widget direction(String label, LogicalKeyboardKey key, {String? glyph}) {
@@ -495,9 +501,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                       child: _buildPad(
                         current: current,
                         label: i18n.tr('volume_balance'),
-                        value: semanticValue.isEmpty
-                            ? i18n.tr('sound_field_centered')
-                            : semanticValue.join(', '),
+                        valueBuilder: describePosition,
                       ),
                     ),
                     direction(right, LogicalKeyboardKey.arrowRight, glyph: 'R'),

@@ -8,6 +8,7 @@ import com.doujin.audio.player.session.*
 
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -21,6 +22,8 @@ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -32,6 +35,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * Wake mode for a specific playback URI.
@@ -295,24 +299,53 @@ internal object NativePlaybackMediaCache {
     private const val FRAGMENT_SIZE_BYTES = 2L * 1024L * 1024L
 
     private val lock = Any()
+    private val initExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "doujin-media-cache-init").apply { isDaemon = true }
+    }
+
     @Volatile
     private var cache: SimpleCache? = null
+
+    @Volatile
+    private var prewarmScheduled = false
+
+    fun prewarmAsync(context: Context) {
+        if (cache != null || prewarmScheduled) return
+        val appContext = context.applicationContext ?: context
+        synchronized(lock) {
+            if (cache != null || prewarmScheduled) return
+            prewarmScheduled = true
+        }
+        initExecutor.execute {
+            getOrCreate(appContext)
+        }
+    }
 
     fun wrapHttpFactory(
         context: Context,
         upstream: DataSource.Factory
     ): DataSource.Factory {
-        val activeCache = getOrCreate(context) ?: return upstream
-        return CacheDataSource.Factory()
-            .setCache(activeCache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setCacheWriteDataSinkFactory(
-                CacheDataSink.Factory()
-                    .setCache(activeCache)
-                    .setFragmentSize(FRAGMENT_SIZE_BYTES)
+        val appContext = context.applicationContext ?: context
+        // Defer SimpleCache creation until an HTTP stream actually opens on
+        // ExoPlayer's background loader thread so NativePlayerFactory.create()
+        // performs zero disk/SQLite I/O on the main Looper and local file
+        // playback never touches SimpleCache at all.
+        return DataSource.Factory {
+            LazyCachedHttpDataSource(
+                upstream = upstream,
+                resolveCache = {
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        prewarmAsync(appContext)
+                        cache
+                    } else {
+                        getOrCreate(appContext)
+                    }
+                }
             )
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        }
     }
+
+    internal fun peekCacheForTest(): SimpleCache? = cache
 
     private fun getOrCreate(context: Context): SimpleCache? {
         cache?.let { return it }
@@ -327,6 +360,62 @@ internal object NativePlaybackMediaCache {
                     StandaloneDatabaseProvider(appContext),
                 ).also { cache = it }
             }.getOrNull()
+        }
+    }
+
+    private class LazyCachedHttpDataSource(
+        private val upstream: DataSource.Factory,
+        private val resolveCache: () -> SimpleCache?
+    ) : DataSource {
+        private val transferListeners = mutableListOf<TransferListener>()
+        private var delegate: DataSource? = null
+        private var usingCache = false
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            transferListeners += transferListener
+            delegate?.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val active = ensureDelegate()
+            return active.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            delegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+
+        override fun getUri(): Uri? = delegate?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            delegate?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            delegate?.close()
+        }
+
+        private fun ensureDelegate(): DataSource {
+            val existing = delegate
+            if (existing != null && usingCache) return existing
+            val activeCache = resolveCache()
+            if (existing != null && activeCache == null) return existing
+            val next = if (activeCache != null) {
+                usingCache = true
+                CacheDataSource.Factory()
+                    .setCache(activeCache)
+                    .setUpstreamDataSourceFactory(upstream)
+                    .setCacheWriteDataSinkFactory(
+                        CacheDataSink.Factory()
+                            .setCache(activeCache)
+                            .setFragmentSize(FRAGMENT_SIZE_BYTES)
+                    )
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    .createDataSource()
+            } else {
+                upstream.createDataSource()
+            }
+            transferListeners.forEach(next::addTransferListener)
+            delegate = next
+            return next
         }
     }
 }

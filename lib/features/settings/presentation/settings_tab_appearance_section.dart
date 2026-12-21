@@ -113,13 +113,7 @@ List<Widget> _buildSettingsAppearanceSection({
                     AppInteractionFeedbackType.selection,
                   ),
                 );
-                unawaited(
-                  _applyThemeChange(
-                    context: context,
-                    i18n: i18n,
-                    change: () => themeProvider.setBarGlassEnabled(value),
-                  ),
-                );
+                unawaited(themeProvider.setBarGlassEnabled(value));
               },
               secondary: _settingsIcon(Icons.blur_on_rounded, cs.primary),
               contentPadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -467,19 +461,22 @@ class _ThemeColorPickerMenu extends StatefulWidget {
 }
 
 class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
-  late bool _customExpanded;
+  late final ValueNotifier<bool> _customExpanded;
   late final ValueNotifier<HSLColor> _draftHsl;
 
   @override
   void initState() {
     super.initState();
-    _customExpanded = widget.customColor != null && !widget.useSystemAccent;
+    _customExpanded = ValueNotifier<bool>(
+      widget.customColor != null && !widget.useSystemAccent,
+    );
     final initial = widget.customColor ?? widget.selected.primaryColor;
     _draftHsl = ValueNotifier<HSLColor>(HSLColor.fromColor(initial));
   }
 
   @override
   void dispose() {
+    _customExpanded.dispose();
     _draftHsl.dispose();
     super.dispose();
   }
@@ -628,25 +625,27 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                       MediaQuery.highContrastOf(context);
                   final hexCode =
                       '#${(draftColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _ThemeColorOptionRow(
-                        key: const ValueKey<String>(
-                          'theme_color_custom_toggle',
+                  return ValueListenableBuilder<bool>(
+                    valueListenable: _customExpanded,
+                    builder: (context, customExpanded, _) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _ThemeColorOptionRow(
+                          key: const ValueKey<String>(
+                            'theme_color_custom_toggle',
+                          ),
+                          label: widget.i18n.tr('theme_color_custom'),
+                          previewColor: draftColor,
+                          selected: hasCustomActive,
+                          trailingIcon: customExpanded
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                          onTap: () =>
+                              _customExpanded.value = !customExpanded,
                         ),
-                        label: widget.i18n.tr('theme_color_custom'),
-                        previewColor: draftColor,
-                        selected: hasCustomActive,
-                        trailingIcon: _customExpanded
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        onTap: () =>
-                            setState(() => _customExpanded = !_customExpanded),
-                      ),
-                      AnimatedSectionReveal(
-                        visible: _customExpanded,
+                        AnimatedSectionReveal(
+                          visible: customExpanded,
                         builder: (context) => Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Container(
@@ -705,23 +704,14 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                         style: appSurfaceButtonStyle(
                                           style: FilledButton.styleFrom(
                                             minimumSize: const Size(72, 36),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                            ),
+                                            padding: appPillPadding,
                                             backgroundColor: draftColor,
                                             foregroundColor: draftOnColor,
                                           ),
                                           colorScheme: cs,
                                           platform: theme.platform,
                                           defaultBackgroundColor: draftColor,
-                                          animationDuration:
-                                              MediaQuery.disableAnimationsOf(
-                                                context,
-                                              )
-                                              ? Duration.zero
-                                              : const Duration(
-                                                  milliseconds: 130,
-                                                ),
+                                          animationDuration: Duration.zero,
                                         ),
                                         child: Text(widget.i18n.tr('confirm')),
                                       ),
@@ -766,7 +756,8 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                         ),
                       ),
                     ],
-                  );
+                  ),
+                );
                 },
               ),
             ],

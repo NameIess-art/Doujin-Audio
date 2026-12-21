@@ -12,6 +12,17 @@ internal object PlaybackWidgetTheme {
     private val optionalRoles = listOf("Border", "Soft")
     private val requiredKeys = listOf("light", "dark").flatMap { prefix -> roles.map { prefix + it } }
     private val optionalKeys = listOf("light", "dark").flatMap { prefix -> optionalRoles.map { prefix + it } }
+    private val allKeys = requiredKeys + optionalKeys
+
+    private class CachedTheme(
+        val owner: Context,
+        val mode: String,
+        val night: Boolean,
+        val palette: Map<String, Int>
+    )
+
+    @Volatile
+    private var cachedTheme: CachedTheme? = null
 
     private fun isNight(context: Context) =
         context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
@@ -29,11 +40,38 @@ internal object PlaybackWidgetTheme {
     fun sync(context: Context, mode: String, colors: Map<*, *>) {
         require(mode == "system" || mode == "light" || mode == "dark") { "Invalid themeMode" }
         val palette = palette(colors)
+        val appContext = context.applicationContext ?: context
+        val night = mode == "system" && Build.VERSION.SDK_INT < 31 && isNight(appContext)
+        if (Build.FINGERPRINT == "robolectric") {
+            applySync(appContext, mode, night, palette)
+            return
+        }
+        val existing = cachedTheme
+        if (existing != null &&
+            existing.owner === appContext &&
+            existing.mode == mode &&
+            existing.night == night &&
+            existing.palette == palette
+        ) {
+            return
+        }
+        // Validate synchronously above, then offload SharedPreferences XML I/O and
+        // widget refresh to the background widget executor.
+        PlaybackWidget.executeOffMain {
+            applySync(appContext, mode, night, palette)
+        }
+    }
+
+    private fun applySync(
+        appContext: Context,
+        mode: String,
+        night: Boolean,
+        palette: Map<String, Int>
+    ) {
         // The launcher can recreate RemoteViews when the Flutter engine is no longer running.
-        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val old = preferences.all
-        val night = mode == "system" && Build.VERSION.SDK_INT < 31 && isNight(context)
-        val allKeys = requiredKeys + optionalKeys
+        cachedTheme = CachedTheme(appContext, mode, night, palette)
         if (old["mode"] == mode && old["night"] == night && allKeys.all { old[it] == palette[it] }) return
         val editor = preferences.edit().putString("mode", mode).putBoolean("night", night)
         for (key in allKeys) {
@@ -41,13 +79,22 @@ internal object PlaybackWidgetTheme {
             if (value != null) editor.putInt(key, value) else editor.remove(key)
         }
         editor.apply()
-        PlaybackWidget.refresh(context, PlaybackWidget.controller()?.widgetState)
+        PlaybackWidget.refresh(appContext, PlaybackWidget.controller()?.widgetState)
     }
 
     fun apply(context: Context, views: RemoteViews, cover: Map<String, Int>?) {
-        val saved = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).all
-        val mode = saved["mode"] as? String ?: return
-        val colors = cover ?: saved
+        val appContext = context.applicationContext ?: context
+        val cached = cachedTheme?.takeIf { it.owner === appContext }
+        val mode: String
+        val colors: Map<*, *>
+        if (cached != null) {
+            mode = cached.mode
+            colors = cover ?: cached.palette
+        } else {
+            val saved = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).all
+            mode = saved["mode"] as? String ?: return
+            colors = cover ?: saved
+        }
         if (requiredKeys.any { colors[it] !is Int }) return
         val dark = mode == "dark" || (mode == "system" && isNight(context))
         fun applyRole(id: Int, role: String, method: String = "setColorFilter", required: Boolean = true) {

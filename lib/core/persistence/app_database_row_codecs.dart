@@ -37,20 +37,6 @@ String _buildTrackRowsSql({
     ''';
 }
 
-Future<List<Map<String, dynamic>>> _queryTrackRows(
-  DatabaseExecutor db, {
-  List<String>? paths,
-  bool includeDeferredDetails = true,
-}) {
-  return db.rawQuery(
-    _buildTrackRowsSql(
-      paths: paths,
-      includeDeferredDetails: includeDeferredDetails,
-    ),
-    paths,
-  );
-}
-
 List<Map<String, Object?>> _queryTrackRowsSync(
   SyncSqliteDatabase db, {
   List<String>? paths,
@@ -95,15 +81,16 @@ Map<String, List<String>> _trackTagsByPath(List<Map<String, Object?>> rows) {
   );
 }
 
-void _writeTrackToBatch(
-  Batch batch,
+void _writeTrackSync(
+  SyncSqliteDatabase db,
   MusicTrack track, {
   int? scanGeneration,
   bool writeDeferredDetails = true,
+  int? nowMs,
 }) {
   // Use ON CONFLICT(path) DO UPDATE instead of INSERT OR REPLACE so existing
   // tracks keep their surrogate `id` without triggering ON DELETE CASCADE.
-  batch.rawInsert(
+  db.rawInsert(
     '''
     INSERT INTO tracks (
       path, display_name, group_key, group_title, group_subtitle,
@@ -149,8 +136,8 @@ void _writeTrackToBatch(
   );
   final playedAt = track.lastPlayedAt?.millisecondsSinceEpoch;
   final favorite = track.isFavorite ? 1 : 0;
-  final nowMs = DateTime.now().millisecondsSinceEpoch;
-  batch.rawInsert(
+  final timestampMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+  db.rawInsert(
     '''
     INSERT INTO track_playback_state (
       track_id, last_played_position_ms, last_played_at_ms, is_favorite,
@@ -179,13 +166,13 @@ void _writeTrackToBatch(
       playedAt,
       favorite,
       track.isFavorite ? max(1, playedAt ?? 0) : 0,
-      nowMs,
+      timestampMs,
     ],
   );
   if (!writeDeferredDetails) return;
   final remoteJson = _encodeJsonMap(track.remoteMetadata);
   if (track.remoteMetadataKind != null || remoteJson != null) {
-    batch.rawInsert(
+    db.rawInsert(
       '''
       INSERT INTO track_remote_metadata (
         track_id, remote_metadata_kind, remote_metadata_json
@@ -199,18 +186,18 @@ void _writeTrackToBatch(
       [track.path, track.remoteMetadataKind, remoteJson],
     );
   } else {
-    batch.rawDelete(
+    db.rawDelete(
       'DELETE FROM track_remote_metadata '
       'WHERE track_id = (SELECT id FROM tracks WHERE path = ?)',
       [track.path],
     );
   }
-  batch.rawDelete(
+  db.rawDelete(
     'DELETE FROM track_tags WHERE track_id = (SELECT id FROM tracks WHERE path = ?)',
     [track.path],
   );
   for (var i = 0; i < track.tags.length; i++) {
-    batch.rawInsert(
+    db.rawInsert(
       'INSERT OR REPLACE INTO track_tags (track_id, tag, sort_order) '
       'VALUES ((SELECT id FROM tracks WHERE path = ?), ?, ?)',
       [track.path, track.tags[i], i],
@@ -333,8 +320,37 @@ Future<Map<String, List<String>>> _loadAsmrWorkTextValues(
   final valuesById = <String, List<String>>{};
   final uniqueIds = ids.toSet().toList(growable: false);
   for (final chunk in _stringChunks(uniqueIds)) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
+    final placeholders = _sqlPlaceholders(chunk.length);
     final rows = await db.rawQuery(
+      'SELECT $idColumn, $valueColumn FROM $table '
+      'WHERE $idColumn IN ($placeholders) ORDER BY $idColumn ASC, sort_order ASC',
+      chunk,
+    );
+    for (final row in rows) {
+      final id = row[idColumn] as String?;
+      final value = row[valueColumn] as String?;
+      if (id == null || value == null) continue;
+      valuesById.putIfAbsent(id, () => <String>[]).add(value);
+    }
+  }
+  return valuesById.map(
+    (id, values) => MapEntry(id, List<String>.unmodifiable(values)),
+  );
+}
+
+Map<String, List<String>> _loadAsmrWorkTextValuesSync(
+  SyncSqliteDatabase db, {
+  required String table,
+  required String idColumn,
+  required String valueColumn,
+  required List<String> ids,
+}) {
+  if (ids.isEmpty) return const <String, List<String>>{};
+  final valuesById = <String, List<String>>{};
+  final uniqueIds = ids.toSet().toList(growable: false);
+  for (final chunk in _stringChunks(uniqueIds)) {
+    final placeholders = _sqlPlaceholders(chunk.length);
+    final rows = db.select(
       'SELECT $idColumn, $valueColumn FROM $table '
       'WHERE $idColumn IN ($placeholders) ORDER BY $idColumn ASC, sort_order ASC',
       chunk,
@@ -1100,6 +1116,32 @@ Future<List<Map<String, Object?>>> _queryWhereIn(
     final inClause = '$column IN (${_sqlPlaceholders(chunk.length)})';
     rows.addAll(
       await db.query(
+        table,
+        columns: columns,
+        where: extraWhere == null ? inClause : '$extraWhere AND $inClause',
+        whereArgs: prefixArgs.isEmpty ? chunk : [...prefixArgs, ...chunk],
+        orderBy: orderBy,
+      ),
+    );
+  }
+  return rows;
+}
+
+List<Map<String, Object?>> _queryWhereInSync(
+  SyncSqliteDatabase db,
+  String table,
+  String column,
+  Iterable<String> values, {
+  List<String>? columns,
+  String? extraWhere,
+  List<Object?> prefixArgs = const [],
+  String? orderBy,
+}) {
+  final rows = <Map<String, Object?>>[];
+  for (final chunk in _stringChunks(values)) {
+    final inClause = '$column IN (${_sqlPlaceholders(chunk.length)})';
+    rows.addAll(
+      db.query(
         table,
         columns: columns,
         where: extraWhere == null ? inClause : '$extraWhere AND $inClause',

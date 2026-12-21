@@ -906,24 +906,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
         ? null
         : width;
     final needsFixedPortraitWidth = widget.geometry.mainDockCollapsed;
-    final raisedBackdrop = isRaised && !widget.geometry.mainDockCollapsed
-        ? FadeTransition(
-            opacity: disableAnimations
-                ? kAlwaysCompleteAnimation
-                : _MappedDoubleAnimation(
-                    animation,
-                    (value) => const Interval(
-                      0,
-                      0.25,
-                      curve: Curves.easeInOut,
-                    ).transform(Curves.easeInOutCubic.transform(value)),
-                  ),
-            child: const AppDockPanel(
-              showTopHighlight: false,
-              child: SizedBox.expand(),
-            ),
-          )
-        : null;
+    final hasRaisedBackdrop = isRaised && !widget.geometry.mainDockCollapsed;
     final dock = dockInteraction(
       AnimatedBuilder(
         animation: animation,
@@ -978,12 +961,27 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
               child: content,
             );
           }
-          if (raisedBackdrop != null) {
+          if (hasRaisedBackdrop) {
+            final backdropOpacity = disableAnimations
+                ? 1.0
+                : const Interval(0, 0.25, curve: Curves.easeInOut).transform(
+                    Curves.easeInOutCubic.transform(animation.value),
+                  );
             // The home panel is already behind the card as it lands.
-            // Fade only the extra surface to keep the cover visible.
+            // Modulate blur and tint directly to avoid wrapping BackdropFilter
+            // inside an OpacityLayer (FadeTransition) saveLayer.
             content = Stack(
               fit: StackFit.expand,
-              children: [raisedBackdrop, content],
+              children: [
+                if (backdropOpacity > 0.001)
+                  AppDockPanel(
+                    showTopHighlight: false,
+                    blurProgress: backdropOpacity,
+                    surfaceOpacity: backdropOpacity,
+                    child: const SizedBox.expand(),
+                  ),
+                content,
+              ],
             );
           }
           if (isRaised) {
@@ -1032,16 +1030,4 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     );
     return reveal(dock);
   }
-}
-
-class _MappedDoubleAnimation extends Animation<double>
-    with AnimationWithParentMixin<double> {
-  _MappedDoubleAnimation(this.parent, this._transform);
-
-  @override
-  final Animation<double> parent;
-  final double Function(double value) _transform;
-
-  @override
-  double get value => _transform(parent.value);
 }

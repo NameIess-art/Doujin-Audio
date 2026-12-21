@@ -215,13 +215,17 @@ Win32Window::MessageHandler(HWND hwnd,
         return 0;
       }
       RECT rect = GetClientArea();
-      if (child_content_ != nullptr && rect.right > rect.left &&
-          rect.bottom > rect.top) {
-        // Flutter presents a complete frame for the new size. Copying the
-        // previous client pixels can briefly expose stale bottom/right edges.
-        SetWindowPos(child_content_, nullptr, rect.left, rect.top,
-                     rect.right - rect.left, rect.bottom - rect.top,
-                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
+      const int width = rect.right - rect.left;
+      const int height = rect.bottom - rect.top;
+      if (child_content_ != nullptr && width > 0 && height > 0) {
+        RECT child_rect{};
+        if (!GetClientRect(child_content_, &child_rect) ||
+            child_rect.right != width || child_rect.bottom != height) {
+          // Flutter presents directly via DirectComposition on WM_SIZE; avoid
+          // GDI bit-discarding and redundant WM_PAINT invalidations.
+          SetWindowPos(child_content_, nullptr, rect.left, rect.top, width,
+                       height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW);
+        }
       }
       return 0;
     }

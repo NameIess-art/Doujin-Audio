@@ -42,7 +42,8 @@ class _DlsiteMetadataWorkPickerPageState
   late final TextEditingController _searchController;
   late List<({AudioLibraryCategoryEntry entry, String targetKey, String folderName, String searchText})>
   _indexedEntries;
-  late List<AudioLibraryCategoryEntry> _filteredEntries;
+  late List<({AudioLibraryCategoryEntry entry, String targetKey, String folderName, String searchText})>
+  _filteredEntries;
   late Map<String, int> _filteredIndexByKey;
 
   @override
@@ -104,17 +105,13 @@ class _DlsiteMetadataWorkPickerPageState
   bool get _allFilteredSelected =>
       _filteredEntries.isNotEmpty &&
       _filteredEntries.every(
-        (entry) => _selectedIds.contains(
-          AudioLibraryCategorySnapshot.targetKey(entry.target),
-        ),
+        (indexed) => _selectedIds.contains(indexed.targetKey),
       );
 
   void _toggleSelectAllFiltered() {
     if (_filteredEntries.isEmpty) return;
     setState(() {
-      final filteredKeys = _filteredEntries.map(
-        (entry) => AudioLibraryCategorySnapshot.targetKey(entry.target),
-      );
+      final filteredKeys = _filteredEntries.map((indexed) => indexed.targetKey);
       if (_allFilteredSelected) {
         _selectedIds.removeAll(filteredKeys);
       } else {
@@ -126,18 +123,16 @@ class _DlsiteMetadataWorkPickerPageState
   void _updateFilteredEntries() {
     final query = _searchQuery.trim().toLowerCase();
     final filtered = query.isEmpty
-        ? widget.entries
+        ? _indexedEntries
         : [
             for (final indexed in _indexedEntries)
-              if (indexed.searchText.contains(query)) indexed.entry,
+              if (indexed.searchText.contains(query)) indexed,
           ];
     _filteredEntries = filtered;
     _filteredIndexByKey = <String, int>{
       for (var i = 0; i < filtered.length; i++) ...{
-        'batch_metadata_picker_${AudioLibraryCategorySnapshot.targetKey(filtered[i].target)}':
-            i,
-        'batch_metadata_picker_row_${AudioLibraryCategorySnapshot.targetKey(filtered[i].target)}':
-            i,
+        'batch_metadata_picker_${filtered[i].targetKey}': i,
+        'batch_metadata_picker_row_${filtered[i].targetKey}': i,
       },
     };
   }
@@ -190,6 +185,7 @@ class _DlsiteMetadataWorkPickerPageState
                         centeredPadding,
                       );
                       return ListView.builder(
+                        addAutomaticKeepAlives: false,
                         padding: EdgeInsets.only(
                           left: leftPadding,
                           right: rightPadding,
@@ -215,10 +211,9 @@ class _DlsiteMetadataWorkPickerPageState
                               ),
                             );
                           }
-                          final entry = filtered[index];
-                          final id = AudioLibraryCategorySnapshot.targetKey(
-                            entry.target,
-                          );
+                          final indexed = filtered[index];
+                          final entry = indexed.entry;
+                          final id = indexed.targetKey;
                           final selected = _selectedIds.contains(id);
                           return MergeSemantics(
                             key: ValueKey<String>(
@@ -236,11 +231,7 @@ class _DlsiteMetadataWorkPickerPageState
                                 workTitle: entry.detail.workTitle.trim().isEmpty
                                     ? entry.title
                                     : entry.detail.workTitle,
-                                folderName: PathDisplay.fileName(
-                                  entry.target.targetPath,
-                                  withoutExtension:
-                                      !entry.target.isLibraryRootFolder,
-                                ),
+                                folderName: indexed.folderName,
                               ),
                               subtitle: entry.detail.rjCode.isNotEmpty
                                   ? entry.detail.rjCode
@@ -386,13 +377,11 @@ class _DlsiteMetadataWorkPickerPageState
                       'count': _selectedIds.length,
                     }),
                     onTap: () {
-                      final result = widget.entries
-                          .where(
-                            (e) => _selectedIds.contains(
-                              AudioLibraryCategorySnapshot.targetKey(e.target),
-                            ),
-                          )
-                          .toList(growable: false);
+                      final result = [
+                        for (final indexed in _indexedEntries)
+                          if (_selectedIds.contains(indexed.targetKey))
+                            indexed.entry,
+                      ];
                       Navigator.of(context).pop(result);
                     },
                   ),

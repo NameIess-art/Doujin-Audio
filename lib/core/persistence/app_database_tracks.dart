@@ -112,29 +112,26 @@ extension AppDatabaseTracks on AppDatabase {
   }
 
   Future<void> saveAllTracks(List<MusicTrack> tracks) async {
-    await _runDatabaseWrite((db) async {
-      await db.transaction((txn) async {
-        if (tracks.isEmpty) {
-          await txn.delete('tracks');
-          return;
-        }
-        final incomingPaths = <String>{for (final track in tracks) track.path};
-        final existingRows = await txn.query('tracks', columns: const ['path']);
-        final removedPaths = <String>[
-          for (final row in existingRows)
-            if (!incomingPaths.contains(row['path'] as String))
-              row['path']! as String,
-        ];
-        if (removedPaths.isNotEmpty) {
-          await AppDatabaseTracks._deleteTrackPaths(txn, removedPaths);
-        }
-        final batch = txn.batch();
-        for (final track in tracks) {
-          _writeTrackToBatch(batch, track);
-        }
-        await batch.commit(noResult: true);
-      });
-    });
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await _runDatabaseWriteSync((db) {
+      if (tracks.isEmpty) {
+        db.delete('tracks');
+        return;
+      }
+      final incomingPaths = <String>{for (final track in tracks) track.path};
+      final existingRows = db.select('SELECT path FROM tracks');
+      final removedPaths = <String>[
+        for (final row in existingRows)
+          if (!incomingPaths.contains(row['path'] as String))
+            row['path']! as String,
+      ];
+      if (removedPaths.isNotEmpty) {
+        _deleteTrackPathsSync(db, removedPaths);
+      }
+      for (final track in tracks) {
+        _writeTrackSync(db, track, nowMs: nowMs);
+      }
+    }, transactional: true);
   }
 
   Future<void> insertTracks(List<MusicTrack> tracks) async {
@@ -148,13 +145,17 @@ extension AppDatabaseTracks on AppDatabase {
     int? scanGeneration,
   }) async {
     if (tracks.isEmpty) return;
-    await _runDatabaseWrite((db) async {
-      // Keep messages small enough to encode between frames, while a failure
-      // in a later chunk still rolls back every earlier chunk.
-      await db.transaction((txn) async {
-        await _upsertTrackChunks(txn, tracks, scanGeneration: scanGeneration);
-      });
-    });
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await _runDatabaseWriteSync((db) {
+      for (final track in tracks) {
+        _writeTrackSync(
+          db,
+          track,
+          scanGeneration: scanGeneration,
+          nowMs: nowMs,
+        );
+      }
+    }, transactional: true);
   }
 
   Future<void> upsertCatalogTracks(
@@ -162,14 +163,15 @@ extension AppDatabaseTracks on AppDatabase {
     int? scanGeneration,
   }) async {
     if (tracks.isEmpty) return;
-    final restored = await _runDatabaseWrite<Set<String>>(
-      (db) => db.transaction(
-        (txn) => _upsertCatalogTrackChunks(
-          txn,
-          tracks,
-          scanGeneration: scanGeneration,
-        ),
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final restored = await _runDatabaseWriteSync<Set<String>>(
+      (db) => _upsertCatalogTracksSync(
+        db,
+        tracks,
+        scanGeneration: scanGeneration,
+        nowMs: nowMs,
       ),
+      transactional: true,
     );
     if (restored.isNotEmpty) _restoredPlayback.add(restored);
   }
@@ -177,85 +179,85 @@ extension AppDatabaseTracks on AppDatabase {
   /// Duration probes and native snapshots only fill an unknown duration.
   Future<void> updateTrackDurations(Map<String, Duration> durations) async {
     if (durations.isEmpty) return;
-    await _runDatabaseWrite(
-      (db) => db.transaction((txn) async {
-        final batch = txn.batch();
-        for (final entry in durations.entries) {
-          batch.update(
-            'tracks',
-            {'duration_ms': entry.value.inMilliseconds},
-            where: 'path = ? AND duration_ms <= 0',
-            whereArgs: [entry.key],
-          );
-        }
-        await batch.commit(noResult: true);
-      }),
-    );
+    final updates = [
+      for (final entry in durations.entries)
+        (path: entry.key, durationMs: entry.value.inMilliseconds),
+    ];
+    await _runDatabaseWriteSync((db) {
+      for (final item in updates) {
+        db.update(
+          'tracks',
+          {'duration_ms': item.durationMs},
+          where: 'path = ? AND duration_ms <= 0',
+          whereArgs: [item.path],
+        );
+      }
+    }, transactional: true);
   }
 
   Future<void> updateTrackManualCoverPaths(Map<String, String> paths) async {
     if (paths.isEmpty) return;
-    await _runDatabaseWrite(
-      (db) => db.transaction((txn) async {
-        final batch = txn.batch();
-        for (final entry in paths.entries) {
-          batch.update(
-            'tracks',
-            {'manual_cover_path': entry.value},
-            where: 'path = ?',
-            whereArgs: [entry.key],
-          );
-        }
-        await batch.commit(noResult: true);
-      }),
-    );
+    final entries = paths.entries.toList(growable: false);
+    await _runDatabaseWriteSync((db) {
+      for (final entry in entries) {
+        db.update(
+          'tracks',
+          {'manual_cover_path': entry.value},
+          where: 'path = ?',
+          whereArgs: [entry.key],
+        );
+      }
+    }, transactional: true);
   }
 
   Future<void> updateTrackPlaybackHistory(List<MusicTrack> tracks) async {
     if (tracks.isEmpty) return;
-    await _runDatabaseWrite(
-      (db) => db.transaction((txn) async {
-        final batch = txn.batch();
-        final nowMs = DateTime.now().millisecondsSinceEpoch;
-        for (final track in tracks) {
-          final played = track.lastPlayedAt?.millisecondsSinceEpoch;
-          final position = track.lastPlayedPosition.inMilliseconds;
-          // Seeking while paused edits progress without changing recency.
-          batch.rawUpdate(
+    final updates = [
+      for (final track in tracks)
+        (
+          path: track.path,
+          positionMs: track.lastPlayedPosition.inMilliseconds,
+          playedAtMs: track.lastPlayedAt?.millisecondsSinceEpoch,
+        ),
+    ];
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await _runDatabaseWriteSync((db) {
+      for (final item in updates) {
+        final played = item.playedAtMs;
+        final position = item.positionMs;
+        // Seeking while paused edits progress without changing recency.
+        db.rawUpdate(
+          '''
+          UPDATE track_playback_state SET
+            progress_updated_at_ms = CASE
+              WHEN last_played_at_ms IS NOT ? THEN ?
+              WHEN last_played_position_ms != ?
+                THEN MAX(?, COALESCE(progress_updated_at_ms, last_played_at_ms, 0) + 1)
+              ELSE progress_updated_at_ms END,
+            last_played_position_ms = ?, last_played_at_ms = ?
+          WHERE track_id = (SELECT id FROM tracks WHERE path = ?)
+        ''',
+          [played, played, position, nowMs, position, played, item.path],
+        );
+        if (played != null) {
+          db.rawUpdate(
             '''
-            UPDATE track_playback_state SET
-              progress_updated_at_ms = CASE
-                WHEN last_played_at_ms IS NOT ? THEN ?
-                WHEN last_played_position_ms != ?
-                  THEN MAX(?, COALESCE(progress_updated_at_ms, last_played_at_ms, 0) + 1)
-                ELSE progress_updated_at_ms END,
-              last_played_position_ms = ?, last_played_at_ms = ?
-            WHERE track_id = (SELECT id FROM tracks WHERE path = ?)
+            UPDATE library_work_index
+            SET last_played_at_ms = CASE
+              WHEN last_played_at_ms IS NULL OR last_played_at_ms < ?
+              THEN ?
+              ELSE last_played_at_ms END
+            WHERE (target_type, target_match_key) IN (
+              SELECT target_type, target_match_key
+              FROM library_work_entries
+              WHERE source_path = ?
+            )
           ''',
-            [played, played, position, nowMs, position, played, track.path],
+            [played, played, item.path],
           );
-          if (played != null) {
-            batch.rawUpdate(
-              '''
-              UPDATE library_work_index
-              SET last_played_at_ms = CASE
-                WHEN last_played_at_ms IS NULL OR last_played_at_ms < ?
-                THEN ?
-                ELSE last_played_at_ms END
-              WHERE EXISTS (
-                SELECT 1 FROM library_work_entries e
-                WHERE e.target_type = library_work_index.target_type
-                  AND e.target_match_key = library_work_index.target_match_key
-                  AND e.source_path = ?
-              )
-            ''',
-              [played, played, track.path],
-            );
-          }
         }
-        await batch.commit(noResult: true);
-      }),
-    );
+      }
+    }, transactional: true);
   }
 
   Future<void> replaceTrackPaths(Map<String, MusicTrack> replacements) async {
@@ -364,9 +366,9 @@ extension AppDatabaseTracks on AppDatabase {
     });
   }
 
-  Future<int> nextScanGeneration() async {
-    return _runDatabaseRead((db) async {
-      final rows = await db.rawQuery(
+  Future<int> nextScanGeneration() {
+    return _runDatabaseReadSync((db) {
+      final rows = db.select(
         'SELECT COALESCE(MAX(scan_generation), 0) + 1 AS next_generation '
         'FROM tracks',
       );
@@ -382,44 +384,35 @@ extension AppDatabaseTracks on AppDatabase {
   }
 
   Future<void> deleteTracksMissingFromGeneration(int generation) async {
-    await _runDatabaseWrite((db) async {
-      await db.transaction((txn) async {
-        // Range predicates use idx_tracks_scan_generation, and ON DELETE
-        // CASCADE automatically cleans track_playback_state,
-        // track_remote_metadata, and track_tags.
-        await txn.delete(
-          'tracks',
-          where: 'scan_generation < ? OR scan_generation > ?',
-          whereArgs: [generation, generation],
-        );
-      });
-    });
-  }
-
-  static Future<void> _deleteTrackPaths(
-    DatabaseExecutor database,
-    List<String> paths,
-  ) async {
-    for (final chunk in _stringChunks(paths)) {
-      final placeholders = _sqlPlaceholders(chunk.length);
-      // ON DELETE CASCADE automatically cleans track_playback_state,
+    await _runDatabaseWriteSync((db) {
+      // Range predicates use idx_tracks_scan_generation, and ON DELETE
+      // CASCADE automatically cleans track_playback_state,
       // track_remote_metadata, and track_tags.
-      await database.rawDelete(
-        'DELETE FROM tracks WHERE path IN ($placeholders)',
-        chunk,
+      db.delete(
+        'tracks',
+        where: 'scan_generation < ? OR scan_generation > ?',
+        whereArgs: [generation, generation],
       );
-    }
+    }, transactional: true);
   }
 
   Future<void> deleteTracks(List<String> paths) async {
     if (paths.isEmpty) return;
-    await _runDatabaseWrite((db) async {
+    final pathList = List<String>.of(paths, growable: false);
+    await _runDatabaseWriteSync((db) {
       // Use a single DELETE ... WHERE path IN (...) instead of N individual
       // DELETE statements — much faster for large deletions.
-      await db.transaction((txn) async {
-        await AppDatabaseTracks._deleteTrackPaths(txn, paths);
-      });
-    });
+      _deleteTrackPathsSync(db, pathList);
+    }, transactional: true);
+  }
+}
+
+void _deleteTrackPathsSync(SyncSqliteDatabase db, List<String> paths) {
+  for (final chunk in _stringChunks(paths)) {
+    final placeholders = _sqlPlaceholders(chunk.length);
+    // ON DELETE CASCADE automatically cleans track_playback_state,
+    // track_remote_metadata, and track_tags.
+    db.rawDelete('DELETE FROM tracks WHERE path IN ($placeholders)', chunk);
   }
 }
 
@@ -429,42 +422,38 @@ Future<List<Map<String, Object?>>> _queryTrackRowsForPaths(
   List<String> paths,
 ) => _queryWhereIn(database, table, 'path', paths);
 
-Future<Set<String>> _upsertCatalogTrackChunks(
-  DatabaseExecutor database,
+Set<String> _upsertCatalogTracksSync(
+  SyncSqliteDatabase db,
   List<MusicTrack> tracks, {
   int? scanGeneration,
-}) async {
-  const chunkSize = 120;
+  required int nowMs,
+}) {
   final added = <String>[];
-  for (var start = 0; start < tracks.length; start += chunkSize) {
+  for (var start = 0; start < tracks.length; start += _sqliteInClauseBatchSize) {
     final chunk = tracks.sublist(
       start,
-      (start + chunkSize).clamp(0, tracks.length),
+      (start + _sqliteInClauseBatchSize).clamp(0, tracks.length),
     );
-    final existingRows = await database.query(
-      'tracks',
-      columns: [
-        'path',
-        'display_name',
-        'group_key',
-        'group_title',
-        'group_subtitle',
-        'is_single',
-        'is_video',
-      ],
-      where: 'path IN (${List.filled(chunk.length, '?').join(',')})',
-      whereArgs: chunk.map((track) => track.path).toList(),
+    final placeholders = _sqlPlaceholders(chunk.length);
+    final existingRows = db.select(
+      'SELECT path, display_name, group_key, group_title, group_subtitle, '
+      'is_single, is_video FROM tracks WHERE path IN ($placeholders)',
+      [for (final track in chunk) track.path],
     );
     final existingByPath = <String, Map<String, Object?>>{
       for (final row in existingRows) row['path'] as String: row,
     };
-    final batch = database.batch();
     for (final track in chunk) {
       final previous = existingByPath[track.path];
       if (previous == null) {
         added.add(track.path);
         existingByPath[track.path] = const {};
-        _writeTrackToBatch(batch, track, scanGeneration: scanGeneration);
+        _writeTrackSync(
+          db,
+          track,
+          scanGeneration: scanGeneration,
+          nowMs: nowMs,
+        );
         continue;
       }
       // Catalog scans own names and file metadata, not playback, artwork, or
@@ -472,7 +461,9 @@ Future<Set<String>> _upsertCatalogTrackChunks(
       final updates = <String, Object?>{
         ..._trackScanColumns(track, scanGeneration: scanGeneration),
       };
-      final core = _trackCoreRow(track)..remove('duration_ms')..remove('path');
+      final core = _trackCoreRow(track)
+        ..remove('duration_ms')
+        ..remove('path');
       final coreChanged =
           previous['display_name'] != core['display_name'] ||
           previous['group_key'] != core['group_key'] ||
@@ -483,30 +474,8 @@ Future<Set<String>> _upsertCatalogTrackChunks(
       if (coreChanged) {
         updates.addAll(core);
       }
-      batch.update(
-        'tracks',
-        updates,
-        where: 'path = ?',
-        whereArgs: [track.path],
-      );
+      db.update('tracks', updates, where: 'path = ?', whereArgs: [track.path]);
     }
-    await batch.commit(noResult: true);
   }
-  return _restoreScannedPlayback(database, added);
-}
-
-Future<void> _upsertTrackChunks(
-  DatabaseExecutor database,
-  List<MusicTrack> tracks, {
-  int? scanGeneration,
-}) async {
-  const chunkSize = 120;
-  for (var start = 0; start < tracks.length; start += chunkSize) {
-    final batch = database.batch();
-    final end = (start + chunkSize).clamp(0, tracks.length);
-    for (var index = start; index < end; index++) {
-      _writeTrackToBatch(batch, tracks[index], scanGeneration: scanGeneration);
-    }
-    await batch.commit(noResult: true);
-  }
+  return _restoreScannedPlaybackSync(db, added);
 }

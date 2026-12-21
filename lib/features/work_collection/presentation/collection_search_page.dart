@@ -662,8 +662,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                         'collection_search_clear_filters_button',
                       ),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(112, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        minimumSize: const Size(112, 0),
                       ),
                       onPressed: _clearFilters,
                       child: Text(i18n.tr('clear_filters')),
@@ -674,8 +673,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                     ),
                     onPressed: _editSearch,
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(112, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      minimumSize: const Size(112, 0),
                       backgroundColor: Theme.of(
                         context,
                       ).colorScheme.secondaryContainer,
@@ -739,7 +737,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
               child: CustomScrollView(
               key: const ValueKey<String>('collection_search_results'),
               controller: _resultsScrollController,
-              cacheExtent: 160,
+              cacheExtent: 480,
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
@@ -766,6 +764,8 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                         )
                       : SliverFixedExtentList.builder(
                           itemExtent: LibraryLikeCardMetrics.rootTileHeight,
+                          addAutomaticKeepAlives: false,
+                          addRepaintBoundaries: columns <= 1,
                           itemCount: rowCount,
                           itemBuilder: (_, rowIndex) {
                             if (columns <= 1) {

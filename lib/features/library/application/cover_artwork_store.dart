@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -349,6 +350,16 @@ final class CoverArtworkStore {
     return migrated == null ? value : _absoluteValue(migrated);
   }
 
+  static Future<String> _sha256HexAsync(Uint8List bytes) {
+    if (bytes.length < 4096 || IOOverrides.current != null) {
+      return Future<String>.value(sha256.convert(bytes).toString());
+    }
+    return Isolate.run(
+      () => sha256.convert(bytes).toString(),
+      debugName: 'cover_artwork_sha256',
+    );
+  }
+
   Future<String?> putBytes({
     required String logicalKey,
     required List<int> bytes,
@@ -360,7 +371,11 @@ final class CoverArtworkStore {
     return _enqueue<String?>(() async {
       await initialize();
       if (epoch != _clearEpoch) return null;
-      final stem = fileStem ?? sha256.convert(bytes).toString();
+      final stem =
+          fileStem ??
+          await _sha256HexAsync(
+            bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+          );
       final output = _artifactFile(namespace, '$stem.image');
       var artifactRecorded = false;
       if (!await _isUsableCoverFile(output.path)) {

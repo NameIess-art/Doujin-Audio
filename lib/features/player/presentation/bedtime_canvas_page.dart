@@ -441,18 +441,20 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         ),
       ),
     );
-    final clock = FadeTransition(
-      opacity: _breathingAnimation,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: _BedtimeClock(fontSize: clockFontSize),
-          ),
-          SizedBox(height: compactHeight ? 8 : 12),
-          _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
-        ],
+    final clock = RepaintBoundary(
+      child: FadeTransition(
+        opacity: _breathingAnimation,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _BedtimeClock(fontSize: clockFontSize),
+            ),
+            SizedBox(height: compactHeight ? 8 : 12),
+            _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
+          ],
+        ),
       ),
     );
     // Lay out wrapped text before scaling the group on very short screens.
@@ -605,40 +607,40 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                             top: pos.dy - 40,
                             child: IgnorePointer(
                               child: RepaintBoundary(
-                                child: Opacity(
-                                  opacity: fadeOpacity,
-                                  child: SizedBox(
-                                    width: 80,
-                                    height: 80,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        CircularProgressIndicator(
-                                          value: progress,
-                                          strokeWidth: 3,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                _bedtimeWarmForeground
-                                                    .withValues(alpha: 0.4),
-                                              ),
-                                          backgroundColor:
+                                child: SizedBox(
+                                  width: 80,
+                                  height: 80,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      CircularProgressIndicator(
+                                        value: progress,
+                                        strokeWidth: 3,
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
                                               _bedtimeWarmForeground.withValues(
-                                                alpha: 0.1,
+                                                alpha: 0.4 * fadeOpacity,
                                               ),
-                                        ),
-                                        Icon(
-                                          Icons.lock_open_rounded,
-                                          size: 20,
-                                          color: _bedtimeWarmForeground
-                                              .withValues(
-                                                alpha: math.min(
-                                                  0.4,
-                                                  0.15 + progress * 0.25,
-                                                ),
-                                              ),
-                                        ),
-                                      ],
-                                    ),
+                                            ),
+                                        backgroundColor: _bedtimeWarmForeground
+                                            .withValues(
+                                              alpha: 0.1 * fadeOpacity,
+                                            ),
+                                      ),
+                                      Icon(
+                                        Icons.lock_open_rounded,
+                                        size: 20,
+                                        color: _bedtimeWarmForeground
+                                            .withValues(
+                                              alpha:
+                                                  math.min(
+                                                    0.4,
+                                                    0.15 + progress * 0.25,
+                                                  ) *
+                                                  fadeOpacity,
+                                            ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),

@@ -14,17 +14,16 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     );
   }
 
-  Future<List<LibraryEntryRecord>> loadLibraryEntries(
-    String libraryPath,
-  ) async {
-    return _runDatabaseRead((db) async {
+  Future<List<LibraryEntryRecord>> loadLibraryEntries(String libraryPath) {
+    return _runDatabaseReadSync((db) {
       final normalizedLibraryPath = PathMatcher.normalize(libraryPath);
-      final rows = await db.query(
-        'library_entries',
-        where: 'library_path = ?',
-        whereArgs: [normalizedLibraryPath],
-      );
-      return rows.map(_libraryEntryFromRow).toList();
+      return db
+          .select(
+            'SELECT * FROM library_entries WHERE library_path = ?',
+            [normalizedLibraryPath],
+          )
+          .map(_libraryEntryFromRow)
+          .toList();
     });
   }
 
@@ -32,11 +31,11 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     Iterable<LibraryEntryRecord> entries, {
     int? scanGeneration,
   }) async {
-    await _runDatabaseWrite((db) async {
-      await db.transaction((txn) async {
-        await _upsertEntryChunks(txn, entries, scanGeneration: scanGeneration);
-      });
-    });
+    final entryList = entries.toList(growable: false);
+    if (entryList.isEmpty) return;
+    await _runDatabaseWriteSync((db) {
+      _upsertEntriesSync(db, entryList, scanGeneration: scanGeneration);
+    }, transactional: true);
   }
 
   Future<void> commitLibraryBatch({
@@ -47,37 +46,41 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     Map<String, List<String>> removedEntryPaths =
         const <String, List<String>>{},
   }) async {
-    final restored = await _runDatabaseWrite<Set<String>>(
-      (db) => db.transaction((txn) async {
-        await AppDatabaseTracks._deleteTrackPaths(txn, removedTrackPaths);
-        if (removedEntryPaths.isNotEmpty) {
-          final batch = txn.batch();
-          for (final entry in removedEntryPaths.entries) {
-            _changeLibraryEntryPaths(batch, entry.key, entry.value);
-          }
-          await batch.commit(noResult: true);
+    final entryList = entries.toList(growable: false);
+    final removedTracks = List<String>.of(removedTrackPaths, growable: false);
+    final removedEntries = Map<String, List<String>>.of(removedEntryPaths);
+    final settings = Map<String, String>.of(catalogSettings);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final restored = await _runDatabaseWriteSync<Set<String>>((db) {
+      if (removedTracks.isNotEmpty) {
+        _deleteTrackPathsSync(db, removedTracks);
+      }
+      if (removedEntries.isNotEmpty) {
+        for (final entry in removedEntries.entries) {
+          _changeLibraryEntryPathsSync(db, entry.key, entry.value);
         }
-        final restored = await _upsertCatalogTrackChunks(txn, tracks);
-        await _upsertEntryChunks(txn, entries);
-        if (catalogSettings.isEmpty) return restored;
-        final batch = txn.batch();
-        for (final setting in catalogSettings.entries) {
-          batch.insert('app_kv_settings', {
-            'key': setting.key,
-            'value': setting.value,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-        await batch.commit(noResult: true);
-        return restored;
-      }),
-    );
+      }
+      final restored = tracks.isEmpty
+          ? const <String>{}
+          : _upsertCatalogTracksSync(db, tracks, nowMs: nowMs);
+      if (entryList.isNotEmpty) {
+        _upsertEntriesSync(db, entryList);
+      }
+      for (final setting in settings.entries) {
+        db.insert('app_kv_settings', {
+          'key': setting.key,
+          'value': setting.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      return restored;
+    }, transactional: true);
     if (restored.isNotEmpty) _restoredPlayback.add(restored);
   }
 
-  Future<int> nextLibraryEntryScanGeneration(String libraryPath) async {
-    return _runDatabaseRead((db) async {
+  Future<int> nextLibraryEntryScanGeneration(String libraryPath) {
+    return _runDatabaseReadSync((db) {
       final normalizedLibraryPath = PathMatcher.normalize(libraryPath);
-      final rows = await db.rawQuery(
+      final rows = db.select(
         'SELECT COALESCE(MAX(scan_generation), 0) + 1 AS next_generation '
         'FROM library_entries WHERE library_path = ?',
         [normalizedLibraryPath],
@@ -87,8 +90,8 @@ extension AppDatabaseLibraryEntries on AppDatabase {
   }
 
   Future<void> deleteLibraryEntriesForLibrary(String libraryPath) async {
-    await _runDatabaseWrite((db) async {
-      await db.delete(
+    await _runDatabaseWriteSync((db) {
+      db.delete(
         'library_entries',
         where: 'library_path = ?',
         whereArgs: [PathMatcher.normalize(libraryPath)],
@@ -100,12 +103,11 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     String libraryPath,
     Iterable<String> paths,
   ) async {
-    if (paths.isEmpty) return;
-    await _runDatabaseWrite((db) async {
-      final batch = db.batch();
-      _changeLibraryEntryPaths(batch, libraryPath, paths);
-      await batch.commit(noResult: true);
-    });
+    final pathList = paths.toList(growable: false);
+    if (pathList.isEmpty) return;
+    await _runDatabaseWriteSync((db) {
+      _changeLibraryEntryPathsSync(db, libraryPath, pathList);
+    }, transactional: true);
   }
 
   Future<void> setLibraryEntriesState(
@@ -113,17 +115,16 @@ extension AppDatabaseLibraryEntries on AppDatabase {
     Iterable<String> entryPaths,
     String state,
   ) async {
-    if (entryPaths.isEmpty) return;
-    await _runDatabaseWrite((db) async {
-      final batch = db.batch();
-      _changeLibraryEntryPaths(batch, libraryPath, entryPaths, state: state);
-      await batch.commit(noResult: true);
-    });
+    final pathList = entryPaths.toList(growable: false);
+    if (pathList.isEmpty) return;
+    await _runDatabaseWriteSync((db) {
+      _changeLibraryEntryPathsSync(db, libraryPath, pathList, state: state);
+    }, transactional: true);
   }
 }
 
-void _changeLibraryEntryPaths(
-  Batch batch,
+void _changeLibraryEntryPathsSync(
+  SyncSqliteDatabase db,
   String libraryPath,
   Iterable<String> entryPaths, {
   String? state,
@@ -135,9 +136,9 @@ void _changeLibraryEntryPaths(
         'library_path = ? AND path IN (${_sqlPlaceholders(chunk.length)})';
     final args = [root, ...chunk];
     if (state == null) {
-      batch.delete('library_entries', where: where, whereArgs: args);
+      db.delete('library_entries', where: where, whereArgs: args);
     } else {
-      batch.update(
+      db.update(
         'library_entries',
         {'state': state},
         where: where,
@@ -147,23 +148,16 @@ void _changeLibraryEntryPaths(
   }
 }
 
-Future<void> _upsertEntryChunks(
-  DatabaseExecutor database,
+void _upsertEntriesSync(
+  SyncSqliteDatabase db,
   Iterable<LibraryEntryRecord> entries, {
   int? scanGeneration,
-}) async {
-  final iterator = entries.iterator;
-  while (iterator.moveNext()) {
-    final batch = database.batch();
-    var count = 0;
-    do {
-      batch.insert(
-        'library_entries',
-        _libraryEntryToRow(iterator.current, scanGeneration: scanGeneration),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-      count++;
-    } while (count < 120 && iterator.moveNext());
-    await batch.commit(noResult: true);
+}) {
+  for (final entry in entries) {
+    db.insert(
+      'library_entries',
+      _libraryEntryToRow(entry, scanGeneration: scanGeneration),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 }

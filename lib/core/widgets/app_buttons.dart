@@ -10,6 +10,9 @@ import 'app_tap_highlight.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
+// Keep the painted pill content-sized. Material supplies the larger hit target.
+const appPillPadding = EdgeInsets.all(AppSpacing.xs);
+
 ButtonStyle appButtonStyle([ButtonStyle? style]) {
   final base = (style ?? const ButtonStyle()).copyWith(
     mouseCursor: WidgetStateProperty.resolveWith(
@@ -468,7 +471,7 @@ ChipThemeData appChipTheme({
       tokens ?? (isDark ? AppDesignTokens.dark : AppDesignTokens.light);
   return ChipThemeData(
     showCheckmark: false,
-    padding: const EdgeInsets.all(AppSpacing.xs),
+    padding: appPillPadding,
     labelPadding: EdgeInsets.zero,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(resolvedTokens.radiusSmall),
@@ -1411,7 +1414,7 @@ class AppPillButton extends StatelessWidget {
 }
 
 /// Marks a modal action bar whose primary/secondary buttons should use the
-/// compact bottom-sheet drawer styling instead of full-width 48px pills.
+/// compact bottom-sheet drawer styling instead of full-width pills.
 class AppModalActionStyleScope extends InheritedWidget {
   const AppModalActionStyleScope({
     super.key,
@@ -1467,8 +1470,8 @@ class AppPrimaryButton extends StatelessWidget {
     final style = FilledButton.styleFrom(
       foregroundColor: foregroundColor,
       backgroundColor: backgroundColor,
-      minimumSize: compact ? const Size(72, 40) : const Size.fromHeight(48),
-      padding: compact ? const EdgeInsets.symmetric(horizontal: 20) : null,
+      minimumSize: compact ? const Size(72, 40) : const Size.fromHeight(0),
+      padding: appPillPadding,
       shape: const StadiumBorder(),
       textStyle: theme.textTheme.labelLarge?.copyWith(
         fontWeight: FontWeight.bold,
@@ -1543,7 +1546,7 @@ class AppSecondaryButton extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: foregroundColor,
           minimumSize: const Size(48, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: appPillPadding,
           shape: const StadiumBorder(),
           textStyle: theme.textTheme.labelLarge?.copyWith(
             fontWeight: FontWeight.w600,
@@ -1585,7 +1588,8 @@ class AppSecondaryButton extends StatelessWidget {
 
     final style = OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
-      minimumSize: const Size.fromHeight(48),
+      minimumSize: const Size.fromHeight(0),
+      padding: appPillPadding,
       side: BorderSide(
         color: isDestructive
             ? colorScheme.error.withValues(alpha: 0.5)

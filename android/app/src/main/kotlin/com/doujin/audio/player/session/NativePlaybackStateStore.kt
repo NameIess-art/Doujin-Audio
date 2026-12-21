@@ -141,6 +141,21 @@ object NativePlaybackStateStore {
         return cachedPlaybackBehavior?.takeIf { it.owner === owner }?.value
     }
 
+    internal fun resolvePlaybackBehaviorOnCreate(
+        context: Context,
+        onLoadedAsync: (StoredPlaybackBehavior) -> Unit
+    ): StoredPlaybackBehavior {
+        cachedPlaybackBehavior(context)?.let { cached ->
+            preloadAsync(context)
+            return cached
+        }
+        if (android.os.Build.FINGERPRINT == "robolectric") {
+            return loadPlaybackBehavior(context)
+        }
+        preloadAsync(context, onLoadedAsync)
+        return StoredPlaybackBehavior()
+    }
+
     internal fun preloadAsync(
         context: Context,
         onPlaybackBehaviorLoaded: ((StoredPlaybackBehavior) -> Unit)? = null

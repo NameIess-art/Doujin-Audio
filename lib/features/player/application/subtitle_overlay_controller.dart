@@ -30,15 +30,27 @@ typedef SubtitleOverlayTarget = ({
 });
 
 final class SubtitleOverlayController {
+  static const Duration defaultStyleThrottleInterval = Duration(
+    milliseconds: 40,
+  );
+
   SubtitleOverlayController({
     SubtitleOverlayPlatformService? platform,
     SubtitleOverlayStopTimerFactory? stopTimerFactory,
+    void Function(bool active)? onRuntimeActiveChanged,
+    Duration styleThrottleInterval = defaultStyleThrottleInterval,
   }) : _platform = platform ?? SubtitleOverlayPlatformService(),
-       _stopTimerFactory = stopTimerFactory ?? Timer.new;
+       _stopTimerFactory = stopTimerFactory ?? Timer.new,
+       _onRuntimeActiveChanged = onRuntimeActiveChanged,
+       _styleThrottleInterval = styleThrottleInterval;
 
   final SubtitleOverlayPlatformService _platform;
   final SubtitleOverlayStopTimerFactory _stopTimerFactory;
+  final void Function(bool active)? _onRuntimeActiveChanged;
+  final Duration _styleThrottleInterval;
   Timer? _stopTimer;
+  Timer? _styleThrottleTimer;
+  bool _pendingStyleFlush = false;
   bool _disposed = false;
   int _commandGeneration = 0;
 
@@ -129,7 +141,8 @@ final class SubtitleOverlayController {
         }
         // Apply style before showing the overlay so startup never flashes the
         // platform default style.
-        await _applyRuntimeStyle();
+        _cancelStyleThrottle();
+        await _applyRuntimeStyle(immediate: true);
         if (!_isRuntimeRequestCurrent(generation, targets)) {
           _appliedRuntimeStyle = null;
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
@@ -142,9 +155,9 @@ final class SubtitleOverlayController {
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
           return;
         }
-        _runtimeRunning = true;
+        _setRuntimeRunning(true);
       } else {
-        await _applyRuntimeStyle();
+        await _applyRuntimeStyle(immediate: false);
         if (!_isRuntimeRequestCurrent(generation, targets)) {
           if (!_runtimeEnabled) await stopRuntime(immediate: true);
           return;
@@ -161,11 +174,24 @@ final class SubtitleOverlayController {
     }
   }
 
+  void _setRuntimeRunning(bool running) {
+    if (_runtimeRunning == running) return;
+    _runtimeRunning = running;
+    _onRuntimeActiveChanged?.call(running);
+  }
+
+  void _cancelStyleThrottle() {
+    _styleThrottleTimer?.cancel();
+    _styleThrottleTimer = null;
+    _pendingStyleFlush = false;
+  }
+
   Future<void> stopRuntime({bool immediate = false}) async {
     _runtimeGeneration++;
     _runtimeSyncPending = false;
+    _cancelStyleThrottle();
     final wasRunning = _runtimeRunning;
-    _runtimeRunning = false;
+    _setRuntimeRunning(false);
     _lastRuntimeFrame = null;
     _appliedRuntimeStyle = null;
     final unbound = _unbindRuntime();
@@ -187,17 +213,31 @@ final class SubtitleOverlayController {
     );
   }
 
-  Future<void> _applyRuntimeStyle() {
-    final style = _runtimeStyle!();
+  bool _sameStyle(
+    SubtitleOverlayRuntimeStyle a,
+    SubtitleOverlayRuntimeStyle b,
+  ) =>
+      a.fontSize == b.fontSize &&
+      a.backgroundColor == b.backgroundColor &&
+      a.textColor == b.textColor &&
+      a.backgroundOpacity == b.backgroundOpacity &&
+      a.fontFamily == b.fontFamily &&
+      a.borderDepth == b.borderDepth;
+
+  Future<void> _applyRuntimeStyle({required bool immediate}) {
+    final styleReader = _runtimeStyle;
+    if (styleReader == null) return Future<void>.value();
+    final style = styleReader();
     final previous = _appliedRuntimeStyle;
-    if (previous != null &&
-        previous.fontSize == style.fontSize &&
-        previous.backgroundColor == style.backgroundColor &&
-        previous.textColor == style.textColor &&
-        previous.backgroundOpacity == style.backgroundOpacity &&
-        previous.fontFamily == style.fontFamily &&
-        previous.borderDepth == style.borderDepth) {
+    if (previous != null && _sameStyle(previous, style)) {
       return Future<void>.value();
+    }
+    if (!immediate && _styleThrottleInterval > Duration.zero) {
+      if (_styleThrottleTimer != null) {
+        _pendingStyleFlush = true;
+        return Future<void>.value();
+      }
+      _armStyleThrottle();
     }
     _appliedRuntimeStyle = style;
     return updateStyle(
@@ -208,6 +248,35 @@ final class SubtitleOverlayController {
       fontFamily: style.fontFamily,
       borderDepth: style.borderDepth,
     );
+  }
+
+  void _armStyleThrottle() {
+    _styleThrottleTimer?.cancel();
+    _styleThrottleTimer = Timer(_styleThrottleInterval, () {
+      _styleThrottleTimer = null;
+      if (!_pendingStyleFlush || !_runtimeEnabled || !_runtimeRunning) {
+        _pendingStyleFlush = false;
+        return;
+      }
+      _pendingStyleFlush = false;
+      final styleReader = _runtimeStyle;
+      if (styleReader == null) return;
+      final style = styleReader();
+      final previous = _appliedRuntimeStyle;
+      if (previous != null && _sameStyle(previous, style)) return;
+      _appliedRuntimeStyle = style;
+      _armStyleThrottle();
+      unawaited(
+        updateStyle(
+          fontSize: style.fontSize,
+          backgroundColor: style.backgroundColor,
+          textColor: style.textColor,
+          backgroundOpacity: style.backgroundOpacity,
+          fontFamily: style.fontFamily,
+          borderDepth: style.borderDepth,
+        ),
+      );
+    });
   }
 
   void _bindRuntimeTargets(List<SubtitleOverlayTarget> targets) {
@@ -359,6 +428,8 @@ final class SubtitleOverlayController {
   Future<void> dispose() async {
     if (_disposed) return;
     _runtimeGeneration++;
+    _cancelStyleThrottle();
+    _setRuntimeRunning(false);
     final unbound = _unbindRuntime();
     _isRuntimeEnabled = null;
     _runtimeTargets = null;

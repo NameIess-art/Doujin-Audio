@@ -803,38 +803,22 @@ class SingleAudioFileCardContent extends StatelessWidget {
             ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
             : metadata;
         final status = detail?.listenStatus;
-        final pinLeading = AnimatedPadding(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : kAppMotionFast,
-          curve: kAppSpringCurve,
-          padding: EdgeInsets.only(right: isPinned ? AppSpacing.xs : 0),
-          child: AnimatedSize(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : kAppMotionFast,
-            curve: kAppSpringCurve,
-            alignment: Alignment.centerLeft,
-            child: SizedBox(
-              width: isPinned ? 22 : 0,
-              height: LibraryLikeCardMetrics.contentHeight / 5,
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                minWidth: 22,
-                maxWidth: 22,
-                minHeight: 22,
-                maxHeight: 22,
-                child: LibraryPinnedIndicator(path: path, isPinned: isPinned),
-              ),
-            ),
-          ),
-        );
-        final titleLeading = status == null
+        final Widget? pinLeading = isPinned
+            ? Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.xs),
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: LibraryPinnedIndicator(path: path),
+                ),
+              )
+            : null;
+        final Widget? titleLeading = status == null
             ? pinLeading
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  pinLeading,
+                  ?pinLeading,
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: WorkListenStatusBadge(

@@ -1198,7 +1198,9 @@ class SettingsRepository {
           )
           ? previous.pinnedPlaylistSessionIds
           : pinnedPlaylistSessionIds,
-      customEqPresets: List<EqPreset>.unmodifiable(customEqPresets),
+      customEqPresets: listEquals(previous.customEqPresets, customEqPresets)
+          ? previous.customEqPresets
+          : List<EqPreset>.unmodifiable(customEqPresets),
       maxCacheBytes: maxCacheBytes,
       asmrPlaybackCacheEnabled: asmrPlaybackCacheEnabled,
       recordPlaybackProgress: recordPlaybackProgress,
@@ -1223,9 +1225,14 @@ class SettingsRepository {
       asmrDownloadSaveMetadata: asmrDownloadSaveMetadata,
       asmrDownloadSaveCover: asmrDownloadSaveCover,
       asmrDownloadFolderNameFields:
-          List<AsmrDownloadFolderNameField>.unmodifiable(
+          listEquals(
+            previous.asmrDownloadFolderNameFields,
             asmrDownloadFolderNameFields,
-          ),
+          )
+          ? previous.asmrDownloadFolderNameFields
+          : List<AsmrDownloadFolderNameField>.unmodifiable(
+              asmrDownloadFolderNameFields,
+            ),
       audioDeviceDisconnectBehavior: audioDeviceDisconnectBehavior,
       audioFocusStrategy: audioFocusStrategy,
       transientAudioFocusLossBehavior: transientAudioFocusLossBehavior,

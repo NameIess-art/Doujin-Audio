@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
@@ -317,41 +318,36 @@ class _AppModalLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<EdgeInsets>(
-      tween: EdgeInsetsTween(
-        end: avoidViewInsets
-            ? MediaQuery.viewInsetsOf(context)
-            : EdgeInsets.zero,
+    final insets = avoidViewInsets
+        ? MediaQuery.viewInsetsOf(context)
+        : EdgeInsets.zero;
+    final safePadding = avoidViewInsets
+        ? MediaQuery.viewPaddingOf(context)
+        : MediaQuery.paddingOf(context);
+    final media = MediaQuery.of(context);
+    // Apply OS-driven keyboard viewInsets directly without an extra implicit
+    // tween chase that lags behind platform IME frames.
+    return CustomSingleChildLayout(
+      delegate: _AppModalLayoutDelegate(
+        safePadding: safePadding,
+        outerPadding: outerPadding,
+        insets: insets,
+        alignment: alignment,
       ),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 140),
-      curve: Curves.decelerate,
       child: MediaQuery(
         data: avoidViewInsets
-            ? MediaQuery.of(context).removeViewInsets(
+            ? media.removeViewInsets(
                 removeLeft: true,
                 removeTop: true,
                 removeRight: true,
                 removeBottom: true,
               )
-            : MediaQuery.of(context).removePadding(
+            : media.removePadding(
                 removeLeft: true,
                 removeTop: true,
                 removeRight: true,
                 removeBottom: true,
               ),
-        child: child,
-      ),
-      builder: (context, insets, child) => CustomSingleChildLayout(
-        delegate: _AppModalLayoutDelegate(
-          safePadding: avoidViewInsets
-              ? MediaQuery.viewPaddingOf(context)
-              : MediaQuery.paddingOf(context),
-          outerPadding: outerPadding,
-          insets: insets,
-          alignment: alignment,
-        ),
         child: child,
       ),
     );
@@ -636,17 +632,54 @@ class _MenuStack extends StatefulWidget {
   State<_MenuStack> createState() => _MenuStackState();
 }
 
-class _MenuStackState extends State<_MenuStack> {
+class _MenuStackState extends State<_MenuStack>
+    with SingleTickerProviderStateMixin {
   _MenuPage? _outgoing;
+  late final AnimationController _transitionController;
+  late final CurvedAnimation _incomingOpacity;
+  late final Animation<double> _outgoingOpacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _transitionController = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: 1,
+    )..addStatusListener(_handleTransitionStatus);
+    _incomingOpacity = CurvedAnimation(
+      parent: _transitionController,
+      curve: kAppFadeCurve,
+    );
+    _outgoingOpacity = ReverseAnimation(_incomingOpacity);
+  }
+
+  void _handleTransitionStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _outgoing != null && mounted) {
+      setState(() => _outgoing = null);
+    }
+  }
 
   @override
   void didUpdateWidget(_MenuStack oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) {
+      _transitionController.duration = widget.duration;
+    }
     if (widget.duration == Duration.zero) {
       _outgoing = null;
+      _transitionController.value = 1;
     } else if (oldWidget.pages.last != widget.pages.last) {
       _outgoing = oldWidget.pages.last;
+      _transitionController.forward(from: 0);
     }
+  }
+
+  @override
+  void dispose() {
+    _incomingOpacity.dispose();
+    _transitionController.dispose();
+    super.dispose();
   }
 
   @override
@@ -676,37 +709,52 @@ class _MenuStackState extends State<_MenuStack> {
   Widget _buildPage(_MenuPage page) {
     final active = widget.pages.last == page;
     final leaving = page == _outgoing;
-    return TweenAnimationBuilder<double>(
+    final opacity = active
+        ? (_outgoing == null ? kAlwaysCompleteAnimation : _incomingOpacity)
+        : (leaving ? _outgoingOpacity : kAlwaysDismissedAnimation);
+    return Offstage(
       key: ObjectKey(page),
-      tween: Tween(begin: _outgoing == null ? 1 : 0, end: active ? 1 : 0),
-      duration: widget.duration,
-      curve: kAppFadeCurve,
-      onEnd: active && _outgoing != null
-          ? () => setState(() => _outgoing = null)
-          : null,
-      builder: (_, opacity, child) => Offstage(
-        offstage: !active && !leaving,
-        // Only the current page determines the shared menu's target size.
-        child: Align(
-          alignment: Alignment.topCenter,
-          widthFactor: active ? 1 : 0,
-          heightFactor: active ? 1 : 0,
-          child: Opacity(opacity: opacity, child: child),
-        ),
-      ),
-      child: buildAppPageActivity(
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: widget.desktop
-                ? page.desktopMaxWidth ?? page.maxWidth
-                : page.maxWidth,
-            maxHeight: page.maxHeight ?? double.infinity,
+      offstage: !active && !leaving,
+      // Only the current page determines the shared menu's target size.
+      child: Align(
+        alignment: Alignment.topCenter,
+        widthFactor: active ? 1 : 0,
+        heightFactor: active ? 1 : 0,
+        child: _MenuPageOpacity(
+          opacity: opacity,
+          child: buildAppPageActivity(
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: widget.desktop
+                    ? page.desktopMaxWidth ?? page.maxWidth
+                    : page.maxWidth,
+                maxHeight: page.maxHeight ?? double.infinity,
+              ),
+              child: page.content,
+            ),
+            interactive: active,
           ),
-          child: page.content,
         ),
-        interactive: active,
       ),
     );
+  }
+}
+
+class _MenuPageOpacity extends SingleChildRenderObjectWidget {
+  const _MenuPageOpacity({required this.opacity, super.child});
+
+  final Animation<double> opacity;
+
+  @override
+  RenderAnimatedOpacity createRenderObject(BuildContext context) =>
+      RenderAnimatedOpacity(opacity: opacity);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderAnimatedOpacity renderObject,
+  ) {
+    renderObject.opacity = opacity;
   }
 }
 

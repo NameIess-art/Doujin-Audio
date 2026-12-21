@@ -3,6 +3,7 @@ package com.doujin.audio
 import com.doujin.audio.channel.*
 import com.doujin.audio.player.common.*
 import com.doujin.audio.player.service.NativePlaybackService
+import com.doujin.audio.player.session.NativePlaybackStateStore
 import com.doujin.audio.player.video.NativeVideoPlatformViewFactory
 import com.doujin.audio.player.widget.PlaybackWidgetTheme
 import com.doujin.audio.player.notification.PlaybackDetailIntent
@@ -72,6 +73,7 @@ open class MainActivity : FlutterFragmentActivity() {
             else savedInstanceState.getString("pendingPlaybackDetail")
         super.onCreate(savedInstanceState)
         applyStartupWindowTheme()
+        NativePlaybackStateStore.preloadAsync(applicationContext)
         setupSplashScreenExitAnimation()
         if (BuildConfig.SCREENSHOT_MODE) {
             // Flutter restores edge-to-edge after page transitions and keyboard

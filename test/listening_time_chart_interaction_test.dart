@@ -93,6 +93,13 @@ void main() {
       await pumpChart(tester, textScale: textScale);
       final dateHeight = tester.getSize(selector).height;
       expect(dateHeight, greaterThanOrEqualTo(kMinInteractiveDimension));
+      if (textScale == 1.0) {
+        final paintedSurface = find.descendant(
+          of: selector,
+          matching: find.byType(Material),
+        );
+        expect(tester.getSize(paintedSurface).height, closeTo(32, 0.5));
+      }
       final durationBounds = tester.getRect(
         find.byKey(const ValueKey('listening-duration')),
       );
@@ -279,7 +286,6 @@ void main() {
         for (final (interval, label) in [
           (ListeningInterval.week, null),
           (ListeningInterval.month, '$year/${today.month}'),
-          (ListeningInterval.quarter, '$year Q${(today.month + 2) ~/ 3}'),
           (ListeningInterval.year, year),
         ]) {
           final chip = find.widgetWithText(
@@ -1123,7 +1129,7 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('date input maps to a quarter and keeps future recorded data', (
+  testWidgets('date input maps to a month and keeps future recorded data', (
     tester,
   ) async {
     final future = DateTime(today.year + 1, 7, 22);
@@ -1131,14 +1137,14 @@ void main() {
       tester,
       days: [ListeningDay(date: future, duration: const Duration(minutes: 5))],
     );
-    await tester.ensureVisible(find.text(i18n.tr('my_interval_quarter')));
-    await tester.tap(find.text(i18n.tr('my_interval_quarter')));
+    await tester.ensureVisible(find.text(i18n.tr('my_interval_month')));
+    await tester.tap(find.text(i18n.tr('my_interval_month')));
     await tester.pumpAndSettle();
     await chooseDate(tester, future);
     expect(
       tester
           .widget<ChoiceChip>(
-            find.widgetWithText(ChoiceChip, i18n.tr('my_interval_quarter')),
+            find.widgetWithText(ChoiceChip, i18n.tr('my_interval_month')),
           )
           .selected,
       isTrue,

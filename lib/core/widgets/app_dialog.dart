@@ -851,50 +851,57 @@ class AppDialog extends StatelessWidget {
             enabled: false,
             backgroundColor: appFloatingSurfaceColor(cs),
             borderRadius: borderRadius,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: horizontalPadding,
-                    child: icon != null
-                        ? AppEditPanelHeader(
-                            icon: icon,
-                            title: title,
-                            accentColor: resolvedAccentColor,
-                          )
-                        : Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Flexible(
-                    // Paint row ink above the dialog surface.
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: scrollable
-                          ? SingleChildScrollView(
-                              padding: contentPadding,
-                              child: content,
-                            ).withWindowsSmoothScroll()
-                          : Padding(padding: contentPadding, child: content),
-                    ),
-                  ),
-                  if (actions != null) ...[
-                    const SizedBox(height: AppSpacing.lg),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              removeLeft: true,
+              removeRight: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Padding(
                       padding: horizontalPadding,
-                      child: actions!,
+                      child: icon != null
+                          ? AppEditPanelHeader(
+                              icon: icon,
+                              title: title,
+                              accentColor: resolvedAccentColor,
+                            )
+                          : Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    Flexible(
+                      // Paint row ink above the dialog surface.
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: scrollable
+                            ? SingleChildScrollView(
+                                padding: contentPadding,
+                                child: content,
+                              ).withWindowsSmoothScroll()
+                            : Padding(padding: contentPadding, child: content),
+                      ),
+                    ),
+                    if (actions != null) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      Padding(
+                        padding: horizontalPadding,
+                        child: actions!,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),

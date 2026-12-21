@@ -1361,7 +1361,7 @@ void main() {
     );
   });
 
-  test('month quarter and year use natural calendar boundaries', () {
+  test('month and year use natural calendar boundaries', () {
     final days = [
       ListeningDay(
         date: DateTime(2025, 12, 31),
@@ -1377,13 +1377,6 @@ void main() {
         duration: const Duration(minutes: 4),
       ),
     ];
-    final quarters = aggregateListeningPeriods(
-      days,
-      ListeningInterval.quarter,
-      now: DateTime(2026, 4),
-    );
-    expect(quarters.last.start, DateTime(2026, 4));
-    expect(quarters[quarters.length - 2].duration, const Duration(minutes: 5));
     final months = aggregateListeningPeriods(
       days,
       ListeningInterval.month,
@@ -2422,14 +2415,14 @@ void main() {
               .dy,
         ),
       );
-      await tester.ensureVisible(find.text(i18n.tr('my_interval_quarter')));
-      await tester.tap(find.text(i18n.tr('my_interval_quarter')));
+      await tester.ensureVisible(find.text(i18n.tr('my_interval_year')));
+      await tester.tap(find.text(i18n.tr('my_interval_year')));
       await tester.pumpAndSettle();
       expect(
         tester
             .widget<ChoiceChip>(
               find.ancestor(
-                of: find.text(i18n.tr('my_interval_quarter')),
+                of: find.text(i18n.tr('my_interval_year')),
                 matching: find.byType(ChoiceChip),
               ),
             )

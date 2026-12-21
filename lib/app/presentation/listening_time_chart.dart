@@ -31,7 +31,7 @@ Color listeningHeatmapFillColor(ColorScheme colors, int level) {
   );
 }
 
-enum ListeningInterval { day, week, month, quarter, year }
+enum ListeningInterval { day, week, month, year }
 
 const _minimumBarColumns = 7;
 
@@ -54,7 +54,6 @@ DateTime _moveListeningPeriod(
     date.day + amount * 7,
   ),
   ListeningInterval.month => DateTime(date.year, date.month + amount),
-  ListeningInterval.quarter => DateTime(date.year, date.month + amount * 3),
   ListeningInterval.year => DateTime(date.year + amount),
 };
 
@@ -73,10 +72,6 @@ List<ListeningPeriod> aggregateListeningPeriods(
       date.day - date.weekday + DateTime.monday,
     ),
     ListeningInterval.month => DateTime(date.year, date.month),
-    ListeningInterval.quarter => DateTime(
-      date.year,
-      ((date.month - 1) ~/ 3) * 3 + 1,
-    ),
     ListeningInterval.year => DateTime(date.year),
   };
   DateTime move(DateTime date, int amount) =>
@@ -97,7 +92,6 @@ List<ListeningPeriod> aggregateListeningPeriods(
   final minimum = switch (interval) {
     ListeningInterval.day => 30,
     ListeningInterval.week || ListeningInterval.month => 12,
-    ListeningInterval.quarter => 8,
     ListeningInterval.year => _minimumBarColumns,
   };
   var first = move(latest, 1 - minimum);
@@ -419,8 +413,6 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
         ListeningInterval.day ||
         ListeningInterval.week => '${date.month}/${date.day}',
         ListeningInterval.month => '$year/${date.month}',
-        ListeningInterval.quarter =>
-          "$year ${i18n.tr('my_axis_quarter', {'quarter': (date.month - 1) ~/ 3 + 1})}",
         ListeningInterval.year => year,
       };
     }
@@ -527,8 +519,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
             ? (newest.year % 100).toString().padLeft(2, '0')
             : '';
       }
-      if (interval == ListeningInterval.month ||
-          interval == ListeningInterval.quarter) {
+      if (interval == ListeningInterval.month) {
         if (newest.year != prevNewest.year) {
           return (newest.year % 100).toString().padLeft(2, '0');
         }
@@ -677,7 +668,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       ),
     );
 
-    final dateHeight = isWindows ? 32.0 : 48.0;
+    const dateVisualHeight = AppControlMetrics.chipMinHeight;
     final summary = listeningDurationText(i18n, selected.duration);
     final styles = Row(
       mainAxisSize: MainAxisSize.min,
@@ -762,11 +753,13 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 4,
+                        vertical: 6,
                       ),
-                      minimumSize: Size(0, dateHeight),
+                      minimumSize: const Size(0, dateVisualHeight),
                       visualDensity: VisualDensity.standard,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      tapTargetSize: isWindows
+                          ? MaterialTapTargetSize.shrinkWrap
+                          : MaterialTapTargetSize.padded,
                       alignment: AlignmentDirectional.centerEnd,
                       foregroundColor: colors.onSurfaceVariant,
                       textStyle: theme.textTheme.bodySmall,
@@ -782,7 +775,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                     ),
                   ),
                   width: 132,
-                  height: dateHeight,
+                  height: dateVisualHeight,
                   alignment: Alignment.centerRight,
                 ),
               ),

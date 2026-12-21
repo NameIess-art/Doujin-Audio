@@ -526,6 +526,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
             children: [
               GridView.builder(
                 key: const ValueKey<String>('theme_color_grid'),
+                padding: EdgeInsets.zero,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

@@ -815,8 +815,8 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
     final label = i18n.tr('my_history_delete');
     void remove() => unawaited(widget.onRemove(entry.workKey));
 
-    final surface =
-        theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLow;
+    // Rows blend into the page; only hover/press feedback marks the entry.
+    final surface = theme.scaffoldBackgroundColor;
     return UnifiedContextMenuRegion(
       shape: shape,
       skipTraversal: true,

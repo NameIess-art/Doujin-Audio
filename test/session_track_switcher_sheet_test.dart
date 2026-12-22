@@ -199,7 +199,7 @@ void main() {
         final text = tester.widget<Text>(textFinder);
         final nameRect = tester.getRect(textFinder);
         final rowRect = tester.getRect(row);
-        expect(rowRect.height, 44);
+        expect(rowRect.height, 46);
         expect(text.maxLines, 2);
         expect(nameRect.center.dy, closeTo(rowRect.center.dy, 0.01));
         final painter = TextPainter(
@@ -298,7 +298,7 @@ void main() {
         expect(leaf, findsOneWidget);
         final rows = find.byType(FileTreeRow);
         for (var index = 0; index < 3; index++) {
-          expect(tester.getSize(rows.at(index)).height, 44);
+          expect(tester.getSize(rows.at(index)).height, 46);
           if (index > 0) {
             expect(
               tester.getRect(rows.at(index)).top,
@@ -573,10 +573,10 @@ void main() {
     final rows = find.byType(FileTreeRow);
     expect(rows, findsNWidgets(4));
     expect(find.text('Audio1.mp3'), findsOneWidget);
-    expect(tester.getSize(rows.first).height, 44);
+    expect(tester.getSize(rows.first).height, 46);
     expect(
       tester.getTopLeft(rows.at(1)).dy - tester.getTopLeft(rows.first).dy,
-      44,
+      46,
     );
   });
 }

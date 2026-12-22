@@ -153,7 +153,7 @@ void main() {
           .style
           ?.minimumSize
           ?.resolve(const <WidgetState>{}),
-      const Size(48, 40),
+      const Size(56, 40),
     );
     expect(
       tester
@@ -161,7 +161,7 @@ void main() {
           .style
           ?.minimumSize
           ?.resolve(const <WidgetState>{}),
-      const Size(72, 40),
+      const Size(64, 40),
     );
     expect(
       tester.getSize(logoutFinder).height,

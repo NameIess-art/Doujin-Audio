@@ -56,12 +56,17 @@ final class AudioPathCoordinator implements PlaybackTrackResolver {
     final path = _playback.resolveRetargetedPath(track.path);
     final atPath = _library.trackByPath(path);
     if (_matchesListeningWork(atPath, key)) return atPath;
-    if (key.startsWith('local:')) {
+    final originalKey = listeningWorkKey(track);
+    if (!track.isRemoteMedia && originalKey.startsWith('local:')) {
+      if (_matchesListeningWork(atPath, originalKey)) return atPath;
       final inGroup = _library
           .tracksInGroup(track.groupKey, limit: 1)
           .firstOrNull;
       final current = inGroup == null ? null : _library.trackByPath(inGroup.path);
-      if (_matchesListeningWork(current, key)) return current;
+      if (_matchesListeningWork(current, key) ||
+          _matchesListeningWork(current, originalKey)) {
+        return current;
+      }
     }
 
     while (true) {

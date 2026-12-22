@@ -143,7 +143,10 @@ void main() {
       await service.refresh();
       final view = await service.states.first;
       expect(view.days.single.duration, const Duration(minutes: 1));
-      expect(view.history.single.track.remoteMetadata, remote.remoteMetadata);
+      expect(view.history.single.track.remoteMetadata, {
+        ...?remote.remoteMetadata,
+        'rjCode': 'RJ123456',
+      });
       expect(view.history.single.track.groupTitle, 'Remote work');
       expect(acknowledged, [batch.id, batch.id]);
     },

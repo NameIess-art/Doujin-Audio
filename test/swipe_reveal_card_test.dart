@@ -455,11 +455,12 @@ void main() {
         final longestLabel = tester.renderObject<RenderParagraph>(
           find.text('Select multiple'),
         );
-        expect(tester.getRect(item).height, closeTo(36, 0.01));
+        expect(tester.getRect(item).height, closeTo(36 * 0.75, 0.01));
         expect(
           tester.getRect(item).width,
           closeTo(
-            longestLabel.getMaxIntrinsicWidth(double.infinity) + 36 + 18,
+            (longestLabel.getMaxIntrinsicWidth(double.infinity) + 36 + 18) *
+                0.75,
             1,
           ),
         );

@@ -170,7 +170,7 @@ void main() {
     expect(
       tester.getRect(actualLabel).left -
           tester.getRect(find.byType(SwitchListTile)).left,
-      0,
+      12,
     );
     expect(
       skeletonLabelOffset,

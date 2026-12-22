@@ -1561,7 +1561,9 @@ class RemoteLibraryController extends ChangeNotifier {
         (rjCode == null ||
             CrossPlatformMediaIdentity.normalizeRjCode(original.rjCode) == rjCode);
     if (rjCode == null) return validOriginal ? original : null;
-    if (validOriginal && workByUniqueKey(original.uniqueKey) != null) {
+    if (validOriginal &&
+        !isSourceOffline(original.sourceId) &&
+        workByUniqueKey(original.uniqueKey) != null) {
       return original;
     }
     RemoteLibraryWork? offline;

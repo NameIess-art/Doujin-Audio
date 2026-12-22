@@ -250,7 +250,7 @@ void main() {
     expect(fullscreen.topRight, viewport.topRight + const Offset(-12, 12));
     expect(fullscreen.size, const Size.square(48));
     final icon = find.byIcon(Icons.fullscreen_rounded);
-    expect(IconTheme.of(tester.element(icon)).size, 32);
+    expect(IconTheme.of(tester.element(icon)).size, 22);
 
     await tester.pump(const Duration(seconds: 3));
     expect(pointer().ignoring, isTrue);

@@ -69,7 +69,7 @@ final class _RecordingBedtimeVideoDisplayGateway
 }
 
 void main() {
-  AppRuntimeTestFixture.initialize();
+  AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
   group('BedtimeCanvasPage', () {
     late _RecordingBedtimePowerPlatformService powerService;
@@ -1192,9 +1192,6 @@ void main() {
     testWidgets('video playback does not enable automatic sleep mode', (
       tester,
     ) async {
-      // Keep SQLite work inside the widget test's fake clock.
-      final database = await AppRuntimeTestFixture.installSharedDatabase();
-      addTearDown(() => AppRuntimeTestFixture.disposeSharedDatabase(database));
       await tester.runAsync(
         () => fixture.settings.setSleepModeAutoTrigger(
           SleepModeAutoTrigger.afterCountdown5min,

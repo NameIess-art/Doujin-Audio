@@ -100,13 +100,13 @@ void main() {
       expect(calls.length, 3);
       expect(calls.last.arguments, containsPair('volume', 1));
       expect(
-        (calls.first.arguments as Map).containsKey('taskbarCover'),
+        (calls.first.arguments as Map).containsKey('taskbarCoverPath'),
         isFalse,
       );
-      final pixels = (calls.last.arguments as Map)['taskbarCover'] as Uint8List;
-      expect(pixels.length, 320 * 240 * 4);
-      expect(pixels.sublist(0, 4), [0, 0, 255, 255]);
-      expect(pixels.sublist(pixels.length - 4), [0, 0, 255, 255]);
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverPath', playingCover.path),
+      );
       expect(
         calls.last.arguments,
         containsPair('taskbarCoverKey', playingCover.path),
@@ -119,7 +119,7 @@ void main() {
 
       await sync(payload);
       expect(
-        (calls.last.arguments as Map).containsKey('taskbarCover'),
+        (calls.last.arguments as Map).containsKey('taskbarCoverPath'),
         isFalse,
       );
       await sync({
@@ -138,7 +138,10 @@ void main() {
       await obsolete;
       expect(calls.last.method, 'clearUnifiedPlaybackNotifications');
       await sync(payload);
-      expect((calls.last.arguments as Map)['taskbarCover'], isA<Uint8List>());
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverPath', playingCover.path),
+      );
 
       final firstAudio = {
         ...items[2],
@@ -164,7 +167,7 @@ void main() {
         'mainSessionId': temporary['id'],
         'items': [temporary, pausedFirst, pausedSecond],
       });
-      expect(calls.last.arguments as Map, isNot(contains('taskbarCover')));
+      expect(calls.last.arguments as Map, isNot(contains('taskbarCoverPath')));
 
       await sync({
         'mainSessionId': firstAudio['id'],
@@ -178,7 +181,7 @@ void main() {
         'mainSessionId': firstAudio['id'],
         'items': [temporary, pausedFirst, pausedSecond],
       });
-      expect(calls.last.arguments as Map, isNot(contains('taskbarCover')));
+      expect(calls.last.arguments as Map, isNot(contains('taskbarCoverPath')));
 
       await sync({
         'mainSessionId': firstAudio['id'],

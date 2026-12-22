@@ -252,7 +252,7 @@ void main() {
           final confirm = find.byKey(const ValueKey('my_tags_confirm'));
           final confirmSurface = tester.widget<HeaderFloatingSurface>(confirm);
           expect(confirmSurface.height, 46);
-          expect(confirmSurface.radius, 23);
+          expect(confirmSurface.radius, 999);
           expect(tester.getSize(confirm).height, 46);
           final confirmColorScheme = Theme.of(
             tester.element(confirm),

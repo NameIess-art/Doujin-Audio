@@ -1842,6 +1842,7 @@ class _QueueSectionCapsule extends StatelessWidget {
       radius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Center(
+        widthFactor: 1.0,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

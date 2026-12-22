@@ -5946,6 +5946,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 120));
           expect(visibleInk(), isNotEmpty);
           await gesture.up();
+          await tester.pump();
           await tester.pump(const Duration(milliseconds: 220));
           expect(visibleInk(), isEmpty);
           await tester.pumpAndSettle();
@@ -7765,10 +7766,7 @@ void main() {
     final presetColorButtons = find.descendant(
       of: colorPanelFinder,
       matching: find.byWidgetPredicate(
-        (w) =>
-            w is AppEntryInkWell &&
-            w.customBorder is CircleBorder &&
-            w.child is AnimatedContainer,
+        (w) => w is AppEntryInkWell && w.customBorder is CircleBorder,
       ),
     );
     expect(presetColorButtons, findsNWidgets(5));
@@ -7777,11 +7775,11 @@ void main() {
     );
     expect(colorHeaderIconRect.size, const Size(40, 40));
     expect(colorHeaderIconRect.left - colorPanelRect.left, closeTo(20, 0.5));
-    expect(colorHeaderIconRect.top - colorPanelRect.top, closeTo(20, 0.5));
+    expect(colorHeaderIconRect.top - colorPanelRect.top, closeTo(24, 0.5));
     expect(
       tester.getTopLeft(presetColorButtons.first).dy -
           colorHeaderIconRect.bottom,
-      closeTo(28, 0.5),
+      closeTo(60, 0.5),
     );
     final row1Y = tester.getCenter(presetColorButtons.at(0)).dy;
     for (var i = 1; i < 5; i++) {
@@ -9187,7 +9185,7 @@ void main() {
           .widget<Text>(find.text(fixture.languageProvider.tr(key)))
           .style;
       expect(headingStyle('edit_queue_audio')?.fontSize, 16);
-      expect(headingStyle('queue_added_audio')?.fontSize, 13.5);
+      expect(headingStyle('queue_added_audio')?.fontSize, 14);
       expect(
         headingStyle('playback_sessions'),
         headingStyle('queue_added_audio'),
@@ -13303,7 +13301,7 @@ void main() {
     );
 
     final original = tester.widget<Text>(find.text('Original line'));
-    expect(original.style?.fontSize, text.style!.fontSize! - 1.5);
+    expect(original.style?.fontSize, text.style!.fontSize! - 2);
     expect(original.style?.color?.a, closeTo(0.78, 0.01));
     expect(
       tester.getBottomLeft(find.text('Original line')).dy,

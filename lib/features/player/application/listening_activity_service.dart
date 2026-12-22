@@ -162,14 +162,6 @@ final class ListeningActivityService {
         final works = <ListeningWorkContribution>[];
         for (final work in day.works) {
           final track = await _resolveUsageTrack(work, liveTracks);
-          works.add(
-            ListeningWorkContribution(
-              workKey: work.key,
-              track: track,
-              milliseconds: work.milliseconds,
-              lastPlayedAtMs: work.lastPlayedAtMs,
-            ),
-          );
           AudioDetail? detail;
           final resolveLocalAudioDetail = _resolveLocalAudioDetail;
           if (!track.isRemoteMedia && resolveLocalAudioDetail != null) {
@@ -178,6 +170,17 @@ final class ListeningActivityService {
                 await resolveLocalAudioDetail(track);
             localDetails[track.path] = detail;
           }
+          final rj = AudioDetail.findRjCodeInText(detail?.rjCode ?? '');
+          works.add(
+            ListeningWorkContribution(
+              workKey: work.key,
+              track: rj == null
+                  ? track
+                  : track.copyWith(remoteMetadata: {...?track.remoteMetadata, 'rjCode': rj}),
+              milliseconds: work.milliseconds,
+              lastPlayedAtMs: work.lastPlayedAtMs,
+            ),
+          );
           final tags = <String>{
             ...track.tags,
             ..._metadataTags(track.remoteMetadata?['tags']),

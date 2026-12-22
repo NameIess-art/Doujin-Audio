@@ -12,28 +12,26 @@ final _historySourceProvider = FutureProvider.autoDispose
               state.value?.structureRevision ?? paths.library.structureRevision,
         ),
       );
-      final rj = AudioDetail.findRjCodeInText(
-        [
-          entry.workKey,
-          track.remoteMetadata?['rjCode'],
-          track.remoteMetadata?['sourceId'],
-          track.groupSubtitle,
-          track.groupTitle,
-          track.path,
-          track.displayName,
-        ].join(' '),
-      );
+      final rj = entry.rjCode;
       final local = await paths.localTrackForListeningWork(track, rjCode: rj);
       if (local != null || !ref.mounted) return (local: local, linked: null);
 
+      CollectionWork? cachedRemote;
       if (track.isRemoteSource || rj != null) {
         try {
           final remote = ref.read(remoteLibraryControllerProvider);
           await remote.initialize();
           if (!ref.mounted) return (local: null, linked: null);
-          final match = remote.resolveHistoryWork(track, rj);
+          final match = ref.watch(remoteLibraryControllerProvider.select(
+            (controller) => controller.resolveHistoryWork(track, rj),
+          ));
           if (match != null) {
-            return (local: null, linked: CollectionWork.remote(match));
+            final available = ref.watch(remoteLibraryControllerProvider.select(
+              (controller) => !controller.isSourceOffline(match.sourceId) &&
+                  controller.workByUniqueKey(match.uniqueKey) != null,
+            ));
+            cachedRemote = CollectionWork.remote(match);
+            if (available || rj == null) return (local: null, linked: cachedRemote);
           }
         } catch (error, stack) {
           AppLogService.warning(
@@ -69,7 +67,7 @@ final _historySourceProvider = FutureProvider.autoDispose
           return (local: null, linked: CollectionWork.online(saved));
         }
       }
-      return (local: null, linked: null);
+      return (local: null, linked: cachedRemote);
     });
 
 class MyHistoryPage extends ConsumerStatefulWidget {

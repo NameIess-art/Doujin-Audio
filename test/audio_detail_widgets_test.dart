@@ -1213,7 +1213,7 @@ void main() {
   testWidgets('metadata review batch mode shows navigation with count and confirm action', (
     WidgetTester tester,
   ) async {
-    setTestViewport(tester, const Size(390, 800));
+    setTestViewport(tester, const Size(320, 800));
     final fixture = _detailFixture(withMetadata: true);
     final runtimeGraph = fixture.runtimeGraph;
     final languageProvider = fixture.languageProvider;

@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/logging/app_log_service.dart';
 import '../../core/media/music_track.dart';
-import '../../core/media/audio_detail.dart';
 import '../../core/media/path_matcher.dart';
 import '../../core/media/search_query_utils.dart';
 import '../../core/media/time_text_formatters.dart';

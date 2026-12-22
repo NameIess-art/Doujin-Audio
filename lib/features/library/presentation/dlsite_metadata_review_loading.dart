@@ -41,7 +41,7 @@ class MetadataReviewSkeleton extends StatelessWidget {
               ),
             ),
             const ListTile(
-              contentPadding: EdgeInsets.zero,
+              contentPadding: AppControlMetrics.modalTilePadding,
               title: Align(
                 alignment: Alignment.centerLeft,
                 child: ShimmerContainer(

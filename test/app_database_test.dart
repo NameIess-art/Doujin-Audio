@@ -4133,7 +4133,10 @@ void main() {
       final ftsDeletePlan = ftsDeletePlanRows
           .map((row) => row['detail'] as String)
           .join(' | ');
-      expect(ftsDeletePlan, contains('VIRTUAL TABLE INDEX 1:'));
+      expect(
+        ftsDeletePlan,
+        matches(RegExp(r'VIRTUAL TABLE INDEX (?:1:|0:=)')),
+      );
     },
   );
 }

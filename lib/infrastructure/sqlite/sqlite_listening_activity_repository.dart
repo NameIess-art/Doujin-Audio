@@ -22,7 +22,7 @@ final class SqliteListeningActivityRepository
           for (final work in day.works)
             ListeningWorkRecord(
               workKey: work.workKey,
-              track: work.track,
+              track: ListeningHistoryEntry(workKey: work.workKey, track: work.track).snapshot,
               milliseconds: work.milliseconds,
               lastPlayedAtMs: work.lastPlayedAtMs,
             ),
@@ -112,7 +112,7 @@ ListeningHistoryEntry _historyEntry(Map<String, Object?> row) {
 ListeningWorkRecord _historyRecord(ListeningHistoryEntry entry) =>
     ListeningWorkRecord(
       workKey: entry.workKey,
-      track: entry.track,
+      track: entry.snapshot,
       milliseconds: 0,
       lastPlayedAtMs: entry.lastPlayedAt?.millisecondsSinceEpoch ?? 0,
     );

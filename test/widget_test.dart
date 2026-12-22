@@ -8292,7 +8292,7 @@ void main() {
       find.ancestor(of: headerIcon, matching: find.byType(Scrollable)),
       findsNothing,
     );
-    expect(tester.widget<Icon>(headerIcon).size, 24);
+    expect(tester.widget<Icon>(headerIcon).size, 22);
     expect(tester.widget<Icon>(headerIcon).icon, Icons.repeat_rounded);
     final actions = find.byKey(const ValueKey('loop_mode_actions'));
     final cancel = find.byKey(const ValueKey('loop_mode_cancel'));

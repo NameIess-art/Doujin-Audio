@@ -467,6 +467,12 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
     }
 
     const buttonHeight = 48.0;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final scaledTextHeight = textScaler.scale(14);
+    final effectiveButtonHeight = math.max(
+      buttonHeight,
+      scaledTextHeight * 1.5 + 16,
+    );
 
     Widget direction(String label, LogicalKeyboardKey key, {String? glyph}) {
       final next = _takeStep(current, _directions[key]!);
@@ -484,7 +490,13 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
             minimumSize: const Size(buttonHeight, buttonHeight),
           ),
         ),
-        child: Text(glyph ?? label, semanticsLabel: label),
+        child: Text(
+          glyph ?? label,
+          semanticsLabel: label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+        ),
       );
     }
 
@@ -494,9 +506,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
         child: SizedBox(
           height: math.max(
             constraints.hasBoundedHeight ? constraints.maxHeight : 280.0,
-            280.0 +
-                math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14) *
-                    4,
+            280.0 + math.max(0.0, effectiveButtonHeight - buttonHeight) * 4,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -535,9 +545,9 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, padArea) {
-                    final sideWidth = math.max(
-                      buttonHeight,
-                      MediaQuery.textScalerOf(context).scale(24) + 24,
+                    final sideWidth = math.min(
+                      padArea.maxWidth * 0.35,
+                      math.max(buttonHeight, scaledTextHeight + 24),
                     );
                     final availableWidth = math.max(
                       0.0,
@@ -545,7 +555,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                     );
                     final availableHeight = math.max(
                       0.0,
-                      padArea.maxHeight - buttonHeight * 2,
+                      padArea.maxHeight - effectiveButtonHeight * 2,
                     );
                     final padSize = math.min(availableWidth, availableHeight);
                     Widget sideButton(

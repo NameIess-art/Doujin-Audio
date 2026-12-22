@@ -11,6 +11,7 @@ import 'package:doujin_audio/app/presentation/onboarding_page.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/platform/app_lifecycle_platform_service.dart';
+import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:doujin_audio/core/widgets/app_brand_icon.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
@@ -469,7 +470,10 @@ void main() {
         find.byKey(const ValueKey<String>('app_error_view')),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.close), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<WindowsWindowCommand>(WindowsWindowCommand.close)),
+        findsOneWidget,
+      );
 
       await tester.tap(
         find.byKey(const ValueKey<String>('error_export_diagnostics_button')),

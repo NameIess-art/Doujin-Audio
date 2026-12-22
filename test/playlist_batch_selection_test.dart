@@ -38,14 +38,15 @@ void main() {
         count: 2,
       );
       for (final width in [
-        32.0,
-        87.9,
-        88.0,
-        132.0,
-        176.0,
-        220.0,
-        264.0,
-        308.0,
+        33.9,
+        34.0,
+        75.9,
+        76.0,
+        114.0,
+        152.0,
+        190.0,
+        228.0,
+        266.0,
       ]) {
         await tester.pumpWidget(
           MaterialApp(
@@ -64,7 +65,8 @@ void main() {
         );
         final bar = find.byType(ItemActionBar);
         final more = find.byKey(const ValueKey('test_batch_more_button'));
-        final overflow = width < 308;
+        final hidden = width < HeaderActionPill.minCompactButtonWidth;
+        final overflow = !hidden && width < 266;
         expect(more, overflow ? findsOneWidget : findsNothing);
         final direct = tester
             .widgetList<IconButton>(
@@ -72,8 +74,12 @@ void main() {
             )
             .map((button) => button.tooltip)
             .toList();
-        if (width >= 88) expect(direct, contains(language.tr('play')));
-        if (width >= 132) {
+        if (hidden) {
+          expect(direct, isEmpty);
+          continue;
+        }
+        if (width >= 76) expect(direct, contains(language.tr('play')));
+        if (width >= 114) {
           expect(direct, contains(language.tr(ItemAction.playlist.label)));
         }
         if (overflow) {
@@ -883,7 +889,7 @@ void main() {
         final rects = [
           for (final key in buttonKeys) tester.getRect(find.byKey(key)),
         ];
-        expect(rects.first.width, 44);
+        expect(rects.first.width, 38);
         final step = rects[1].center.dx - rects[0].center.dx;
         for (var i = 1; i < rects.length; i++) {
           expect(rects[i].width, closeTo(rects[0].width, 0.01));

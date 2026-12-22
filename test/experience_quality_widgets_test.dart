@@ -1438,16 +1438,39 @@ void main() {
       for (final pinned in [false, true]) {
         for (final selected in [false, true]) {
           final current = await measure(pinned, selected);
-          expect(current[0].left, original[0].left + (pinned ? 30 : 0));
-          for (var i = 0; i < current.length; i++) {
-            expect(current[i].top, original[i].top);
-            expect(current[i].bottom, original[i].bottom);
-            if (i > 0) expect(current[i].left, original[i].left);
-          }
           final content = tester.getRect(
             find.byType(SingleAudioFileCardContent),
           );
           final card = tester.getRect(find.byType(Card));
+          var selectionShift = 0.0;
+          if (selected) {
+            final check = tester.getRect(
+              find.byKey(
+                ValueKey(
+                  'library_selection_indicator_${PathMatcher.normalize('/test/plain.mp3')}',
+                ),
+              ),
+            );
+            expect(check.left, content.left);
+            expect(check.center.dy, closeTo(content.center.dy, 0.5));
+            expect(check.right, lessThan(current[1].left));
+            selectionShift = current[1].left - original[1].left;
+            expect(selectionShift, greaterThan(check.width));
+          }
+          expect(
+            current[0].left,
+            original[0].left + selectionShift + (pinned ? 30 : 0),
+          );
+          for (var i = 0; i < current.length; i++) {
+            expect(current[i].top, original[i].top);
+            expect(current[i].bottom, original[i].bottom);
+            if (i > 0) {
+              expect(
+                current[i].left,
+                original[i].left + (i < 4 ? selectionShift : 0),
+              );
+            }
+          }
           expect(content.top - card.top, LibraryLikeCardMetrics.coverDistance);
           expect(
             card.bottom - content.bottom,
@@ -1462,17 +1485,6 @@ void main() {
               ),
             );
             expect(pin.right, lessThan(current[0].left));
-          }
-          if (selected) {
-            final check = tester.getRect(
-              find.byKey(
-                ValueKey(
-                  'library_selection_indicator_${PathMatcher.normalize('/test/plain.mp3')}',
-                ),
-              ),
-            );
-            expect(check.left, content.left - 2);
-            expect(check.bottom, content.bottom + 2);
           }
           expect(tester.takeException(), isNull);
         }

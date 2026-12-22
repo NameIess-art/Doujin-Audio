@@ -209,7 +209,7 @@ void _expectHeader(WidgetTester tester, String page) {
     );
     expect(pill('${page}_translation'), same(pill('${page}_search_button')));
     expect(translation.left, search.right);
-    expect(translation.size, const Size(44, 38));
+    expect(translation.size, const Size(38, 38));
   } else {
     expect(translation.left - search.right, 6);
     expect(translation.size, const Size(38, 38));

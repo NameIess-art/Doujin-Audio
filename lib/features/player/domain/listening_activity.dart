@@ -37,6 +37,32 @@ final class ListeningHistoryEntry {
   final MusicTrack track;
   final DateTime? lastPlayedAt;
   final int legacyOrder;
+
+  String? get rjCode {
+    final metadata = track.remoteMetadata;
+    final resources = metadata?['resources'];
+    return AudioDetail.findRjCodeInText([
+      metadata?['rjCode'],
+      workKey,
+      metadata?['sourceId'],
+      if (resources is List)
+        for (final resource in resources.whereType<Map<Object?, Object?>>())
+          resource['code'],
+      metadata?['syncWorkKey'],
+      metadata?['folderName'],
+      track.groupSubtitle,
+      track.groupTitle,
+      track.groupKey,
+      track.path,
+      track.displayName,
+    ].join(' '));
+  }
+
+  MusicTrack get snapshot {
+    final code = rjCode;
+    if (code == null || track.remoteMetadata?['rjCode'] == code) return track;
+    return track.copyWith(remoteMetadata: {...?track.remoteMetadata, 'rjCode': code});
+  }
 }
 
 final class ListeningActivityView {

@@ -366,6 +366,59 @@ void main() {
     );
   });
 
+  test(
+    'history keeps a manual RJ after the source loses its metadata',
+    () async {
+      var batch = 0;
+      final service = ListeningActivityService(
+        repository: repository,
+        readUsage: () async => [
+          _batch('manual:${++batch}', 60000, lastPlayedAtMs: batch * 1000),
+        ],
+        acknowledgeUsage: (_) async {},
+        resolveTrack: (_) => _track(),
+        resolveLocalAudioDetail: (_) async => AudioDetail.empty(
+          AudioDetailTarget.libraryRootFolder('/work'),
+        ).copyWith(rjCode: batch == 1 ? 'rj123456' : ''),
+        recordInterests: ({required batchId, required contributions}) async {},
+      );
+      addTearDown(service.dispose);
+      await service.refresh();
+      expect((await repository.loadHistory()).single.rjCode, 'RJ123456');
+      await service.refresh();
+      final entry = (await repository.loadHistory()).single;
+      expect(entry.workKey, 'work');
+      expect(entry.lastPlayedAt?.millisecondsSinceEpoch, 2000);
+      expect(entry.rjCode, 'RJ123456');
+      expect(entry.track.isRemoteMedia, isFalse);
+    },
+  );
+
+  test(
+    'existing history recovers RJ from local details during upgrade',
+    () async {
+      await repository.seedHistory([
+        ListeningHistoryEntry(workKey: 'work', track: _track()),
+      ]);
+      await db.delete(
+        'listening_imports',
+        where: 'batch_id = ?',
+        whereArgs: ['history-rj-v1'],
+      );
+      await db.insert('audio_details', {
+        'target_type': 'libraryRootFolder',
+        'target_path': '/work',
+        'rj_code': 'RJ234567',
+      });
+      await repository.seedHistory([]);
+      await db.delete('audio_details');
+      final entry = (await repository.loadHistory()).single;
+      expect(entry.rjCode, 'RJ234567');
+      expect(entry.track.tags, ['ASMR']);
+      expect(entry.lastPlayedAt, isNull);
+    },
+  );
+
   test('local detail tags contribute before usage acknowledgement', () async {
     final tags = <String>[];
     var detailReads = 0;

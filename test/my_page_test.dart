@@ -846,7 +846,10 @@ void main() {
           (ref) => Stream.value(
             ListeningActivityView(
               history: [
-                ListeningHistoryEntry(workKey: 'rj:RJ123456', track: track),
+                ListeningHistoryEntry(
+                  workKey: 'local:/gone',
+                  track: track.copyWith(remoteMetadata: {'rjCode': 'RJ123456'}),
+                ),
                 ListeningHistoryEntry(workKey: 'rj:RJ234567', track: track),
               ],
             ),

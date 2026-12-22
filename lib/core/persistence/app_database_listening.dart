@@ -297,36 +297,78 @@ extension AppDatabaseListening on AppDatabase {
         return rows.isEmpty ? null : _listeningHistoryTrackFromRow(rows.first);
       });
 
-  Future<void> seedListeningHistory(
-    List<ListeningWorkRecord> works,
-  ) => _runDatabaseWrite(
-    (db) => db.transaction((txn) async {
-      await txn.rawInsert(
-        'INSERT OR IGNORE INTO listening_imports(batch_id) VALUES (?)',
-        ['legacy-history'],
-      );
-      if (sqliteFirstIntValue(await txn.rawQuery('SELECT changes()')) == 0) {
-        return;
-      }
-      if (works.isEmpty) return;
-      final pending = <String, ({ListeningWorkRecord work, int legacyOrder})>{};
-      for (var index = 0; index < works.length; index++) {
-        final work = works[index];
-        final previous = pending[work.workKey];
-        if (previous == null) {
-          pending[work.workKey] = (work: work, legacyOrder: index);
-        } else if (work.lastPlayedAtMs >= previous.work.lastPlayedAtMs) {
-          pending[work.workKey] = (
-            work: work,
-            legacyOrder: previous.legacyOrder,
+  Future<void> seedListeningHistory(List<ListeningWorkRecord> works) =>
+      _runDatabaseWrite(
+        (db) => db.transaction((txn) async {
+          await txn.rawInsert(
+            'INSERT OR IGNORE INTO listening_imports(batch_id) VALUES (?)',
+            ['legacy-history'],
           );
-        }
-      }
-      final batch = txn.batch();
-      await _enqueueListeningHistoryUpserts(txn, batch, pending);
-      await batch.commit(noResult: true);
-    }),
+          final seed = sqliteFirstIntValue(
+            await txn.rawQuery('SELECT changes()'),
+          );
+          if (seed == 1 && works.isNotEmpty) {
+            final pending =
+                <String, ({ListeningWorkRecord work, int legacyOrder})>{};
+            for (var index = 0; index < works.length; index++) {
+              final work = works[index];
+              final previous = pending[work.workKey];
+              if (previous == null) {
+                pending[work.workKey] = (work: work, legacyOrder: index);
+              } else if (work.lastPlayedAtMs >= previous.work.lastPlayedAtMs) {
+                pending[work.workKey] = (
+                  work: work,
+                  legacyOrder: previous.legacyOrder,
+                );
+              }
+            }
+            final batch = txn.batch();
+            await _enqueueListeningHistoryUpserts(txn, batch, pending);
+            await batch.commit(noResult: true);
+          }
+          await _backfillHistoryRjCodes(txn);
+        }),
+      );
+}
+
+String? _historyMetadataRjCode(Map<Object?, Object?>? metadata) =>
+    CrossPlatformMediaIdentity.normalizeRjCode(metadata?['rjCode']?.toString());
+
+Future<void> _backfillHistoryRjCodes(Transaction txn) async {
+  await txn.rawInsert(
+    'INSERT OR IGNORE INTO listening_imports(batch_id) VALUES (?)',
+    ['history-rj-v1'],
   );
+  if (sqliteFirstIntValue(await txn.rawQuery('SELECT changes()')) == 0) return;
+
+  final rows = await txn.rawQuery('''
+    SELECT h.work_key, h.extras_json, d.rj_code
+    FROM listening_history h
+    JOIN audio_details d
+      ON d.target_type = CASE WHEN h.is_single = 1
+        THEN 'singleAudioFile' ELSE 'libraryRootFolder' END
+      AND d.target_path = CASE WHEN h.is_single = 1
+        THEN h.track_path ELSE h.group_key END
+    WHERE h.remote_metadata_kind IS NULL AND d.rj_code != ''
+  ''');
+  final batch = txn.batch();
+  for (final row in rows) {
+    final code = CrossPlatformMediaIdentity.normalizeRjCode(
+      row['rj_code'] as String?,
+    );
+    if (code == null) continue;
+    final extras = _decodeJsonMap(row['extras_json']) ?? <String, Object?>{};
+    final metadata = (extras['remoteMetadata'] as Map?)?.cast<String, Object?>();
+    if (_historyMetadataRjCode(metadata) != null) continue;
+    extras['remoteMetadata'] = {...?metadata, 'rjCode': code};
+    batch.update(
+      'listening_history',
+      {'extras_json': jsonEncode(extras)},
+      where: 'work_key = ?',
+      whereArgs: [row['work_key']],
+    );
+  }
+  await batch.commit(noResult: true);
 }
 
 Future<Map<String, Object?>?> _findListeningHistoryEntry(
@@ -424,23 +466,23 @@ Future<void> _enqueueListeningHistoryUpserts(
   if (pending.isEmpty) return;
   // Query-then-insert/update inside the enclosing transaction avoids SQLite
   // UPSERT syntax (3.24+), which older Android libsqlite builds lack.
-  final existingLastPlayed = <String, int>{
+  final existingHistory = <String, Map<String, Object?>>{
     for (final row in await _queryWhereIn(
       db,
       'listening_history',
       'work_key',
       pending.keys,
-      columns: const ['work_key', 'last_played_at_ms'],
+      columns: const ['work_key', 'last_played_at_ms', 'extras_json'],
     ))
-      row['work_key']! as String: (row['last_played_at_ms'] as int?) ?? 0,
+      row['work_key']! as String: row,
   };
   final edits = await _loadListeningHistoryEdits(
     db,
-    pending.keys.where((key) => !existingLastPlayed.containsKey(key)),
+    pending.keys.where((key) => !existingHistory.containsKey(key)),
   );
   for (final MapEntry(key: workKey, value: entry) in pending.entries) {
-    final currentLastPlayed = existingLastPlayed[workKey];
-    if (currentLastPlayed == null) {
+    final current = existingHistory[workKey];
+    if (current == null) {
       final edit = edits[workKey];
       if (edit != null &&
           edit.deleted &&
@@ -456,11 +498,22 @@ Future<void> _enqueueListeningHistoryUpserts(
           legacyOrder: entry.legacyOrder,
         ),
       );
-    } else if (entry.work.lastPlayedAtMs >= currentLastPlayed) {
+    } else if (entry.work.lastPlayedAtMs >=
+        (current['last_played_at_ms'] as int)) {
+      var track = entry.work.track;
+      if (_historyMetadataRjCode(track.remoteMetadata) == null) {
+        final extras = _decodeJsonMap(current['extras_json']);
+        final previous = _historyMetadataRjCode(extras?['remoteMetadata'] as Map<Object?, Object?>?);
+        if (previous != null) {
+          track = track.copyWith(
+            remoteMetadata: {...?track.remoteMetadata, 'rjCode': previous},
+          );
+        }
+      }
       batch.update(
         'listening_history',
         _listeningHistoryTrackUpdateColumns(
-          entry.work.track,
+          track,
           lastPlayedAtMs: entry.work.lastPlayedAtMs,
         ),
         where: 'work_key = ?',

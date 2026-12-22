@@ -74,6 +74,14 @@ void main() {
           groupTitle: 'Other',
         ),
     ], persist: false);
+    final original = service.library.first;
+    expect(
+      (await paths.localTrackForListeningWork(
+        original,
+        rjCode: 'RJ654321',
+      ))?.path,
+      original.path,
+    );
     expect(await paths.localTrackForListeningWork(remote), isNull);
 
     graph.library.addTracks([local], persist: false);

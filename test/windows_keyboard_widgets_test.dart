@@ -510,6 +510,63 @@ void main() {
   );
 
   testWidgets(
+    'Windows title bar close button focus border stays visible on hover and press',
+    (tester) async {
+      final resizing = ValueNotifier<bool>(false);
+      final maximized = ValueNotifier<bool>(false);
+      final maximizeState = ValueNotifier<String>('normal');
+      addTearDown(() {
+        resizing.dispose();
+        maximized.dispose();
+        maximizeState.dispose();
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            windowsWindowControlsProvider.overrideWithValue((
+              runCommand: (_) async {},
+              setCaptionVisible: (_) async {},
+              resizing: resizing,
+              maximized: maximized,
+              maximizeButtonState: maximizeState,
+            )),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.windows),
+            home: const Scaffold(
+              body: Column(children: [WindowsWindowTitleBar()]),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final buttons = find.descendant(
+        of: find.byType(WindowsWindowTitleBar),
+        matching: find.byType(IconButton),
+      );
+      expect(buttons, findsNWidgets(3));
+      final closeButton = tester.widget<IconButton>(buttons.last);
+      final sideProp = closeButton.style!.side!;
+      final cs = Theme.of(tester.element(buttons.last)).colorScheme;
+
+      final foregroundProp = closeButton.style!.foregroundColor!;
+      expect(sideProp.resolve({WidgetState.focused})?.color, cs.primary);
+      expect(
+        sideProp.resolve({WidgetState.focused, WidgetState.hovered})?.color,
+        Colors.white,
+      );
+      expect(
+        sideProp.resolve({WidgetState.focused, WidgetState.pressed})?.color,
+        Colors.white,
+      );
+      expect(foregroundProp.resolve({WidgetState.hovered}), Colors.white);
+      expect(foregroundProp.resolve({WidgetState.pressed}), Colors.white);
+      expect(sideProp.resolve({}), BorderSide.none);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets(
     'Windows split divider supports full-height drag, keyboard resize without seek leak, and reset',
     (tester) async {
       final rootNavKey = GlobalKey<NavigatorState>();
@@ -558,6 +615,9 @@ void main() {
 
       final divider = find.byKey(const ValueKey('work_detail_divider'));
       expect(divider, findsOneWidget);
+      final semanticsHandle = tester.ensureSemantics();
+      String? dividerValue() => tester.getSemantics(divider).value;
+      final defaultDividerValue = dividerValue();
       final rect = tester.getRect(divider);
       expect(rect.height, greaterThan(400));
 
@@ -571,6 +631,7 @@ void main() {
       final afterDrag = preference.value!;
 
       // Focus divider and adjust via keyboard arrows without leaking to parent.
+      final beforeArrowsValue = dividerValue();
       final dividerFocus = Focus.of(tester.element(divider));
       dividerFocus.requestFocus();
       await tester.pump();
@@ -578,14 +639,45 @@ void main() {
       await tester.pump();
       expect(preference.value, greaterThan(afterDrag));
       expect(leakedArrowKeys, 0);
+      final afterIncreaseValue = dividerValue();
+      expect(afterIncreaseValue, isNot(beforeArrowsValue));
+      expect(
+        afterIncreaseValue,
+        '${(preference.value! * 100).round()}%',
+      );
 
-      // Home resets divider to default width preference.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      final afterDecreaseValue = dividerValue();
+      expect(afterDecreaseValue, isNot(afterIncreaseValue));
+      expect(
+        afterDecreaseValue,
+        '${(preference.value! * 100).round()}%',
+      );
+
+      // Home resets divider to default width preference and semantics value.
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
       await tester.pump();
       expect(preference.value, isNull);
+      expect(dividerValue(), defaultDividerValue);
+      semanticsHandle.dispose();
       debugDefaultTargetPlatformOverride = null;
     },
   );
+
+  test('WorkDetailPane default width transitions continuously across 600dp', () {
+    final w599 = WorkDetailPane.detailPaneWidthFor(600);
+    final w600 = WorkDetailPane.detailPaneWidthFor(601);
+    final w601 = WorkDetailPane.detailPaneWidthFor(602);
+    expect((w600 - w599).abs(), lessThan(2.0));
+    expect((w601 - w600).abs(), lessThan(2.0));
+    expect(w600, greaterThan(w599));
+    expect(w601, greaterThan(w600));
+    final w560 = WorkDetailPane.detailPaneWidthFor(561);
+    final w559 = WorkDetailPane.detailPaneWidthFor(560);
+    expect((w560 - w559).abs(), lessThan(2.0));
+    debugDefaultTargetPlatformOverride = null;
+  });
 }
 
 class _SelectionEscapeTestHost extends StatefulWidget {

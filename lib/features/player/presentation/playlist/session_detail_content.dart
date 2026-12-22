@@ -23,6 +23,7 @@ import '../../../asmr/presentation/asmr_work_detail_sheet.dart';
 import '../../../library/presentation/audio_detail_sheet.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../library/presentation/remote_library_work_detail.dart';
+import '../../../settings/presentation/settings_providers.dart';
 import 'audio_waveform_track.dart';
 import 'playlist_progress_widgets.dart';
 import 'playlist_subtitle_panel.dart';
@@ -932,8 +933,18 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
       Directionality.of(context),
     );
 
+    final hasWaveform =
+        track?.isVideo != true &&
+        ref.watch(
+          settingsStateProvider.select(
+            (s) => s.value?.audioWaveformEnabled == true,
+          ),
+        );
+
     return SessionDetailLayout(
       isVideo: track?.isVideo == true,
+      hasTimeSegments: visibleSegmentLabels.isNotEmpty,
+      hasWaveform: hasWaveform,
       showCoverOverlays: widget.showCoverOverlays,
       isLandscape: widget.isLandscape,
       compactLandscape: widget.compactLandscape,

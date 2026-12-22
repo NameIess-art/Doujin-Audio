@@ -1,8 +1,17 @@
 package com.doujin.audio
 
+import android.content.res.Configuration
+import android.util.TypedValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class StartupWindowThemeTest {
     @Test
     fun `surface colors follow accent preset in light and dark modes`() {
@@ -108,15 +117,65 @@ class StartupWindowThemeTest {
         )
         assertEquals(
             R.style.LaunchTheme_PureBlack,
-            StartupWindowTheme.splashThemeResId("mint", "dark", pureBlack = true, dark = true)
+            StartupWindowTheme.splashThemeResId("mint", "dark", pureBlack = true)
         )
         assertEquals(
-            R.style.LaunchTheme_PureBlack,
-            StartupWindowTheme.splashThemeResId("mint", "system", pureBlack = true, dark = true)
+            R.style.LaunchTheme_Mint_PureBlack,
+            StartupWindowTheme.splashThemeResId("mint", "system", pureBlack = true)
         )
         assertEquals(
             R.style.LaunchTheme_Mint_Light,
-            StartupWindowTheme.splashThemeResId("mint", "light", pureBlack = true, dark = false)
+            StartupWindowTheme.splashThemeResId("mint", "light", pureBlack = true)
         )
+    }
+
+    @Test
+    fun `system pure black splash theme resolves light surface in day mode and black in night mode`() {
+        val baseContext = RuntimeEnvironment.getApplication()
+
+        fun resolveSplashBackground(nightModeFlag: Int): Int {
+            val config = Configuration(baseContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightModeFlag
+            }
+            val themed = baseContext.createConfigurationContext(config)
+            val theme = themed.resources.newTheme()
+            theme.applyStyle(R.style.LaunchTheme_Mint_PureBlack, true)
+            val value = TypedValue()
+            assertTrue(theme.resolveAttribute(android.R.attr.windowSplashScreenBackground, value, true))
+            return value.data
+        }
+
+        assertEquals(
+            StartupWindowTheme.surfaceColor("mint", dark = false, pureBlack = true),
+            resolveSplashBackground(Configuration.UI_MODE_NIGHT_NO)
+        )
+        assertEquals(
+            0xFF000000.toInt(),
+            resolveSplashBackground(Configuration.UI_MODE_NIGHT_YES)
+        )
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun `pre api 31 launch themes set windowLightStatusBar matching day and night surfaces`() {
+        val baseContext = RuntimeEnvironment.getApplication()
+
+        fun resolveLightStatusBar(styleRes: Int, nightModeFlag: Int): Boolean {
+            val config = Configuration(baseContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightModeFlag
+            }
+            val themed = baseContext.createConfigurationContext(config)
+            val theme = themed.resources.newTheme()
+            theme.applyStyle(styleRes, true)
+            val value = TypedValue()
+            assertTrue(theme.resolveAttribute(android.R.attr.windowLightStatusBar, value, true))
+            return value.data != 0
+        }
+
+        assertTrue(resolveLightStatusBar(R.style.LaunchTheme_Mint_Light, Configuration.UI_MODE_NIGHT_YES))
+        assertTrue(!resolveLightStatusBar(R.style.LaunchTheme_Mint_Dark, Configuration.UI_MODE_NIGHT_NO))
+        assertTrue(resolveLightStatusBar(R.style.LaunchTheme_Mint_PureBlack, Configuration.UI_MODE_NIGHT_NO))
+        assertTrue(!resolveLightStatusBar(R.style.LaunchTheme_Mint_PureBlack, Configuration.UI_MODE_NIGHT_YES))
+        assertTrue(!resolveLightStatusBar(R.style.LaunchTheme_PureBlack, Configuration.UI_MODE_NIGHT_NO))
     }
 }

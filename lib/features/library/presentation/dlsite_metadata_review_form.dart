@@ -300,6 +300,12 @@ class _ReviewTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final keep = missingOnly && (previous?.trim().isNotEmpty ?? false);
+    final decoration = InputDecorationTheme.of(context);
+    final border = decoration.border;
+    // Material 3 includes the outline gap in text insets but not in prefix icons.
+    final textInset =
+        (decoration.contentPadding?.resolve(TextDirection.ltr).left ?? 12) +
+        (border is OutlineInputBorder ? border.gapPadding : 0);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -324,9 +330,8 @@ class _ReviewTextField extends StatelessWidget {
                   : null,
               prefixIcon: rjDigitsOnly
                   ? ExcludeSemantics(
-                      child: Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.only(start: textInset),
                         child: Text.rich(
                           rjCodeSpan(
                             '',

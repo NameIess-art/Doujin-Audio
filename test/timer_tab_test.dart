@@ -636,12 +636,10 @@ void main() {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
       final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-      if (isWindows) {
-        fixture.timer.setTimerDraft(
-          TimerMode.manual,
-          const Duration(minutes: 15),
-        );
-      }
+      fixture.timer.setTimerDraft(
+        TimerMode.manual,
+        const Duration(minutes: 15),
+      );
       await tester.pumpWidget(
         fixture.build(
           Builder(
@@ -658,19 +656,18 @@ void main() {
         ),
       );
       await tester.tap(find.text('Open timer'));
-      Offset? firstPanelOrigin;
-      if (isWindows) {
-        await tester.pump();
-        final wheel = find.byType(ListWheelScrollView).at(1);
-        final controller =
-            tester.widget<ListWheelScrollView>(wheel).controller!
-                as FixedExtentScrollController;
-        expect(controller.selectedItem, 15);
-        firstPanelOrigin = tester.getTopLeft(
-          find.byKey(const ValueKey('timer_compact_panel')),
-        );
-        await tester.pump(const Duration(milliseconds: 80));
-        expect(controller.position.pixels, 15 * 42);
+      await tester.pump();
+      final wheel = find.byType(ListWheelScrollView).at(1);
+      final controller =
+          tester.widget<ListWheelScrollView>(wheel).controller!
+              as FixedExtentScrollController;
+      expect(controller.selectedItem, 15);
+      final firstPanelOrigin = isWindows
+          ? tester.getTopLeft(find.byKey(const ValueKey('timer_compact_panel')))
+          : null;
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(controller.position.pixels, 15 * 42);
+      if (firstPanelOrigin != null) {
         expect(
           tester.getTopLeft(find.byKey(const ValueKey('timer_compact_panel'))),
           firstPanelOrigin,
@@ -800,6 +797,10 @@ void main() {
       );
       await tester.pump(kAppFadeDuration - halfFade);
       await tester.pump(const Duration(milliseconds: 1));
+      expect(
+        find.byKey(const ValueKey('timer_compact_panel')),
+        findsOneWidget,
+      );
       expect(find.text('确认并立即开始'), findsOneWidget);
       expect(find.text('确认并立即开始').hitTestable(), findsNothing);
       expect(

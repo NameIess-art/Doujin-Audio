@@ -48,6 +48,7 @@ void main() {
           backgroundOpacity: null,
           fontFamily: null,
           borderDepth: null,
+          language: null,
         ),
       );
       controller.requestRuntimeSync();
@@ -156,6 +157,7 @@ void main() {
         backgroundOpacity: null,
         fontFamily: null,
         borderDepth: null,
+        language: null,
       ),
     );
     controller.requestRuntimeSync();
@@ -266,6 +268,7 @@ void main() {
           backgroundOpacity: null,
           fontFamily: null,
           borderDepth: null,
+          language: null,
         ),
       );
       controller.requestRuntimeSync();
@@ -312,6 +315,7 @@ void main() {
         backgroundOpacity: null,
         fontFamily: null,
         borderDepth: null,
+        language: null,
       ),
     );
 
@@ -325,6 +329,50 @@ void main() {
     expect(startAttempts, 2);
     expect(session.positions.hasListener, isTrue);
     await tester.runAsync(controller.detachRuntime);
+  });
+
+  test('updateStyle forwards language and re-syncs when language changes', () async {
+    const channel = MethodChannel('test.subtitle.overlay.language');
+    final styleCalls = <Map<Object?, Object?>>[];
+    mockMethodChannel(channel, (call) async {
+      if (call.method == 'updateStyle') {
+        styleCalls.add(call.arguments as Map<Object?, Object?>);
+      }
+      return <String, Object?>{'ok': true, 'value': true};
+    });
+    final session = _OverlaySession(id: 'lang', path: '/music/lang.mp3');
+    addTearDown(session.positions.close);
+    final subtitles = _CountingSubtitles();
+    addTearDown(subtitles.dispose);
+    final controller = SubtitleOverlayController(
+      platform: SubtitleOverlayPlatformService(channel: channel),
+      styleThrottleInterval: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    var language = 'zh';
+    controller.attachRuntime(
+      enabled: () => true,
+      targets: () => [_target(session)],
+      subtitles: () => subtitles,
+      style: () => (
+        fontSize: 18,
+        backgroundColor: '#b3000000',
+        textColor: '#ffffffff',
+        backgroundOpacity: 0.7,
+        fontFamily: '',
+        borderDepth: 0.5,
+        language: language,
+      ),
+    );
+    controller.requestRuntimeSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(styleCalls.last['language'], 'zh');
+
+    language = 'ja';
+    controller.requestRuntimeSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(styleCalls.last['language'], 'ja');
+    await controller.detachRuntime();
   });
 }
 

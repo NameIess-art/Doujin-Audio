@@ -2,8 +2,10 @@ package com.doujin.audio
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Looper
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.WindowManager
@@ -98,18 +100,49 @@ class SubtitleOverlayServiceTest {
             val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single() as TextView
             val looper = shadowOf(Looper.getMainLooper())
 
-            val first = SubtitleOverlayEntry("First cue", "Audio A")
-            val second = SubtitleOverlayEntry("Second cue", "Audio B")
+            val first = SubtitleOverlayEntry("First cue", "Audio A:")
+            val second = SubtitleOverlayEntry("Second cue", "Audio B：")
             service.updateSubtitle(listOf(first, second))
             looper.idle()
             val caption = window.text as Spanned
-            assertEquals("Audio A\uFF1A\nFirst cue\n\nAudio B\uFF1A\nSecond cue", caption.toString())
+            assertEquals("Audio A\nFirst cue\n\nAudio B\nSecond cue", caption.toString())
             val labels = caption.getSpans(0, caption.length, RelativeSizeSpan::class.java)
             assertEquals(
-                listOf("Audio A\uFF1A", "Audio B\uFF1A"),
+                listOf("Audio A", "Audio B"),
                 labels.map { caption.subSequence(caption.getSpanStart(it), caption.getSpanEnd(it)).toString() }
             )
             assertTrue(labels.all { it.sizeChange < 1f })
+            val colorSpans = caption.getSpans(0, caption.length, ForegroundColorSpan::class.java)
+            assertEquals(2, colorSpans.size)
+            val defaultColor = window.currentTextColor
+            val expectedDefaultAlpha = kotlin.math.round(Color.alpha(defaultColor) * 0.75f).toInt()
+            assertTrue(
+                colorSpans.all {
+                    Color.alpha(it.foregroundColor) == expectedDefaultAlpha &&
+                        Color.red(it.foregroundColor) == Color.red(defaultColor) &&
+                        Color.green(it.foregroundColor) == Color.green(defaultColor) &&
+                        Color.blue(it.foregroundColor) == Color.blue(defaultColor)
+                }
+            )
+
+            // Custom translucent text color scales alpha to 75% while preserving RGB.
+            service.setStyle(18f, "#CC000000", "#C83399CC")
+            looper.idle()
+            val styledCaption = window.text as Spanned
+            val styledSpans = styledCaption.getSpans(0, styledCaption.length, ForegroundColorSpan::class.java)
+            assertEquals(2, styledSpans.size)
+            val expectedCustomAlpha = kotlin.math.round(0xC8 * 0.75f).toInt()
+            assertTrue(
+                styledSpans.all {
+                    Color.alpha(it.foregroundColor) == expectedCustomAlpha &&
+                        Color.red(it.foregroundColor) == 0x33 &&
+                        Color.green(it.foregroundColor) == 0x99 &&
+                        Color.blue(it.foregroundColor) == 0xCC
+                }
+            )
+            // Restore default style before checking line layout metrics.
+            service.setStyle(18f, "#CC000000", "#FFFFFFFF")
+            looper.idle()
             val layout = window.layout
             assertEquals(0f, layout.getLineLeft(0), 0.01f)
             assertEquals(0f, layout.getLineLeft(3), 0.01f)
@@ -119,7 +152,7 @@ class SubtitleOverlayServiceTest {
 
             service.updateSubtitle(listOf(first.copy(text = ""), second))
             looper.idle()
-            assertEquals("Audio A\uFF1A\n\nAudio B\uFF1A\nSecond cue", window.text.toString())
+            assertEquals("Audio A\n\nAudio B\nSecond cue", window.text.toString())
 
             service.updateSubtitle(listOf(first.copy(source = "Long title ".repeat(50)), second))
             looper.idle()

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 
@@ -42,18 +44,7 @@ class SubtitleRgbControls extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(label, style: labelStyle)),
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: Color.fromARGB(a, r, g, b),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: cs.outlineVariant),
-                ),
-              ),
-              if (currentColor == null)
-                const SizedBox(width: 40)
-              else
+              if (currentColor != null) ...[
                 IconButton(
                   style: appCompactIconButtonStyle(
                     foregroundColor: cs.onSurfaceVariant,
@@ -62,6 +53,22 @@ class SubtitleRgbControls extends StatelessWidget {
                   onPressed: onReset,
                   tooltip: resetTooltip,
                 ),
+                const SizedBox(width: 4),
+              ],
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: Color.fromARGB(a, r, g, b),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: appOverlayBorderColor(
+                      cs,
+                      AppDesignTokens.of(context),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -199,7 +206,15 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppDesignTokens.of(context);
+    final isAndroid = theme.platform == TargetPlatform.android;
     final channel = '${widget.group} ${widget.label}';
+    final channelAccent = switch (widget.label) {
+      'R' => widget.cs.error,
+      'G' => tokens.success,
+      _ => const Color(0xFF3B7DDD),
+    };
     return Row(
       children: [
         SizedBox(
@@ -207,9 +222,8 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
           child: ExcludeSemantics(
             child: Text(
               widget.label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: isAndroid ? FontWeight.w700 : FontWeight.w600,
                 color: widget.cs.onSurfaceVariant,
               ),
             ),
@@ -220,15 +234,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
             child: Semantics(
               label: channel,
               child: Slider(
-                activeColor: Color.lerp(
-                  widget.cs.primary,
-                  switch (widget.label) {
-                    "R" => Colors.red,
-                    "G" => Colors.green,
-                    _ => Colors.blue,
-                  },
-                  0.45,
-                ),
+                activeColor: Color.lerp(widget.cs.primary, channelAccent, 0.45),
                 semanticFormatterCallback: (value) => value.round().toString(),
                 value: widget.value.toDouble(),
                 max: 255,
@@ -260,18 +266,18 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
                   LengthLimitingTextInputFormatter(3),
                 ],
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                style: theme.textTheme.labelSmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: widget.cs.onSurface,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   // Keep these inline values compact beside the sliders.
-                  constraints: BoxConstraints(),
+                  constraints: const BoxConstraints(),
                   contentPadding: EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 4,
+                    horizontal: 6,
+                    vertical: isAndroid ? 8 : 6,
                   ),
                 ),
                 onChanged: _handleTextChanged,

@@ -84,12 +84,13 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         clipBehavior: Clip.none,
         style: appTextButtonStyle(
           style: ButtonStyle(
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.focused)
-                  ? accentColor
-                  : Colors.white,
-            ),
+            foregroundColor: const WidgetStatePropertyAll(Colors.white),
             backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+            side: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.focused)
+                  ? const BorderSide(color: Colors.white, width: 2)
+                  : BorderSide.none,
+            ),
             overlayColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.pressed)) return Colors.white24;
               if (states.contains(WidgetState.hovered)) return Colors.white12;

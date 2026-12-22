@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
@@ -405,6 +406,37 @@ void main() {
     variant: kBothPlatforms,
   );
 
+  testWidgets('loading suggestions show a spinner beside the title', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              AppSearchSuggestionSection(
+                title: 'Tags',
+                isLoading: true,
+                items: const [],
+                isSelected: (_) => false,
+                onToggle: (_) {},
+                emptyText: 'Empty',
+                expandLabel: 'Expand',
+                collapseLabel: 'Collapse',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final title = tester.getRect(find.text('Tags'));
+    final spinner = tester.getRect(find.byType(CircularProgressIndicator));
+    expect(spinner.center.dy, closeTo(title.center.dy, 0.1));
+    expect(spinner.left, greaterThan(title.right));
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Empty'), findsNothing);
+  }, variant: kBothPlatforms);
+
   testWidgets('all three search sections have no background', (tester) async {
     for (final brightness in Brightness.values) {
       final theme = ThemeData(brightness: brightness);
@@ -469,7 +501,12 @@ void main() {
       final expandButtons = find.byTooltip('Expand');
       expect(expandButtons, findsNWidgets(2));
       expect(find.byIcon(Icons.expand_more_rounded), findsNWidgets(2));
-      expect(tester.getSize(expandButtons.first), const Size(32, 32));
+      expect(
+        tester.getSize(expandButtons.first),
+        defaultTargetPlatform == TargetPlatform.windows
+            ? const Size(32, 32)
+            : const Size(44, 44),
+      );
       expect(tester.getTopRight(expandButtons.first).dx, 320 - 16);
       for (final chip in find.byType(AppElementChip).evaluate()) {
         final paragraph = tester.renderObject<RenderParagraph>(
@@ -1016,7 +1053,7 @@ void main() {
           .first;
       expect(
         rowSurface,
-        paints..rrect(color: cs.primary.withValues(alpha: .16)),
+        paints..rrect(color: appChipSelectedFill(cs)),
       );
       final automaticSurface = find
           .ancestor(of: automatic, matching: find.byType(RepaintBoundary))
@@ -1139,6 +1176,47 @@ void main() {
       expect(tester.takeException(), isNull);
     },
     variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'AppElementChip reuses shared selected fill policy in dark mode with custom accent',
+    (tester) async {
+      const customAccent = Color(0xFF22AA88);
+      final darkTheme = ThemeData.dark(useMaterial3: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: darkTheme,
+          home: Scaffold(
+            body: Center(
+              child: RepaintBoundary(
+                child: AppElementChip(
+                  label: 'Custom',
+                  maxWidth: 180,
+                  accentColor: customAccent,
+                  selected: true,
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final chip = find.byType(AppElementChip);
+      final boundary = find
+          .ancestor(of: chip, matching: find.byType(RepaintBoundary))
+          .first;
+      expect(
+        boundary,
+        paints
+          ..rrect(
+            color: appChipSelectedFill(
+              darkTheme.colorScheme,
+              accentColor: customAccent,
+            ),
+          ),
+      );
+    },
   );
 }
 

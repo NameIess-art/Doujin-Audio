@@ -10,6 +10,7 @@ import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_tap_highlight.dart';
+import '../../../core/widgets/interaction_effects.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import 'library_providers.dart';
 
@@ -387,7 +388,8 @@ class WorkDetailActionButton extends StatelessWidget {
     final background = emphasized && onPressed != null
         ? colors.primary.withValues(alpha: isDark ? 0.18 : 0.12)
         : Colors.transparent;
-    final showFeedback = ModalRoute.isCurrentOf(context) != false;
+    final visible = TickerMode.valuesOf(context).enabled;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final style = TextButton.styleFrom(
       backgroundColor: background,
       foregroundColor: foreground,
@@ -415,13 +417,15 @@ class WorkDetailActionButton extends StatelessWidget {
     final button = TextButton(
       onPressed: onPressed,
       style: style.copyWith(
-        // Derive hover from the current pointer state so a covered route cannot
-        // resume an old hover fade. The press fill clears on tap confirmation.
-        animationDuration: Duration.zero,
+        animationDuration: !visible || reduceMotion || !isWindows
+            ? Duration.zero
+            : AppInteractionEffects.of(
+                context,
+              ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false),
         side: isWindows
             ? WidgetStateProperty.resolveWith(
                 (states) =>
-                    showFeedback &&
+                    visible &&
                         states.contains(WidgetState.focused) &&
                         !states.contains(WidgetState.disabled)
                     ? BorderSide(color: colors.primary, width: 2)
@@ -429,21 +433,19 @@ class WorkDetailActionButton extends StatelessWidget {
               )
             : null,
         backgroundColor: WidgetStateProperty.resolveWith((states) {
-          if (showFeedback && states.contains(WidgetState.hovered)) {
+          if (visible && states.contains(WidgetState.hovered)) {
             final tint = overlay?.resolve(const {WidgetState.hovered});
             if (tint != null) return Color.alphaBlend(tint, background);
           }
           return background;
         }),
-        splashFactory: showFeedback
-            ? AppTapHighlightFactory(
-                animateRipple: false,
-                dismissOnConfirm: true,
-                fixedColor: overlay?.resolve(const {WidgetState.pressed}),
-              )
-            : NoSplash.splashFactory,
+        splashFactory: AppTapHighlightFactory(
+          showQuickTap: true,
+          animateRipple: false,
+          fixedColor: overlay?.resolve(const {WidgetState.pressed}),
+        ),
         overlayColor: WidgetStateProperty.resolveWith(
-          (states) => showFeedback &&
+          (states) => visible &&
                   states.contains(WidgetState.focused) &&
                   !states.contains(WidgetState.pressed)
               ? (isWindows

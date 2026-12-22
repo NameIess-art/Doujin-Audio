@@ -14,7 +14,6 @@ class AsmrLibraryGlobalViewState {
     required this.contentLanguage,
     required this.contentLanguagePreference,
     required this.revision,
-    this.favoritesStatusFilter = AsmrFavoritesStatusFilter.marked,
   }) : visibleCategories = immutableList(visibleCategories);
 
   final bool initialized;
@@ -22,7 +21,6 @@ class AsmrLibraryGlobalViewState {
   final AsmrContentLanguage contentLanguage;
   final ContentLanguagePreference contentLanguagePreference;
   final int revision;
-  final AsmrFavoritesStatusFilter favoritesStatusFilter;
 
   @override
   bool operator ==(Object other) {
@@ -31,7 +29,6 @@ class AsmrLibraryGlobalViewState {
         listEquals(visibleCategories, other.visibleCategories) &&
         contentLanguage == other.contentLanguage &&
         contentLanguagePreference == other.contentLanguagePreference &&
-        favoritesStatusFilter == other.favoritesStatusFilter &&
         revision == other.revision;
   }
 
@@ -41,7 +38,6 @@ class AsmrLibraryGlobalViewState {
     Object.hashAll(visibleCategories),
     contentLanguage,
     contentLanguagePreference,
-    favoritesStatusFilter,
     revision,
   );
 }

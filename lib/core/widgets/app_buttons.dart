@@ -540,9 +540,11 @@ Color appChipUnselectedFill(ColorScheme colorScheme) {
   );
 }
 
-Color appChipSelectedFill(ColorScheme colorScheme) {
+Color appChipSelectedFill(ColorScheme colorScheme, {Color? accentColor}) {
   final isDark = colorScheme.brightness == Brightness.dark;
-  return colorScheme.primary.withValues(alpha: isDark ? 0.20 : 0.14);
+  return (accentColor ?? colorScheme.primary).withValues(
+    alpha: isDark ? 0.20 : 0.14,
+  );
 }
 
 ChipThemeData appChipTheme({
@@ -878,6 +880,8 @@ class _AppTextLinkState extends State<AppTextLink> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isWindows = theme.platform == TargetPlatform.windows;
+    final visible = TickerMode.valuesOf(context).enabled;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final showFocusRing = isWindows && widget.onTap != null && _focused;
     return DecoratedBox(
       position: DecorationPosition.foreground,
@@ -897,6 +901,9 @@ class _AppTextLinkState extends State<AppTextLink> {
         statesController: _states,
         borderRadius: AppRadius.borderSmall,
         hoverColor: appHoverTint(colors),
+        hoverDuration: !visible || reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 50),
         focusColor: isWindows ? Colors.transparent : null,
         splashColor: appPressedTint(colors),
         highlightColor: Colors.transparent,
@@ -1199,7 +1206,6 @@ class AppLabelledButton extends StatelessWidget {
     super.key,
     this.style,
     this.autofocus = false,
-    this.opensPage = false,
     required this.onPressed,
     required this.icon,
     required this.label,
@@ -1208,21 +1214,18 @@ class AppLabelledButton extends StatelessWidget {
   final AppLabelledButtonConstructor button;
   final ButtonStyle? style;
   final bool autofocus;
-  final bool opensPage;
   final VoidCallback? onPressed;
   final Widget icon;
   final Widget label;
 
   @override
   Widget build(BuildContext context) {
-    final showFeedback = !opensPage || ModalRoute.isCurrentOf(context) != false;
     if (button == TextButton.icon) {
       return button(
         onPressed: onPressed,
         autofocus: autofocus,
         style: appTextButtonStyle(
           style: style,
-          showPointerFeedback: showFeedback,
           scaleOnPress: true,
         ),
         icon: icon,
@@ -1231,6 +1234,7 @@ class AppLabelledButton extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final visible = TickerMode.valuesOf(context).enabled;
     final defaultBg = switch (button) {
       _ when button == FilledButton.tonalIcon => cs.secondaryContainer,
       _ when button == ElevatedButton.icon => cs.surfaceContainerLow,
@@ -1243,25 +1247,19 @@ class AppLabelledButton extends StatelessWidget {
         cs.primary,
       _ => cs.onPrimary,
     };
-    var surfaceStyle = appSurfaceButtonStyle(
+    final surfaceStyle = appSurfaceButtonStyle(
       style: style,
       colorScheme: cs,
       platform: theme.platform,
       defaultBackgroundColor: defaultBg,
-      animationDuration: MediaQuery.disableAnimationsOf(context)
+      animationDuration: !visible || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : AppInteractionEffects.of(
               context,
             ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false),
     );
-    if (!showFeedback) {
-      surfaceStyle = _buttonStyleWithoutPointerInk(style).copyWith(
-        animationDuration: Duration.zero,
-        foregroundBuilder: _identityForegroundBuilder,
-      );
-    }
     return AppSurfaceButtonShell(
-      enabled: showFeedback && onPressed != null,
+      enabled: onPressed != null,
       builder: (context, feedback) {
         var resolvedStyle = surfaceStyle;
         if (feedback.pressed || feedback.hovered) {
@@ -1357,6 +1355,7 @@ class AppOverlayIconButton extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isWindows = theme.platform == TargetPlatform.windows;
+    final visible = TickerMode.valuesOf(context).enabled;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final size = Size.square(buttonSize);
     return IconButton(
@@ -1374,7 +1373,7 @@ class AppOverlayIconButton extends StatelessWidget {
           iconSize: 22,
           shape: const CircleBorder(),
         ).copyWith(
-          animationDuration: reduceMotion
+          animationDuration: !visible || reduceMotion
               ? Duration.zero
               : AppInteractionEffects.of(
                   context,
@@ -1474,6 +1473,7 @@ class AppPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final visible = TickerMode.valuesOf(context).enabled;
     final feedbackStyle = appSurfaceButtonStyle(
       style: style,
       colorScheme: theme.colorScheme,
@@ -1481,7 +1481,7 @@ class AppPillButton extends StatelessWidget {
       defaultBackgroundColor: _outlined
           ? Colors.transparent
           : theme.colorScheme.primary,
-      animationDuration: MediaQuery.disableAnimationsOf(context)
+      animationDuration: !visible || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : AppInteractionEffects.of(
               context,
@@ -1590,6 +1590,7 @@ class AppPrimaryButton extends StatelessWidget {
 
     if (isLoading) {
       return FilledButton.icon(
+        iconAlignment: IconAlignment.end,
         onPressed: null,
         style: appButtonStyle(style),
         icon: SizedBox(
@@ -1672,6 +1673,7 @@ class AppSecondaryButton extends StatelessWidget {
       );
       if (isLoading) {
         return TextButton.icon(
+          iconAlignment: IconAlignment.end,
           onPressed: null,
           autofocus: autofocus,
           style: compactStyle,
@@ -1730,6 +1732,7 @@ class AppSecondaryButton extends StatelessWidget {
 
     if (isLoading) {
       return OutlinedButton.icon(
+        iconAlignment: IconAlignment.end,
         onPressed: null,
         autofocus: autofocus,
         style: appButtonStyle(style),

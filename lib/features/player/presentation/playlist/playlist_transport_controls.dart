@@ -659,8 +659,8 @@ class _PlaybackSecondaryControlsState
   Widget _buildVerticalBarTooltip(String message, Widget button) {
     if (!TooltipVisibility.of(context)) return button;
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final tooltipTheme = TooltipTheme.of(context);
-    final dark = theme.brightness == Brightness.dark;
     final desktop = theme.platform == TargetPlatform.windows;
     return RawTooltip(
       semanticsTooltip: message,
@@ -693,8 +693,7 @@ class _PlaybackSecondaryControlsState
             decoration:
                 tooltipTheme.decoration ??
                 BoxDecoration(
-                  color: (dark ? Colors.white : Colors.grey.shade700)
-                      .withValues(alpha: 0.9),
+                  color: cs.inverseSurface.withValues(alpha: 0.92),
                   borderRadius: const BorderRadius.all(Radius.circular(4)),
                 ),
             child: Center(
@@ -705,7 +704,7 @@ class _PlaybackSecondaryControlsState
                 style:
                     tooltipTheme.textStyle ??
                     theme.textTheme.bodyMedium?.copyWith(
-                      color: dark ? Colors.black : Colors.white,
+                      color: cs.onInverseSurface,
                       fontSize: desktop ? 12 : 14,
                     ),
               ),
@@ -1147,13 +1146,14 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
         final gain = _currentVolume;
         final displayVolume = sessionVolumeDisplayValueFromGain(gain);
         final isBoosted = gain > 1;
+        final warningColor = AppDesignTokens.of(context).warning;
         final labelStyle = theme.textTheme.labelSmall?.copyWith(
           fontFeatures: const [FontFeature.tabularFigures()],
           fontWeight: FontWeight.w700,
           fontSize: 11,
-          color: isBoosted ? cs.primary : null,
+          color: isBoosted ? warningColor : null,
           decoration: TextDecoration.underline,
-          decorationColor: (isBoosted ? cs.primary : cs.onSurface).withValues(
+          decorationColor: (isBoosted ? warningColor : cs.onSurface).withValues(
             alpha: 0.3,
           ),
         );
@@ -1164,30 +1164,51 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
             AppDesignTokens.of(context).radiusSmall,
           ),
           onTap: _showVolumeInput,
-          child: Padding(
-            padding: isVertical
-                ? const EdgeInsets.symmetric(horizontal: 4, vertical: 4)
-                : const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: SizedBox(
-              // Keep the track width stable as the preview gains digits.
-              width: isVertical
-                  ? playbackSecondaryControlButtonHeight
-                  : MediaQuery.textScalerOf(context).scale(30),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: isVertical
-                    ? Alignment.center
-                    : Alignment.centerRight,
-                child: ValueListenableBuilder<int?>(
-                  valueListenable: _hoverPercent,
-                  builder: (context, hoverPercent, _) => Text(
-                    '${hoverPercent ?? (displayVolume * 100).round()}%',
-                    style: labelStyle,
+          child: isVertical
+              ? SizedBox.square(
+                  dimension: playbackSecondaryControlButtonHeight,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ValueListenableBuilder<int?>(
+                          valueListenable: _hoverPercent,
+                          builder: (context, hoverPercent, _) => Text(
+                            '${hoverPercent ?? (displayVolume * 100).round()}%',
+                            style: labelStyle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: playbackSecondaryControlButtonHeight,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: SizedBox(
+                        // Keep the track width stable as the preview gains digits.
+                        width: MediaQuery.textScalerOf(context).scale(30),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: ValueListenableBuilder<int?>(
+                            valueListenable: _hoverPercent,
+                            builder: (context, hoverPercent, _) => Text(
+                              '${hoverPercent ?? (displayVolume * 100).round()}%',
+                              style: labelStyle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
         );
         final slider = Expanded(
           child: SliderTheme(
@@ -1252,7 +1273,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
             icon: sessionVolumeIcon(gain),
             tooltip: gain <= 0.001 ? i18n.tr('unmute') : i18n.tr('mute'),
             tooltipBuilder: widget.tooltipBuilder,
-            foregroundColor: isBoosted ? cs.primary : null,
+            foregroundColor: isBoosted ? warningColor : null,
             onPressed: () async {
               final ok = await widget.playback.toggleSessionMute(_sessionId);
               if (!ok && mounted) widget.onOperationFailure?.call();

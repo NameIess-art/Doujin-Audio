@@ -23,6 +23,7 @@ class _ShimmerLoaderState extends State<ShimmerLoader> {
   Widget build(BuildContext context) {
     if (!widget.enabled ||
         !TickerMode.valuesOf(context).enabled ||
+        ModalRoute.isCurrentOf(context) == false ||
         (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
       return widget.child;
     }

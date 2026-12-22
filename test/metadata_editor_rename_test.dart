@@ -66,10 +66,15 @@ void main() {
             ),
             matching: find.byType(TextField),
           );
-          expect(
-            find.descendant(of: rjField, matching: find.text('RJ')),
-            findsOneWidget,
+          final prefix = find.descendant(
+            of: rjField,
+            matching: find.text('RJ'),
           );
+          final nameInput = find.descendant(
+            of: nameField,
+            matching: find.byType(EditableText),
+          );
+          expect(tester.getTopLeft(prefix).dx, tester.getTopLeft(nameInput).dx);
           final rjInput = tester.widget<TextField>(rjField);
           expect(rjInput.keyboardType, TextInputType.number);
           expect(rjInput.controller!.text, directory ? '000123' : '');

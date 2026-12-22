@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -859,57 +860,105 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
           ),
         ),
         if (isWindows)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Tooltip(
-              message: i18n.tr('open_floating_player'),
-              child: AppEntryInkWell(
-                key: const ValueKey('open_floating_player'),
-                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
-                onTap: widget.onOpenFloatingPlayer,
-                child: SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: railMinWidth - 8,
-                        child: Center(
-                          child: Icon(
-                            Icons.picture_in_picture_alt_rounded,
-                            size: 20,
-                            color: widget.onOpenFloatingPlayer == null
-                                ? cs.onSurface.withValues(alpha: 0.38)
-                                : cs.onSurfaceVariant,
+          Builder(
+            builder: (context) {
+              final pillInset = (railMinWidth - 48) / 2;
+              final expandedPillWidth = math.max(
+                48.0,
+                railMinExtendedWidth - pillInset * 2,
+              );
+              final enabled = widget.onOpenFloatingPlayer != null;
+              final foreground = enabled
+                  ? cs.onSurfaceVariant
+                  : cs.onSurface.withValues(alpha: 0.38);
+              final label = i18n.tr('open_floating_player');
+              Widget buildPill(double width) {
+                final pillWidth = (width - railMinWidth + 48).clamp(
+                  48.0,
+                  expandedPillWidth,
+                );
+                final button = Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(start: pillInset),
+                    child: SizedBox(
+                      width: pillWidth,
+                      height: 44,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: AppEntryInkWell(
+                          key: const ValueKey('open_floating_player'),
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCapsule,
                           ),
-                        ),
-                      ),
-                      if (!isMenuCollapsed)
-                        Expanded(
-                          child: FadeTransition(
-                            opacity: _landscapeLabelOpacity,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: Text(
-                                i18n.tr('open_floating_player'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(
-                                      color:
-                                          widget.onOpenFloatingPlayer == null
-                                          ? cs.onSurface.withValues(alpha: 0.38)
-                                          : cs.onSurfaceVariant,
-                                      fontWeight: FontWeight.w500,
+                          onTap: widget.onOpenFloatingPlayer,
+                          child: ClipRect(
+                            child: OverflowBox(
+                              alignment: AlignmentDirectional.centerStart,
+                              minWidth: expandedPillWidth,
+                              maxWidth: expandedPillWidth,
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 48,
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.picture_in_picture_alt_rounded,
+                                        size: 20,
+                                        color: foreground,
+                                      ),
                                     ),
+                                  ),
+                                  Expanded(
+                                    child: FadeTransition(
+                                      opacity: isLandscapeLayout
+                                          ? _landscapeLabelOpacity
+                                          : AlwaysStoppedAnimation<double>(
+                                              isMenuCollapsed ? 0.0 : 1.0,
+                                            ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 12,
+                                        ),
+                                        child: Text(
+                                          label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                color: foreground,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                    ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
+                );
+                return isMenuCollapsed
+                    ? Tooltip(message: label, child: button)
+                    : button;
+              }
+
+              if (!isLandscapeLayout) {
+                return buildPill(
+                  isMenuCollapsed ? railMinWidth : railMinExtendedWidth,
+                );
+              }
+              return ValueListenableBuilder<double>(
+                valueListenable: _landscapeWidthAnimation,
+                builder: (context, width, _) => buildPill(width),
+              );
+            },
           ),
         if (overlaySessions.isNotEmpty)
           Padding(

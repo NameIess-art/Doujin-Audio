@@ -16,6 +16,7 @@ import '../../../../app/presentation/app_orientation_controller.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
+import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/music_track.dart';
 import '../../../../core/media/path_matcher.dart';
@@ -1199,7 +1200,9 @@ class _SessionVideoFullscreenPageState
     final baseControlTheme = ref
         .read(themeProviderInstanceProvider)
         .darkThemeFor(
-          highContrast: MediaQuery.highContrastOf(context),
+          highContrast:
+              AppDesignTokens.of(context).highContrast ||
+              MediaQuery.highContrastOf(context),
           locale: languageProvider.locale,
         );
     final controlsLabel = languageProvider.tr('video_controls');
@@ -1747,13 +1750,18 @@ class _SessionVideoFullscreenPageState
                                 height: _controlRowHeight,
                                 child: IconButtonTheme(
                                   data: IconButtonThemeData(
-                                    style: appIconButtonStyle(
-                                      IconButton.styleFrom(
-                                        fixedSize: const Size(44, 44),
-                                        minimumSize: const Size(44, 44),
-                                        padding: EdgeInsets.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
+                                    style: appButtonPressInk(
+                                      appIconButtonStyle(
+                                        IconButton.styleFrom(
+                                          fixedSize: const Size(44, 44),
+                                          minimumSize: const Size(44, 44),
+                                          padding: EdgeInsets.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                      ),
+                                      appPressedTint(
+                                        Theme.of(context).colorScheme,
                                       ),
                                     ),
                                   ),

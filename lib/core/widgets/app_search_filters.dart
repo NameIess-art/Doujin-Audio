@@ -22,12 +22,14 @@ class AppSearchFiltersPanel extends StatelessWidget {
     required this.onChanged,
     required this.translate,
     required this.titleStyle,
+    this.showListenStatus = true,
   });
 
   final SearchFilters filters;
   final ValueChanged<SearchFilters> onChanged;
   final String Function(String) translate;
   final TextStyle? titleStyle;
+  final bool showListenStatus;
 
   void _update({
     (bool?,)? subtitle,
@@ -209,7 +211,7 @@ class AppSearchFiltersPanel extends StatelessWidget {
       locale: Localizations.maybeLocaleOf(context),
     ).ceilToDouble();
     final rightTitleWidth = math.max(
-      titleWidth('search_listen_status'),
+      showListenStatus ? titleWidth('search_listen_status') : 0.0,
       titleWidth('search_minimum_user_rating'),
     );
 
@@ -365,18 +367,20 @@ class AppSearchFiltersPanel extends StatelessWidget {
             labelAt: (index) => subtitleLabels[index],
             onSelected: (index) => _update(subtitle: (subtitleValues[index],)),
           ),
-          const SizedBox(width: 16),
-          wheel(
-            key: 'search_listen_status',
-            selected: listenStatusValues
-                .indexOf(filters.listenStatus)
-                .clamp(0, listenStatusValues.length - 1),
-            itemCount: listenStatusValues.length,
-            labelAt: (index) => listenStatusLabels[index],
-            onSelected: (index) =>
-                _update(listenStatus: (listenStatusValues[index],)),
-            alignTitle: true,
-          ),
+          if (showListenStatus) ...[
+            const SizedBox(width: 16),
+            wheel(
+              key: 'search_listen_status',
+              selected: listenStatusValues
+                  .indexOf(filters.listenStatus)
+                  .clamp(0, listenStatusValues.length - 1),
+              itemCount: listenStatusValues.length,
+              labelAt: (index) => listenStatusLabels[index],
+              onSelected: (index) =>
+                  _update(listenStatus: (listenStatusValues[index],)),
+              alignTitle: true,
+            ),
+          ],
         ],
       ),
     );

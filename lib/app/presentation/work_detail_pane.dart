@@ -113,9 +113,11 @@ class WorkDetailPane extends StatelessWidget {
       return (available * detailFraction).clamp(min, max);
     }
     final proportional = available * detailWidthFraction;
-    if (available < 600) return proportional;
-    final minUsable = math.min(340.0, available * 0.48);
-    return math.max(proportional, minUsable).clamp(0.0, available);
+    if (available <= 560) return proportional;
+    final targetMinUsable = math.min(340.0, available * 0.48);
+    final t = ((available - 560.0) / 140.0).clamp(0.0, 1.0);
+    final smoothMinUsable = proportional + (targetMinUsable - proportional) * t;
+    return math.max(proportional, smoothMinUsable).clamp(0.0, available);
   }
 
   static double mainPaneWidthFor(
@@ -297,12 +299,15 @@ class WorkDetailPane extends StatelessWidget {
                           child: CustomPaint(
                             key: const ValueKey('content_pane_outline'),
                             painter: _ContentPaneOutlinePainter(
-                              color: roundCorners
-                                  ? Theme.of(context).colorScheme.outlineVariant
-                                  : appOverlayBorderColor(
-                                      Theme.of(context).colorScheme,
-                                      AppDesignTokens.of(context),
-                                    ),
+                              color: () {
+                                final cs = Theme.of(context).colorScheme;
+                                final tokens = AppDesignTokens.of(context);
+                                return roundCorners &&
+                                        !tokens.highContrast &&
+                                        !tokens.pureBlack
+                                    ? cs.outlineVariant
+                                    : appOverlayBorderColor(cs, tokens);
+                              }(),
                               sidebarWidth: sidebarWidth,
                               sidebarWidthListenable: sidebarWidthListenable,
                               isOpen: isOpen,
@@ -346,11 +351,43 @@ class WorkDetailPane extends StatelessWidget {
                                   available;
                             }
 
+                            ({int current, int increased, int decreased})
+                            semanticPercentages() {
+                              final currentSidebarWidth =
+                                  sidebarWidthListenable?.value ?? sidebarWidth;
+                              final contentWidth = contentWidthFor(
+                                currentSidebarWidth,
+                              );
+                              final available = math.max(
+                                1.0,
+                                contentWidth - _dividerWidth,
+                              );
+                              final (min, max) = _detailWidthBoundsFor(
+                                available,
+                              );
+                              final currentWidth = paneWidthFor(
+                                currentSidebarWidth,
+                              );
+                              int percentOf(double w) =>
+                                  ((w / available) * 100).round();
+                              return (
+                                current: percentOf(currentWidth),
+                                increased: percentOf(
+                                  (currentWidth + 24.0).clamp(min, max),
+                                ),
+                                decreased: percentOf(
+                                  (currentWidth - 24.0).clamp(min, max),
+                                ),
+                              );
+                            }
+
                             final handle = _WorkDetailResizeHandle(
                               width: handleWidth,
                               fullHeight: isWindows,
                               color: colors.outline,
                               activeColor: colors.primary,
+                              semanticsListenable: detailWidthAnimation,
+                              semanticPercentages: semanticPercentages,
                               onDoubleTap: () => preference.value = null,
                               onStep: adjustByDelta,
                               onDragUpdate: (details) =>
@@ -446,6 +483,8 @@ class _WorkDetailResizeHandle extends StatefulWidget {
     required this.fullHeight,
     required this.color,
     required this.activeColor,
+    required this.semanticsListenable,
+    required this.semanticPercentages,
     required this.onDragUpdate,
     this.onStep,
     this.onDoubleTap,
@@ -454,11 +493,14 @@ class _WorkDetailResizeHandle extends StatefulWidget {
   // Desktop uses a narrower hit strip so it stays inside the 4px scrollbar
   // margin and never blocks dragging the main pane's scrollbar thumb.
   static const desktopWidth = 8.0;
-  static const touchWidth = 24.0;
+  static const touchWidth = 48.0;
   final double width;
   final bool fullHeight;
   final Color color;
   final Color activeColor;
+  final Listenable semanticsListenable;
+  final ({int current, int increased, int decreased}) Function()
+  semanticPercentages;
   final GestureDragUpdateCallback onDragUpdate;
   final ValueChanged<double>? onStep;
   final VoidCallback? onDoubleTap;
@@ -554,8 +596,30 @@ class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
             height: 48,
             child: Center(child: grip),
           );
-    return Semantics(
-      slider: true,
+    final semanticsLabel = switch (Localizations.maybeLocaleOf(
+      context,
+    )?.languageCode) {
+      'zh' => '调整详情栏宽度',
+      'ja' => '詳細パネルの幅を調整',
+      _ => 'Resize details pane',
+    };
+    return AnimatedBuilder(
+      animation: widget.semanticsListenable,
+      builder: (context, child) {
+        final percentages = widget.semanticPercentages();
+        return Semantics(
+          slider: true,
+          label: semanticsLabel,
+          value: '${percentages.current}%',
+          increasedValue: '${percentages.increased}%',
+          decreasedValue: '${percentages.decreased}%',
+          onIncrease: widget.onStep == null
+              ? null
+              : () => widget.onStep!(-24.0),
+          onDecrease: widget.onStep == null ? null : () => widget.onStep!(24.0),
+          child: child!,
+        );
+      },
       child: Focus(
         canRequestFocus: widget.fullHeight,
         onFocusChange: (focused) {

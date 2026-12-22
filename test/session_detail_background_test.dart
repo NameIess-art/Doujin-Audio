@@ -25,6 +25,7 @@ import 'package:doujin_audio/features/player/application/playback_subtitle_servi
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:doujin_audio/features/player/presentation/playback_providers.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_cover_transition.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_scaffold.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_menu_sheet.dart';
@@ -2163,6 +2164,441 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     },
     variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'SessionDetailBlurredCoverBackground keeps blurred surface mounted across prev/next track switches',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(450, 900);
+      addTearDown(tester.view.reset);
+      UiInteractionCoordinator.instance.resetForTest();
+      addTearDown(UiInteractionCoordinator.instance.resetForTest);
+      releaseRetainedCoverImages();
+      addTearDown(releaseRetainedCoverImages);
+
+      final tempDir = Directory.systemTemp.createTempSync('cover_switch_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final coverA = File('assets/icons/app_mark_light.png').absolute.path;
+      final coverB = File('${tempDir.path}/cover_b.png').path;
+      File(coverA).copySync(coverB);
+
+      Object requestKey = ('s1', '/track/1.mp3');
+      Future<String?> coverFuture = SynchronousFuture<String?>(coverA);
+      String? initialCoverPath = coverA;
+      var imageErrors = 0;
+      late StateSetter update;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    SessionDetailBlurredCoverBackground(
+                      isDark: false,
+                      requestKey: requestKey,
+                      coverPathFuture: coverFuture,
+                      initialCoverPath: initialCoverPath,
+                      onImageError: (_) => imageErrors++,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await _waitForBackgroundCover(tester);
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        final render = tester.renderObject<RenderSessionDetailBlurredCover>(
+          find.byType(SessionDetailBlurredCoverSurface),
+        );
+        if (render.debugBlurredTextureSize != null) break;
+      }
+
+      final surfaceFinder = find.byType(SessionDetailBlurredCoverSurface);
+      expect(surfaceFinder, findsOneWidget);
+      final initialRender = tester
+          .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
+      expect(initialRender.debugBlurredTextureSize, isNotNull);
+
+      // 1. Switch to next track in the SAME work (async path resolution, same cover).
+      final sameCoverCompleter = Completer<String?>();
+      update(() {
+        requestKey = ('s1', '/track/2.mp3');
+        initialCoverPath = null;
+        coverFuture = sameCoverCompleter.future;
+      });
+      await tester.pump();
+      expect(surfaceFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+      expect(initialRender.debugBlurredTextureSize, isNotNull);
+
+      sameCoverCompleter.complete(coverA);
+      await tester.pump();
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+
+      // 2. Switch to a track in a DIFFERENT work (cover B).
+      final nextCoverCompleter = Completer<String?>();
+      update(() {
+        requestKey = ('s1', '/track/3.mp3');
+        initialCoverPath = null;
+        coverFuture = nextCoverCompleter.future;
+      });
+      await tester.pump();
+      expect(surfaceFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+      expect(initialRender.debugBlurredTextureSize, isNotNull);
+
+      nextCoverCompleter.complete(coverB);
+      await tester.pump();
+      expect(surfaceFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+      expect(initialRender.debugBlurredTextureSize, isNotNull);
+
+      Future<void> waitForCachedSourceKey(Object expectedKey) async {
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+          if (surfaceFinder.evaluate().isNotEmpty &&
+              tester
+                      .renderObject<RenderSessionDetailBlurredCover>(
+                        surfaceFinder,
+                      )
+                      .debugCachedSourceKey ==
+                  expectedKey) {
+            return;
+          }
+        }
+        fail('Blurred texture did not commit expected key: $expectedKey');
+      }
+
+      // Verify cover B actually commits on the same RenderSessionDetailBlurredCover.
+      await waitForCachedSourceKey((coverB, coverPathRevision(coverB)));
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+
+      // 3. Rapid B -> A -> B reversal starts pending A, cancels it on return, and discards late A completion.
+      Completer<ui.Image>? pendingABlur;
+      addTearDown(
+        () => RenderSessionDetailBlurredCover.debugToImageOverride = null,
+      );
+      RenderSessionDetailBlurredCover.debugToImageOverride =
+          (picture, width, height) {
+            final completer = Completer<ui.Image>();
+            pendingABlur = completer;
+            return completer.future;
+          };
+      update(() {
+        requestKey = ('s1', '/track/3a.mp3');
+        initialCoverPath = coverA;
+        coverFuture = SynchronousFuture<String?>(coverA);
+      });
+      final expectedPendingA = (coverA, coverPathRevision(coverA));
+      for (var i = 0; i < 5 && initialRender.debugPendingSourceKey == null; i++) {
+        await tester.pump();
+      }
+      expect(initialRender.debugPendingSourceKey, expectedPendingA);
+      expect(pendingABlur, isNotNull);
+
+      update(() {
+        requestKey = ('s1', '/track/3b.mp3');
+        initialCoverPath = coverB;
+        coverFuture = SynchronousFuture<String?>(coverB);
+      });
+      for (var i = 0; i < 5 && initialRender.debugPendingSourceKey != null; i++) {
+        await tester.pump();
+      }
+      expect(initialRender.debugPendingSourceKey, isNull);
+      RenderSessionDetailBlurredCover.debugToImageOverride = null;
+
+      // Complete the stale A blur late and verify it is discarded rather than overwriting B.
+      final staleImage = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 16, 16),
+          Paint()..color = const Color(0xFFFF0000),
+        );
+        final pic = recorder.endRecording();
+        final img = await pic.toImage(16, 16);
+        pic.dispose();
+        return img;
+      });
+      pendingABlur!.complete(staleImage!);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+      expect(
+        initialRender.debugCachedSourceKey,
+        (coverB, coverPathRevision(coverB)),
+      );
+
+      // 4. Same-path artwork replacement refreshes pixels & texture size without unmounting.
+      final previousTextureSize = initialRender.debugBlurredTextureSize;
+      final previousRevision = coverPathRevision(coverB);
+      final wideImageBytes = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 64, 32),
+          Paint()..color = const Color(0xFF2288EE),
+        );
+        final image = await recorder.endRecording().toImage(64, 32);
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        return byteData!.buffer.asUint8List();
+      });
+      File(coverB).writeAsBytesSync(wideImageBytes!, flush: true);
+      releaseRetainedCoverImagesForPath(coverB);
+      final bumpedRevision = coverPathRevision(coverB);
+      expect(bumpedRevision, greaterThan(previousRevision));
+      update(() {
+        requestKey = ('s1', '/track/3b-rev.mp3');
+        initialCoverPath = coverB;
+        coverFuture = SynchronousFuture<String?>(coverB);
+      });
+      await tester.pump();
+      // Previous render object & blurred texture remain live while revised bytes decode.
+      expect(surfaceFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+      expect(initialRender.debugBlurredTextureSize, previousTextureSize);
+      await waitForCachedSourceKey((coverB, bumpedRevision));
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(initialRender),
+      );
+      expect(initialRender.debugBlurredTextureSize, const Size(64, 32));
+
+      // 5. Switch to a coverless track -> cleanly unmounts blurred surface once resolved.
+      final coverlessCompleter = Completer<String?>();
+      update(() {
+        requestKey = ('s1', '/track/4.mp3');
+        initialCoverPath = null;
+        coverFuture = coverlessCompleter.future;
+      });
+      await tester.pump();
+      expect(surfaceFinder, findsOneWidget);
+      coverlessCompleter.complete(null);
+      await tester.pump();
+      await tester.pump();
+      expect(surfaceFinder, findsNothing);
+
+      // 6. Recovering after a retry preserves the image & blur surface on the next switch.
+      final delayedCover = File('${tempDir.path}/delayed.png');
+      update(() {
+        requestKey = ('s1', '/track/5.mp3');
+        initialCoverPath = delayedCover.path;
+        coverFuture = SynchronousFuture<String?>(delayedCover.path);
+      });
+      for (var i = 0; i < 20 && imageErrors == 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(imageErrors, 1);
+      // Create the file before the 2-second retry timer fires.
+      File(coverA).copySync(delayedCover.path);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      await tester.pump();
+      await waitForCachedSourceKey((
+        delayedCover.path,
+        coverPathRevision(delayedCover.path),
+      ));
+      final recoveredRender = tester
+          .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
+
+      // Now switch tracks to cover B -> render object stays mounted (not destroyed by retryAttempt reset).
+      update(() {
+        requestKey = ('s1', '/track/6.mp3');
+        initialCoverPath = coverB;
+        coverFuture = SynchronousFuture<String?>(coverB);
+      });
+      await tester.pump();
+      expect(surfaceFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(recoveredRender),
+      );
+      await waitForCachedSourceKey((coverB, bumpedRevision));
+      expect(
+        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+        same(recoveredRender),
+      );
+    },
+  );
+
+  testWidgets(
+    'SessionDetailBlurredCoverBackground replaces stale coverPreview when same-path revision bumps before first decoded frame',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(450, 900);
+      addTearDown(tester.view.reset);
+      final interaction = UiInteractionCoordinator.instance;
+      interaction.resetForTest();
+      addTearDown(interaction.resetForTest);
+      releaseRetainedCoverImages();
+      addTearDown(releaseRetainedCoverImages);
+
+      final tempDir = Directory.systemTemp.createTempSync('cover_preview_rev_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final coverFile = File('${tempDir.path}/cover.png');
+      final originalPreview = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 32, 32),
+          Paint()..color = const Color(0xFF44AA44),
+        );
+        final pic = recorder.endRecording();
+        final img = await pic.toImage(32, 32);
+        pic.dispose();
+        final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+        coverFile.writeAsBytesSync(bytes!.buffer.asUint8List(), flush: true);
+        return img;
+      });
+      addTearDown(() => originalPreview?.dispose());
+
+      // Defer cold file decode (simulating active route flight) so only the
+      // stale coverPreview renders before the revision bump happens.
+      final flightToken = Object();
+      interaction.beginInteraction(flightToken);
+      addTearDown(() => interaction.endInteraction(flightToken));
+
+      Object requestKey = ('s1', '/track/preview.mp3');
+      Future<String?> coverFuture = SynchronousFuture<String?>(coverFile.path);
+      late StateSetter update;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    SessionDetailBlurredCoverBackground(
+                      isDark: false,
+                      requestKey: requestKey,
+                      coverPathFuture: coverFuture,
+                      initialCoverPath: coverFile.path,
+                      coverPreview: originalPreview,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await _waitForBackgroundCover(tester);
+      final surfaceFinder = find.byType(SessionDetailBlurredCoverSurface);
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        if (tester
+                .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder)
+                .debugBlurredTextureSize !=
+            null) {
+          break;
+        }
+      }
+      final previewRender = tester
+          .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
+      expect(previewRender.debugBlurredTextureSize, const Size(32, 32));
+
+      // Before the first decoded file frame arrives, overwrite cover.png with
+      // different-dimension bytes and bump its revision while coverPreview is still passed.
+      final revisedBytes = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 48, 24),
+          Paint()..color = const Color(0xFFDD5522),
+        );
+        final pic = recorder.endRecording();
+        final img = await pic.toImage(48, 24);
+        pic.dispose();
+        final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        return bytes!.buffer.asUint8List();
+      });
+      coverFile.writeAsBytesSync(revisedBytes!, flush: true);
+      releaseRetainedCoverImagesForPath(coverFile.path);
+      final bumpedRevision = coverPathRevision(coverFile.path);
+      update(() {
+        requestKey = ('s1', '/track/preview-bumped.mp3');
+        coverFuture = SynchronousFuture<String?>(coverFile.path);
+      });
+      await tester.pump();
+      // Still showing preview while deferred; preview must NOT claim the bumped file key.
+      expect(
+        previewRender.debugCachedSourceKey,
+        isNot((coverFile.path, bumpedRevision)),
+      );
+
+      // End route flight so the revised file decodes and replaces the preview texture.
+      interaction.endInteraction(flightToken);
+      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        if (surfaceFinder.evaluate().isNotEmpty &&
+            tester
+                    .renderObject<RenderSessionDetailBlurredCover>(
+                      surfaceFinder,
+                    )
+                    .debugCachedSourceKey ==
+                (coverFile.path, bumpedRevision)) {
+          break;
+        }
+      }
+      final finalRender = tester.renderObject<RenderSessionDetailBlurredCover>(
+        surfaceFinder,
+      );
+      expect(finalRender.debugCachedSourceKey, (
+        coverFile.path,
+        bumpedRevision,
+      ));
+      expect(finalRender.debugBlurredTextureSize, const Size(48, 24));
+    },
   );
 }
 

@@ -9,6 +9,7 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../core/media/time_text_formatters.dart';
 import '../../../core/platform/power_platform_gateway.dart';
 import '../../../core/platform/video_display_platform_gateway.dart';
+import '../../../core/ui/app_design_tokens.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/confirm_action_dialog.dart';
@@ -26,22 +27,32 @@ class BedtimeCanvasPage extends ConsumerStatefulWidget {
   static bool isCanvasActive = false;
   static Duration idleDimDelay = const Duration(seconds: 15);
 
-  static Future<void> open(BuildContext context) =>
-      Navigator.of(context, rootNavigator: true).push(
-        buildBedtimeCanvasRoute(
-          context: context,
-          child: Theme(
-            data: ThemeData.dark().copyWith(
-              scaffoldBackgroundColor: Colors.black,
-              colorScheme: const ColorScheme.dark(
-                surface: Colors.black,
-                primary: _bedtimeWarmForeground,
-              ),
-            ),
-            child: const BedtimeCanvasPage(),
-          ),
-        ),
-      );
+  static Future<void> open(BuildContext context) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final highContrast =
+        AppDesignTokens.of(context).highContrast ||
+        MediaQuery.highContrastOf(context);
+    final baseTheme = container
+        .read(themeProviderInstanceProvider)
+        .darkThemeFor(
+          highContrast: highContrast,
+          locale: Localizations.maybeLocaleOf(context),
+        );
+    final bedtimeTheme = baseTheme.copyWith(
+      scaffoldBackgroundColor: Colors.black,
+      colorScheme: baseTheme.colorScheme.copyWith(
+        surface: Colors.black,
+        primary: _bedtimeWarmForeground,
+        onPrimary: const Color(0xFF1A140C),
+      ),
+    );
+    return Navigator.of(context, rootNavigator: true).push(
+      buildBedtimeCanvasRoute(
+        context: context,
+        child: Theme(data: bedtimeTheme, child: const BedtimeCanvasPage()),
+      ),
+    );
+  }
 
   @override
   ConsumerState<BedtimeCanvasPage> createState() => _BedtimeCanvasPageState();
@@ -636,20 +647,23 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                                   child: Stack(
                                     alignment: Alignment.center,
                                     children: [
-                                      CircularProgressIndicator(
-                                        strokeCap: StrokeCap.round,
-                                        value: progress,
-                                        strokeWidth: 3,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              _bedtimeWarmForeground.withValues(
-                                                alpha: 0.4 * fadeOpacity,
+                                      Positioned.fill(
+                                        child: CircularProgressIndicator(
+                                          strokeCap: StrokeCap.round,
+                                          value: progress,
+                                          strokeWidth: 3,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                _bedtimeWarmForeground
+                                                    .withValues(
+                                                      alpha: 0.4 * fadeOpacity,
+                                                    ),
                                               ),
-                                            ),
-                                        backgroundColor: _bedtimeWarmForeground
-                                            .withValues(
-                                              alpha: 0.1 * fadeOpacity,
-                                            ),
+                                          backgroundColor:
+                                              _bedtimeWarmForeground.withValues(
+                                                alpha: 0.1 * fadeOpacity,
+                                              ),
+                                        ),
                                       ),
                                       Icon(
                                         Icons.lock_open_rounded,

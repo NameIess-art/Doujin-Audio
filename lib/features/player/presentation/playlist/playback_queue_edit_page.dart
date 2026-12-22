@@ -145,7 +145,9 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                           ),
                           decoration: BoxDecoration(
                             color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(
+                              AppDesignTokens.of(context).radiusCapsule,
+                            ),
                           ),
                           child: Text(
                             '${queue.trackCount}',
@@ -171,7 +173,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                     const SizedBox(height: 12),
                     _queueEditTile(
                       context,
-                      Icons.palette_outlined,
+                      Icons.palette_rounded,
                       i18n.tr('edit_queue_color'),
                       () => setState(() => _editingColor = true),
                       trailing: Container(

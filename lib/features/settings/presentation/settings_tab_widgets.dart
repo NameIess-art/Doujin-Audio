@@ -15,20 +15,26 @@ Future<bool> _saveSettingsSwitch(
   );
 }
 
-Widget _settingsTitle(String text) {
+Widget _settingsTitle(String text, {Color? color}) {
   return Text(
     text,
     maxLines: 2,
     softWrap: true,
     overflow: TextOverflow.visible,
+    style: color == null ? null : TextStyle(color: color),
   );
 }
 
 class _SettingsTitleBlock extends StatelessWidget {
-  const _SettingsTitleBlock({required this.title, required this.subtitle});
+  const _SettingsTitleBlock({
+    required this.title,
+    required this.subtitle,
+    this.titleColor,
+  });
 
   final String title;
   final Widget subtitle;
+  final Color? titleColor;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +46,7 @@ class _SettingsTitleBlock extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _settingsTitle(title),
+        _settingsTitle(title, color: titleColor),
         DefaultTextStyle(style: subtitleStyle, child: subtitle),
       ],
     );
@@ -289,7 +295,11 @@ class _SettingsDropdownTileState<T>
         ref.watch(
           settingsStateProvider.select((s) => widget.enabledWhen!(s.value)),
         );
+    final disabledColor = Theme.of(
+      context,
+    ).colorScheme.onSurface.withValues(alpha: 0.38);
     return ListTile(
+      enabled: enabled,
       leading: _saving
           ? const SizedBox(
               width: SettingsTileTheme.leadingWidth,
@@ -300,9 +310,15 @@ class _SettingsDropdownTileState<T>
                 ),
               ),
             )
-          : _settingsIcon(widget.icon, widget.iconColor),
+          : _settingsIcon(
+              widget.icon,
+              enabled ? widget.iconColor : disabledColor,
+            ),
       title: _settingsDropdownRow(
-        label: _settingsTitle(widget.title),
+        label: _settingsTitle(
+          widget.title,
+          color: enabled ? null : disabledColor,
+        ),
         dropdown: _settingsDropdown<T>(
           value: value,
           onChanged: !_saving && enabled
@@ -450,11 +466,15 @@ class _UpdateSettingsTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final busy = checking || downloading;
 
-    return Theme(
-      data: AppEntryInkWell.entryTheme(context),
+    return AppEntryInkWell(
+      borderRadius: AppRadius.borderCard,
+      onTap: busy ? null : onCheck,
       child: ListTile(
-        onTap: busy ? null : onCheck,
-        leading: _settingsIcon(Icons.system_update_alt_rounded, cs.primary),
+        enabled: !busy,
+        leading: _settingsIcon(
+          Icons.system_update_alt_rounded,
+          busy ? cs.onSurface.withValues(alpha: 0.38) : cs.primary,
+        ),
         title: _SettingsTitleBlock(
           title: i18n.tr('check_updates'),
           subtitle: _UpdateSubtitle(
@@ -467,28 +487,29 @@ class _UpdateSettingsTile extends StatelessWidget {
           ),
         ),
         trailing: SizedBox(
-          width: 48,
-          height: 48,
-          child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : kAppFadeDuration,
-            switchInCurve: kAppFadeCurve,
-            switchOutCurve: kAppFadeCurve,
-            child: busy
-                ? const Center(
-                    child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Center(
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : kAppFadeDuration,
+              switchInCurve: kAppFadeCurve,
+              switchOutCurve: kAppFadeCurve,
+              child: busy
+                  ? const SizedBox(
+                      key: ValueKey('busy'),
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2.4),
+                    )
+                  : Icon(
+                      Icons.refresh_rounded,
+                      key: const ValueKey('idle'),
+                      size: 20,
+                      color: cs.onSurfaceVariant,
                     ),
-                  )
-                : IconButton(
-                    onPressed: onCheck,
-                    tooltip: i18n.tr('check'),
-                    color: cs.onSurfaceVariant,
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
-                  ),
+            ),
           ),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -522,6 +543,10 @@ class _UpdateSubtitle extends StatelessWidget {
           : kAppFadeDuration,
       switchInCurve: kAppFadeCurve,
       switchOutCurve: kAppFadeCurve,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [...previousChildren, ?currentChild],
+      ),
       child: KeyedSubtree(
         key: ValueKey((checking, downloading, updateInfo?.status)),
         child: _buildStatus(context),
@@ -552,14 +577,16 @@ class _UpdateSubtitle extends StatelessWidget {
             softWrap: true,
             style: textStyle,
           ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: value,
-            minHeight: 4,
-            borderRadius: BorderRadius.circular(
-              AppDesignTokens.of(context).radiusCapsule,
+          if (value != null) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: value,
+              minHeight: 4,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCapsule,
+              ),
             ),
-          ),
+          ],
         ],
       );
     }

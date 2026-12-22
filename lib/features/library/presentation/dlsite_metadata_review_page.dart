@@ -165,6 +165,9 @@ class _DlsiteMetadataReviewPageState
   double _headerHeight = 0;
   bool _headerMeasurementScheduled = false;
   Object? _lastHeaderLayoutKey;
+  double _bottomActionsHeight = 46.0;
+  double? _pendingBottomActionsHeight;
+  bool _bottomActionsMeasurementScheduled = false;
   final _titleController = TextEditingController();
   final _folderNameController = TextEditingController();
   final _rjDigitsController = TextEditingController();
@@ -958,6 +961,26 @@ class _DlsiteMetadataReviewPageState
     });
   }
 
+  void _scheduleBottomActionsHeight(double height) {
+    if (height <= 0) return;
+    if ((height - _bottomActionsHeight).abs() <= 0.5 &&
+        _pendingBottomActionsHeight == null) {
+      return;
+    }
+    _pendingBottomActionsHeight = height;
+    if (_bottomActionsMeasurementScheduled) return;
+    _bottomActionsMeasurementScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bottomActionsMeasurementScheduled = false;
+      final measured = _pendingBottomActionsHeight;
+      _pendingBottomActionsHeight = null;
+      if (!mounted || measured == null) return;
+      if ((measured - _bottomActionsHeight).abs() > 0.5) {
+        setState(() => _bottomActionsHeight = measured);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
@@ -1066,23 +1089,29 @@ class _DlsiteMetadataReviewPageState
         topInset: listTopPadding,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stackBottomActions =
-                hasBatchNavigation && constraints.maxWidth < 420;
-            final bottomInset =
-                bottomSafeInset + 78 + (stackBottomActions ? 54 : 0);
             final maxContentWidth = AppDesignTokens.of(
               context,
             ).readableContentMaxWidth;
             final centeredPadding =
                 (constraints.maxWidth - maxContentWidth) / 2;
             final leftPadding = math.max(
-              mediaPadding.left + 20.0,
+              mediaPadding.left + 16.0,
               centeredPadding,
             );
             final rightPadding = math.max(
-              mediaPadding.right + 20.0,
+              mediaPadding.right + 16.0,
               centeredPadding,
             );
+            final confirmLabel = i18n.tr(widget.editing ? 'save' : 'confirm');
+            final hasConfirmButton = _metadata != null || _loading;
+            final textScale = MediaQuery.textScalerOf(
+              context,
+            ).scale(1.0).clamp(1.0, 2.0);
+            final hasBottomActions = hasBatchNavigation || hasConfirmButton;
+            final bottomInset =
+                bottomSafeInset +
+                32.0 +
+                (hasBottomActions ? _bottomActionsHeight : 0.0);
             return Stack(
               children: [
                 Positioned.fill(
@@ -1142,40 +1171,57 @@ class _DlsiteMetadataReviewPageState
                                 if (!widget.editing &&
                                     _metadata?.dlsiteRegionRestricted ==
                                         true) ...[
-                                  Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: AppDesignTokens.of(
+                                  Builder(
+                                    builder: (context) {
+                                      final tokens = AppDesignTokens.of(
                                         context,
-                                      ).warningContainer,
-                                      borderRadius: BorderRadius.circular(
-                                        AppDesignTokens.of(
-                                          context,
-                                        ).radiusControl,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.info_outline_rounded,
-                                          color: AppDesignTokens.of(
-                                            context,
-                                          ).warning,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Text(
-                                            i18n.tr('dlsite_region_restricted'),
-                                            key: const ValueKey(
-                                              'dlsite_region_restricted',
-                                            ),
-                                            style: Theme.of(
-                                              context,
-                                            ).textTheme.bodyMedium,
+                                      );
+                                      final needsBorder =
+                                          tokens.highContrast ||
+                                          tokens.pureBlack;
+                                      return Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: tokens.warningContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            tokens.radiusControl,
                                           ),
+                                          border: needsBorder
+                                              ? Border.all(
+                                                  color: tokens
+                                                      .onWarningContainer
+                                                      .withValues(alpha: 0.45),
+                                                )
+                                              : null,
                                         ),
-                                      ],
-                                    ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.info_outline_rounded,
+                                              color: tokens.onWarningContainer,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                i18n.tr(
+                                                  'dlsite_region_restricted',
+                                                ),
+                                                key: const ValueKey(
+                                                  'dlsite_region_restricted',
+                                                ),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.copyWith(
+                                                      color: tokens
+                                                          .onWarningContainer,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
                                   ),
                                   const SizedBox(height: 12),
                                 ],
@@ -1368,46 +1414,57 @@ class _DlsiteMetadataReviewPageState
                     ),
                   ),
                 ),
-                if (hasBatchNavigation)
+                if (hasBottomActions)
                   Positioned(
                     left: leftPadding,
-                    bottom:
-                        16 + bottomSafeInset + (stackBottomActions ? 54 : 0),
-                    child: AppPageContentTransition(
-                      child: ReviewWorkNavigation(
-                        skeleton: _loading,
-                        batchIndex: widget.batchIndex,
-                        batchTotal: widget.batchTotal,
-                        canNavigatePrevious: widget.canNavigatePrevious,
-                        canNavigateNext: widget.canNavigateNext,
-                        saving: _saving,
-                        previousLabel: i18n.tr('previous'),
-                        nextLabel: i18n.tr('next'),
-                        onNavigatePrevious: () => _navigateWork(-1),
-                        onNavigateNext: () => _navigateWork(1),
-                        skipLabel: widget.allowSkip
-                            ? i18n.tr('batch_review_skip')
-                            : null,
-                        onSkip: widget.allowSkip ? _skip : null,
-                        excludeLabel: widget.onBatchExclude != null
-                            ? i18n.tr('batch_review_exclude')
-                            : null,
-                        onExclude: widget.onBatchExclude != null
-                            ? _excludeWork
-                            : null,
-                      ),
-                    ),
-                  ),
-                if (_metadata != null || _loading)
-                  Positioned(
                     right: rightPadding,
                     bottom: 16 + bottomSafeInset,
-                    child: AppPageContentTransition(
-                      child: ReviewConfirmButton(
-                        saving: _saving,
-                        onTap: _loading ? null : _apply,
-                        label: i18n.tr(widget.editing ? 'save' : 'confirm'),
+                    height: math.max(108.0, 108.0 * textScale),
+                    child: CustomMultiChildLayout(
+                      delegate: _ReviewBottomActionsDelegate(
+                        onOccupiedHeightChanged: _scheduleBottomActionsHeight,
                       ),
+                      children: [
+                        if (hasBatchNavigation)
+                          LayoutId(
+                            id: _ReviewBottomActionSlot.navigation,
+                            child: AppPageContentTransition(
+                              child: ReviewWorkNavigation(
+                                skeleton: _loading,
+                                batchIndex: widget.batchIndex,
+                                batchTotal: widget.batchTotal,
+                                canNavigatePrevious: widget.canNavigatePrevious,
+                                canNavigateNext: widget.canNavigateNext,
+                                saving: _saving,
+                                previousLabel: i18n.tr('previous'),
+                                nextLabel: i18n.tr('next'),
+                                onNavigatePrevious: () => _navigateWork(-1),
+                                onNavigateNext: () => _navigateWork(1),
+                                skipLabel: widget.allowSkip
+                                    ? i18n.tr('batch_review_skip')
+                                    : null,
+                                onSkip: widget.allowSkip ? _skip : null,
+                                excludeLabel: widget.onBatchExclude != null
+                                    ? i18n.tr('batch_review_exclude')
+                                    : null,
+                                onExclude: widget.onBatchExclude != null
+                                    ? _excludeWork
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        if (hasConfirmButton)
+                          LayoutId(
+                            id: _ReviewBottomActionSlot.confirm,
+                            child: AppPageContentTransition(
+                              child: ReviewConfirmButton(
+                                saving: _saving,
+                                onTap: _loading ? null : _apply,
+                                label: confirmLabel,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 Positioned(
@@ -1475,4 +1532,55 @@ class _DlsiteMetadataReviewPageState
       child: page,
     );
   }
+}
+
+enum _ReviewBottomActionSlot { navigation, confirm }
+
+class _ReviewBottomActionsDelegate extends MultiChildLayoutDelegate {
+  _ReviewBottomActionsDelegate({required this.onOccupiedHeightChanged});
+
+  final ValueChanged<double> onOccupiedHeightChanged;
+
+  static const double _horizontalGap = 12.0;
+  static const double _verticalGap = 8.0;
+
+  @override
+  void performLayout(Size size) {
+    final childConstraints = BoxConstraints.loose(size);
+    final navSize = hasChild(_ReviewBottomActionSlot.navigation)
+        ? layoutChild(_ReviewBottomActionSlot.navigation, childConstraints)
+        : null;
+    final confirmSize = hasChild(_ReviewBottomActionSlot.confirm)
+        ? layoutChild(_ReviewBottomActionSlot.confirm, childConstraints)
+        : null;
+
+    final stacked =
+        navSize != null &&
+        confirmSize != null &&
+        navSize.width + _horizontalGap + confirmSize.width > size.width;
+    final occupiedHeight = stacked
+        ? confirmSize.height + _verticalGap + navSize.height
+        : math.max(navSize?.height ?? 0.0, confirmSize?.height ?? 0.0);
+    onOccupiedHeightChanged(occupiedHeight);
+
+    if (confirmSize != null) {
+      positionChild(
+        _ReviewBottomActionSlot.confirm,
+        Offset(size.width - confirmSize.width, size.height - confirmSize.height),
+      );
+    }
+    if (navSize != null) {
+      final navY = stacked
+          ? math.max(
+              0.0,
+              size.height - confirmSize.height - _verticalGap - navSize.height,
+            )
+          : size.height - navSize.height;
+      positionChild(_ReviewBottomActionSlot.navigation, Offset(0, navY));
+    }
+  }
+
+  @override
+  bool shouldRelayout(covariant _ReviewBottomActionsDelegate oldDelegate) =>
+      false;
 }

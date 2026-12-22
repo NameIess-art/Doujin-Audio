@@ -167,7 +167,8 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
     final color =
         sliderTheme.activeTrackColor ??
         sliderTheme.thumbColor ??
-        const Color(0xff6750a4);
+        sliderTheme.valueIndicatorColor ??
+        const Color(0xFF8E8E93);
     final activeColor = isEnabled
         ? color
         : (sliderTheme.disabledActiveTrackColor ??

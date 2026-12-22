@@ -82,6 +82,7 @@ class SubtitleWindow {
   bool has_cues_ = false;
   bool has_fitted_cue_ = false;
   std::wstring family_ = L"Segoe UI";
+  std::string language_;
   double font_size_ = 16;
   double border_depth_ = 0.5;
   COLORREF text_color_ = RGB(255,255,255);

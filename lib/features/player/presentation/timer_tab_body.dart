@@ -106,18 +106,9 @@ extension _TimerTabBody on _TimerTabState {
             return _TimerPanelCard(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(i18n.tr('timer_reliability_checking')),
-                    ),
-                  ],
+                child: AppLoadingTitle(
+                  loading: true,
+                  child: Text(i18n.tr('timer_reliability_checking')),
                 ),
               ),
             );
@@ -378,13 +369,6 @@ extension _TimerTabBody on _TimerTabState {
 
       if (compactMode) {
         return _buildCompactSheetFrame(
-          border: Border.all(
-            color: appOverlayBorderColor(
-              cs,
-              AppDesignTokens.of(context),
-              elevated: true,
-            ),
-          ),
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: sectionChildren,
@@ -415,23 +399,37 @@ extension _TimerTabBody on _TimerTabState {
             : kTimerCompactPanelHeight;
 
         return SizedBox(
+          key: const ValueKey('timer_compact_panel'),
           height: compactHeight,
-          child: AppMenuContentTransition(
-            primary: buildConfiguratorSection(compactMode: true),
-            secondary: showCompactDetail
-                ? _buildCompactDetailPage(
-                    context: context,
-                    i18n: i18n,
-                    timer: timer,
-                    timerState: timerSlice,
-                    cs: cs,
-                    timerExpired: timerExpired,
-                    timerWaitingTrigger: timerWaitingTrigger,
-                    timerConfigured: timerConfigured,
-                    pickAutoResumeTime: pickAutoResumeTime,
-                    autoResumeAt: autoResumeCountdownTarget,
-                  )
-                : null,
+          child: _TimerPanelCard(
+            elevated: true,
+            border: Border.all(
+              color: appOverlayBorderColor(
+                cs,
+                AppDesignTokens.of(context),
+                elevated: true,
+              ),
+            ),
+            child: AppMenuContentTransition(
+              primary: buildConfiguratorSection(compactMode: true),
+              secondary: showCompactDetail
+                  ? ColoredBox(
+                      color: appFloatingSurfaceColor(cs),
+                      child: _buildCompactDetailPage(
+                        context: context,
+                        i18n: i18n,
+                        timer: timer,
+                        timerState: timerSlice,
+                        cs: cs,
+                        timerExpired: timerExpired,
+                        timerWaitingTrigger: timerWaitingTrigger,
+                        timerConfigured: timerConfigured,
+                        pickAutoResumeTime: pickAutoResumeTime,
+                        autoResumeAt: autoResumeCountdownTarget,
+                      ),
+                    )
+                  : null,
+            ),
           ),
         );
       },
@@ -629,7 +627,15 @@ extension _TimerTabBody on _TimerTabState {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.stretch,
                                               children: [
-                                                const Divider(height: 1),
+                                                Divider(
+                                                  height: 1,
+                                                  color: appOverlayBorderColor(
+                                                    Theme.of(
+                                                      context,
+                                                    ).colorScheme,
+                                                    AppDesignTokens.of(context),
+                                                  ),
+                                                ),
                                                 ListTile(
                                                   leading: const Icon(
                                                     Icons.alarm_rounded,
@@ -681,7 +687,15 @@ extension _TimerTabBody on _TimerTabState {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.stretch,
                                               children: [
-                                                const Divider(height: 1),
+                                                Divider(
+                                                  height: 1,
+                                                  color: appOverlayBorderColor(
+                                                    Theme.of(
+                                                      context,
+                                                    ).colorScheme,
+                                                    AppDesignTokens.of(context),
+                                                  ),
+                                                ),
                                                 SwitchListTile(
                                                   title: Text(
                                                     i18n.tr(

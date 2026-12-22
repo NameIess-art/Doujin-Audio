@@ -688,10 +688,16 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
         body: Stack(
           children: [
             Positioned.fill(
-              child: AppPageContentTransition(
-                child: AppEmptyState(
-                  icon: Icons.image_rounded,
-                  title: i18n.tr('no_images'),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: AppPageHeaderMetrics.contentTopInset(context),
+                  bottom: MediaQuery.paddingOf(context).bottom,
+                ),
+                child: AppPageContentTransition(
+                  child: AppEmptyState(
+                    icon: Icons.image_rounded,
+                    title: i18n.tr('no_images'),
+                  ),
                 ),
               ),
             ),
@@ -756,10 +762,16 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
               AppPageHeaderMetrics.firstContentSpacing;
     final bottomInset = mediaPadding.bottom;
     final switcherHeight = _switcherHeight > 0 ? _switcherHeight : 38.0;
-    final imageBottom = compactHeight
+    final hasBottomControls =
+        widget.images.length > 1 ||
+        View.of(context).physicalSize.aspectRatio > 1;
+    final imageBottom = hasBottomControls
+        ? bottomInset +
+              20.0 +
+              switcherHeight +
+              (compactHeight ? 8.0 : _imageSwitcherGap)
+        : compactHeight
         ? bottomInset
-        : widget.images.length > 1
-        ? bottomInset + 20.0 + switcherHeight + _imageSwitcherGap
         : bottomInset + 20.0;
 
     final dpr = MediaQuery.devicePixelRatioOf(context);

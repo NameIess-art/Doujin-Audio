@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../ui/app_styles.dart';
@@ -9,7 +8,7 @@ Future<T?> showDestinationPicker<T>(
   BuildContext context,
   WidgetBuilder builder,
 ) async {
-  if (defaultTargetPlatform == TargetPlatform.windows) {
+  if (Theme.of(context).platform == TargetPlatform.windows) {
     return showAppDialog<T>(context: context, builder: builder);
   }
   final dismissal = appMenuDismissal(context);
@@ -56,13 +55,14 @@ class DestinationPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inDialog = centered || defaultTargetPlatform == TargetPlatform.windows;
+    final inDialog =
+        centered || Theme.of(context).platform == TargetPlatform.windows;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!inDialog)
           Padding(
-            padding: AppBottomSheet.horizontalPadding,
+            padding: AppBottomSheet.headerPadding,
             child: AppBottomSheetHeader(icon: icon, title: title),
           ),
         if (emptyLabel case final label?)
@@ -81,7 +81,13 @@ class DestinationPicker extends StatelessWidget {
           ),
         ),
         Flexible(child: list),
-        Padding(padding: AppBottomSheet.horizontalPadding, child: actions),
+        if (!inDialog)
+          Padding(
+            padding: AppBottomSheet.horizontalPadding.copyWith(
+              top: AppSpacing.sm,
+            ),
+            child: actions,
+          ),
       ],
     );
     if (inDialog) {
@@ -90,15 +96,9 @@ class DestinationPicker extends StatelessWidget {
         icon: icon,
         contentPadding: EdgeInsets.zero,
         content: content,
+        actions: actions,
       );
     }
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .78,
-        ),
-        child: Padding(padding: AppBottomSheet.bottomPadding, child: content),
-      ),
-    );
+    return Padding(padding: AppBottomSheet.bottomPadding, child: content);
   }
 }

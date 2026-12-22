@@ -101,15 +101,13 @@ class _TimerTabState extends ConsumerState<TimerTab>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _showCompactDetail = widget.initialCompactDetail;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      // Seed the wheels before their first layout. Applying the draft after
-      // paint makes them scroll away from their defaults as the panel opens.
-      _syncDraftFromState(
-        ref.read(timerConfigurationUiProvider),
-        ref.read(timerFacadeProvider),
-        beforeLayout: true,
-      );
-    }
+    // Seed the wheels and selected mode before first layout on every platform
+    // so opening the countdown panel never jumps or repaints mid-transition.
+    _syncDraftFromState(
+      ref.read(timerConfigurationUiProvider),
+      ref.read(timerFacadeProvider),
+      beforeLayout: true,
+    );
   }
 
   ModalRoute<dynamic>? _route;
@@ -134,13 +132,19 @@ class _TimerTabState extends ConsumerState<TimerTab>
   }
 
   void _refreshReliabilityStatus() {
-    if (!mounted || defaultTargetPlatform == TargetPlatform.windows) return;
+    if (!mounted ||
+        widget.compactOnly ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      return;
+    }
     _reliabilityRefreshNeeded = true;
     _scheduleReliabilityRefresh();
   }
 
   void _scheduleReliabilityRefresh() {
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
+    if (widget.compactOnly || defaultTargetPlatform == TargetPlatform.windows) {
+      return;
+    }
     UiInteractionCoordinator.instance.scheduleCommit(
       key: _reliabilityLoadKey,
       commit: () {
@@ -349,7 +353,9 @@ class _TimerTabState extends ConsumerState<TimerTab>
     return Builder(
       builder: (context) {
         _route = ModalRoute.of(context);
-        if (_reliabilityRefreshNeeded && (_route?.isCurrent ?? true)) {
+        if (!widget.compactOnly &&
+            _reliabilityRefreshNeeded &&
+            (_route?.isCurrent ?? true)) {
           _scheduleReliabilityRefresh();
         }
         return page;

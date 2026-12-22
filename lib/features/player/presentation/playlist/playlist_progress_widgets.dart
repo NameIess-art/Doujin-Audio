@@ -84,15 +84,37 @@ class SessionProgressBar extends StatelessWidget {
       ? kMinInteractiveDimension
       : _compactSeekTargetHeight;
 
+  static double _resolveSeekTargetHeight(
+    BuildContext context, {
+    required bool compactSeekTarget,
+    required bool hasTimeSegments,
+    bool? hasWaveform,
+  }) {
+    final baseHeight = compactSeekTarget
+        ? _compactSeekTargetHeight
+        : _defaultSeekTargetHeight;
+    final waveform =
+        hasWaveform ?? SliderTheme.of(context).trackShape is AudioWaveformTrack;
+    if (waveform) {
+      return max(hasTimeSegments ? 56.0 : 32.0, baseHeight);
+    }
+    return baseHeight;
+  }
+
   static double preferredHeight(
     BuildContext context, {
     bool inlineTimecodes = false,
     bool compactSeekTarget = false,
+    bool hasTimeSegments = false,
+    bool? hasWaveform,
   }) {
     final timecodeHeight = MediaQuery.textScalerOf(context).scale(13) * 1.1;
-    final seekTargetHeight = compactSeekTarget
-        ? _compactSeekTargetHeight
-        : _defaultSeekTargetHeight;
+    final seekTargetHeight = _resolveSeekTargetHeight(
+      context,
+      compactSeekTarget: compactSeekTarget,
+      hasTimeSegments: hasTimeSegments,
+      hasWaveform: hasWaveform,
+    );
     return inlineTimecodes
         ? max(seekTargetHeight, timecodeHeight)
         : seekTargetHeight + max(20.0, timecodeHeight);
@@ -154,16 +176,11 @@ class SessionProgressBar extends StatelessWidget {
       inlineTimecodes: inlineTimecodes,
       tooltipOnly: tooltipOnly,
       trailingTimecodes: trailingTimecodes,
-      seekTargetHeight: SliderTheme.of(context).trackShape is AudioWaveformTrack
-          ? max(
-              32.0,
-              compactSeekTarget
-                  ? _compactSeekTargetHeight
-                  : _defaultSeekTargetHeight,
-            )
-          : compactSeekTarget
-          ? _compactSeekTargetHeight
-          : _defaultSeekTargetHeight,
+      seekTargetHeight: _resolveSeekTargetHeight(
+        context,
+        compactSeekTarget: compactSeekTarget,
+        hasTimeSegments: timeSegmentLabels.isNotEmpty,
+      ),
     );
   }
 }
@@ -1218,7 +1235,10 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
               children: [
                 slider,
                 Transform.translate(
-                  offset: const Offset(0, -8),
+                  offset:
+                      SliderTheme.of(context).trackShape is AudioWaveformTrack
+                      ? Offset.zero
+                      : const Offset(0, -8),
                   child: ValueListenableBuilder<_ProgressTimecodeValue>(
                     valueListenable: widget.timecodeValue,
                     builder: (context, value, child) =>
@@ -1472,16 +1492,20 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     Color color,
   ) {
     final x = marker.x;
-    final top = waveform ? trackRect.center.dy - 21 - marker.top : marker.top;
+    final lowerTop = max(7.0, trackRect.center.dy - 21);
+    final top = waveform ? lowerTop - marker.top : marker.top;
     final body = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset(x, top + 3), width: 10, height: 6),
       const Radius.circular(2),
     );
     canvas.drawRRect(body, Paint()..color = color);
+    final pointerTipY = waveform
+        ? max(top + 6, trackRect.center.dy - 13)
+        : trackRect.top - 1;
     final pointer = Path()
       ..moveTo(x - 3, top + 6)
       ..lineTo(x + 3, top + 6)
-      ..lineTo(x, waveform ? trackRect.center.dy - 13 : trackRect.top - 1)
+      ..lineTo(x, pointerTipY)
       ..close();
     canvas.drawPath(pointer, Paint()..color = color);
   }

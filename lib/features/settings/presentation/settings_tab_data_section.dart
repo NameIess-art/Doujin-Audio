@@ -75,14 +75,20 @@ List<Widget> _buildSettingsDataSection({
               final cacheOperation = ref.watch(
                 uiOperationForScopeProvider(UiOperationScope.settingsCache),
               );
-              return Theme(
-                data: AppEntryInkWell.entryTheme(context),
+              final enabled = !cacheOperation.isBusy;
+              final disabledColor = cs.onSurface.withValues(alpha: 0.38);
+              return AppEntryInkWell(
+                borderRadius: AppRadius.borderCard,
+                onTap: enabled ? onClearApplicationCache : null,
                 child: ListTile(
-                  onTap: cacheOperation.isBusy ? null : onClearApplicationCache,
-                  title: _settingsTitle(i18n.tr('clear_app_cache')),
+                  enabled: enabled,
+                  title: _settingsTitle(
+                    i18n.tr('clear_app_cache'),
+                    color: enabled ? null : disabledColor,
+                  ),
                   leading: _settingsIcon(
                     Icons.cleaning_services_rounded,
-                    cs.primary,
+                    enabled ? cs.primary : disabledColor,
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   trailing: AnimatedSwitcher(

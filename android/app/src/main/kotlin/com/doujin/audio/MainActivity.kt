@@ -218,7 +218,7 @@ open class MainActivity : FlutterFragmentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 splashScreen.setSplashScreenTheme(
-                    StartupWindowTheme.splashThemeResId(preset, themeMode, pureBlack, dark)
+                    StartupWindowTheme.splashThemeResId(preset, themeMode, pureBlack)
                 )
             } catch (_: Exception) {
             }
@@ -604,9 +604,8 @@ internal object StartupWindowTheme {
         preset: String,
         mode: String,
         pureBlack: Boolean = false,
-        dark: Boolean = false,
     ): Int {
-        if (pureBlack && (mode == "dark" || (mode == "system" && dark))) {
+        if (pureBlack && mode == "dark") {
             return R.style.LaunchTheme_PureBlack
         }
         return when (mode) {
@@ -626,13 +625,24 @@ internal object StartupWindowTheme {
                 "gray", "monochrome" -> R.style.LaunchTheme_Gray_Dark
                 else -> R.style.LaunchTheme_Rose_Dark
             }
-            else -> when (preset) {
-                "purple", "indigo", "lavender", "periwinkle" -> R.style.LaunchTheme_Lavender
-                "blue", "sky", "cyan" -> R.style.LaunchTheme_Blue
-                "teal", "green", "olive", "mint", "lightGreen" -> R.style.LaunchTheme_Mint
-                "yellow", "orange", "brown", "lime", "amber", "peach" -> R.style.LaunchTheme_Amber
-                "gray", "monochrome" -> R.style.LaunchTheme_Gray
-                else -> R.style.LaunchTheme_Rose
+            else -> if (pureBlack) {
+                when (preset) {
+                    "purple", "indigo", "lavender", "periwinkle" -> R.style.LaunchTheme_Lavender_PureBlack
+                    "blue", "sky", "cyan" -> R.style.LaunchTheme_Blue_PureBlack
+                    "teal", "green", "olive", "mint", "lightGreen" -> R.style.LaunchTheme_Mint_PureBlack
+                    "yellow", "orange", "brown", "lime", "amber", "peach" -> R.style.LaunchTheme_Amber_PureBlack
+                    "gray", "monochrome" -> R.style.LaunchTheme_Gray_PureBlack
+                    else -> R.style.LaunchTheme_Rose_PureBlack
+                }
+            } else {
+                when (preset) {
+                    "purple", "indigo", "lavender", "periwinkle" -> R.style.LaunchTheme_Lavender
+                    "blue", "sky", "cyan" -> R.style.LaunchTheme_Blue
+                    "teal", "green", "olive", "mint", "lightGreen" -> R.style.LaunchTheme_Mint
+                    "yellow", "orange", "brown", "lime", "amber", "peach" -> R.style.LaunchTheme_Amber
+                    "gray", "monochrome" -> R.style.LaunchTheme_Gray
+                    else -> R.style.LaunchTheme_Rose
+                }
             }
         }
     }

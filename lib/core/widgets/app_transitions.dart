@@ -1276,12 +1276,14 @@ class AppSlideTransition extends SingleChildRenderObjectWidget {
     required this.position,
     this.transformHitTests = true,
     this.textDirection,
+    this.isRouteTransition = false,
     super.child,
   });
 
   final Animation<Offset> position;
   final bool transformHitTests;
   final TextDirection? textDirection;
+  final bool isRouteTransition;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
@@ -1289,6 +1291,7 @@ class AppSlideTransition extends SingleChildRenderObjectWidget {
         position: position,
         transformHitTests: transformHitTests,
         textDirection: textDirection,
+        isRouteTransition: isRouteTransition,
       );
 
   @override
@@ -1296,8 +1299,25 @@ class AppSlideTransition extends SingleChildRenderObjectWidget {
     (renderObject as _RenderAppSlideTransition)
       ..position = position
       ..transformHitTests = transformHitTests
-      ..textDirection = textDirection;
+      ..textDirection = textDirection
+      ..isRouteTransition = isRouteTransition;
   }
+}
+
+/// Returns [box]'s global origin with enclosing route slide and covered-page
+/// parallax translations removed so resting coordinates stay accurate while
+/// the route is entering, covered, or returning.
+Offset unshiftedPageGlobalOrigin(RenderBox box) {
+  var offset = box.localToGlobal(Offset.zero);
+  for (RenderObject? node = box.parent; node != null; node = node.parent) {
+    if (node is _RenderAppSlideTransition && node.isRouteTransition) {
+      final shift = node._resolvedPixelOffset;
+      if (shift != Offset.zero) {
+        offset -= node.localToGlobal(shift) - node.localToGlobal(Offset.zero);
+      }
+    }
+  }
+  return offset;
 }
 
 // Internal composited translation scaled by an explicit viewport width (used
@@ -1307,12 +1327,14 @@ class _CompositedOffsetTransition extends SingleChildRenderObjectWidget {
     required this.position,
     required this.referenceWidth,
     this.transformHitTests = true,
+    this.isRouteTransition = false,
     super.child,
   });
 
   final Animation<Offset> position;
   final double referenceWidth;
   final bool transformHitTests;
+  final bool isRouteTransition;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
@@ -1320,6 +1342,7 @@ class _CompositedOffsetTransition extends SingleChildRenderObjectWidget {
         position: position,
         referenceWidth: referenceWidth,
         transformHitTests: transformHitTests,
+        isRouteTransition: isRouteTransition,
       );
 
   @override
@@ -1330,7 +1353,8 @@ class _CompositedOffsetTransition extends SingleChildRenderObjectWidget {
     renderObject
       ..position = position
       ..referenceWidth = referenceWidth
-      ..transformHitTests = transformHitTests;
+      ..transformHitTests = transformHitTests
+      ..isRouteTransition = isRouteTransition;
   }
 }
 
@@ -1340,6 +1364,7 @@ class _RenderAppSlideTransition extends RenderProxyBox {
     double? referenceWidth,
     bool transformHitTests = true,
     TextDirection? textDirection,
+    this.isRouteTransition = false,
   }) : _position = position,
        _referenceWidth = referenceWidth,
        _transformHitTests = transformHitTests,
@@ -1349,6 +1374,7 @@ class _RenderAppSlideTransition extends RenderProxyBox {
   double? _referenceWidth;
   bool _transformHitTests;
   TextDirection? _textDirection;
+  bool isRouteTransition;
   Offset _lastTranslation = Offset.zero;
 
   set position(Animation<Offset> value) {
@@ -1584,11 +1610,20 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   AppPreparedPageRoute<dynamic>? _trackedSlidingCoverRoute;
   bool _disableAnimations = false;
   late bool _interactive;
+  late bool _tickersActive;
   Widget? _transition;
 
   bool get _isInteractive =>
       widget.animation.status == AnimationStatus.completed &&
       _secondaryAnimation.status == AnimationStatus.dismissed;
+
+  // Keep tickers active while a newly pushed route covers this settled page so
+  // clicked button/option highlights dissipate during the open transition
+  // instead of freezing until pop.
+  bool get _tickersEnabled =>
+      widget.animation.status == AnimationStatus.completed &&
+      (_secondaryAnimation.status == AnimationStatus.dismissed ||
+          _secondaryAnimation.status == AnimationStatus.forward);
 
   Animation<double> get _secondaryAnimation =>
       _routeSecondaryAnimation ?? widget.secondaryAnimation;
@@ -1650,6 +1685,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     ]);
     _updateAnimations();
     _interactive = _isInteractive;
+    _tickersActive = _tickersEnabled;
     widget.animation.addStatusListener(_handleStatusChanged);
     _secondaryAnimation.addStatusListener(_handleStatusChanged);
   }
@@ -1757,6 +1793,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     }
     if (primaryChanged || secondaryChanged) {
       _interactive = _isInteractive;
+      _tickersActive = _tickersEnabled;
       _transition = null;
     }
     if (oldWidget.animatePage != widget.animatePage ||
@@ -1772,9 +1809,11 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     _syncSecondarySlideProgress();
     _headerStatusTick.value++;
     final interactive = _isInteractive;
-    if (_interactive == interactive) return;
+    final tickersActive = _tickersEnabled;
+    if (_interactive == interactive && _tickersActive == tickersActive) return;
     setState(() {
       _interactive = interactive;
+      _tickersActive = tickersActive;
       _transition = null;
     });
   }
@@ -1808,6 +1847,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
       previousSecondary.removeStatusListener(_handleStatusChanged);
       _secondaryAnimation.addStatusListener(_handleStatusChanged);
       _interactive = _isInteractive;
+      _tickersActive = _tickersEnabled;
     }
     if (secondaryChanged || disableChanged) {
       _updateHeaderAnimation();
@@ -1869,6 +1909,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
       position: _secondaryPosition,
       referenceWidth: viewportWidth,
       transformHitTests: false,
+      isRouteTransition: true,
       child: child,
     );
   }
@@ -1879,6 +1920,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
       child: LayoutBuilder(builder: _buildPage),
     ),
     interactive: _interactive,
+    tickersEnabled: _tickersActive,
   );
 
   Widget _buildPage(BuildContext context, BoxConstraints constraints) {
@@ -1912,6 +1954,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         }
         return AppSlideTransition(
           position: _position,
+          isRouteTransition: true,
           child: _wrapSlidingCoverChrome(constraints.maxWidth, parallaxBody),
         );
       },
@@ -1964,6 +2007,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     return widget.slide
         ? AppSlideTransition(
             position: _position,
+            isRouteTransition: true,
             child: _wrapSlidingCoverChrome(constraints.maxWidth, parallaxPage),
           )
         : AppPreparedFadeTransition(
@@ -1980,9 +2024,13 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   }
 }
 
-Widget buildAppPageActivity(Widget child, {required bool interactive}) {
+Widget buildAppPageActivity(
+  Widget child, {
+  required bool interactive,
+  bool? tickersEnabled,
+}) {
   return TickerMode(
-    enabled: interactive,
+    enabled: tickersEnabled ?? interactive,
     child: ExcludeFocus(
       excluding: !interactive,
       child: ExcludeSemantics(
@@ -2029,6 +2077,8 @@ class _AppMenuContentTransitionState extends State<AppMenuContentTransition>
   void _handleStatus(AnimationStatus status) {
     if (status == AnimationStatus.dismissed && _secondary != null) {
       setState(() => _secondary = null);
+    } else if (status == AnimationStatus.completed && mounted) {
+      setState(() {});
     }
   }
 
@@ -2062,17 +2112,28 @@ class _AppMenuContentTransitionState extends State<AppMenuContentTransition>
 
   @override
   Widget build(BuildContext context) {
+    final primaryInteractive = _secondary == null;
+    final secondaryInteractive = widget.secondary != null;
     return Stack(
       alignment: Alignment.topLeft,
       children: [
-        buildAppPageActivity(widget.primary, interactive: _secondary == null),
+        buildAppPageActivity(
+          widget.primary,
+          interactive: primaryInteractive,
+          tickersEnabled:
+              primaryInteractive ||
+              _controller.status == AnimationStatus.forward,
+        ),
         if (_secondary != null)
           Positioned.fill(
             child: AppFadeTransition(
               opacity: _opacity,
               child: buildAppPageActivity(
                 _secondary!,
-                interactive: widget.secondary != null,
+                interactive: secondaryInteractive,
+                tickersEnabled:
+                    secondaryInteractive ||
+                    _controller.status == AnimationStatus.reverse,
               ),
             ),
           ),

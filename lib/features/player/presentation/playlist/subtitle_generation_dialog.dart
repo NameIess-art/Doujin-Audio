@@ -5,6 +5,7 @@ import 'package:path/path.dart' as path;
 
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../core/widgets/app_buttons.dart';
+import '../../../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../../../core/widgets/app_dialog.dart';
 import '../../application/playback_subtitle_service.dart';
 import '../../application/subtitle_generation.dart';
@@ -41,6 +42,13 @@ class SubtitleGenerationDialog extends ConsumerWidget {
         };
         final downloading =
             running && progress?.stage == 'download' && model?.active == true;
+        final fraction = downloading
+            ? model!.fraction
+            : switch (progress?.stage) {
+                null || 'decoding' || 'loading' || 'saving' => null,
+                _ => progress?.fraction,
+              };
+        const progressKey = ValueKey('subtitle_generation_progress');
         final stageKey = switch (progress?.stage) {
           'download' => 'subtitle_stage_download',
           'decoding' => 'subtitle_stage_decoding',
@@ -85,7 +93,11 @@ class SubtitleGenerationDialog extends ConsumerWidget {
                 ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 14),
-              Text(i18n.tr(running ? stageKey : resultKey)),
+              AppLoadingTitle(
+                key: running && fraction == null ? progressKey : null,
+                loading: running && fraction == null,
+                child: Text(i18n.tr(running ? stageKey : resultKey)),
+              ),
               if (job.status == SubtitleGenerationStatus.failed &&
                   (job.errorMessageKey != null ||
                       job.errorMessage != null)) ...[
@@ -101,22 +113,17 @@ class SubtitleGenerationDialog extends ConsumerWidget {
                 ),
               ],
               if (running) ...[
-                const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  borderRadius: BorderRadius.circular(
-                    AppDesignTokens.of(context).radiusCapsule,
+                if (fraction != null) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    key: progressKey,
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCapsule,
+                    ),
+                    minHeight: 6,
+                    value: fraction,
                   ),
-                  minHeight: 6,
-                  key: const ValueKey('subtitle_generation_progress'),
-                  value: downloading
-                      ? model!.fraction
-                      : progress == null ||
-                            progress.stage == 'decoding' ||
-                            progress.stage == 'loading' ||
-                            progress.stage == 'saving'
-                      ? null
-                      : progress.fraction,
-                ),
+                ],
                 if (downloading ||
                     progress?.message.trim().isNotEmpty == true) ...[
                   const SizedBox(height: 8),

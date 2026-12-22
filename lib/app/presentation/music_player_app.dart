@@ -350,8 +350,11 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   @override
   void didChangeAccessibilityFeatures() {
     super.didChangeAccessibilityFeatures();
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.windows) {
       _syncAppTheme();
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
       ref.invalidate(androidPlaybackWidgetColors);
     }
   }

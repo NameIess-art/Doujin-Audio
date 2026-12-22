@@ -131,7 +131,7 @@ class _RecommendationState extends ConsumerState<_Recommendation>
     final work = _pick?.work;
     final content = Builder(
       builder: (context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -151,32 +151,42 @@ class _RecommendationState extends ConsumerState<_Recommendation>
                     ),
                   ),
                 ),
-                IconButton(
-                  style: appIconButtonStyle(
-                    IconButton.styleFrom(
-                      fixedSize: const Size.square(44),
-                      minimumSize: const Size.square(44),
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ),
-                  tooltip: i18n.tr('my_refresh'),
-                  onPressed: _busy ? null : _choose,
-                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                Builder(
+                  builder: (context) {
+                    final isAndroid =
+                        Theme.of(context).platform == TargetPlatform.android;
+                    return IconButton(
+                      style: appIconButtonStyle(
+                        IconButton.styleFrom(
+                          fixedSize: Size.square(isAndroid ? 48 : 44),
+                          minimumSize: Size.square(isAndroid ? 48 : 44),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: isAndroid
+                              ? MaterialTapTargetSize.padded
+                              : MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                      tooltip: i18n.tr('my_refresh'),
+                      onPressed: _busy ? null : _choose,
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                    );
+                  },
                 ),
               ],
             ),
             Flexible(
               child: Center(
                 child: work == null
-                    ? SizedBox(
-                        key: const ValueKey('my-banner-placeholder'),
-                        height: 144,
-                        child: _MyEmptyState(
-                          i18n.tr(_busy ? 'loading_dot' : 'my_no_works'),
-                        ),
-                      )
-                    : _BannerWork(work: work),
+                    ? (_busy
+                          ? const _RecommendationBannerSkeleton(
+                              key: ValueKey('my-banner-placeholder'),
+                            )
+                          : SizedBox(
+                              key: const ValueKey('my-banner-placeholder'),
+                              height: 144,
+                              child: _MyEmptyState(i18n.tr('my_no_works')),
+                            ))
+                    : _BannerWork(key: ValueKey(work.id), work: work),
               ),
             ),
           ],
@@ -188,21 +198,141 @@ class _RecommendationState extends ConsumerState<_Recommendation>
       margin: const EdgeInsets.only(bottom: 16),
       child: work == null
           ? content
-          : _RecommendationBanner(
-              key: ValueKey(work.id),
-              work: work,
-              child: content,
-            ),
+          : _RecommendationBanner(work: work, child: content),
+    );
+  }
+}
+
+class _RecommendationBannerSkeleton extends StatelessWidget {
+  const _RecommendationBannerSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final secondaryButtonExtent = isWindows ? 40.0 : 48.0;
+    const primaryButtonExtent = 52.0;
+
+    Widget controlCircle({
+      required double slotSize,
+      required double circleSize,
+    }) => SizedBox.square(
+      dimension: slotSize,
+      child: Center(
+        child: ShimmerContainer(
+          width: circleSize,
+          height: circleSize,
+          borderRadius: circleSize / 2,
+        ),
+      ),
+    );
+
+    final controls = Row(
+      children: [
+        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
+        controlCircle(slotSize: primaryButtonExtent, circleSize: 32),
+        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
+        const Spacer(),
+        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
+        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
+      ],
+    );
+
+    return ShimmerLoader(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final compact = box.maxWidth < 440;
+          final coverWidth = math.min(
+            220.0,
+            box.maxWidth * (compact ? .36 : .34),
+          );
+          final coverHeight = coverWidth / kStandardCoverAspectRatio;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsetsDirectional.fromSTEB(0, 4, 6, 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 6,
+                            children: [
+                              FractionallySizedBox(
+                                widthFactor: 0.92,
+                                child: ShimmerContainer(
+                                  height: 18,
+                                  borderRadius: AppRadius.small,
+                                ),
+                              ),
+                              FractionallySizedBox(
+                                widthFactor: 0.62,
+                                child: ShimmerContainer(
+                                  height: 18,
+                                  borderRadius: AppRadius.small,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const FractionallySizedBox(
+                          widthFactor: 0.56,
+                          child: ShimmerContainer(
+                            height: 13,
+                            borderRadius: AppRadius.small,
+                          ),
+                        ),
+                        SizedBox(
+                          height: isWindows ? 28 : 36,
+                          child: const Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [
+                              ShimmerContainer(
+                                height: 4,
+                                borderRadius: AppRadius.pill,
+                              ),
+                              ShimmerContainer(
+                                width: 10,
+                                height: 10,
+                                borderRadius: 5,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const ShimmerContainer(
+                          width: 72,
+                          height: 12,
+                          borderRadius: AppRadius.small,
+                        ),
+                        if (!compact) ...[const SizedBox(height: 4), controls],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ShimmerContainer(
+                    key: const ValueKey('my-banner-skeleton-cover'),
+                    width: coverWidth,
+                    height: coverHeight,
+                    borderRadius: tokens.radiusSmall,
+                  ),
+                ],
+              ),
+              if (compact) ...[const SizedBox(height: 4), controls],
+            ],
+          );
+        },
+      ),
     );
   }
 }
 
 class _RecommendationBanner extends ConsumerStatefulWidget {
-  const _RecommendationBanner({
-    super.key,
-    required this.work,
-    required this.child,
-  });
+  const _RecommendationBanner({required this.work, required this.child});
 
   final Widget child;
 
@@ -281,7 +411,7 @@ class _RecommendationBannerState extends ConsumerState<_RecommendationBanner> {
 }
 
 class _BannerWork extends ConsumerStatefulWidget {
-  const _BannerWork({required this.work});
+  const _BannerWork({super.key, required this.work});
   final CollectionWork work;
   @override
   ConsumerState<_BannerWork> createState() => _BannerWorkState();
@@ -507,9 +637,11 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                         ),
                         onTap: open,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            0,
+                            4,
+                            6,
+                            4,
                           ),
                           child: AppLoadingTitle(
                             loading:
@@ -556,12 +688,26 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                AppEntryInkWell(
+                ClipRRect(
                   borderRadius: BorderRadius.circular(
                     AppDesignTokens.of(context).radiusSmall,
                   ),
-                  onTap: open,
-                  child: collectionCover(work, cover),
+                  child: Stack(
+                    children: [
+                      collectionCover(work, cover),
+                      Positioned.fill(
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: AppEntryInkWell(
+                            borderRadius: BorderRadius.circular(
+                              AppDesignTokens.of(context).radiusSmall,
+                            ),
+                            onTap: open,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

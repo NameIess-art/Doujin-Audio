@@ -37,13 +37,14 @@ class _CountdownCard extends ConsumerWidget {
         ? i18n.tr('waiting_to_start_countdown')
         : i18n.tr('counting_down');
 
-    final accent = showAutoResumeCountdown
-        ? cs.primary
+    final tokens = AppDesignTokens.of(context);
+    final iconColor = showAutoResumeCountdown
+        ? cs.onPrimaryContainer
         : timerExpired
-        ? cs.error
+        ? cs.onErrorContainer
         : waitingTrigger
         ? cs.onSurfaceVariant
-        : cs.primary;
+        : cs.onPrimaryContainer;
 
     final timeColor = timerExpired && !showAutoResumeCountdown
         ? cs.error
@@ -51,10 +52,15 @@ class _CountdownCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(
-          AppDesignTokens.of(context).radiusOverlay,
-        ),
+        borderRadius: BorderRadius.circular(tokens.radiusOverlay),
         color: cs.surfaceContainerLow,
+        border: tokens.pureBlack || tokens.highContrast
+            ? Border.all(
+                color: cs.outlineVariant.withValues(
+                  alpha: tokens.standardBorderAlpha,
+                ),
+              )
+            : null,
       ),
       child: Padding(
         padding: EdgeInsets.all(compact ? 14 : 24),
@@ -75,9 +81,7 @@ class _CountdownCard extends ConsumerWidget {
                           : waitingTrigger
                           ? cs.surfaceContainerHighest
                           : cs.primaryContainer,
-                      borderRadius: BorderRadius.circular(
-                        AppDesignTokens.of(context).radiusCard,
-                      ),
+                      borderRadius: BorderRadius.circular(tokens.radiusCard),
                     ),
                     child: Icon(
                       showAutoResumeCountdown
@@ -88,7 +92,7 @@ class _CountdownCard extends ConsumerWidget {
                           ? Icons.schedule_rounded
                           : Icons.timer_rounded,
                       size: 24,
-                      color: accent,
+                      color: iconColor,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -119,16 +123,21 @@ class _CountdownCard extends ConsumerWidget {
                   return TargetCountdownBuilder(
                     target: showAutoResumeCountdown ? autoResumeAt : null,
                     builder: (context, autoResumeRemaining) {
-                      return Text(
-                        showAutoResumeCountdown
-                            ? fmtDuration(autoResumeRemaining)
-                            : fmtDuration(remaining),
-                        style: TextStyle(
-                          fontSize: compact ? 32 : 46,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: compact ? 1.4 : 2.6,
-                          color: timeColor,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      return FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          showAutoResumeCountdown
+                              ? fmtDuration(autoResumeRemaining)
+                              : fmtDuration(remaining),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: compact ? 32 : 46,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: compact ? 1.4 : 2.6,
+                            color: timeColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       );
                     },

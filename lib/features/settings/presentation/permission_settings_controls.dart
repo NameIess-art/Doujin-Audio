@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -149,7 +148,6 @@ class _PermissionSettingsControlsState
       children: [
         _PermissionActionTile(
           title: i18n.tr('allow_background_run'),
-          description: backgroundDescription,
           icon: Icons.battery_saver_rounded,
           enabled: status?.backgroundRunAllowed,
           enabledLabel: i18n.tr('permission_enabled'),
@@ -162,7 +160,6 @@ class _PermissionSettingsControlsState
         ),
         _PermissionActionTile(
           title: i18n.tr('manage_files_permission_title'),
-          description: i18n.tr('permission_manage_files_description'),
           icon: Icons.folder_open_rounded,
           enabled: status?.manageFilesAllowed,
           enabledLabel: i18n.tr('permission_enabled'),
@@ -175,7 +172,6 @@ class _PermissionSettingsControlsState
         ),
         _PermissionActionTile(
           title: i18n.tr('overlay_permission_title'),
-          description: i18n.tr('permission_overlay_description'),
           icon: Icons.layers_rounded,
           enabled: status?.overlayAllowed,
           enabledLabel: i18n.tr('permission_enabled'),
@@ -188,7 +184,6 @@ class _PermissionSettingsControlsState
         ),
         _PermissionActionTile(
           title: i18n.tr('install_permission_title'),
-          description: i18n.tr('permission_update_install_description'),
           icon: Icons.install_mobile_rounded,
           enabled: status?.updateInstallsAllowed,
           enabledLabel: i18n.tr('permission_enabled'),
@@ -216,7 +211,6 @@ class _PermissionSettingsControlsState
 class _PermissionActionTile extends StatelessWidget {
   const _PermissionActionTile({
     required this.title,
-    required this.description,
     required this.icon,
     required this.enabled,
     required this.enabledLabel,
@@ -225,7 +219,6 @@ class _PermissionActionTile extends StatelessWidget {
   });
 
   final String title;
-  final String description;
   final IconData icon;
   final bool? enabled;
   final String enabledLabel;
@@ -238,28 +231,26 @@ class _PermissionActionTile extends StatelessWidget {
       title: title,
       icon: icon,
       onTap: onTap,
-      trailing: _PermissionStatusButton(
+      trailing: PermissionStatusBadge(
         enabled: enabled,
         enabledLabel: enabledLabel,
         disabledLabel: disabledLabel,
-        onPressed: onTap,
       ),
     );
   }
 }
 
-class _PermissionStatusButton extends StatelessWidget {
-  const _PermissionStatusButton({
+class PermissionStatusBadge extends StatelessWidget {
+  const PermissionStatusBadge({
+    super.key,
     required this.enabled,
     required this.enabledLabel,
     required this.disabledLabel,
-    required this.onPressed,
   });
 
   final bool? enabled;
   final String enabledLabel;
   final String disabledLabel;
-  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -269,8 +260,11 @@ class _PermissionStatusButton extends StatelessWidget {
     final isEnabled = enabled == true;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final color = isEnabled ? AppDesignTokens.of(context).success : cs.error;
-    final backgroundColor = color.withValues(alpha: 0.12);
+    final tokens = AppDesignTokens.of(context);
+    final color = isEnabled ? tokens.onSuccessContainer : cs.onErrorContainer;
+    final backgroundColor = isEnabled
+        ? tokens.successContainer
+        : cs.errorContainer;
     final label = isEnabled ? enabledLabel : disabledLabel;
     return PlaceholderContentTransition(
       showPlaceholder: enabled == null,
@@ -278,33 +272,36 @@ class _PermissionStatusButton extends StatelessWidget {
       alignment: AlignmentDirectional.centerEnd,
       protectInteraction: false,
       placeholder: _PermissionStatusPlaceholder(label: placeholderLabel),
-      content: Semantics(
-        button: true,
-        label: label,
-        child: TextButton(
-          onPressed: onPressed,
-          style: appSurfaceButtonStyle(
-            style: TextButton.styleFrom(
-              foregroundColor: color,
-              backgroundColor: backgroundColor,
-              minimumSize: const Size(0, AppControlMetrics.chipMinHeight),
-              padding: AppControlMetrics.chipPadding,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: const StadiumBorder(),
-              textStyle: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: Theme.of(context).platform == TargetPlatform.windows
-                    ? FontWeight.w600
-                    : FontWeight.w800,
+      content: DecoratedBox(
+        key: const ValueKey('permission_status_badge_content'),
+        decoration: ShapeDecoration(
+          color: backgroundColor,
+          shape: StadiumBorder(
+            side: tokens.highContrast || tokens.pureBlack
+                ? BorderSide(color: appOverlayBorderColor(cs, tokens))
+                : BorderSide.none,
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppControlMetrics.chipMinHeight,
+          ),
+          child: Padding(
+            padding: AppControlMetrics.chipPadding,
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: theme.platform == TargetPlatform.windows
+                      ? FontWeight.w600
+                      : FontWeight.w800,
+                ),
               ),
             ),
-            colorScheme: cs,
-            platform: theme.platform,
-            defaultBackgroundColor: backgroundColor,
-            animationDuration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 130),
           ),
-          child: Text(label),
         ),
       ),
     );

@@ -390,9 +390,10 @@ class _QueueSheetPlaceholder extends ConsumerWidget {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final messageKey = this.messageKey;
     return _QueueSheetLayout(
+      loading: messageKey == null,
       child: Center(
         child: messageKey == null
-            ? CircularProgressIndicator(semanticsLabel: i18n.tr('loading_dot'))
+            ? const SizedBox.shrink()
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -415,7 +416,13 @@ class _QueueSheetPlaceholder extends ConsumerWidget {
 }
 
 class _QueueSheetLayout extends ConsumerWidget {
-  const _QueueSheetLayout({this.count, required this.child});
+  const _QueueSheetLayout({
+    this.count,
+    required this.child,
+    this.loading = false,
+  });
+
+  final bool loading;
 
   final int? count;
   final Widget child;
@@ -437,7 +444,7 @@ class _QueueSheetLayout extends ConsumerWidget {
               Padding(
                 key: const ValueKey<String>('queue_switcher_header'),
                 padding: AppBottomSheet.headerPadding,
-                child: _QueueSheetHeader(count: count),
+                child: _QueueSheetHeader(count: count, loading: loading),
               ),
               Expanded(child: child),
             ],
@@ -449,7 +456,9 @@ class _QueueSheetLayout extends ConsumerWidget {
 }
 
 class _QueueSheetHeader extends StatelessWidget {
-  const _QueueSheetHeader({required this.count});
+  const _QueueSheetHeader({required this.count, required this.loading});
+
+  final bool loading;
 
   final int? count;
 
@@ -463,7 +472,15 @@ class _QueueSheetHeader extends StatelessWidget {
     return AppBottomSheetHeader(
       icon: Icons.queue_music_rounded,
       title: i18n.tr('switch_audio'),
-      trailing: count == null
+      trailing: loading
+          ? SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                semanticsLabel: i18n.tr('loading_dot'),
+              ),
+            )
+          : count == null
           ? null
           : Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),

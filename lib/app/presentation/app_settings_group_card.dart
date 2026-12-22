@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_design_tokens.dart';
+import '../theme/app_styles.dart';
 
 class AppSettingsGroupCard extends StatelessWidget {
   const AppSettingsGroupCard({super.key, required this.children});
@@ -37,9 +38,7 @@ class AppSettingsCard extends StatelessWidget {
     final shape = needsBorder
         ? tileShape.copyWith(
             side: BorderSide(
-              color: theme.colorScheme.outlineVariant.withValues(
-                alpha: tokens.standardBorderAlpha,
-              ),
+              color: appOverlayBorderColor(theme.colorScheme, tokens),
             ),
           )
         : tileShape;

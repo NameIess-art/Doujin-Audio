@@ -1108,11 +1108,21 @@ void main() {
       findsOneWidget,
     );
 
-    // Verify opacity is reduced (greyed out)
+    // Verify status icon is dimmed (greyed out) without wrapping the row in a
+    // dimming Opacity.
+    final status0 = find.byKey(const ValueKey<String>('batch_metadata_status_0'));
     final opacityWidget = tester.widget<Opacity>(
-      find.ancestor(of: item0, matching: find.byType(Opacity)).first,
+      find.ancestor(of: status0, matching: find.byType(Opacity)).first,
     );
     expect(opacityWidget.opacity, closeTo(0.38, 0.01));
+    expect(
+      tester
+          .widgetList<Opacity>(
+            find.ancestor(of: item0, matching: find.byType(Opacity)),
+          )
+          .every((widget) => widget.opacity == 1.0),
+      isTrue,
+    );
 
     // Swipe left again to reveal restore action and tap it
     await tester.drag(item0, const Offset(-200, 0));
@@ -1132,10 +1142,61 @@ void main() {
     );
 
     final restoredOpacity = tester.widget<Opacity>(
-      find.ancestor(of: item0, matching: find.byType(Opacity)).first,
+      find.ancestor(of: status0, matching: find.byType(Opacity)).first,
     );
     expect(restoredOpacity.opacity, equals(1.0));
   });
+
+  testWidgets(
+    'Windows excluded batch row keeps restore button opaque and actionable',
+    (tester) async {
+      final session = DlsiteMetadataBatchSession(
+        entries: [resultEntry('001')],
+        lookup: (query) => Future<List<DlsiteMetadata>>.value([
+          resultMetadata(query.rjCode!.substring(5)),
+        ]),
+        apply: (_) async {},
+      );
+      final languageProvider = AppLanguageProvider();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(
+              languageProvider,
+            ),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.windows),
+            home: DlsiteMetadataBatchResultsPage(session: session),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(
+        find.byTooltip(languageProvider.tr('batch_metadata_action_exclude')),
+      );
+      await tester.pumpAndSettle();
+      expect(session.items[0].isExcluded, isTrue);
+
+      final restoreButton = find.byTooltip(
+        languageProvider.tr('batch_metadata_action_restore'),
+      );
+      expect(restoreButton, findsOneWidget);
+      expect(
+        tester
+            .widgetList<Opacity>(
+              find.ancestor(of: restoreButton, matching: find.byType(Opacity)),
+            )
+            .every((widget) => widget.opacity == 1.0),
+        isTrue,
+      );
+      await tester.tap(restoreButton);
+      await tester.pumpAndSettle();
+      expect(session.items[0].isExcluded, isFalse);
+    },
+  );
 
   testWidgets('excluding searching item unblocks saving and skips excluded item', (
     tester,
@@ -1265,6 +1326,131 @@ void main() {
       expect(
         tester.widget<IconButton>(nextButton).onPressed,
         isNotNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'batch results header does not render a LinearProgressIndicator while lookups run',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final pending = Completer<List<DlsiteMetadata>>();
+      final session = DlsiteMetadataBatchSession(
+        entries: [resultEntry('001'), resultEntry('002')],
+        lookup: (query) => switch (query.rjCode) {
+          'RJ000001' => Future<List<DlsiteMetadata>>.value([
+            resultMetadata('001'),
+          ]),
+          _ => pending.future,
+        },
+      );
+      addTearDown(() {
+        if (!pending.isCompleted) pending.complete(const []);
+      });
+      session.start();
+
+      await tester.pumpWidget(
+        fixture.build(DlsiteMetadataBatchResultsPage(session: session)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(session.hasPendingLookups, isTrue);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('batch_metadata_results_header')),
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsNothing,
+      );
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'review bottom navigation and confirm stay on one row on portrait phones and stack only when cramped',
+    (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      final fixture = AppRuntimeWidgetTestFixture(
+        coverArtworkCacheService: CoverArtworkCacheService(
+          libraryService: LibraryService(),
+          remoteCoverDownloader: (_) async => null,
+        ),
+      );
+      addTearDown(fixture.dispose);
+      final session = DlsiteMetadataBatchSession(
+        entries: [resultEntry('001'), resultEntry('002'), resultEntry('003')],
+        lookup: (query) => Future<List<DlsiteMetadata>>.value([
+          resultMetadata(query.rjCode!.substring(5)),
+        ]),
+      );
+      addTearDown(session.dispose);
+      session.start();
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        fixture.build(
+          DlsiteMetadataBatchReviewPage(session: session, initialIndex: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final navFinder = find.byKey(
+        const ValueKey<String>('dlsite_review_work_navigation'),
+      );
+      final confirmFinder = find.byKey(
+        const ValueKey<String>('dlsite_review_confirm'),
+      );
+      expect(navFinder, findsOneWidget);
+      expect(confirmFinder, findsOneWidget);
+
+      final navRect = tester.getRect(navFinder);
+      final confirmRect = tester.getRect(confirmFinder);
+      expect(
+        navRect.center.dy,
+        closeTo(confirmRect.center.dy, 1.0),
+        reason: 'nav=$navRect confirm=$confirmRect',
+      );
+      expect(navRect.right, lessThan(confirmRect.left));
+
+      await tester.binding.setSurfaceSize(const Size(320, 844));
+      await tester.pumpWidget(
+        fixture.build(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 844),
+              textScaler: TextScaler.linear(1.6),
+            ),
+            child: DlsiteMetadataBatchReviewPage(
+              session: session,
+              initialIndex: 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final stackedNavRect = tester.getRect(navFinder);
+      final stackedConfirmRect = tester.getRect(confirmFinder);
+      expect(stackedNavRect.bottom, lessThan(stackedConfirmRect.top));
+
+      // Verify measured bottom action bar height reserves enough scroll padding
+      // so the last form field remains reachable above the stacked pills.
+      final listView = find.byType(ListView).first;
+      final scrollState = tester.state<ScrollableState>(
+        find.descendant(of: listView, matching: find.byType(Scrollable)).first,
+      );
+      scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final lastField = find.byType(TextField).last;
+      expect(
+        tester.getRect(lastField).bottom,
+        lessThanOrEqualTo(stackedNavRect.top),
       );
     },
   );

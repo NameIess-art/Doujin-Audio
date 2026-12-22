@@ -2479,9 +2479,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       final coverMinHeight = coverMaxHeight.clamp(
         0.0,
         shortViewport
-            ? 56.0
+            ? 84.0
             : compactViewport
-            ? 96.0
+            ? 112.0
             : 120.0,
       );
       _coverCollapseExtent = coverMaxHeight - coverMinHeight;
@@ -2805,7 +2805,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         key: const ValueKey('work_detail_scrollbar'),
         controller: _scrollController,
         padding: EdgeInsets.only(
-          top: topSafeArea + coverMinHeight + rjBarHeight,
+          top:
+              topSafeArea +
+              coverMinHeight +
+              rjBarHeight +
+              (_currentPathSegments.isNotEmpty ? breadcrumbBarHeight : 0.0),
           bottom: bottomInset,
         ),
         child: body,
@@ -2827,140 +2831,167 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               .viewportChanged,
           child: PageHeaderInset(
             topInset: AppPageHeaderMetrics.contentTopInset(context),
-            child: Stack(
-              children: [
-                AppPageContentTransition(
-                  backgroundColor: cs.surface,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Consumer(
-                      builder: (context, ref, _) => buildBody(
-                        context,
-                        ref,
-                        constraints.maxWidth,
-                        constraints.maxHeight,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wideFullscreen = constraints.maxWidth > 840.0;
+                final centeredInset = wideFullscreen
+                    ? math.max(
+                        0.0,
+                        (constraints.maxWidth -
+                                tokens.readableContentMaxWidth) /
+                            2,
+                      )
+                    : 0.0;
+                final headerLeftInset = math.max(leftSafeArea, centeredInset);
+                final headerRightInset = math.max(rightSafeArea, centeredInset);
+                return Stack(
+                  children: [
+                    AppPageContentTransition(
+                      backgroundColor: cs.surface,
+                      child: Consumer(
+                        builder: (context, ref, _) => buildBody(
+                          context,
+                          ref,
+                          constraints.maxWidth,
+                          constraints.maxHeight,
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                if (_remoteLoadError case final error?)
-                  AppOperationFeedback(
-                    key: const ValueKey('work_detail_directory_error'),
-                    message: widget.isLocal
-                        ? i18n.tr('operation_failed_retry')
-                        : (remote ?? _activeRemoteWork!).directoryErrorLabel(
-                            i18n,
-                            error,
-                          ),
-                    actionLabel: i18n.tr('retry'),
-                    onAction: () {
-                      if (widget.isLocal) {
-                        unawaited(_loadLocalData(refresh: true));
-                      } else if (_remoteDirectory is BrowsableWorkDirectory &&
-                          _currentPathSegments.isNotEmpty) {
-                        setState(() => _remoteLoadError = null);
-                        unawaited(_prepareDirectory());
-                      } else {
-                        unawaited(_loadRemoteData(forceRefresh: true));
-                      }
-                    },
-                  ),
-                Positioned(
-                  top: 0,
-                  left: leftSafeArea,
-                  right: rightSafeArea,
-                  child: TopPageHeader(
-                    key: const ValueKey('work_detail_page_header'),
-                    showFadeMask: false,
-                    titleWidget: const SizedBox.shrink(),
-                    leading: AppOverlayIconButton(
-                      buttonKey: const ValueKey<String>(
-                        'work_detail_back_button',
+                    if (_remoteLoadError case final error?)
+                      AppOperationFeedback(
+                        key: const ValueKey('work_detail_directory_error'),
+                        message: widget.isLocal
+                            ? i18n.tr('operation_failed_retry')
+                            : (remote ?? _activeRemoteWork!)
+                                  .directoryErrorLabel(i18n, error),
+                        actionLabel: i18n.tr('retry'),
+                        onAction: () {
+                          if (widget.isLocal) {
+                            unawaited(_loadLocalData(refresh: true));
+                          } else if (_remoteDirectory
+                                  is BrowsableWorkDirectory &&
+                              _currentPathSegments.isNotEmpty) {
+                            setState(() => _remoteLoadError = null);
+                            unawaited(_prepareDirectory());
+                          } else {
+                            unawaited(_loadRemoteData(forceRefresh: true));
+                          }
+                        },
                       ),
-                      icon: const Icon(Icons.chevron_left_rounded),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      tooltip: MaterialLocalizations.of(
-                        context,
-                      ).backButtonTooltip,
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (remote != null &&
-                            remote is! OnlineCatalogWorkDetail &&
-                            remote is! LibrarySourceWorkDetail) ...[
-                          AppOverlayIconButton(
-                            buttonKey: const ValueKey<String>(
-                              'asmr_work_detail_download',
-                            ),
-                            onPressed: () => remote.download(context),
-                            tooltip: i18n.tr('download'),
-                            icon: const Icon(Icons.download_rounded, size: 20),
+                    Positioned(
+                      top: 0,
+                      left: headerLeftInset,
+                      right: headerRightInset,
+                      child: TopPageHeader(
+                        key: const ValueKey('work_detail_page_header'),
+                        showFadeMask: false,
+                        titleWidget: const SizedBox.shrink(),
+                        leading: AppOverlayIconButton(
+                          buttonKey: const ValueKey<String>(
+                            'work_detail_back_button',
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        if (remote is! LibrarySourceWorkDetail &&
-                            (remote?.supportsEditInfo ?? false)) ...[
-                          AppOverlayIconButton(
-                            buttonKey: const ValueKey<String>(
-                              'work_detail_edit',
-                            ),
-                            onPressed: () =>
-                                unawaited(_handleRemoteEdit(remote!)),
-                            tooltip: i18n.tr('edit'),
-                            icon: const Icon(Icons.edit_rounded, size: 20),
-                          ),
-                          const SizedBox(width: 6),
-                        ] else if (remote != null &&
-                            remote is! LibrarySourceWorkDetail) ...[
-                          Semantics(
-                            toggled: _showDlsiteMetadata,
-                            child: AppOverlayIconButton(
-                              buttonKey: const ValueKey('work_detail_dlsite'),
-                              onPressed: _loadingDlsiteMetadata || !hasDlsiteRj
-                                  ? null
-                                  : _toggleDlsiteMetadata,
-                              tooltip: i18n.tr(dlsiteTooltip),
-                              icon: _loadingDlsiteMetadata
-                                  ? const SizedBox.square(
-                                      dimension: 20,
-                                      child: CircularProgressIndicator(
-                                        key: ValueKey(
-                                          'work_detail_dlsite_loading',
+                          icon: const Icon(Icons.chevron_left_rounded),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).backButtonTooltip,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (remote != null &&
+                                remote is! OnlineCatalogWorkDetail &&
+                                remote is! LibrarySourceWorkDetail) ...[
+                              AppOverlayIconButton(
+                                buttonKey: const ValueKey<String>(
+                                  'asmr_work_detail_download',
+                                ),
+                                onPressed: () => remote.download(context),
+                                tooltip: i18n.tr('download'),
+                                icon: const Icon(
+                                  Icons.download_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            if (remote is! LibrarySourceWorkDetail &&
+                                (remote?.supportsEditInfo ?? false)) ...[
+                              AppOverlayIconButton(
+                                buttonKey: const ValueKey<String>(
+                                  'work_detail_edit',
+                                ),
+                                onPressed: () =>
+                                    unawaited(_handleRemoteEdit(remote!)),
+                                tooltip: i18n.tr('edit'),
+                                icon: const Icon(Icons.edit_rounded, size: 20),
+                              ),
+                              const SizedBox(width: 6),
+                            ] else if (remote != null &&
+                                remote is! LibrarySourceWorkDetail) ...[
+                              Semantics(
+                                toggled: _showDlsiteMetadata,
+                                child: AppOverlayIconButton(
+                                  buttonKey: const ValueKey(
+                                    'work_detail_dlsite',
+                                  ),
+                                  onPressed:
+                                      _loadingDlsiteMetadata || !hasDlsiteRj
+                                      ? null
+                                      : _toggleDlsiteMetadata,
+                                  tooltip: i18n.tr(dlsiteTooltip),
+                                  icon: _loadingDlsiteMetadata
+                                      ? Builder(
+                                          builder: (context) =>
+                                              SizedBox.square(
+                                                dimension: 20,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      key: const ValueKey(
+                                                        'work_detail_dlsite_loading',
+                                                      ),
+                                                      strokeWidth: 2,
+                                                      color: IconTheme.of(
+                                                        context,
+                                                      ).color,
+                                                    ),
+                                              ),
+                                        )
+                                      : _showDlsiteMetadata
+                                      ? const Icon(
+                                          Icons.undo_rounded,
+                                          key: ValueKey(
+                                            'work_detail_dlsite_revert',
+                                          ),
+                                          size: 20,
+                                        )
+                                      : Builder(
+                                          builder: (context) => Text(
+                                            'DL',
+                                            textScaler: TextScaler.noScaling,
+                                            style: TextStyle(
+                                              color: IconTheme.of(
+                                                context,
+                                              ).color,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                              shadows: AppOverlayIconButton
+                                                  .iconShadows,
+                                            ),
+                                          ),
                                         ),
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : _showDlsiteMetadata
-                                  ? const Icon(
-                                      Icons.undo_rounded,
-                                      key: ValueKey(
-                                        'work_detail_dlsite_revert',
-                                      ),
-                                      size: 20,
-                                    )
-                                  : Builder(
-                                      builder: (context) => Text(
-                                        'DL',
-                                        textScaler: TextScaler.noScaling,
-                                        style: TextStyle(
-                                          color: IconTheme.of(context).color,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          shadows:
-                                              AppOverlayIconButton.iconShadows,
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        const WorkPageTranslationButton(overlay: true),
-                      ],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            const WorkPageTranslationButton(overlay: true),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),

@@ -307,17 +307,11 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
         ],
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2.4),
-              ),
-              const SizedBox(width: 12),
-              Flexible(child: Text(i18n.tr('asmr_account_restoring'))),
-            ],
+          child: Center(
+            child: AppLoadingTitle(
+              loading: true,
+              child: Text(i18n.tr('asmr_account_restoring')),
+            ),
           ),
         ),
       );
@@ -415,13 +409,19 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       header: header,
       actions: [
         AppSecondaryButton(
+          label: i18n.tr('close'),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppSecondaryButton(
           label: i18n.tr('asmr_logout_action'),
+          isDestructive: true,
           onPressed: busy ? null : _logout,
         ),
         AppPrimaryButton(
           label: syncing
               ? i18n.tr('asmr_account_syncing')
               : i18n.tr('asmr_account_sync_now'),
+          isLoading: syncing,
           onPressed: busy ? null : _sync,
         ),
       ],

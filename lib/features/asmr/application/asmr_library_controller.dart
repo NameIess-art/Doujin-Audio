@@ -146,7 +146,7 @@ class AsmrLibraryController extends ChangeNotifier
         context.token == _authSession?.token &&
         context.contentEpoch == _contentEpoch,
     localWorks: (category) => category == AsmrCategoryType.favorites
-        ? _localFavoritesWorks()
+        ? _favoriteWorks
         : _historyWorks,
     favoriteIds: () => _favoriteIds,
     reviewedByWorkKey: () => _reviewedByWorkKey,
@@ -226,6 +226,7 @@ class AsmrLibraryController extends ChangeNotifier
   Object? _searchSuggestionsError;
   Object? get searchSuggestionsError => _searchSuggestionsError;
   Future<void>? _searchSuggestionsTask;
+  bool get isLoadingSearchSuggestions => _searchSuggestionsTask != null;
   DateTime? _searchSuggestionsUpdatedAt;
   AsmrRequestCancellationToken? _searchSuggestionsCancellation;
   static const _searchSuggestionsFreshFor = Duration(hours: 6);
@@ -636,10 +637,6 @@ class AsmrLibraryController extends ChangeNotifier
   Map<String, AsmrWork> _reviewedByWorkKey = const <String, AsmrWork>{};
   Map<String, AsmrWork> _reviewedByRjCode = const <String, AsmrWork>{};
   final Map<String, DateTime> _clearedReviewAtByRjCode = <String, DateTime>{};
-  AsmrFavoritesStatusFilter _favoritesStatusFilter =
-      AsmrFavoritesStatusFilter.marked;
-  final Map<AsmrFavoritesStatusFilter, List<AsmrWork>> _filteredReviewedCache =
-      <AsmrFavoritesStatusFilter, List<AsmrWork>>{};
   List<AsmrWork> _historyWorks = const <AsmrWork>[];
   List<AsmrSyncOperation> _syncOperations = const <AsmrSyncOperation>[];
   AsmrAuthSession? _authSession;
@@ -742,7 +739,6 @@ class AsmrLibraryController extends ChangeNotifier
     _favoriteWorks = snapshot.favoriteWorks;
     _favoriteIds = snapshot.favoriteIds;
     if (!identical(_reviewedWorks, snapshot.reviewedWorks)) {
-      _filteredReviewedCache.clear();
       _reviewedWorks = snapshot.reviewedWorks;
       _reviewedByWorkKey = snapshot.reviewedByWorkKey;
       _reviewedByRjCode = snapshot.reviewedByRjCode;
@@ -751,19 +747,6 @@ class AsmrLibraryController extends ChangeNotifier
     _syncOperations = snapshot.pendingOperations;
     _lastSyncAt = snapshot.lastSyncAt;
     _catalog.refreshLocalSearch();
-  }
-
-  List<AsmrWork> _localFavoritesWorks() {
-    if (_favoritesStatusFilter == AsmrFavoritesStatusFilter.marked) {
-      return _favoriteWorks;
-    }
-    if (_favoritesStatusFilter == AsmrFavoritesStatusFilter.all) {
-      return _reviewedWorks;
-    }
-    final targetStatus = _favoritesStatusFilter.listenStatus;
-    return _filteredReviewedCache[_favoritesStatusFilter] ??= immutableList(
-      _reviewedWorks.where((work) => work.listenStatus == targetStatus),
-    );
   }
 
   void _cancelActiveSync() {
@@ -799,7 +782,6 @@ class AsmrLibraryController extends ChangeNotifier
       _contentLanguagePreference;
   AppLanguage get pageLanguage => _pageLanguage;
   AsmrContentLanguage get contentLanguage => _contentLanguage;
-  AsmrFavoritesStatusFilter get favoritesStatusFilter => _favoritesStatusFilter;
   List<AsmrWork> get reviewedWorks => _reviewedWorks;
   Map<String, AsmrWork> get reviewedByWorkKey => _reviewedByWorkKey;
   Map<String, AsmrWork> get reviewedByRjCode => _reviewedByRjCode;
@@ -817,16 +799,6 @@ class AsmrLibraryController extends ChangeNotifier
     final normalized = normalizeAsmrWorkCode(rjCode);
     if (normalized.isEmpty) return null;
     return _clearedReviewAtByRjCode[normalized];
-  }
-
-  void setFavoritesStatusFilter(AsmrFavoritesStatusFilter filter) {
-    if (_favoritesStatusFilter == filter) return;
-    _favoritesStatusFilter = filter;
-    _catalog.updateLocalCounts();
-    _catalog.bumpRevision(AsmrCategoryType.favorites);
-    _catalog.refreshLocalSearch();
-    _bumpGlobalRevision();
-    notifyListeners();
   }
 
   bool isFavorite(String workKey) => _favoriteIds.contains(workKey);
@@ -888,7 +860,6 @@ class AsmrLibraryController extends ChangeNotifier
     ),
     _initialized,
     _contentLanguage,
-    category == AsmrCategoryType.favorites ? _favoritesStatusFilter : null,
   );
 
   AsmrLibraryGlobalViewState get globalViewState => AsmrLibraryGlobalViewState(
@@ -896,7 +867,6 @@ class AsmrLibraryController extends ChangeNotifier
     visibleCategories: _visibleCategories,
     contentLanguage: _contentLanguage,
     contentLanguagePreference: _contentLanguagePreference,
-    favoritesStatusFilter: _favoritesStatusFilter,
     revision: _globalRevision,
   );
 

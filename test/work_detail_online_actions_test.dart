@@ -544,6 +544,8 @@ void main() {
           everyElement(bounds.size),
         );
         await press.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
         expect(
           mouse == null
               ? ink()

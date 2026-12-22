@@ -13,6 +13,7 @@ import '../../../core/media/music_track.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialog.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -84,33 +85,37 @@ Future<void> choosePlaybackQueue(
     list: RadioGroup<String>(
       groupValue: selected,
       onChanged: (id) => refresh(() => selected = id),
-      child: ListView.builder(
-        padding: AppBottomSheet.horizontalPadding,
-        shrinkWrap: true,
-        itemCount: targets.length,
-        itemBuilder: (context, index) {
-          final target = targets[index];
-          final color = target.value.colorValue;
-          return RadioListTile<String>(
-            key: ValueKey('queue_target_${target.key}'),
-            value: target.key,
-            controlAffinity: ListTileControlAffinity.trailing,
-            activeColor: color == null
-                ? null
-                : appReadableAccentColor(
-                    Color(color),
-                    appFloatingSurfaceColor(Theme.of(context).colorScheme),
-                  ),
-            title: Text(
-              target.value.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              lang.tr('audio_count', {'count': target.value.trackCount}),
-            ),
-          );
-        },
+      child: Theme(
+        data: AppEntryInkWell.entryTheme(dialog),
+        child: ListView.builder(
+          padding: AppBottomSheet.horizontalPadding,
+          shrinkWrap: true,
+          itemCount: targets.length,
+          itemBuilder: (context, index) {
+            final target = targets[index];
+            final color = target.value.colorValue;
+            return RadioListTile<String>(
+              key: ValueKey('queue_target_${target.key}'),
+              value: target.key,
+              contentPadding: AppControlMetrics.modalTilePadding,
+              controlAffinity: ListTileControlAffinity.trailing,
+              activeColor: color == null
+                  ? null
+                  : appReadableAccentColor(
+                      Color(color),
+                      appFloatingSurfaceColor(Theme.of(context).colorScheme),
+                    ),
+              title: Text(
+                target.value.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                lang.tr('audio_count', {'count': target.value.trackCount}),
+              ),
+            );
+          },
+        ),
       ),
     ),
     actions: AppBottomSheetActions(
@@ -148,6 +153,7 @@ Future<void> choosePlaybackQueue(
                   child: buildAppPageActivity(
                     child,
                     interactive: child == current && (!creating || id != null),
+                    tickersEnabled: true,
                   ),
                 ),
             ],

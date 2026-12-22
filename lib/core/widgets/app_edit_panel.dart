@@ -271,9 +271,9 @@ class AppEditPanelForm extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             header,
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             fields,
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.lg),
             AppBottomSheetActions(
               cancelLabel: cancelLabel,
               confirmLabel: submitLabel,

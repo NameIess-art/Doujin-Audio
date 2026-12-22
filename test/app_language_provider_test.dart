@@ -67,7 +67,6 @@ void main() {
       expect(provider.tr('add_playback_queue'), '创建播放队列');
       expect(provider.tr('edit_queue_color'), '编辑队列颜色');
       expect(provider.tr('multi_select'), '选择模式');
-      expect(provider.tr('asmr_category_favorites'), '收听状态');
       expect(provider.tr('collection_collect'), '收藏');
       expect(
         provider.tr('batch_added_to_playlist', {'count': '2'}),

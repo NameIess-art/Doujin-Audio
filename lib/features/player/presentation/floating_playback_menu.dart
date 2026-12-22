@@ -203,7 +203,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 12.5,
+                                        fontSize: 13,
                                         fontWeight: selected
                                             ? FontWeight.w600
                                             : FontWeight.w500,

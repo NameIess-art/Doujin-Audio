@@ -162,6 +162,8 @@ void main() {
           closeTo(8, 0.5),
         );
         expect(find.text(i18n.tr('network_site_tests')), findsOneWidget);
+        expect(find.text(i18n.tr('network_asmr_domain')), findsNothing);
+        expect(find.byIcon(Icons.cloud_rounded), findsOneWidget);
         scroll.jumpTo(0);
         await tester.pumpAndSettle();
         final http = find.widgetWithText(ChoiceChip, 'HTTP');

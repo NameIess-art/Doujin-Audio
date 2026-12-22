@@ -365,4 +365,63 @@ void main() {
       expect(find.text(language.tr('update_download_failed')), findsNothing);
     },
   );
+
+  testWidgets(
+    'nested update progress dialog dismisses cleanly without closing parent dialog',
+    (tester) async {
+      final operations = UiOperationService();
+      final permissionController = PermissionActionController();
+      final language = AppLanguageProvider();
+      final file = File('nested_update.exe');
+      final service = _FakeAppUpdateService(downloadedFile: file)
+        ..installPermissionGranted = true;
+      final flow = AppUpdateFlow(
+        permissionController: permissionController,
+        languageProvider: language,
+        updateService: service,
+        checkLatest: () async => _availableUpdate,
+      );
+      addTearDown(operations.dispose);
+      addTearDown(permissionController.dispose);
+      addTearDown(service.dispose);
+      addTearDown(language.dispose);
+      late BuildContext rootContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (value) {
+              rootContext = value;
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+
+      unawaited(
+        showAppDialog<void>(
+          context: rootContext,
+          builder: (_) => const AppDialog(
+            title: 'Parent dialog',
+            content: Text('Parent body'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Parent dialog'), findsOneWidget);
+
+      final flowFuture = flow.checkAndPresent(
+        context: rootContext,
+        operations: operations,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(language.tr('download_update')));
+      await tester.pumpAndSettle();
+      await flowFuture;
+
+      expect(service.installCalls, 1);
+      expect(find.text('Parent dialog'), findsOneWidget);
+      expect(find.text(language.tr('update_download_background')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

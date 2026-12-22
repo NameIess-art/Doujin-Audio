@@ -133,36 +133,35 @@ class OnboardingPage extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: (constraints.maxHeight - 48).clamp(
-                        0.0,
-                        double.infinity,
-                      ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 560,
+                    minHeight: (constraints.maxHeight - 48).clamp(
+                      0.0,
+                      double.infinity,
                     ),
-                    child: IntrinsicHeight(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Spacer(),
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Container(
-                              width: 72,
-                              height: 72,
-                              decoration: BoxDecoration(
-                                color: cs.primaryContainer,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.section,
-                                ),
+                  ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Spacer(),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: cs.primaryContainer,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.section,
                               ),
+                            ),
                               child: const AppBrandIcon(size: 72),
                             ),
                           ),
@@ -182,15 +181,15 @@ class OnboardingPage extends ConsumerWidget {
                           ),
                           const SizedBox(height: AppSpacing.xl),
                           _TrustPoint(
-                            icon: Icons.folder_copy_outlined,
+                            icon: Icons.folder_copy_rounded,
                             text: i18n.tr('onboarding_local'),
                           ),
                           _TrustPoint(
-                            icon: Icons.cloud_outlined,
+                            icon: Icons.cloud_rounded,
                             text: i18n.tr('onboarding_online_optional'),
                           ),
                           _TrustPoint(
-                            icon: Icons.admin_panel_settings_outlined,
+                            icon: Icons.admin_panel_settings_rounded,
                             text: i18n.tr('onboarding_permissions'),
                           ),
                           const Spacer(flex: 2),
@@ -214,13 +213,12 @@ class OnboardingPage extends ConsumerWidget {
                       ),
                     ),
                   ),
-                ).withWindowsSmoothScroll();
-              },
-            ),
+                ),
+              ).withWindowsSmoothScroll();
+            },
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -310,7 +308,7 @@ class PrivacySummaryPage extends ConsumerWidget {
                             body: i18n.tr('privacy_summary_network_body'),
                           ),
                           _PrivacySection(
-                            icon: Icons.bug_report_outlined,
+                            icon: Icons.bug_report_rounded,
                             title: i18n.tr('privacy_summary_diagnostics_title'),
                             body: i18n.tr('privacy_summary_diagnostics_body'),
                           ),

@@ -572,7 +572,12 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (hasChildren)
+                if (_isLoadingChildren && _loadedFolder == null)
+                  const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
+                  )
+                else if (hasChildren)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: IgnorePointer(
@@ -600,15 +605,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                     fit: StackFit.loose,
                     showPlaceholder:
                         _isLoadingChildren && _loadedFolder == null,
-                    placeholder: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Center(
-                        child: SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    ),
+                    placeholder: const SizedBox.shrink(),
                     content: _hasLoadError
                         ? const SizedBox.shrink()
                         : Column(
@@ -651,7 +648,6 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
         customBorder: folderShape,
         excludeMarkedRegions: isRootFolder,
         lightweight: true,
-        hoverWhileScrolling: true,
         canRequestFocus: widget.isSelectionMode || (isWindows && isRootFolder),
         onLongPress: widget.onLongPress,
         onTap: widget.isSelectionMode
@@ -895,7 +891,6 @@ class _TrackNodeWidget extends ConsumerWidget {
                 : () => unawaited(playSingleTrack()),
             excludeMarkedRegions: true,
             lightweight: true,
-            hoverWhileScrolling: true,
             child: useFeaturedCard
                 ? Padding(
                     padding: const EdgeInsets.all(
@@ -973,7 +968,6 @@ class _TrackNodeWidget extends ConsumerWidget {
                 isSelectionMode ||
                 Theme.of(context).platform == TargetPlatform.windows,
             lightweight: true,
-            hoverWhileScrolling: true,
             onLongPress: onLongPress,
             onTap: isSelectionMode
                 ? onToggleSelect

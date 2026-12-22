@@ -242,7 +242,7 @@ void main() {
             )
             .text;
         expect(textWidget.style?.color, customAccent);
-        expect(textWidget.style?.fontSize, 12.5);
+        expect(textWidget.style?.fontSize, 13);
         expect(textWidget.style?.fontWeight, FontWeight.w700);
 
         // Check sliding indicator paints the accent capsule around the active tab

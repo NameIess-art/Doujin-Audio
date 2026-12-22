@@ -232,7 +232,10 @@ class _AsmrDownloadDetailsPageState
     final tokens = AppDesignTokens.of(context);
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
-    final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
 
     ({double left, double right}) horizontalInsetsFor(double availableWidth) {
       final minLeft = 16.0 + mediaPadding.left;
@@ -323,7 +326,7 @@ class _AsmrDownloadDetailsPageState
       key: const ValueKey<String>('asmr_download_work_title'),
       height: null,
       radius: tokens.radiusSection,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -332,10 +335,9 @@ class _AsmrDownloadDetailsPageState
             structure.title,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
               color: cs.onSurface,
-              fontWeight: FontWeight.w700,
-              height: 1.25,
+              fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 8),
@@ -450,8 +452,7 @@ class _AsmrDownloadDetailsPageState
                                       minHeight: 28,
                                       availableWidth: rowAvailableWidth,
                                       leading: const SizedBox(
-                                        width:
-                                            AppDesignTokens.fileEntryIconSize,
+                                        width: WorkImageEntryThumbnail.size,
                                       ),
                                       titleColor: cs.onSurfaceVariant,
                                     );
@@ -476,6 +477,8 @@ class _AsmrDownloadDetailsPageState
                                           context,
                                           node,
                                           expanded: expanded,
+                                          slotWidth:
+                                              WorkImageEntryThumbnail.size,
                                         ),
                                         trailing: FileTreeExpansionArrow(
                                           expanded: expanded,
@@ -817,7 +820,7 @@ class _AsmrDownloadDetailsTotals extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     return Row(
       children: [
-        Icon(Icons.sd_storage_rounded, size: 15, color: cs.onSurfaceVariant),
+        Icon(Icons.sd_storage_rounded, size: 16, color: cs.onSurfaceVariant),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -887,6 +890,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
               task?.manuallyRetryingFilePaths.contains(node.relativePath) ??
               false,
           paused: task?.status == AsmrDownloadTaskStatus.paused,
+          downloading: task?.status == AsmrDownloadTaskStatus.downloading,
           canRetry:
               task?.status == AsmrDownloadTaskStatus.downloading ||
               task?.status == AsmrDownloadTaskStatus.failed,
@@ -908,9 +912,15 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       _ when state.paused => tokens.warning,
       _ => cs.primary,
     };
-    final progress =
-        state.fraction ??
-        (total > 0 ? (downloaded / total).clamp(0.0, 1.0) : 0.0);
+    final double? progress = state.fraction ??
+        (total > 0
+            ? (downloaded / total).clamp(0.0, 1.0)
+            : (state.downloading &&
+                      !state.completed &&
+                      !isFileFailed &&
+                      downloaded > 0
+                  ? null
+                  : 0.0));
 
     final rowHeight = FileTreeRow.layoutHeight(
       context,
@@ -936,19 +946,21 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       ),
       subtitleWidget: Row(
         children: [
-          Flexible(
-            child: SizedBox(
-              width: math.min(availableWidth * 0.2, 104.0),
-              child: LinearProgressIndicator(
-                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
-                value: progress,
-                minHeight: 4,
-                color: progressColor,
-                backgroundColor: progressColor.withValues(alpha: 0.2),
+          if (progress != null) ...[
+            Flexible(
+              child: SizedBox(
+                width: math.min(availableWidth * 0.2, 104.0),
+                child: LinearProgressIndicator(
+                  borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+                  value: progress,
+                  minHeight: 4,
+                  color: progressColor,
+                  backgroundColor: progressColor.withValues(alpha: 0.2),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             flex: 2,
             child: Text(
@@ -973,7 +985,15 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
           ),
         ],
       ),
-      trailing: isManualRetrying
+      trailing: progress == null && !isManualRetrying
+          ? SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: progressColor,
+              ),
+            )
+          : isManualRetrying
           ? SizedBox.square(
               key: ValueKey<String>(
                 'asmr_download_manual_retrying_${node.relativePath}',

@@ -23,6 +23,7 @@ import '../../../core/platform/windows_floating_player_geometry.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/app_slider_themes.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/marquee_text.dart';
@@ -136,7 +137,7 @@ class FloatingPlaybackPanel extends ConsumerStatefulWidget {
 
 TextStyle _floatingTitleStyle(ColorScheme colors, {bool compact = false}) =>
     TextStyle(
-      fontSize: compact ? 13 : 12.5,
+      fontSize: 13,
       fontWeight: FontWeight.w600,
       height: compact ? 1.2 : null,
       color: sessionDetailForeground(
@@ -146,7 +147,7 @@ TextStyle _floatingTitleStyle(ColorScheme colors, {bool compact = false}) =>
     );
 
 TextStyle _floatingSubtitleStyle(ColorScheme colors) => TextStyle(
-  fontSize: 11.5,
+  fontSize: 12,
   fontWeight: FontWeight.w500,
   height: 1.2,
   color: colors.onSurfaceVariant,
@@ -398,36 +399,6 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
     final onImageError = coverCache.reportArtworkReadFailure;
 
     const coverSize = 38.0;
-    final cover = SizedBox.square(
-      dimension: coverSize,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: appOverlayBorderColor(
-              Theme.of(context).colorScheme,
-              AppDesignTokens.of(context),
-            ),
-          ),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: AsyncLocalCoverImage(
-            future: coverPathFuture,
-            requestKey: requestKey,
-            initialPath: initialPath,
-            onImageError: onImageError,
-            cacheWidth: (coverSize * MediaQuery.devicePixelRatioOf(context))
-                .ceil(),
-            browseThumbnail: true,
-            deferLoadDuringInteraction: true,
-            fit: BoxFit.cover,
-          ),
-        ),
-      ),
-    );
-
     final title = session == null
         ? i18n.tr('floating_player_idle')
         : trackPath.isEmpty
@@ -450,6 +421,32 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
           final surfaceColor = tokens.pureBlack && isDark
               ? colors.surface
               : appFloatingSurfaceColor(colors);
+          final cover = SizedBox.square(
+            dimension: coverSize,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: appOverlayBorderColor(colors, tokens),
+                ),
+              ),
+              child: ClipOval(
+                child: AsyncLocalCoverImage(
+                  future: coverPathFuture,
+                  requestKey: requestKey,
+                  initialPath: initialPath,
+                  onImageError: onImageError,
+                  cacheWidth:
+                      (coverSize * MediaQuery.devicePixelRatioOf(context))
+                          .ceil(),
+                  browseThumbnail: true,
+                  deferLoadDuringInteraction: true,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+          );
 
           final windowActions = Row(
             mainAxisSize: MainAxisSize.min,
@@ -1159,47 +1156,55 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 ? _volumeBar(volume, colors)
                 : Row(
                     children: [
-                      Flexible(
-                        child: TextButton.icon(
-                          style: _toolStyle(colors),
-                          onPressed: canSwitch && !_openingTrackSwitcher
-                              ? () => unawaited(_switchAudio(context))
-                              : null,
-                          icon: const Icon(Icons.queue_music_rounded, size: 17),
-                          label: Text(
-                            i18n.tr('floating_tracks'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      if (widget.sessions.length > 1)
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Tooltip(
-                              message: i18n.tr('floating_playback_sessions'),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
                               child: TextButton.icon(
                                 style: _toolStyle(colors),
-                                onPressed: _openingTrackSwitcher
-                                    ? null
-                                    : _showSessions,
+                                onPressed: canSwitch && !_openingTrackSwitcher
+                                    ? () => unawaited(_switchAudio(context))
+                                    : null,
                                 icon: const Icon(
-                                  Icons.layers_rounded,
-                                  size: 16,
+                                  Icons.queue_music_rounded,
+                                  size: 17,
                                 ),
                                 label: Text(
-                                  i18n.tr('floating_playback_session_count', {
-                                    'count': widget.sessions.length,
-                                  }),
+                                  i18n.tr('floating_tracks'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ),
-                          ),
+                            if (widget.sessions.length > 1)
+                              Flexible(
+                                child: Tooltip(
+                                  message: i18n.tr(
+                                    'floating_playback_sessions',
+                                  ),
+                                  child: TextButton.icon(
+                                    style: _toolStyle(colors),
+                                    onPressed: _openingTrackSwitcher
+                                        ? null
+                                        : _showSessions,
+                                    icon: const Icon(
+                                      Icons.layers_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      i18n.tr(
+                                        'floating_playback_session_count',
+                                        {'count': widget.sessions.length},
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                      if (widget.sessions.length == 1) const Spacer(),
+                      ),
                       MouseRegion(
                         onEnter: (_) => _hoverVolume(true),
                         onExit: (_) => _hoverVolume(false),
@@ -1230,7 +1235,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                             ),
                             icon: expanded
                                 ? Icons.subtitles_rounded
-                                : Icons.subtitles_rounded,
+                                : Icons.subtitles_off_rounded,
                             active: expanded,
                             onPressed: available
                                 ? widget.onToggleSubtitles
@@ -1426,15 +1431,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                     ),
                     Expanded(
                       child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 5,
-                          ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 10,
-                          ),
-                        ),
+                        data: appPrecisionSliderTheme(context),
                         child: Slider(
                           value: displayPercent.toDouble(),
                           max: sessionVolumeDisplayMaximumPercent.toDouble(),
@@ -1521,7 +1518,50 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     final info = IgnorePointer(
       child: Row(
         children: [
-          widget.cover,
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              widget.cover,
+              Positioned.fill(
+                left: -4,
+                right: -4,
+                top: -4,
+                bottom: -4,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _showCompactProgress,
+                  builder: (context, visible, _) {
+                    if (!visible) return const SizedBox.shrink();
+                    return FadeTransition(
+                      opacity: widget.reverseMotion,
+                      child: RepaintBoundary(
+                        child: ListenableBuilder(
+                          listenable: _progress,
+                          builder: (context, _) {
+                            final total =
+                                _progress.value.duration?.inMilliseconds ?? 0;
+                            return CircularProgressIndicator(
+                              padding: EdgeInsets.zero,
+                              strokeWidth: 2.5,
+                              strokeCap: StrokeCap.round,
+                              value: total <= 0
+                                  ? 0
+                                  : (_progress.value.position.inMilliseconds /
+                                            total)
+                                        .clamp(0, 1),
+                              color: colors.primary,
+                              backgroundColor: colors.onSurface.withValues(
+                                alpha: isDark ? 0.14 : 0.12,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1542,97 +1582,53 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     );
     return SizedBox(
       height: 56,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _menuOpen
-                        ? GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _closeMenu,
-                            child: info,
-                          )
-                        : info,
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 60,
-                    height: 34,
-                    child: _FloatingMotionCrossfade(
-                      motion: widget.motion,
-                      reverseMotion: widget.reverseMotion,
-                      compact: IgnorePointer(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child:
-                              ValueListenableBuilder<
-                                ({int seconds, bool hasHours})
-                              >(
-                                valueListenable: _elapsedSecond,
-                                builder: (context, elapsed, _) => SizedBox(
-                                  width: elapsed.hasHours ? 54 : 34,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerRight,
-                                    child: Text(
-                                      formatDurationCompact(
-                                        Duration(seconds: elapsed.seconds),
-                                      ),
-                                      style: _floatingTimeStyle(colors),
-                                    ),
-                                  ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: _menuOpen
+                  ? GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _closeMenu,
+                      child: info,
+                    )
+                  : info,
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 60,
+              height: 34,
+              child: _FloatingMotionCrossfade(
+                motion: widget.motion,
+                reverseMotion: widget.reverseMotion,
+                compact: IgnorePointer(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child:
+                        ValueListenableBuilder<({int seconds, bool hasHours})>(
+                          valueListenable: _elapsedSecond,
+                          builder: (context, elapsed, _) => SizedBox(
+                            width: elapsed.hasHours ? 54 : 34,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                formatDurationCompact(
+                                  Duration(seconds: elapsed.seconds),
                                 ),
+                                style: _floatingTimeStyle(colors),
                               ),
+                            ),
+                          ),
                         ),
-                      ),
-                      expanded: widget.windowActions,
-                    ),
                   ),
-                ],
+                ),
+                expanded: widget.windowActions,
               ),
             ),
-          ),
-          Positioned(
-            left: 60,
-            right: 12,
-            bottom: 5,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _showCompactProgress,
-              builder: (context, visible, _) {
-                if (!visible) return const SizedBox.shrink();
-                return FadeTransition(
-                  opacity: widget.reverseMotion,
-                  child: RepaintBoundary(
-                    child: ListenableBuilder(
-                      listenable: _progress,
-                      builder: (context, _) {
-                        final total =
-                            _progress.value.duration?.inMilliseconds ?? 0;
-                        return LinearProgressIndicator(
-                          minHeight: 2,
-                          borderRadius: BorderRadius.circular(999),
-                          value: total <= 0
-                              ? 0
-                              : (_progress.value.position.inMilliseconds /
-                                        total)
-                                    .clamp(0, 1),
-                          color: colors.primary,
-                          backgroundColor: colors.onSurface.withValues(
-                            alpha: isDark ? 0.14 : 0.12,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

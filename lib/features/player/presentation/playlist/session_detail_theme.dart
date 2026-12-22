@@ -755,13 +755,16 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
       overlayColor: scheme.primary.withValues(alpha: 0.15),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: appTextButtonStyle(
-        style: (base.textButtonTheme.style ?? const ButtonStyle()).merge(
-          TextButton.styleFrom(
-            foregroundColor: scheme.primary,
-            disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
+      style: appButtonPressInk(
+        appTextButtonStyle(
+          style: (base.textButtonTheme.style ?? const ButtonStyle()).merge(
+            TextButton.styleFrom(
+              foregroundColor: scheme.primary,
+              disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
+            ),
           ),
         ),
+        appPressedTint(scheme),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -866,16 +869,21 @@ const sessionDetailVolumeTrackInset = 14.0;
 SliderThemeData sessionDetailVolumeSliderTheme(
   BuildContext context, {
   required bool isBoosted,
-}) => SliderTheme.of(context).copyWith(
-  trackHeight: 6,
-  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-  overlayShape: const RoundSliderOverlayShape(
-    overlayRadius: sessionDetailVolumeTrackInset,
-  ),
-  activeTrackColor: isBoosted
+}) {
+  final accent = isBoosted
       ? AppDesignTokens.of(context).warning
-      : Theme.of(context).colorScheme.primary,
-);
+      : Theme.of(context).colorScheme.primary;
+  return SliderTheme.of(context).copyWith(
+    trackHeight: 6,
+    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+    overlayShape: const RoundSliderOverlayShape(
+      overlayRadius: sessionDetailVolumeTrackInset,
+    ),
+    activeTrackColor: accent,
+    thumbColor: accent,
+    overlayColor: accent.withValues(alpha: 0.14),
+  );
+}
 
 BoxDecoration sessionDetailPlayButtonDecoration(
   BuildContext context,

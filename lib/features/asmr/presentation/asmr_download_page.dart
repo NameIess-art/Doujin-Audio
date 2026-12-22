@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/app_buttons.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -403,14 +402,8 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final hasDestination = (_destinationRoot?.trim().isNotEmpty ?? false);
-    final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
-    final labelSize = theme.textTheme.labelMedium!.fontSize!;
-    final labelScale =
-        MediaQuery.textScalerOf(context).scale(labelSize) / labelSize;
-    final compactHeader =
-        mediaSize.width - mediaPadding.horizontal <
-        400 * math.max(1, labelScale);
+    final isBatch = (widget.batchTotal ?? 0) > 1;
     final isWindows = theme.platform == TargetPlatform.windows;
     final destinationLabel = i18n.tr(
       hasDestination
@@ -420,10 +413,32 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     final destinationIcon = hasDestination
         ? Icons.folder_rounded
         : Icons.folder_open_rounded;
-    final chooseDestination = (_starting || _loading || _choosingDestination)
-        ? null
-        : _chooseDestination;
-    final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
+    final headerActions = [
+      if (widget.customWorkFolderName == null)
+        IconButton(
+          key: const ValueKey('asmr_download_destination'),
+          tooltip: destinationLabel,
+          color: primaryColor,
+          onPressed: _starting || _loading || _choosingDestination
+              ? null
+              : _chooseDestination,
+          icon: Icon(destinationIcon),
+        ),
+      if (isBatch)
+        IconButton(
+          key: const ValueKey('asmr_download_skip_work'),
+          tooltip: i18n.tr('batch_download_skip'),
+          color: primaryColor,
+          onPressed: _starting || _choosingDestination
+              ? null
+              : () => Navigator.of(context).pop(AsmrDownloadPageResult.skipped),
+          icon: const Icon(Icons.skip_next_rounded),
+        ),
+    ];
+    final bottomInset = math.max(
+      mediaPadding.bottom,
+      MobileOverlayInset.of(context),
+    );
     final listBottomPadding = 76 + bottomInset;
 
     final activeTaskStatus = _work == null
@@ -467,37 +482,13 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         hasActiveTask: hasActiveTask,
         onViewTasks: _openDownloadTasks,
       );
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if ((widget.batchTotal ?? 0) > 1)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: AppLabelledButton(
-                  TextButton.icon,
-                  key: const ValueKey('asmr_download_skip_work'),
-                  onPressed: _starting || _choosingDestination
-                      ? null
-                      : () => Navigator.of(
-                          context,
-                        ).pop(AsmrDownloadPageResult.skipped),
-                  icon: const Icon(Icons.skip_next_rounded),
-                  label: Text(i18n.tr('batch_download_skip')),
-                ),
-              ),
-            ),
-          AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : kAppFadeDuration,
-            switchInCurve: kAppFadeCurve,
-            switchOutCurve: kAppFadeCurve,
-            child: card,
-          ),
-        ],
+      return AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : kAppFadeDuration,
+        switchInCurve: kAppFadeCurve,
+        switchOutCurve: kAppFadeCurve,
+        child: card,
       );
     }
 
@@ -559,8 +550,10 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      buildSummaryHeader(),
-                                      const SizedBox(height: 12),
+                                      if (_work != null) ...[
+                                        buildSummaryHeader(),
+                                        const SizedBox(height: 12),
+                                      ],
                                       Align(
                                         alignment: Alignment.topCenter,
                                         child: AppOperationFeedback(
@@ -633,12 +626,11 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                   ).maybePop(AsmrDownloadPageResult.canceled),
                 ),
                 title: i18n.tr('asmr_download_title'),
-                titleSuffix:
-                    (widget.batchIndex != null &&
-                        widget.batchTotal != null &&
-                        widget.batchTotal! > 1)
+                titleSuffix: isBatch && widget.batchIndex != null
                     ? Text(
                         '${widget.batchIndex}/${widget.batchTotal}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: tokens.highContrast
                               ? cs.onSurface
@@ -647,82 +639,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                         ),
                       )
                     : null,
-                trailing: widget.customWorkFolderName != null
+                trailing: headerActions.isEmpty
                     ? null
-                    : compactHeader
-                    ? HeaderFloatingButton(
-                        child: IconButton(
-                          tooltip: destinationLabel,
-                          color: primaryColor,
-                          disabledColor: theme.disabledColor,
-                          onPressed: chooseDestination,
-                          icon: Icon(destinationIcon, size: 18),
-                        ),
-                      )
-                    : AppSurfaceButtonShell(
-                        enabled: chooseDestination != null,
-                        builder: (context, feedback) {
-                          final cs = Theme.of(context).colorScheme;
-                          final surfaceColor = appSurfaceHighlight(
-                            cs,
-                            appFloatingSurfaceColor(cs),
-                            pressed: feedback.pressed,
-                            hovered: feedback.hovered,
-                          );
-                          final contentColor = chooseDestination == null
-                              ? theme.disabledColor
-                              : feedback.pressed || feedback.hovered
-                              ? appLabelledButtonHighlight(
-                                  cs,
-                                  foreground: primaryColor,
-                                  background: surfaceColor,
-                                )
-                              : primaryColor;
-                          return HeaderFloatingSurface(
-                            hovered: feedback.hovered,
-                            pressed: feedback.pressed,
-                            padding: EdgeInsets.zero,
-                            child: InkWell(
-                              mouseCursor: WidgetStateMouseCursor.clickable,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusCapsule,
-                              ),
-                              hoverColor: Colors.transparent,
-                              highlightColor: Colors.transparent,
-                              splashFactory: NoSplash.splashFactory,
-                              onTap: chooseDestination,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                child: Center(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        destinationIcon,
-                                        size: 18,
-                                        color: contentColor,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        destinationLabel,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelMedium
-                                            ?.copyWith(
-                                              color: contentColor,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                    : HeaderActionPill(children: headerActions),
               ),
             ),
           ],

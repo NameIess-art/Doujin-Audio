@@ -1,5 +1,6 @@
 import 'asmr_providers.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,7 +77,7 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
       16 + mediaPadding.left,
       contentTopInset,
       16 + mediaPadding.right,
-      mediaPadding.bottom + MobileOverlayInset.of(context) + 16,
+      math.max(mediaPadding.bottom, MobileOverlayInset.of(context)) + 16,
     );
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -95,13 +96,27 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                     snapshot.hasError;
                 if (recovering && failed) {
                   return AppPageContentTransition(
-                    child: Padding(
-                      padding: listPadding,
-                      child: AppOperationFeedback(
-                        message: i18n.tr('asmr_detail_load_failed'),
-                        actionLabel: i18n.tr('retry'),
-                        onAction: () => setState(_initialize),
-                      ),
+                    child: Stack(
+                      children: [
+                        Padding(
+                          padding: listPadding,
+                          child: Center(
+                            child: Icon(
+                              Icons.error_outline_rounded,
+                              size: 48,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                        ),
+                        AppOperationFeedback(
+                          message: i18n.tr('asmr_detail_load_failed'),
+                          actionLabel: i18n.tr('retry'),
+                          onAction: () => setState(_initialize),
+                        ),
+                      ],
                     ),
                   );
                 }

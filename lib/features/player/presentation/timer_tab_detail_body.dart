@@ -4,32 +4,26 @@ extension _TimerTabDetailBody on _TimerTabState {
   Widget _buildCompactSheetFrame({
     required Widget body,
     required Widget? footer,
-    required Border border,
   }) {
     const contentPadding = EdgeInsets.symmetric(horizontal: 14);
     return SizedBox.expand(
-      key: const ValueKey('timer_compact_panel'),
-      child: _TimerPanelCard(
-        elevated: true,
-        border: border,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  primary: false,
-                  padding: contentPadding,
-                  child: body,
-                ).withWindowsSmoothScroll(),
-              ),
-              if (footer != null) ...[
-                const SizedBox(height: 12),
-                Padding(padding: contentPadding, child: footer),
-              ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                primary: false,
+                padding: contentPadding,
+                child: body,
+              ).withWindowsSmoothScroll(),
+            ),
+            if (footer != null) ...[
+              const SizedBox(height: 12),
+              Padding(padding: contentPadding, child: footer),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -51,9 +45,6 @@ extension _TimerTabDetailBody on _TimerTabState {
     final tokens = AppDesignTokens.of(context);
 
     return _buildCompactSheetFrame(
-      border: Border.all(
-        color: appOverlayBorderColor(cs, tokens, elevated: true),
-      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

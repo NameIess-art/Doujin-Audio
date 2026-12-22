@@ -20,7 +20,7 @@ import '../../features/player/presentation/playlist_tab.dart';
 import '../../features/work_collection/presentation/collection_actions.dart'
     show workCollectionRouteName;
 import '../../core/widgets/app_edge_fade_mask.dart';
-import '../theme/app_styles.dart' show AppSpacing;
+import '../theme/app_styles.dart' show AppShellMetrics, AppSpacing;
 
 const _playbackDockRouteNames = {
   workDetailRouteName,
@@ -189,7 +189,7 @@ class _RoutedPlaybackDockHostState
     PageRoute<dynamic> route,
   ) {
     final size = MediaQuery.sizeOf(context);
-    final supportsRoutedDock = size.width >= 300 && size.height >= 300;
+    final supportsRoutedDock = AppShellMetrics.supportsShellChrome(size);
     final isSearch = route.settings.name == appSearchRouteName;
     final hasInlineKeyboard = _keyboardDockRouteNames.contains(
       route.settings.name,
@@ -269,15 +269,16 @@ class _RoutedPlaybackDockHostState
           child: stack,
           builder: (context, ref, stackChild) {
             if (!widget.enabled || wrapState.dockRouteName == null) {
-              return MobileOverlayInset(
-                bottomInset: 0.0,
+              return _RoutedMobileOverlayInset(
+                baseDockInset: 0.0,
+                hasInlineKeyboard: false,
                 menuOverlayKey: _menuOverlayKey,
                 menuDismiss: widget.menuDismiss,
                 child: stackChild!,
               );
             }
             final size = MediaQuery.sizeOf(context);
-            final supportsRoutedDock = size.width >= 300 && size.height >= 300;
+            final supportsRoutedDock = AppShellMetrics.supportsShellChrome(size);
             final hasOverlaySessions = supportsRoutedDock
                 ? ref.watch(
                     mainOverlayUiProvider.select(
@@ -286,8 +287,9 @@ class _RoutedPlaybackDockHostState
                   )
                 : false;
             if (!hasOverlaySessions) {
-              return MobileOverlayInset(
-                bottomInset: 0.0,
+              return _RoutedMobileOverlayInset(
+                baseDockInset: 0.0,
+                hasInlineKeyboard: false,
                 menuOverlayKey: _menuOverlayKey,
                 menuDismiss: widget.menuDismiss,
                 child: stackChild!,
@@ -312,35 +314,48 @@ class _RoutedPlaybackDockHostState
                     : kActiveSessionCarouselDockHeight) +
                 dockBottom +
                 6;
-            if (!hasInlineKeyboard) {
-              return MobileOverlayInset(
-                bottomInset: baseDockInset,
-                menuOverlayKey: _menuOverlayKey,
-                menuDismiss: widget.menuDismiss,
-                child: stackChild!,
-              );
-            }
-            // Isolate viewInsets reads from the outer Consumer so IME frames do
-            // not re-evaluate Riverpod watches, and clamp to zero once the
-            // keyboard covers the dock height.
-            return Builder(
-              builder: (context) {
-                final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-                final routeDockInset = math.max(
-                  0.0,
-                  baseDockInset - keyboardInset,
-                );
-                return MobileOverlayInset(
-                  bottomInset: routeDockInset,
-                  menuOverlayKey: _menuOverlayKey,
-                  menuDismiss: widget.menuDismiss,
-                  child: stackChild!,
-                );
-              },
+            return _RoutedMobileOverlayInset(
+              baseDockInset: baseDockInset,
+              hasInlineKeyboard: hasInlineKeyboard,
+              menuOverlayKey: _menuOverlayKey,
+              menuDismiss: widget.menuDismiss,
+              child: stackChild!,
             );
           },
         );
       },
+    );
+  }
+}
+
+class _RoutedMobileOverlayInset extends StatelessWidget {
+  const _RoutedMobileOverlayInset({
+    required this.baseDockInset,
+    required this.hasInlineKeyboard,
+    required this.menuOverlayKey,
+    required this.menuDismiss,
+    required this.child,
+  });
+
+  final double baseDockInset;
+  final bool hasInlineKeyboard;
+  final GlobalKey<OverlayState> menuOverlayKey;
+  final ValueNotifier<VoidCallback?>? menuDismiss;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // Isolate viewInsets reads from the outer Consumer so IME frames do not
+    // re-evaluate Riverpod watches, while keeping a constant widget tree shape
+    // so Navigator and AppPageTransitionHost are never reparented on route changes.
+    final bottomInset = hasInlineKeyboard
+        ? math.max(0.0, baseDockInset - MediaQuery.viewInsetsOf(context).bottom)
+        : baseDockInset;
+    return MobileOverlayInset(
+      bottomInset: bottomInset,
+      menuOverlayKey: menuOverlayKey,
+      menuDismiss: menuDismiss,
+      child: child,
     );
   }
 }
@@ -644,7 +659,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     _lastIsLandscapeDock =
         defaultTargetPlatform == TargetPlatform.windows ||
         MediaQuery.orientationOf(context) == Orientation.landscape ||
-        size.width >= 980;
+        size.width >= AppShellMetrics.desktopBreakpoint;
     if (widget.active && !_expanded) {
       _scheduleExpansion();
     }
@@ -736,13 +751,14 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     final landscape =
         defaultTargetPlatform == TargetPlatform.windows ||
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final isLandscapeDock = landscape || size.width >= 980;
+    final isLandscapeDock =
+        landscape || size.width >= AppShellMetrics.desktopBreakpoint;
     // During rotation the previous dock geometry can survive one frame.
     final landscapeBar =
         landscape &&
         (widget.geometry.mainDockRect?.height ?? landscapePlaybackHeight) >=
             landscapePlaybackHeight;
-    final supported = size.width >= 300 && size.height >= 300;
+    final supported = AppShellMetrics.supportsShellChrome(size);
     if (!widget.active || !supported || sessions.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -902,7 +918,9 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     }
 
     final usableWidth = size.width - padding.horizontal - AppSpacing.sm * 2;
-    final width = usableWidth.clamp(0.0, 430.0) * 0.96;
+    final width =
+        usableWidth.clamp(0.0, AppShellMetrics.mobileDockMaxWidth) *
+        AppShellMetrics.mobileDockWidthFactor;
     final target = Rect.fromLTWH(
       padding.left + (size.width - padding.horizontal - width) / 2,
       size.height - bottom - kActiveSessionCarouselDockHeight,
@@ -940,7 +958,6 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     final listenable = preparedRoute != null && !stationary
         ? Listenable.merge([animation, preparedRoute.useLinearSlideListenable])
         : animation;
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final dock = dockInteraction(
       AnimatedBuilder(
         animation: listenable,
@@ -1036,7 +1053,6 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
             );
           }
           double maskLeft = 0;
-          double maskRight = 0;
           double maskOpacity = 1;
           if (!stationary && !disableAnimations) {
             if (slidesHorizontally) {
@@ -1045,12 +1061,8 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
                           ? animation.value
                           : (_routeSlideMotion?.value ?? animation.value))
                       .clamp(0.0, 1.0);
-              final pageOffset = size.width * (1 - slideProgress);
-              if (isRtl) {
-                maskRight = pageOffset;
-              } else {
-                maskLeft = pageOffset;
-              }
+              // AppPreparedPageRoute slides unconditionally along +X -> 0.
+              maskLeft = size.width * (1 - slideProgress);
             } else {
               final reversing =
                   widget.departing ||
@@ -1062,14 +1074,13 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
                       .transform(animation.value.clamp(0.0, 1.0));
             }
           }
-          final showMask =
-              maskOpacity > 0.001 && maskLeft + maskRight < size.width - 0.5;
+          final showMask = maskOpacity > 0.001 && maskLeft < size.width - 0.5;
           return Stack(
             fit: StackFit.expand,
             children: [
               Positioned(
                 left: showMask ? maskLeft : size.width,
-                right: showMask ? maskRight : 0,
+                right: 0,
                 bottom: 0,
                 height: target.height + bottom + 2,
                 child: showMask

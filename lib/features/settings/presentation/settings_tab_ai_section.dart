@@ -208,7 +208,6 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
             height: (models.length * 48.0).clamp(96.0, 360.0),
             child: ListView.builder(
               addAutomaticKeepAlives: false,
-              itemExtent: 48,
               itemCount: models.length,
               itemBuilder: (context, index) {
                 final item = models[index];
@@ -554,14 +553,10 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                         onPressed: _saving || _fetchingModels
                             ? null
                             : _fetchModels,
-                        child: _fetchingModels
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(i18n.tr('translation_fetch_models')),
+                        child: AppLoadingTitle(
+                          loading: _fetchingModels,
+                          child: Text(i18n.tr('translation_fetch_models')),
+                        ),
                       ),
                     ],
                   ),
@@ -680,18 +675,13 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                   ),
                   Row(
                     children: [
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: AppConnectionTestButton(
-                            key: const ValueKey('translation_test_button'),
-                            tooltip: i18n.tr('translation_test_connection'),
-                            isTesting: _testing,
-                            onPressed: _saving
-                                ? null
-                                : () => _testTranslation(savedTranslation),
-                          ),
-                        ),
+                      AppConnectionTestButton(
+                        key: const ValueKey('translation_test_button'),
+                        tooltip: i18n.tr('translation_test_connection'),
+                        isTesting: _testing,
+                        onPressed: _saving
+                            ? null
+                            : () => _testTranslation(savedTranslation),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -789,9 +779,20 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
               ),
             ),
           ListTile(
-            leading: _settingsIcon(Icons.graphic_eq_rounded, cs.primary),
+            enabled: unavailableReason == null,
+            leading: _settingsIcon(
+              Icons.graphic_eq_rounded,
+              unavailableReason == null
+                  ? cs.primary
+                  : cs.onSurface.withValues(alpha: 0.38),
+            ),
             title: _settingsDropdownRow(
-              label: _settingsTitle(i18n.tr('asr_active_model_label')),
+              label: _settingsTitle(
+                i18n.tr('asr_active_model_label'),
+                color: unavailableReason == null
+                    ? null
+                    : cs.onSurface.withValues(alpha: 0.38),
+              ),
               dropdown: _settingsDropdown<String>(
                 value: activeAsr.id,
                 onChanged: unavailableReason != null

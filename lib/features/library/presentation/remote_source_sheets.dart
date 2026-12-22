@@ -1448,7 +1448,6 @@ class RemoteWorkCardTile extends ConsumerWidget {
         customBorder: LibraryLikeCardMetrics.cardShape,
         excludeMarkedRegions: true,
         lightweight: true,
-        hoverWhileScrolling: true,
         canRequestFocus:
             !isOffline &&
             (isSelectionMode ||
@@ -1690,6 +1689,9 @@ class _RemoteSourceEditDialogState
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
+                iconAlignment: _discovering
+                    ? IconAlignment.end
+                    : IconAlignment.start,
                 onPressed: _discovering ? null : _discoverLan,
                 icon: _discovering
                     ? const SizedBox.square(

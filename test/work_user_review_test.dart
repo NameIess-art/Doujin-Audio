@@ -938,5 +938,48 @@ void main() {
         expect(note, isEmpty);
       },
     );
+
+    testWidgets(
+      'flush-start star bar keeps uniform touch targets and hits outer edge in LTR and RTL',
+      (tester) async {
+        for (final direction in [TextDirection.ltr, TextDirection.rtl]) {
+          int? rating;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Directionality(
+                textDirection: direction,
+                child: Scaffold(
+                  body: StatefulBuilder(
+                    builder: (context, setState) => WorkUserReviewSection(
+                      listenStatus: null,
+                      userRating: rating,
+                      reviewText: '',
+                      translate: (key) => key,
+                      onStatusChanged: (_) {},
+                      onRatingChanged: (next) => setState(() => rating = next),
+                      onOpenNoteEditor: () {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final star1 = find.byKey(const ValueKey<String>('work_review_star_1'));
+          final star2 = find.byKey(const ValueKey<String>('work_review_star_2'));
+          final rect1 = tester.getRect(star1);
+          final rect2 = tester.getRect(star2);
+          expect(rect1.size, rect2.size);
+
+          final outerEdge = direction == TextDirection.ltr
+              ? Offset(rect1.left + 2, rect1.center.dy)
+              : Offset(rect1.right - 2, rect1.center.dy);
+          await tester.tapAt(outerEdge);
+          await tester.pumpAndSettle();
+          expect(rating, 1);
+        }
+      },
+    );
   });
 }

@@ -48,10 +48,13 @@ void main() {
     pending.complete(_TestPermissionStatusService.granted);
     await tester.pump();
     await tester.pump();
-    expect(find.byType(TextButton), findsNothing);
+    final enabledLabel = AppLanguageProvider().tr('permission_enabled');
+    expect(find.text(enabledLabel), findsNothing);
     coordinator.cancelInteraction(animation);
     await tester.pumpAndSettle();
-    expect(find.byType(TextButton), findsNWidgets(4));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(4));
+    expect(find.text(enabledLabel), findsNWidgets(4));
+    expect(find.byType(TextButton), findsNothing);
   });
 
   testWidgets('disposed permission controls skip queued queries', (
@@ -115,7 +118,8 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(service.reads, 1);
-    expect(find.byType(TextButton), findsNWidgets(4));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(4));
+    expect(find.byType(TextButton), findsNothing);
   });
 
   testWidgets('permission settings use independent rows with status buttons', (
@@ -162,7 +166,8 @@ void main() {
         findsOneWidget,
       );
     }
-    expect(find.byType(TextButton), findsNWidgets(titles.length));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(titles.length));
+    expect(find.byType(TextButton), findsNothing);
     expect(find.text(language.tr('permission_enabled')), findsNWidgets(2));
     expect(find.byIcon(Icons.notifications_rounded), findsNothing);
     expect(find.text(language.tr('permission_not_enabled')), findsNWidgets(2));
@@ -308,10 +313,12 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
-      final buttons = find.byType(TextButton);
-      expect(buttons, findsNWidgets(4));
+      final badges = find.byKey(
+        const ValueKey('permission_status_badge_content'),
+      );
+      expect(badges, findsNWidgets(4));
       final fades = find.ancestor(
-        of: buttons,
+        of: badges,
         matching: find.descendant(
           of: find.byType(PlaceholderContentTransition),
           matching: find.byType(FadeTransition),
@@ -329,7 +336,7 @@ void main() {
       expect(opacities(), everyElement(inExclusiveRange(0, 1)));
       expect(shimmerFinders, findsNWidgets(4));
       expect(
-        tester.getRect(buttons.first).right,
+        tester.getRect(badges.first).right,
         closeTo(firstPlaceholderRect.right, 0.5),
       );
 
@@ -345,7 +352,7 @@ void main() {
       await tester.pump();
       expect(shimmerFinders, findsNothing);
 
-      final firstButtonRect = tester.getRect(buttons.first);
+      final firstButtonRect = tester.getRect(badges.first);
       expect(firstButtonRect.right, closeTo(firstPlaceholderRect.right, 0.5));
       expect(firstButtonRect.width, closeTo(firstPlaceholderRect.width, 0.5));
       expect(

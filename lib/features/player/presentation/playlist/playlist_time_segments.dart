@@ -298,15 +298,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
             children: [
               Expanded(
                 child: widget.loading
-                    ? Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: SizedBox.square(
-                          dimension: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: cs.primary,
-                          ),
-                        ),
+                    ? AppLoadingTitle(
+                        loading: true,
+                        child: Text(i18n.tr('loading_dot')),
                       )
                     : widget.labels.isEmpty
                     ? Text(

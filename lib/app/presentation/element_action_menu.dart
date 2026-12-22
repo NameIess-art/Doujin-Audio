@@ -12,7 +12,6 @@ import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/widgets/library_like_cards.dart' show WorkCardThemeScope;
 import '../../core/widgets/marquee_text.dart' show MarqueePauseScope;
-import '../../core/widgets/scroll_activity_gate.dart';
 import '../../core/widgets/unified_popup_menu.dart';
 import '../localization/app_language_en.dart';
 import '../localization/app_language_ja.dart';
@@ -350,7 +349,6 @@ class _RenderWorkCardElementAction extends RenderProxyBox
 
   void _handleMouseEnter(PointerEnterEvent _) {
     if (!attached || !_context.mounted) return;
-    if (ScrollActivityGate.isScrollingWithoutDependencyOf(_context)) return;
     var needsPaint = false;
     if (_holdingHoverHandoff) {
       _holdingHoverHandoff = false;

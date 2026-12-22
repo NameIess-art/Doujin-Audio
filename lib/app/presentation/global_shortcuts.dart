@@ -6,11 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../core/widgets/app_dialog.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../features/player/presentation/playback_providers.dart';
 import '../state/app_runtime_providers.dart';
+import '../theme/app_design_tokens.dart';
+import '../theme/app_styles.dart';
 import 'work_detail_navigation.dart';
 
 class TogglePlayPauseIntent extends Intent {
@@ -307,19 +310,37 @@ class GlobalShortcuts extends ConsumerWidget {
           }
 
           TableRow row(String keys, String action, {String? status}) {
+            final tokens = AppDesignTokens.of(context);
+            final cs = theme.colorScheme;
             return TableRow(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(0, 4, 12, 4),
-                  child: Text(
-                    keys,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                  child: Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(tokens.radiusSmall),
+                        border: Border.all(
+                          color: appOverlayBorderColor(cs, tokens),
+                        ),
+                      ),
+                      child: Text(
+                        keys,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.fromLTRB(0, 7, 0, 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -338,13 +359,42 @@ class GlobalShortcuts extends ConsumerWidget {
             );
           }
 
+          TableRow headerRow(String keys, String action) {
+            final style = theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            );
+            return TableRow(
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: appOverlayBorderColor(
+                      theme.colorScheme,
+                      AppDesignTokens.of(context),
+                    ),
+                  ),
+                ),
+              ),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 4, 12, 8),
+                  child: Text(keys, style: style),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+                  child: Text(action, style: style),
+                ),
+              ],
+            );
+          }
+
           Widget table(List<TableRow> rows) => Table(
             columnWidths: const {
               0: FractionColumnWidth(0.4),
               1: FlexColumnWidth(),
             },
             children: [
-              row(
+              headerRow(
                 i18n.tr('keyboard_shortcuts_key'),
                 i18n.tr('keyboard_shortcuts_action'),
               ),
@@ -395,17 +445,20 @@ class GlobalShortcuts extends ConsumerWidget {
                         style: theme.textTheme.bodySmall,
                       ),
                       const SizedBox(height: 16),
-                      Text(
-                        i18n.tr('keyboard_shortcuts_global'),
-                        style: sectionTitleStyle,
-                      ),
-                      const SizedBox(height: 4),
                       Consumer(
                         builder: (context, ref, _) {
                           final status = ref.watch(windowsHotkeyStatusProvider);
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              AppLoadingTitle(
+                                loading: status.isLoading,
+                                child: Text(
+                                  i18n.tr('keyboard_shortcuts_global'),
+                                  style: sectionTitleStyle,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
                               table([
                                 for (final (id, keys, action) in const [
                                   (
@@ -437,11 +490,32 @@ class GlobalShortcuts extends ConsumerWidget {
                                           ),
                                   ),
                               ]),
-                              if (status.isLoading)
-                                const LinearProgressIndicator()
-                              else if (status.hasError)
-                                Text(
-                                  i18n.tr('keyboard_shortcuts_status_error'),
+                              if (status.hasError)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: AppSpacing.sm,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.error_outline_rounded,
+                                        size: 16,
+                                        color: theme.colorScheme.error,
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Expanded(
+                                        child: Text(
+                                          i18n.tr(
+                                            'keyboard_shortcuts_status_error',
+                                          ),
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme.colorScheme.error,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                             ],
                           );

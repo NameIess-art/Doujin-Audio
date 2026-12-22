@@ -691,24 +691,54 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                                   ? Duration.zero
                                   : kAppMotionSlow,
                               curve: Curves.easeOutQuad,
-                              child: isLandscape || expanded
-                                  ? HeaderFloatingButton(
-                                      child: IconButton(
+                              child: AnimatedSwitcher(
+                                duration: MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : kAppMotionFast,
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                layoutBuilder:
+                                    (currentChild, previousChildren) => Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        for (final child in previousChildren)
+                                          ExcludeFocus(
+                                            child: ExcludeSemantics(
+                                              child: IgnorePointer(
+                                                child: child,
+                                              ),
+                                            ),
+                                          ),
+                                        ?currentChild,
+                                      ],
+                                    ),
+                                child: isLandscape || expanded
+                                    ? HeaderFloatingButton(
                                         key: const ValueKey(
-                                          'session_detail_close_button',
+                                          'session_detail_close_floating',
                                         ),
-                                        onPressed: onClose,
-                                        tooltip: i18n.tr('close'),
-                                        color: sessionDetailForeground(
-                                          cs,
-                                          SessionDetailForegroundLevel.strong,
+                                        child: IconButton(
+                                          key: const ValueKey(
+                                            'session_detail_close_button',
+                                          ),
+                                          onPressed: onClose,
+                                          tooltip: i18n.tr('close'),
+                                          color: sessionDetailForeground(
+                                            cs,
+                                            SessionDetailForegroundLevel.strong,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                          ),
                                         ),
-                                        icon: const Icon(
-                                          Icons.keyboard_arrow_down_rounded,
+                                      )
+                                    : KeyedSubtree(
+                                        key: const ValueKey(
+                                          'session_detail_close_overlay',
                                         ),
+                                        child: child!,
                                       ),
-                                    )
-                                  : child,
+                              ),
                             ),
                           ),
                         ),

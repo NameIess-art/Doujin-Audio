@@ -81,7 +81,7 @@ class MainScreen extends ConsumerStatefulWidget {
 
 class _MainScreenState extends ConsumerState<MainScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  static const double _desktopBreakpoint = 980;
+  static const double _desktopBreakpoint = AppShellMetrics.desktopBreakpoint;
   static final Listenable _emptyListenable = Listenable.merge(
     const <Listenable?>[],
   );
@@ -146,7 +146,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
               as RenderBox?;
       if (box == null || !box.hasSize) return;
       const inset = 4.0;
-      final origin = box.localToGlobal(Offset.zero);
+      final origin = unshiftedPageGlobalOrigin(box);
       final coverHeight = box.size.height - inset * 2;
       geometry.updateMainGeometry(
         coverRect:
@@ -185,7 +185,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
           _desktopPlaybackGeometryKey.currentContext?.findRenderObject()
               as RenderBox?;
       if (box == null || !box.hasSize) return;
-      final origin = box.localToGlobal(Offset.zero);
+      final origin = unshiftedPageGlobalOrigin(box);
       final landscape =
           defaultTargetPlatform == TargetPlatform.windows ||
           MediaQuery.orientationOf(context) == Orientation.landscape;
@@ -267,6 +267,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
       _subtitleOverlay.requestRuntimeSync();
     });
     ref.listenManual<SubtitleSettingsState>(subtitleSettingsProvider, (_, _) {
+      _subtitleOverlay.requestRuntimeSync();
+    });
+    ref.listenManual<AsyncValue<AppLanguageState>>(appLanguageStateProvider, (
+      _,
+      _,
+    ) {
       _subtitleOverlay.requestRuntimeSync();
     });
     _updateFlow = AppUpdateFlow(
@@ -794,8 +800,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
   }
 
-  (bool isTiny, bool isNarrowSplit) _windowsBreakpoints(Size size) =>
-      (size.width < 300 || size.height < 300, size.width < 1120);
+  (bool isTiny, bool isNarrowSplit) _windowsBreakpoints(Size size) => (
+    !AppShellMetrics.supportsShellChrome(size),
+    size.width < 1120,
+  );
 
   Size _currentLogicalViewSize() {
     final view = _observedView;
@@ -907,6 +915,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
       backgroundOpacity: settings.backgroundOpacity,
       fontFamily: settings.fontFamily,
       borderDepth: settings.borderDepth,
+      language: ref
+          .read(appLanguageProviderInstanceProvider)
+          .locale
+          .languageCode,
     );
   }
 
@@ -1141,7 +1153,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       ProviderScope.containerOf(context, listen: false)
           .read(appLanguageProviderInstanceProvider)
           .tr('asmr_online_optional_notice'),
-      icon: Icons.cloud_outlined,
+      icon: Icons.cloud_rounded,
       duration: const Duration(seconds: 4),
     );
   }
@@ -1197,7 +1209,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
         ? const BorderRadius.only(topLeft: sectionCorner)
         : const BorderRadius.all(sectionCorner);
     final detailNavigation = WorkDetailNavigationScope.maybeOf(context);
-    final isTinyWindow = width < 300 || layoutSize.height < 300;
+    final isTinyWindow = !AppShellMetrics.supportsShellChrome(
+      Size(width, layoutSize.height),
+    );
     final hasOverlaySessions =
         !isDesktop &&
         ref.watch(

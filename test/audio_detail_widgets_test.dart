@@ -957,6 +957,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(fixture.languageProvider.tr('asmr_download_choose_path')),
+        findsNothing,
+      );
+      expect(
+        find.byTooltip(
+          fixture.languageProvider.tr('asmr_download_choose_path'),
+        ),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

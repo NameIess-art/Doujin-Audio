@@ -13,19 +13,6 @@ export '../../../core/media/audio_detail.dart' show WorkListenStatus;
 
 enum AsmrCatalogSource { asmrOne, japaneseAsmr }
 
-enum AsmrFavoritesStatusFilter {
-  marked(WorkListenStatus.marked),
-  listening(WorkListenStatus.listening),
-  listened(WorkListenStatus.listened),
-  replay(WorkListenStatus.replay),
-  postponed(WorkListenStatus.postponed),
-  all(null);
-
-  const AsmrFavoritesStatusFilter(this.listenStatus);
-
-  final WorkListenStatus? listenStatus;
-}
-
 final _workCodePattern = RegExp(r'^(RJ|UND|UN)[-_ ]?(\d+)$');
 final _dmmCodePattern = RegExp(r'^D_(\d+)$');
 
@@ -90,7 +77,6 @@ const List<AsmrCategoryType> kAsmrSelectableCategories = <AsmrCategoryType>[
   AsmrCategoryType.reviews,
   AsmrCategoryType.release,
   AsmrCategoryType.history,
-  AsmrCategoryType.favorites,
 ];
 
 const List<AsmrCategoryType> kDefaultVisibleAsmrCategories = <AsmrCategoryType>[
@@ -98,7 +84,6 @@ const List<AsmrCategoryType> kDefaultVisibleAsmrCategories = <AsmrCategoryType>[
   AsmrCategoryType.recommendation,
   AsmrCategoryType.rating,
   AsmrCategoryType.history,
-  AsmrCategoryType.favorites,
 ];
 
 enum AsmrContentLanguage {

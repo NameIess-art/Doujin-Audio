@@ -119,12 +119,17 @@ extension _MainScreenLayout on _MainScreenState {
   }) {
     final radius = BorderRadius.circular(
       isDesktop
-          ? (isLargeScreen ? AppRadius.card : AppRadius.medium)
+          ? (isLargeScreen ? AppRadius.section : AppRadius.medium)
           : AppRadius.dialog,
     );
     final padding = isDesktop
         ? (isLargeScreen
-              ? const EdgeInsets.fromLTRB(AppSpacing.xl, 22, AppSpacing.xl, 22)
+              ? const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                  AppSpacing.lg,
+                )
               : const EdgeInsets.fromLTRB(
                   AppSpacing.sm,
                   AppSpacing.sm,
@@ -371,19 +376,21 @@ extension _MainScreenLayout on _MainScreenState {
             minimum: const EdgeInsets.only(bottom: kMobileDockBottomMargin),
             child: Align(
               alignment: Alignment.bottomCenter,
-              child: SizedBox(
-                width: double.infinity,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppShellMetrics.mobileDockMaxWidth,
                   ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 430),
+                  child: SizedBox(
+                    width: double.infinity,
                     child: FractionallySizedBox(
                       key: const ValueKey<String>(
                         'mobile_bottom_capsule_panel',
                       ),
-                      widthFactor: 0.96,
+                      widthFactor: AppShellMetrics.mobileDockWidthFactor,
                       child: dock,
                     ),
                   ),

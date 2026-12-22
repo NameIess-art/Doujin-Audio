@@ -31,7 +31,7 @@
         <item name="android:textSize">12sp</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:layout_marginTop">2dp</item>
-        <item name="android:text">@string/playback_action_play</item>
+        <item name="android:text">@string/widget_open</item>
     </style>
     <style name="WidgetControl">
         <item name="android:layout_width">0dp</item>

@@ -232,7 +232,7 @@ class WorkUserReviewSection extends StatelessWidget {
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         height: 1.45,
                         color: cs.onSurface,
                       ),
@@ -348,21 +348,21 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
         widget.initialReviewText.trim().isNotEmpty;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           widget.header,
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             widget.syncHint,
             style: theme.textTheme.bodySmall?.copyWith(
               color: cs.onSurfaceVariant,
-              fontSize: 11.5,
+              fontSize: 12,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.md),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -384,16 +384,20 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xxs,
             children: [
               _InteractiveStarBar(
                 starLabel: widget.translate('work_user_rating_stars'),
                 rating: _rating,
                 starSize: 24,
+                minTargetSize:
+                    theme.platform == TargetPlatform.android ? 40 : 32,
                 keyPrefix: 'work_review_panel_star',
                 onChanged: (next) => setState(() => _rating = next),
               ),
-              const SizedBox(width: 8),
               Text(
                 _rating == null
                     ? widget.translate('work_unrated')
@@ -423,7 +427,7 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
               alignLabelWithHint: true,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           AppDialogActions(
             leading: showClear
                 ? AppSecondaryButton(
@@ -540,6 +544,7 @@ class _InteractiveStarBar extends StatelessWidget {
     required this.keyPrefix,
     required this.onChanged,
     this.flushStart = false,
+    this.minTargetSize,
   });
 
   final int? rating;
@@ -548,12 +553,23 @@ class _InteractiveStarBar extends StatelessWidget {
   final String keyPrefix;
   final ValueChanged<int?> onChanged;
   final bool flushStart;
+  final double? minTargetSize;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final current = rating ?? 0;
     final highContrast = AppDesignTokens.of(context).highContrast;
+    final targetSize =
+        (minTargetSize != null && minTargetSize! > starSize + 8)
+            ? minTargetSize!
+            : starSize + 8;
+    final pad = (targetSize - starSize) / 2;
+    // Keep every star's interactive box identical while aligning the first
+    // glyph flush to the start edge when flushStart is enabled.
+    final starPadding = flushStart
+        ? EdgeInsetsDirectional.fromSTEB(0, pad, pad * 2, pad)
+        : EdgeInsets.all(pad);
     String label(int star) => starLabel.replaceAll('{count}', '$star');
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -571,7 +587,7 @@ class _InteractiveStarBar extends StatelessWidget {
                 onTap: () => onChanged(current == star ? null : star),
                 borderRadius: BorderRadius.circular(999),
                 child: Padding(
-                  padding: const EdgeInsets.all(4),
+                  padding: starPadding,
                   child: Icon(
                     star <= current
                         ? Icons.star_rounded

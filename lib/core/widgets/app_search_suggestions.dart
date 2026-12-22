@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import 'app_buttons.dart';
+import 'top_page_header.dart' show AppLoadingTitle;
 import 'app_entry_ink_well.dart';
 import 'app_search_filters.dart';
 import 'unified_popup_menu.dart';
@@ -85,15 +86,19 @@ class AppSearchSuggestionSection extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _searchSectionTitleStyle(theme, color: accent),
+                      child: AppLoadingTitle(
+                        loading: isLoading,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _searchSectionTitleStyle(theme, color: accent),
+                        ),
                       ),
                     ),
                     if (onClear != null) ...[
                       _headerButton(
+                        context,
                         Icons.delete_outline_rounded,
                         clearLabel,
                         items.isEmpty ? null : onClear,
@@ -103,6 +108,7 @@ class AppSearchSuggestionSection extends StatelessWidget {
                     ],
                     if (canExpand)
                       _headerButton(
+                        context,
                         expanded
                             ? Icons.expand_less_rounded
                             : Icons.expand_more_rounded,
@@ -114,13 +120,12 @@ class AppSearchSuggestionSection extends StatelessWidget {
                 ),
               ),
             ),
-            if (isLoading || errorText != null || items.isEmpty)
+            if (errorText != null || (!isLoading && items.isEmpty))
               Padding(
                 padding: EdgeInsets.only(bottom: items.isEmpty ? 0 : 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (isLoading) LinearProgressIndicator(color: accent),
                     if (errorText != null)
                       Row(
                         children: [
@@ -137,7 +142,7 @@ class AppSearchSuggestionSection extends StatelessWidget {
                             ),
                         ],
                       )
-                    else if (!isLoading && items.isEmpty)
+                    else
                       Text(
                         emptyText,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -154,30 +159,34 @@ class AppSearchSuggestionSection extends StatelessWidget {
   }
 
   Widget _headerButton(
+    BuildContext context,
     IconData icon,
     String tooltip,
     VoidCallback? onPressed,
     Color accent,
-  ) => SizedBox.square(
-    // Keep the header compact while giving touch a usable target.
-    dimension: 32,
-    child: IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      padding: EdgeInsets.zero,
-      visualDensity: VisualDensity.compact,
-      style: appIconButtonStyle(
-        IconButton.styleFrom(
-          foregroundColor: accent,
-          minimumSize: const Size.square(32),
-          maximumSize: const Size.square(32),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  ) {
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final dimension = isWindows ? 32.0 : AppControlMetrics.rowIconButtonTouchSize;
+    return SizedBox.square(
+      dimension: dimension,
+      child: IconButton(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        style: appIconButtonStyle(
+          IconButton.styleFrom(
+            foregroundColor: accent,
+            minimumSize: Size.square(dimension),
+            maximumSize: Size.square(dimension),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
         ),
+        icon: Icon(icon, size: 20),
       ),
-      icon: Icon(icon, size: 20),
-    ),
-  );
+    );
+  }
 }
 
 TextStyle? _searchSectionTitleStyle(ThemeData theme, {Color? color}) => theme
@@ -185,7 +194,9 @@ TextStyle? _searchSectionTitleStyle(ThemeData theme, {Color? color}) => theme
     .titleSmall
     ?.copyWith(
       fontSize: 16,
-      fontWeight: FontWeight.w700,
+      fontWeight: theme.platform == TargetPlatform.windows
+          ? FontWeight.w600
+          : FontWeight.w700,
       color: color ?? theme.colorScheme.primary,
     );
 
@@ -599,17 +610,16 @@ class _ElementChipStyle {
     required TextStyle baseLabelStyle,
   }) {
     final isDark = theme.brightness == Brightness.dark;
+    final needsUnselectedBorder = tokens.highContrast || tokens.pureBlack;
     return _ElementChipStyle(
       borderRadius: BorderRadius.circular(tokens.radiusSmall),
       unselectedFill: appChipUnselectedFill(colorScheme),
-      selectedFill: accentColor.withValues(alpha: .16),
+      selectedFill: appChipSelectedFill(colorScheme, accentColor: accentColor),
       mutedFill: colorScheme.surfaceContainerHighest,
-      unselectedBorderColor: tokens.highContrast
-          ? colorScheme.outlineVariant.withValues(
-              alpha: tokens.standardBorderAlpha,
-            )
+      unselectedBorderColor: needsUnselectedBorder
+          ? appOverlayBorderColor(colorScheme, tokens)
           : Colors.transparent,
-      unselectedBorderWidth: tokens.highContrast ? 0.8 : 0.0,
+      unselectedBorderWidth: needsUnselectedBorder ? 0.8 : 0.0,
       selectedBorderColor: accentColor.withValues(
         alpha: tokens.highContrast ? 0.85 : (isDark ? 0.48 : 0.36),
       ),
@@ -1138,6 +1148,7 @@ class AppSearchElementTabs extends StatefulWidget {
     required this.translate,
     required this.filters,
     required this.onFiltersChanged,
+    this.showListenStatus = true,
   });
 
   final String draft;
@@ -1146,6 +1157,7 @@ class AppSearchElementTabs extends StatefulWidget {
   final String Function(String) translate;
   final SearchFilters filters;
   final ValueChanged<SearchFilters> onFiltersChanged;
+  final bool showListenStatus;
 
   @override
   State<AppSearchElementTabs> createState() => _AppSearchElementTabsState();
@@ -1238,6 +1250,7 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
             const SizedBox(height: 8),
             AppSearchFiltersPanel(
               filters: widget.filters,
+              showListenStatus: widget.showListenStatus,
               onChanged: widget.onFiltersChanged,
               translate: translate,
               titleStyle: _searchSectionTitleStyle(Theme.of(context)),

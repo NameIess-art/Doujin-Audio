@@ -703,11 +703,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                   child: AppPageContentTransition.deferred(
                     backgroundColor: cs.surface,
                     isReady: _errorKey != null || cues != null,
-                    animatePlaceholder: true,
-                    placeholder: const Center(
-                      key: ValueKey('cues_loading'),
-                      child: CircularProgressIndicator(),
-                    ),
+                    placeholder: const SizedBox.shrink(),
                     builder: (context) => AnimatedSwitcher(
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
@@ -1079,7 +1075,9 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                       icon: locateInvalid
                           ? Icons.error_outline_rounded
                           : Icons.check_rounded,
-                      foregroundColor: locateInvalid ? tokens.warning : null,
+                      foregroundColor: locateInvalid
+                          ? tokens.onWarningContainer
+                          : null,
                       backgroundColor: locateInvalid
                           ? tokens.warningContainer
                           : null,
@@ -1102,6 +1100,13 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                   child: TopPageHeader(
                     icon: Icons.edit_note_rounded,
                     title: i18n.tr('subtitle_edit'),
+                    titleSuffix: _errorKey == null && cues == null
+                        ? const SizedBox.square(
+                            key: ValueKey('cues_loading'),
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          )
+                        : null,
                     leading: AppHeaderBackButton(
                       enabled: !_saving,
                       onPressed: _requestExit,

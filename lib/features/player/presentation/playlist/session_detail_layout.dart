@@ -34,6 +34,8 @@ class SessionDetailLayout extends StatelessWidget {
     required this.subtitle,
     required this.segmentPanelBuilder,
     this.showCoverOverlays = true,
+    this.hasTimeSegments = false,
+    this.hasWaveform = false,
   });
 
   final bool isLandscape;
@@ -54,6 +56,8 @@ class SessionDetailLayout extends StatelessWidget {
   final Widget subtitle;
   final Widget Function(Key key) segmentPanelBuilder;
   final bool showCoverOverlays;
+  final bool hasTimeSegments;
+  final bool hasWaveform;
 
   @override
   Widget build(BuildContext context) {
@@ -69,27 +73,30 @@ class SessionDetailLayout extends StatelessWidget {
     final titleOverArtwork = !isLandscape && !segmentPanelExpanded;
     final roomyLandscapeHeading =
         isLandscape && !titleOverArtwork && !effectiveCompactLandscape;
-    final heading = IgnorePointer(
-      ignoring: !showCoverOverlays,
+    Widget buildHeading({
+      required bool overArtwork,
+      required bool primarySlot,
+    }) => IgnorePointer(
+      ignoring: !showCoverOverlays || !primarySlot,
       child: AppAnimatedOpacity(
-        key: const ValueKey('session_detail_title_fade'),
+        key: primarySlot ? const ValueKey('session_detail_title_fade') : null,
         opacity: showCoverOverlays ? 1 : 0,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : kAppMotionSlow,
         curve: Curves.easeOutQuad,
         child: Container(
-          padding: isLandscape && !titleOverArtwork
+          padding: isLandscape && !overArtwork
               ? EdgeInsets.fromLTRB(
                   landscapeDetailTextInset,
                   0,
                   0,
                   effectiveCompactLandscape ? 6 : 12,
                 )
-              : titleOverArtwork
+              : overArtwork
               ? const EdgeInsets.fromLTRB(16, 28, 16, 12)
               : const EdgeInsets.fromLTRB(76, 8, 20, 4),
-          decoration: titleOverArtwork
+          decoration: overArtwork
               ? const BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
@@ -104,7 +111,9 @@ class SessionDetailLayout extends StatelessWidget {
                 )
               : null,
           child: Column(
-            key: ValueKey('session_detail_heading_$sessionId'),
+            key: primarySlot
+                ? ValueKey('session_detail_heading_$sessionId')
+                : null,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -112,9 +121,11 @@ class SessionDetailLayout extends StatelessWidget {
                 children: [
                   Expanded(
                     child: MarqueeText(
-                      key: ValueKey('title_marquee_$sessionId'),
+                      key: primarySlot
+                          ? ValueKey('title_marquee_$sessionId')
+                          : null,
                       text: title,
-                      animateOnAndroid: true,
+                      animateOnAndroid: primarySlot,
                       edgePadding: 0,
                       pauseDuration: const Duration(seconds: 1),
                       style:
@@ -123,7 +134,7 @@ class SessionDetailLayout extends StatelessWidget {
                                         ?.copyWith(fontSize: 20, height: 1.25)
                                   : Theme.of(context).textTheme.titleMedium)
                               ?.copyWith(
-                                color: titleOverArtwork
+                                color: overArtwork
                                     ? Colors.white
                                     : sessionDetailForeground(
                                         cs,
@@ -137,7 +148,7 @@ class SessionDetailLayout extends StatelessWidget {
                   if (statusIndicators != null)
                     IconTheme.merge(
                       data: IconThemeData(
-                        color: titleOverArtwork
+                        color: overArtwork
                             ? Colors.white
                             : sessionDetailForeground(
                                 cs,
@@ -157,7 +168,7 @@ class SessionDetailLayout extends StatelessWidget {
                           ).textTheme.bodyMedium?.copyWith(fontSize: 13)
                         : Theme.of(context).textTheme.bodySmall)
                     ?.copyWith(
-                      color: titleOverArtwork
+                      color: overArtwork
                           ? Colors.white.withValues(alpha: 0.8)
                           : sessionDetailForeground(
                               cs,
@@ -167,18 +178,31 @@ class SessionDetailLayout extends StatelessWidget {
                               ),
                             ),
                     ),
+                includeKeys: primarySlot,
               ),
             ],
           ),
         ),
       ),
     );
+    final heading = buildHeading(
+      overArtwork: titleOverArtwork,
+      primarySlot: true,
+    );
     final artworkWithHeading = Stack(
       fit: StackFit.expand,
       children: [
         artwork,
-        if (titleOverArtwork)
-          Positioned(left: 0, right: 0, bottom: 0, child: heading),
+        if (!isLandscape)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: buildHeading(
+              overArtwork: true,
+              primarySlot: titleOverArtwork,
+            ),
+          ),
       ],
     );
     if (isLandscape) {
@@ -197,6 +221,8 @@ class SessionDetailLayout extends StatelessWidget {
               context,
               inlineTimecodes: true,
               compactSeekTarget: true,
+              hasTimeSegments: hasTimeSegments,
+              hasWaveform: hasWaveform,
             ),
           ),
           children: [
@@ -280,7 +306,11 @@ class SessionDetailLayout extends StatelessWidget {
             0.0,
             constraints.maxHeight -
                 padding.vertical -
-                SessionProgressBar.preferredHeight(context) -
+                SessionProgressBar.preferredHeight(
+                  context,
+                  hasTimeSegments: hasTimeSegments,
+                  hasWaveform: hasWaveform,
+                ) -
                 TransportPlaybackControlPanel.portraitHeight -
                 _portraitMinSubtitleHeight,
           ),
@@ -336,8 +366,36 @@ class SessionDetailLayout extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!titleOverArtwork)
-                LayoutId(id: _PortraitDetailSlot.heading, child: heading),
+              LayoutId(
+                id: _PortraitDetailSlot.heading,
+                child: AnimatedSwitcher(
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : kAppFadeDuration,
+                  switchInCurve: kAppFadeCurve,
+                  switchOutCurve: kAppFadeCurve,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.topCenter,
+                    children: [
+                      for (final child in previousChildren)
+                        ExcludeFocus(
+                          child: ExcludeSemantics(
+                            child: IgnorePointer(child: child),
+                          ),
+                        ),
+                      ?currentChild,
+                    ],
+                  ),
+                  child: !titleOverArtwork
+                      ? KeyedSubtree(
+                          key: const ValueKey('portrait_expanded_heading'),
+                          child: heading,
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('portrait_collapsed_heading'),
+                        ),
+                ),
+              ),
               LayoutId(
                 id: _PortraitDetailSlot.subtitle,
                 child: ClipRect(child: RepaintBoundary(child: subtitle)),
@@ -383,7 +441,12 @@ class SessionDetailLayout extends StatelessWidget {
     );
   }
 
-  Widget _buildCredits(BuildContext context, double gap, TextStyle? style) {
+  Widget _buildCredits(
+    BuildContext context,
+    double gap,
+    TextStyle? style, {
+    bool includeKeys = true,
+  }) {
     final circle = circleName.trim();
     final voices = voiceActors
         .map((name) => name.trim())
@@ -393,7 +456,7 @@ class SessionDetailLayout extends StatelessWidget {
       final onCopy = onCopyCredit;
       if (onCopy == null) return Text(value, style: style);
       return ElementActionMenu(
-        key: ValueKey(key),
+        key: includeKeys ? ValueKey(key) : null,
         value: value,
         onCopy: () => onCopy(value),
         child: AppTextLink(
@@ -412,7 +475,7 @@ class SessionDetailLayout extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(top: gap),
       child: HorizontalEdgeFadeScroll(
-        key: ValueKey('session_detail_credits_$sessionId'),
+        key: includeKeys ? ValueKey('session_detail_credits_$sessionId') : null,
         builder: (controller) => SingleChildScrollView(
           controller: controller,
           scrollDirection: Axis.horizontal,

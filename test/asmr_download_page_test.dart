@@ -429,17 +429,14 @@ void main() {
         final i18n = ProviderScope.containerOf(
           tester.element(find.byType(AsmrDownloadPage)),
         ).read(appLanguageProviderInstanceProvider);
-        final changePath = find.text(i18n.tr('asmr_download_change_path'));
-        final changePathSurface = find
-            .ancestor(
-              of: changePath,
-              matching: find.byType(HeaderFloatingSurface),
-            )
-            .first;
-        // Tap inside the left 12px horizontal padding to verify there is no dead zone.
-        final edgeTapPoint =
-            tester.getRect(changePathSurface).centerLeft + const Offset(4, 0);
-        await tester.tapAt(edgeTapPoint);
+        final label = i18n.tr('asmr_download_change_path');
+        final changePath = find.byTooltip(label);
+        expect(find.text(label), findsNothing);
+        expect(
+          find.byKey(const ValueKey('asmr_download_skip_work')),
+          findsNothing,
+        );
+        await tester.tap(changePath);
         await tester.tap(changePath);
         await tester.pump();
         expect(manager.pickerCalls, 1);
@@ -448,7 +445,10 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(settings.saves, 1);
-        expect(find.textContaining(i18n.tr('operation_failed_retry')), findsOneWidget);
+        expect(
+          find.textContaining(i18n.tr('operation_failed_retry')),
+          findsOneWidget,
+        );
         expect(settings.asmrDownloadDestinationRoot, 'destination');
         expect(tester.takeException(), isNull);
         settings.fail = false;
@@ -467,21 +467,56 @@ void main() {
     testWidgets(
       'batch page distinguishes skip, cancel and successful add on $platform',
       (tester) async {
+        final narrow = platform == TargetPlatform.android;
+        await tester.binding.setSurfaceSize(Size(narrow ? 320 : 960, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
         AsmrDownloadPageResult? result;
         final firstManager = await _openReadyDownload(
           tester,
-          batchTotal: 2,
+          batchTotal: 3,
           onResult: (value) => result = value,
         );
         final skipButton = find.byKey(
           const ValueKey('asmr_download_skip_work'),
         );
-        expect(
-          tester.getRect(skipButton).right,
-          lessThanOrEqualTo(
-            tester.getRect(find.byType(AsmrDownloadPage)).right - 16,
-          ),
+        final pathButton = find.byKey(
+          const ValueKey('asmr_download_destination'),
         );
+        final i18n = ProviderScope.containerOf(
+          tester.element(find.byType(AsmrDownloadPage)),
+        ).read(appLanguageProviderInstanceProvider);
+        expect(find.text(i18n.tr('batch_download_skip')), findsNothing);
+        expect(find.byTooltip(i18n.tr('batch_download_skip')), findsOneWidget);
+        final counter = find.text('1/3');
+        final capsule = find
+            .ancestor(of: counter, matching: find.byType(HeaderFloatingSurface))
+            .first;
+        expect(
+          tester.getRect(counter).right,
+          closeTo(tester.getRect(capsule).right - 14, 0.01),
+        );
+        expect(
+          tester.getRect(pathButton).left,
+          greaterThan(tester.getRect(capsule).right),
+        );
+        expect(
+          tester.getRect(skipButton).left,
+          greaterThanOrEqualTo(tester.getRect(pathButton).right),
+        );
+        expect(
+          tester.getCenter(skipButton).dy,
+          closeTo(tester.getCenter(counter).dy, 0.1),
+        );
+        expect(
+          tester.getCenter(skipButton).dy,
+          closeTo(tester.getCenter(pathButton).dy, 0.1),
+        );
+        firstManager.destinationPicker = Completer<String?>();
+        await tester.tap(pathButton);
+        await tester.pump();
+        expect(tester.widget<IconButton>(skipButton).onPressed, isNull);
+        firstManager.destinationPicker!.complete(null);
+        await tester.pumpAndSettle();
         await tester.tap(skipButton);
         await tester.pumpAndSettle();
         expect(result, AsmrDownloadPageResult.skipped);

@@ -251,28 +251,42 @@ class AppBottomSheetHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isWindows = theme.platform == TargetPlatform.windows;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 36),
+      constraints: const BoxConstraints(minHeight: 40),
       child: Row(
         children: [
-          Icon(
-            icon,
-            key: iconKey,
-            size: AppDesignTokens.opticalIconSize(icon, 24),
-            color: theme.colorScheme.primary,
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: cs.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(tokens.radiusSmall),
+            ),
+            child: Icon(
+              icon,
+              key: iconKey,
+              size: AppDesignTokens.opticalIconSize(icon, 22),
+              color: cs.primary,
+            ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
               ),
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          if (trailing != null) ...[
+            const SizedBox(width: AppSpacing.sm),
+            trailing!,
+          ],
         ],
       ),
     );

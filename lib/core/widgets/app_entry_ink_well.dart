@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import 'app_buttons.dart';
 import 'app_tap_highlight.dart';
-import 'scroll_activity_gate.dart';
 
 /// Reports descendant [AppEntryInkWell] hover state to an enclosing surface
 /// (such as a context menu region) so layered highlights never double-stack.
@@ -49,7 +48,6 @@ class AppEntryInkWell extends InkWell {
     super.child,
     this.excludeMarkedRegions = false,
     this.lightweight = false,
-    this.hoverWhileScrolling = false,
   });
 
   final bool excludeMarkedRegions;
@@ -57,9 +55,6 @@ class AppEntryInkWell extends InkWell {
   /// Uses a single-RenderObject surface with lazy gesture recognizers for dense
   /// scrolling card lists, preserving [InteractiveInkFeature] and [InkHighlight].
   final bool lightweight;
-
-  /// Lets a [lightweight] entry highlight as it scrolls under a cursor.
-  final bool hoverWhileScrolling;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +72,6 @@ class AppEntryInkWell extends InkWell {
         canRequestFocus: canRequestFocus,
         excludeFromSemantics: excludeFromSemantics,
         excludeMarkedRegions: excludeMarkedRegions,
-        hoverWhileScrolling: hoverWhileScrolling,
         child: child,
       );
     }
@@ -281,7 +275,6 @@ class _CompactEntryInkWell extends StatefulWidget {
     required this.canRequestFocus,
     required this.excludeFromSemantics,
     required this.excludeMarkedRegions,
-    required this.hoverWhileScrolling,
     this.child,
   });
 
@@ -297,7 +290,6 @@ class _CompactEntryInkWell extends StatefulWidget {
   final bool canRequestFocus;
   final bool excludeFromSemantics;
   final bool excludeMarkedRegions;
-  final bool hoverWhileScrolling;
   final Widget? child;
 
   @override
@@ -381,11 +373,7 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
       _clearHover();
       return;
     }
-    if (!mounted ||
-        !_enabled ||
-        _hovered ||
-        (!widget.hoverWhileScrolling &&
-            ScrollActivityGate.isScrollingWithoutDependencyOf(context))) {
+    if (!mounted || !_enabled || _hovered) {
       return;
     }
     final renderObject = context.findRenderObject();

@@ -394,6 +394,8 @@ void main() {
     final blur = find.byType(BackdropFilter);
     final filter = tester.widget<BackdropFilter>(blur).filter;
     final layer = tester.layers.whereType<BackdropFilterLayer>().single;
+    expect(filter.toString(), contains('ImageFilter.blur'));
+    expect(filter.toString(), isNot(contains('ImageFilter.compose')));
     animation.value = 0.26;
     await tester.pump();
     expect(tester.widget<BackdropFilter>(blur).filter, same(filter));

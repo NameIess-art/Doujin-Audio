@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/visual_settings_providers.dart';
@@ -465,16 +466,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_saving)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                else
+                if (!_saving) ...[
                   Icon(
                     isCurrent
                         ? Icons.check_circle_rounded
@@ -482,7 +474,8 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                     size: 18,
                     color: foregroundColor,
                   ),
-                const SizedBox(width: 6),
+                  const SizedBox(width: 6),
+                ],
                 Flexible(
                   child: Text(
                     i18n.tr(
@@ -499,6 +492,16 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                     ),
                   ),
                 ),
+                if (_saving) ...[
+                  const SizedBox(width: 6),
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -671,12 +674,14 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                         _CoverCaption(
                           text: '${_currentIndex + 1} / ${_images.length}',
                         ),
-                        if (_images.length > 1)
+                        if (_images.length > 1) ...[
+                          const SizedBox(width: AppSpacing.xs),
                           Flexible(
                             child: _CoverCaption(
                               text: i18n.tr('audio_detail_cover_swipe_hint'),
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ),

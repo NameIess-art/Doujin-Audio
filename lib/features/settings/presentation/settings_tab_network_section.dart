@@ -299,7 +299,8 @@ class _NetworkSettingsControlsState
                         isInvalid: isPortInvalid,
                       ),
                       SwitchListTile(
-                        contentPadding: AppControlMetrics.modalTilePadding,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
                         title: Text(i18n.tr('network_proxy_authentication')),
                         value: _authentication,
                         onChanged: _saving
@@ -507,8 +508,9 @@ class _NetworkSettingsControlsState
           key == 'asmr' ? Icons.cloud_rounded : Icons.public_rounded,
           Theme.of(context).colorScheme.primary,
         ),
-        title: key == 'asmr' ? Text(i18n.tr('network_asmr_domain')) : title,
-        subtitle: key == 'asmr' ? title : null,
+        title: key == 'asmr'
+            ? Semantics(label: i18n.tr('network_asmr_domain'), child: title)
+            : title,
         trailing: _probeAction(i18n, key, uri, maxWidth: maxTrailingWidth),
       );
     },
@@ -551,12 +553,6 @@ class _NetworkSettingsControlsState
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (testing)
-            const SizedBox.square(
-              dimension: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          if (testing) const SizedBox(width: 6),
           Flexible(
             child: Text(
               text,
@@ -565,6 +561,10 @@ class _NetworkSettingsControlsState
               style: theme.textTheme.bodyMedium?.copyWith(color: color),
             ),
           ),
+          if (testing) ...[
+            const SizedBox(width: 6),
+            const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          ],
           const SizedBox(width: 8),
           FilledButton.tonal(
             style: _settingsCompactTonalButtonStyle(context, height: 40),
@@ -660,7 +660,8 @@ class _LanServerSettingsCardState
           children: [
             SwitchListTile(
               key: const ValueKey('lan-server-enable-switch'),
-              contentPadding: AppControlMetrics.modalTilePadding,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
               title: Text(i18n.tr('lan_server_enable')),
               subtitle: Text(
                 i18n.tr('lan_server_subtitle'),
@@ -710,7 +711,8 @@ class _LanServerSettingsCardState
               child: Text(i18n.tr('confirm')),
             ),
             SwitchListTile(
-              contentPadding: AppControlMetrics.modalTilePadding,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
               title: Text(i18n.tr('lan_server_require_pin')),
               value: cfg.requireAccessCode,
               onChanged: _busy
@@ -785,7 +787,8 @@ class _LanServerSettingsCardState
                 ),
               ),
             SwitchListTile(
-              contentPadding: AppControlMetrics.modalTilePadding,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
               title: Text(i18n.tr('lan_server_allow_sync')),
               value: cfg.allowSync,
               onChanged: _busy
@@ -794,10 +797,11 @@ class _LanServerSettingsCardState
                       () => server.updateSettings(cfg.copyWith(allowSync: v)),
                     ),
             ),
-            if (defaultTargetPlatform == TargetPlatform.windows)
+            if (Theme.of(context).platform == TargetPlatform.windows)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-edit-switch'),
-                contentPadding: AppControlMetrics.modalTilePadding,
+                dense: true,
+                contentPadding: EdgeInsets.zero,
                 title: Text(i18n.tr('lan_server_allow_edit')),
                 value: cfg.allowRemoteEdit,
                 onChanged: _busy
@@ -808,10 +812,11 @@ class _LanServerSettingsCardState
                         ),
                       ),
               )
-            else if (defaultTargetPlatform == TargetPlatform.android)
+            else if (Theme.of(context).platform == TargetPlatform.android)
               SwitchListTile(
                 key: const ValueKey('lan-server-allow-metadata-edit-switch'),
-                contentPadding: AppControlMetrics.modalTilePadding,
+                dense: true,
+                contentPadding: EdgeInsets.zero,
                 title: Text(i18n.tr('lan_server_allow_metadata_edit')),
                 value: cfg.allowRemoteMetadataEdit,
                 onChanged: _busy

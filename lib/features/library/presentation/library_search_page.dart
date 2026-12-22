@@ -19,6 +19,7 @@ import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
@@ -835,44 +836,60 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         );
 
     if (filtered.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.only(top: topInset),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppEmptyState(
-                key: const ValueKey<String>('library_search_empty'),
-                icon: Icons.search_off_rounded,
-                title: i18n.tr('no_search_results'),
-                message: i18n.tr('search_try_another_term'),
+      final bottomInset =
+          math.max(
+            MediaQuery.paddingOf(context).bottom,
+            MobileOverlayInset.of(context),
+          ) +
+          AppSpacing.md;
+      return LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: math.max(
+                0.0,
+                constraints.maxHeight - topInset - bottomInset,
               ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (hasActiveFilters)
-                    AppPrimaryButton(
-                      expanded: false,
-                      key: const ValueKey<String>(
-                        'library_search_clear_filters_button',
+                  AppEmptyState(
+                    key: const ValueKey<String>('library_search_empty'),
+                    icon: Icons.search_off_rounded,
+                    title: i18n.tr('no_search_results'),
+                    message: i18n.tr('search_try_another_term'),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (hasActiveFilters)
+                        AppPrimaryButton(
+                          expanded: false,
+                          key: const ValueKey<String>(
+                            'library_search_clear_filters_button',
+                          ),
+                          onPressed: _clearFilters,
+                          label: i18n.tr('clear_filters'),
+                        ),
+                      AppSecondaryButton(
+                        expanded: false,
+                        key: const ValueKey<String>(
+                          'library_search_edit_search_button',
+                        ),
+                        onPressed: _editSearch,
+                        label: i18n.tr('edit_search'),
                       ),
-                      onPressed: _clearFilters,
-                      label: i18n.tr('clear_filters'),
-                    ),
-                  AppSecondaryButton(
-                    expanded: false,
-                    key: const ValueKey<String>(
-                      'library_search_edit_search_button',
-                    ),
-                    onPressed: _editSearch,
-                    label: i18n.tr('edit_search'),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       );

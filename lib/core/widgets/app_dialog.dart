@@ -281,16 +281,29 @@ class _AppDialogRoute<T> extends RawDialogRoute<T> {
     changedExternalState();
   }
 
-  Future<R?> openMenu<R>(_MenuPage page) async {
-    addLocalHistoryEntry(
-      LocalHistoryEntry(
-        onRemove: () {
-          menus.value = menus.value.sublist(0, menus.value.length - 1);
+  Future<R?> openMenu<R>(
+    _MenuPage page, {
+    void Function(VoidCallback dismiss)? onDismissReady,
+  }) async {
+    var removed = false;
+    late final LocalHistoryEntry entry;
+    entry = LocalHistoryEntry(
+      onRemove: () {
+        removed = true;
+        menus.value = menus.value
+            .where((item) => !identical(item, page))
+            .toList(growable: false);
+        if (!page.result.isCompleted) {
           page.result.complete(_localResult);
-        },
-      ),
+        }
+      },
     );
+    addLocalHistoryEntry(entry);
     menus.value = [...menus.value, page];
+    onDismissReady?.call(() {
+      if (removed || !isActive) return;
+      removeLocalHistoryEntry(entry);
+    });
     return await page.result.future as R?;
   }
 
@@ -493,6 +506,7 @@ Future<T?> showAppDialog<T>({
   double maxWidth = 420,
   EdgeInsets outerPadding = const EdgeInsets.all(AppSpacing.xl),
   bool captureLocalThemes = true,
+  void Function(VoidCallback dismiss)? onDismissReady,
 }) {
   return _showMenu<T>(
     context: context,
@@ -502,6 +516,7 @@ Future<T?> showAppDialog<T>({
     useRootNavigator: useRootNavigator,
     maxWidth: maxWidth,
     padding: outerPadding,
+    onDismissReady: onDismissReady,
   );
 }
 
@@ -518,6 +533,7 @@ Future<T?> _showMenu<T>({
   double? maxHeight,
   Alignment alignment = Alignment.center,
   bool avoidViewInsets = true,
+  void Function(VoidCallback dismiss)? onDismissReady,
 }) {
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   final themes = InheritedTheme.capture(
@@ -549,7 +565,7 @@ Future<T?> _showMenu<T>({
     content: parent != null ? themes.wrap(content) : content,
   );
   if (parent != null) {
-    return parent.openMenu<T>(page);
+    return parent.openMenu<T>(page, onDismissReady: onDismissReady);
   }
   final effects = AppInteractionEffects.of(context);
   final reducedMotion = MediaQuery.disableAnimationsOf(context);
@@ -654,6 +670,11 @@ Future<T?> _showMenu<T>({
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
   if (continuing) route._continueFrom(previous);
+  onDismissReady?.call(() {
+    if (route.isActive && navigator.mounted) {
+      navigator.removeRoute(route);
+    }
+  });
   return navigator.push<T>(route);
 }
 
@@ -774,6 +795,7 @@ class _MenuStackState extends State<_MenuStack>
               child: page.content,
             ),
             interactive: active,
+            tickersEnabled: active || leaving,
           ),
         ),
       ),
@@ -876,7 +898,10 @@ class AppDialog extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
+                                fontWeight:
+                                    theme.platform == TargetPlatform.windows
+                                    ? FontWeight.w600
+                                    : FontWeight.w800,
                               ),
                             ),
                     ),
@@ -937,6 +962,7 @@ class AppEditPanelHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
     final accent = accentColor ?? cs.primary;
     final subtitleText = subtitle;
     return Row(
@@ -977,7 +1003,7 @@ class AppEditPanelHeader extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(
                   color: titleColor,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
                 ),
               ),
               if (subtitleText != null && subtitleText.isNotEmpty)
@@ -987,7 +1013,7 @@ class AppEditPanelHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: isWindows ? FontWeight.w400 : FontWeight.w600,
                   ),
                 ),
             ],

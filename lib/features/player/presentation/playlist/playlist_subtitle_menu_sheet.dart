@@ -596,7 +596,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             shape: RoundedRectangleBorder(
               borderRadius: cardRadius,
               side: BorderSide(
-                color: cs.outlineVariant.withValues(alpha: 0.3),
+                color: appOverlayBorderColor(cs, tokens),
                 width: 0.5,
               ),
             ),
@@ -1006,9 +1006,11 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                         ? 'subtitle_selection_back'
                         : 'subtitle_script_back',
                   ),
+                  style: appIconButtonStyle(
+                    IconButton.styleFrom(foregroundColor: cs.primary),
+                  ),
                   icon: const Icon(Icons.arrow_back_rounded),
                   tooltip: i18n.tr('back'),
-                  color: cs.primary,
                   onPressed: _subtitleBusy
                       ? null
                       : () => setState(() {
@@ -1495,7 +1497,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                       ? cs.surfaceContainerHighest
                                       : cs.primaryContainer,
                                   borderRadius: BorderRadius.circular(
-                                    tokens.radiusSmall,
+                                    tokens.radiusCapsule,
                                   ),
                                 ),
                                 child: Text(
@@ -1636,31 +1638,34 @@ class _SyncControlButton extends StatelessWidget {
     final cs = theme.colorScheme;
     final enabled = onPressed != null;
     final isAndroid = theme.platform == TargetPlatform.android;
+    final tokens = AppDesignTokens.of(context);
     final style = OutlinedButton.styleFrom(
       minimumSize: Size(0, isAndroid ? 44 : AppControlMetrics.buttonHeight),
       visualDensity: VisualDensity.standard,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       tapTargetSize: isAndroid
           ? MaterialTapTargetSize.padded
           : MaterialTapTargetSize.shrinkWrap,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(
-          AppDesignTokens.of(context).radiusSmall,
-        ),
+        borderRadius: BorderRadius.circular(tokens.radiusSmall),
       ),
       side: BorderSide(
         color: enabled
             ? (isReset
-                  ? cs.primary.withValues(alpha: 0.6)
-                  : cs.outlineVariant.withValues(alpha: 0.5))
+                  ? cs.primary.withValues(
+                      alpha: tokens.highContrast ? 1.0 : 0.6,
+                    )
+                  : appOverlayBorderColor(cs, tokens))
             : cs.outlineVariant.withValues(alpha: 0.2),
         width: isReset && enabled ? 1.0 : 0.8,
       ),
       backgroundColor: isReset && enabled
-          ? cs.primaryContainer.withValues(alpha: 0.35)
+          ? cs.primaryContainer.withValues(
+              alpha: tokens.highContrast ? 1.0 : 0.72,
+            )
           : Colors.transparent,
       foregroundColor: enabled
-          ? (isReset ? cs.primary : cs.onSurface)
+          ? (isReset ? cs.onPrimaryContainer : cs.onSurface)
           : cs.onSurface.withValues(alpha: 0.38),
     );
 

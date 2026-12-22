@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../asmr/domain/asmr_download.dart';
 
@@ -144,15 +146,17 @@ class _AsmrDownloadFolderNameSettingsSheetState
                 ),
               ),
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.fromLTRB(
-                    AppBottomSheet.contentPadding.left,
-                    0,
-                    AppBottomSheet.contentPadding.right,
-                    8,
-                  ),
-                  children: [
+                child: Theme(
+                  data: AppEntryInkWell.entryTheme(context),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.fromLTRB(
+                      AppBottomSheet.contentPadding.left,
+                      0,
+                      AppBottomSheet.contentPadding.right,
+                      8,
+                    ),
+                    children: [
                     Text(
                       i18n.tr('asmr_download_folder_name_hint'),
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -206,7 +210,20 @@ class _AsmrDownloadFolderNameSettingsSheetState
                 buildDefaultDragHandles: false,
                 proxyDecorator: (child, _, _) => Material(
                   color: cs.surfaceContainerHighest,
-                  shape: optionShape,
+                  shape: tokens.highContrast || tokens.pureBlack
+                      ? RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCard,
+                          ),
+                          side: BorderSide(
+                            color: appOverlayBorderColor(
+                              cs,
+                              tokens,
+                              elevated: true,
+                            ),
+                          ),
+                        )
+                      : optionShape,
                   clipBehavior: Clip.antiAlias,
                   elevation: 4,
                   child: child,
@@ -259,7 +276,9 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     checkboxShape: const CircleBorder(),
                     visualDensity: const VisualDensity(vertical: -1),
                     activeColor: cs.primary,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
                   );
                 },
               ),
@@ -278,9 +297,12 @@ class _AsmrDownloadFolderNameSettingsSheetState
                   checkboxShape: const CircleBorder(),
                   visualDensity: const VisualDensity(vertical: -1),
                   activeColor: cs.primary,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                  ),
                 ),
                   ],
+                  ),
                 ),
               ),
               Padding(

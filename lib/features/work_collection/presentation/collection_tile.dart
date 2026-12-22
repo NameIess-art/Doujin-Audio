@@ -186,7 +186,6 @@ class CollectionCardSurface extends StatelessWidget {
             (onTap != null &&
                 Theme.of(context).platform == TargetPlatform.windows),
         lightweight: true,
-        hoverWhileScrolling: true,
         onTap: onTap,
         onLongPress: onLongPress,
         child: Container(

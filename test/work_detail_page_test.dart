@@ -3470,6 +3470,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 120));
         expect(editHighlights(), isNotEmpty);
         await editPress.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
         expect(editHighlights(), isEmpty);
         await _settleDetail(tester);
         expect(editHighlights(), isEmpty);

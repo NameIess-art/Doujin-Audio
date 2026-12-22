@@ -22,15 +22,16 @@ List<Widget> _buildSettingsAsmrSection({
                 UiOperationScope.settingsAsmrDownloadPath,
               ),
             );
-            return Theme(
-              data: AppEntryInkWell.entryTheme(context),
+            final enabled = !asmrDownloadPathOperation.isBusy;
+            final disabledColor = cs.onSurface.withValues(alpha: 0.38);
+            return AppEntryInkWell(
+              borderRadius: AppRadius.borderCard,
+              onTap: enabled ? onChooseAsmrDownloadDestination : null,
               child: ListTile(
-                enabled: !asmrDownloadPathOperation.isBusy,
-                onTap: asmrDownloadPathOperation.isBusy
-                    ? null
-                    : onChooseAsmrDownloadDestination,
+                enabled: enabled,
                 title: _SettingsTitleBlock(
                   title: i18n.tr('asmr_download_path_setting'),
+                  titleColor: enabled ? null : disabledColor,
                   subtitle: Text(
                     destinationRoot == null || destinationRoot.trim().isEmpty
                         ? i18n.tr('asmr_download_path_not_set')
@@ -39,30 +40,37 @@ List<Widget> _buildSettingsAsmrSection({
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                leading: _settingsIcon(Icons.folder_rounded, cs.primary),
-                trailing: IconButton(
-                  onPressed: asmrDownloadPathOperation.isBusy
-                      ? null
-                      : onChooseAsmrDownloadDestination,
-                  tooltip: i18n.tr('asmr_download_choose_path'),
-                  color: cs.onSurfaceVariant,
-                  icon: AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : kAppMotionFast,
-                    switchInCurve: kAppFadeCurve,
-                    switchOutCurve: kAppFadeCurve,
-                    child: asmrDownloadPathOperation.isBusy
-                        ? const SizedBox.square(
-                            key: ValueKey('busy'),
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2.2),
-                          )
-                        : const Icon(
-                            Icons.folder_open_rounded,
-                            key: ValueKey('idle'),
-                            size: 20,
-                          ),
+                leading: _settingsIcon(
+                  Icons.folder_rounded,
+                  enabled ? cs.primary : disabledColor,
+                ),
+                trailing: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Center(
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : kAppMotionFast,
+                      switchInCurve: kAppFadeCurve,
+                      switchOutCurve: kAppFadeCurve,
+                      child: asmrDownloadPathOperation.isBusy
+                          ? const SizedBox.square(
+                              key: ValueKey('busy'),
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                              ),
+                            )
+                          : Icon(
+                              Icons.folder_open_rounded,
+                              key: const ValueKey('idle'),
+                              size: 20,
+                              color: enabled
+                                  ? cs.onSurfaceVariant
+                                  : disabledColor,
+                            ),
+                    ),
                   ),
                 ),
               ),
@@ -146,13 +154,13 @@ List<Widget> _buildSettingsAsmrSection({
                     kDefaultAsmrDownloadFolderNameFields,
               ),
             );
-            return Theme(
-              data: AppEntryInkWell.entryTheme(context),
+            return AppEntryInkWell(
+              borderRadius: AppRadius.borderCard,
+              onTap: () => AppBottomSheet.show<void>(
+                context: context,
+                builder: (_) => const AsmrDownloadFolderNameSettingsSheet(),
+              ),
               child: ListTile(
-                onTap: () => AppBottomSheet.show<void>(
-                  context: context,
-                  builder: (_) => const AsmrDownloadFolderNameSettingsSheet(),
-                ),
                 title: _SettingsTitleBlock(
                   title: i18n.tr('asmr_download_folder_name_setting'),
                   subtitle: Text(
@@ -171,6 +179,7 @@ List<Widget> _buildSettingsAsmrSection({
                 ),
                 trailing: Icon(
                   Icons.chevron_right_rounded,
+                  size: 20,
                   color: cs.onSurfaceVariant,
                 ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),

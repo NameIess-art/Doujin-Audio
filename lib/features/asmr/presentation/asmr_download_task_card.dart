@@ -1,5 +1,4 @@
 import '../../../app/presentation/item_actions.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -58,9 +57,8 @@ class AsmrDownloadTaskCard extends StatelessWidget {
         color: cs.outlineVariant.withValues(alpha: tokens.standardBorderAlpha),
       ),
     );
-    final actionSize = defaultTargetPlatform == TargetPlatform.windows
-        ? 36.0
-        : tokens.minimumTapTarget;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final actionSize = isWindows ? 36.0 : tokens.minimumTapTarget;
     ButtonStyle actionStyle(Color foregroundColor) => appIconButtonStyle(
       IconButton.styleFrom(
         foregroundColor: foregroundColor,
@@ -77,6 +75,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
       color: cs.surfaceContainerLow,
       shape: shape,
       child: AppEntryInkWell(
+        customBorder: shape,
         onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
@@ -161,10 +160,11 @@ class AsmrDownloadTaskCard extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: defaultTargetPlatform == TargetPlatform.windows
+      child: isWindows
           ? UnifiedContextMenuRegion(
               buildEntries: _buildContextMenuEntries,
               shape: shape,
+              skipTraversal: true,
               child: card,
             )
           : card,
@@ -249,11 +249,12 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
         : null;
     final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final Widget indicator = progress == null
-        ? LinearProgressIndicator(
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(tokens.radiusCapsule),
-            color: indicatorColor,
-            backgroundColor: indicatorColor.withValues(alpha: 0.2),
+        ? SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: indicatorColor,
+            ),
           )
         : TweenAnimationBuilder<double>(
             tween: Tween<double>(end: progress!.clamp(0.0, 1.0)),
@@ -284,13 +285,13 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          progressBar,
-          const SizedBox(height: 12),
+          if (progress != null) ...[progressBar, const SizedBox(height: 12)],
           SizedBox(
             width: double.infinity,
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
               runSpacing: 4,
               children: [
                 Row(
@@ -309,21 +310,34 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
                         style: progressStyle,
                       ),
                     ),
+                    if (progress == null &&
+                        (status == AsmrDownloadTaskStatus.preparing ||
+                            status == AsmrDownloadTaskStatus.downloading)) ...[
+                      const SizedBox(width: 6),
+                      progressBar,
+                    ],
                   ],
                 ),
-                if (progress case final fraction?)
-                  Text(
-                    '${(fraction.clamp(0.0, 1.0) * 100).toStringAsFixed(1)}%',
-                    style: progressStyle,
-                  ),
-                if (totalFiles > 1)
-                  Text('$completedFiles / $totalFiles', style: progressStyle),
-                Text(
-                  '${formatMediaFileSize(downloadedBytes)} / ${formatAsmrDownloadTotalSize(total: totalBytes, unknown: hasUnknownFileSizes, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: estimatedTotalBytes)}',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (progress case final fraction?)
+                      Text(
+                        '${(fraction.clamp(0.0, 1.0) * 100).toStringAsFixed(1)}%',
+                        style: progressStyle,
+                      ),
+                    if (totalFiles > 1)
+                      Text('$completedFiles / $totalFiles', style: progressStyle),
+                    Text(
+                      '${formatMediaFileSize(downloadedBytes)} / ${formatAsmrDownloadTotalSize(total: totalBytes, unknown: hasUnknownFileSizes, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: estimatedTotalBytes)}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

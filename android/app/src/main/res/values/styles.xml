@@ -10,110 +10,126 @@
         <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 
+    <style name="LaunchThemeBaseLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="LaunchThemeBaseDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
     <!-- Rose -->
-    <style name="LaunchTheme_Rose" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Rose" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_rose</item>
         <item name="android:statusBarColor">@color/launch_background_rose</item>
         <item name="android:navigationBarColor">@color/launch_background_rose</item>
     </style>
-    <style name="LaunchTheme_Rose_Light" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Rose_Light" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_rose_light</item>
         <item name="android:statusBarColor">@color/launch_background_rose_light</item>
         <item name="android:navigationBarColor">@color/launch_background_rose_light</item>
     </style>
-    <style name="LaunchTheme_Rose_Dark" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_Rose_Dark" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_rose_dark</item>
         <item name="android:statusBarColor">@color/launch_background_rose_dark</item>
         <item name="android:navigationBarColor">@color/launch_background_rose_dark</item>
     </style>
+    <style name="LaunchTheme_Rose_PureBlack" parent="LaunchTheme_Rose_Light" />
 
     <!-- Lavender -->
-    <style name="LaunchTheme_Lavender" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Lavender" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_lavender</item>
         <item name="android:statusBarColor">@color/launch_background_lavender</item>
         <item name="android:navigationBarColor">@color/launch_background_lavender</item>
     </style>
-    <style name="LaunchTheme_Lavender_Light" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Lavender_Light" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_lavender_light</item>
         <item name="android:statusBarColor">@color/launch_background_lavender_light</item>
         <item name="android:navigationBarColor">@color/launch_background_lavender_light</item>
     </style>
-    <style name="LaunchTheme_Lavender_Dark" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_Lavender_Dark" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_lavender_dark</item>
         <item name="android:statusBarColor">@color/launch_background_lavender_dark</item>
         <item name="android:navigationBarColor">@color/launch_background_lavender_dark</item>
     </style>
+    <style name="LaunchTheme_Lavender_PureBlack" parent="LaunchTheme_Lavender_Light" />
 
     <!-- Blue -->
-    <style name="LaunchTheme_Blue" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Blue" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_blue</item>
         <item name="android:statusBarColor">@color/launch_background_blue</item>
         <item name="android:navigationBarColor">@color/launch_background_blue</item>
     </style>
-    <style name="LaunchTheme_Blue_Light" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Blue_Light" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_blue_light</item>
         <item name="android:statusBarColor">@color/launch_background_blue_light</item>
         <item name="android:navigationBarColor">@color/launch_background_blue_light</item>
     </style>
-    <style name="LaunchTheme_Blue_Dark" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_Blue_Dark" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_blue_dark</item>
         <item name="android:statusBarColor">@color/launch_background_blue_dark</item>
         <item name="android:navigationBarColor">@color/launch_background_blue_dark</item>
     </style>
+    <style name="LaunchTheme_Blue_PureBlack" parent="LaunchTheme_Blue_Light" />
 
     <!-- Mint -->
-    <style name="LaunchTheme_Mint" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Mint" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_mint</item>
         <item name="android:statusBarColor">@color/launch_background_mint</item>
         <item name="android:navigationBarColor">@color/launch_background_mint</item>
     </style>
-    <style name="LaunchTheme_Mint_Light" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Mint_Light" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_mint_light</item>
         <item name="android:statusBarColor">@color/launch_background_mint_light</item>
         <item name="android:navigationBarColor">@color/launch_background_mint_light</item>
     </style>
-    <style name="LaunchTheme_Mint_Dark" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_Mint_Dark" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_mint_dark</item>
         <item name="android:statusBarColor">@color/launch_background_mint_dark</item>
         <item name="android:navigationBarColor">@color/launch_background_mint_dark</item>
     </style>
+    <style name="LaunchTheme_Mint_PureBlack" parent="LaunchTheme_Mint_Light" />
 
     <!-- Amber -->
-    <style name="LaunchTheme_Amber" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Amber" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_amber</item>
         <item name="android:statusBarColor">@color/launch_background_amber</item>
         <item name="android:navigationBarColor">@color/launch_background_amber</item>
     </style>
-    <style name="LaunchTheme_Amber_Light" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Amber_Light" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_amber_light</item>
         <item name="android:statusBarColor">@color/launch_background_amber_light</item>
         <item name="android:navigationBarColor">@color/launch_background_amber_light</item>
     </style>
-    <style name="LaunchTheme_Amber_Dark" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_Amber_Dark" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_amber_dark</item>
         <item name="android:statusBarColor">@color/launch_background_amber_dark</item>
         <item name="android:navigationBarColor">@color/launch_background_amber_dark</item>
     </style>
+    <style name="LaunchTheme_Amber_PureBlack" parent="LaunchTheme_Amber_Light" />
 
     <!-- Gray -->
-    <style name="LaunchTheme_Gray" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Gray" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_gray</item>
         <item name="android:statusBarColor">@color/launch_background_gray</item>
         <item name="android:navigationBarColor">@color/launch_background_gray</item>
     </style>
-    <style name="LaunchTheme_Gray_Light" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme_Gray_Light" parent="LaunchThemeBaseLight">
         <item name="android:windowBackground">@color/launch_background_gray_light</item>
         <item name="android:statusBarColor">@color/launch_background_gray_light</item>
         <item name="android:navigationBarColor">@color/launch_background_gray_light</item>
     </style>
-    <style name="LaunchTheme_Gray_Dark" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_Gray_Dark" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_gray_dark</item>
         <item name="android:statusBarColor">@color/launch_background_gray_dark</item>
         <item name="android:navigationBarColor">@color/launch_background_gray_dark</item>
     </style>
+    <style name="LaunchTheme_Gray_PureBlack" parent="LaunchTheme_Gray_Light" />
 
     <!-- Pure Black (OLED Dark) -->
-    <style name="LaunchTheme_PureBlack" parent="@android:style/Theme.Black.NoTitleBar">
+    <style name="LaunchTheme_PureBlack" parent="LaunchThemeBaseDark">
         <item name="android:windowBackground">@color/launch_background_pure_black</item>
         <item name="android:statusBarColor">@color/launch_background_pure_black</item>
         <item name="android:navigationBarColor">@color/launch_background_pure_black</item>

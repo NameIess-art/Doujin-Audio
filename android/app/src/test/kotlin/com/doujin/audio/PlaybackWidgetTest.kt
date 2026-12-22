@@ -3,7 +3,9 @@ package com.doujin.audio
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PorterDuffColorFilter
+import android.os.Build
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -25,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "en-rUS-mdpi")
@@ -112,7 +115,14 @@ class PlaybackWidgetTest {
                     root.findViewById<ImageView>(id).colorFilter as PorterDuffColorFilter
                 ).color
                 assertEquals(palette[prefix + "Surface"], tint(R.id.widget_background))
-                assertEquals(palette[prefix + "Border"], tint(R.id.widget_border))
+                val borderView = root.findViewById<ImageView>(R.id.widget_border)
+                val expectedBorder = palette[prefix + "Border"]!!
+                if (Build.VERSION.SDK_INT >= 31) {
+                    assertEquals(expectedBorder, borderView.imageTintList?.defaultColor)
+                } else {
+                    assertEquals(expectedBorder or 0xFF000000.toInt(), tint(R.id.widget_border))
+                    assertEquals(Color.alpha(expectedBorder), borderView.imageAlpha)
+                }
                 assertEquals(palette[prefix + "Soft"], tint(R.id.widget_art_placeholder_bg))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_art_placeholder_icon))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_toggle_background))
@@ -179,9 +189,11 @@ class PlaybackWidgetTest {
             root.layout(0, 0, width, height)
             val title = root.findViewById<TextView>(R.id.widget_title)
             val toggle = root.findViewById<View>(R.id.widget_toggle)
+            val toggleContainer = toggle.parent as View
             assertEquals(live.title, title.text)
             assertEquals("Pause", toggle.contentDescription)
             assertTrue(toggle.height >= 36)
+            assertEquals(toggleContainer.width, toggleContainer.height)
             assertFalse(root.findViewById<View>(R.id.widget_previous).isEnabled)
             assertTrue(root.findViewById<View>(R.id.widget_next).isEnabled)
             assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_art).visibility)
@@ -231,5 +243,87 @@ class PlaybackWidgetTest {
                 .reapply(context, root)
             assertEquals(View.GONE, subtitle.visibility)
         }
+    }
+
+    @Test
+    fun `unrendered widget layouts default subtitle text to tap to open for picker previews`() {
+        for (layoutId in listOf(R.layout.widget_standard, R.layout.widget_compact, R.layout.widget_square)) {
+            val inflated = RemoteViews(context.packageName, layoutId).apply(context, FrameLayout(context))
+            assertEquals("Tap to open", inflated.findViewById<TextView>(R.id.widget_subtitle).text)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 33], qualifiers = "en-rUS-mdpi")
+    fun `cover corner radius matches dimen across measured compact, standard, and square layouts`() {
+        val cover = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+        val expectedCompactDp = context.resources.getDimension(R.dimen.widget_cover_radius_compact) /
+            context.resources.displayMetrics.density
+        val expectedStandardDp = context.resources.getDimension(R.dimen.widget_cover_radius_standard) /
+            context.resources.displayMetrics.density
+
+        fun measureRenderedRadiusDp(
+            ctx: Context,
+            provider: PlaybackWidget,
+            widthDp: Int,
+            heightDp: Int,
+            subtitle: String?,
+            targetRadiusDp: Float
+        ): Pair<Float, Float> {
+            val state = PlaybackWidgetState("s", "Track", subtitle, cover, true, true, true)
+            val root = provider.render(ctx, state, heightDp, widthDp).apply(ctx, FrameLayout(ctx))
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(widthDp, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(heightDp, View.MeasureSpec.EXACTLY)
+            )
+            root.layout(0, 0, widthDp, heightDp)
+            val art = root.findViewById<View>(R.id.widget_art)
+            val displayedHeightDp = minOf(art.height.toFloat(), art.width.toFloat() * 3f / 4f)
+            assertTrue("Expected positive cover height for ${provider.javaClass.simpleName} ${widthDp}x${heightDp}", displayedHeightDp > 0f)
+            val ratio = provider.coverCornerRatio(
+                ctx,
+                widthDp,
+                heightDp,
+                hasControls = true,
+                hasSubtitle = !subtitle.isNullOrBlank()
+            )
+            val expectedCapped = minOf(targetRadiusDp, displayedHeightDp * 0.5f)
+            return (displayedHeightDp * ratio) to expectedCapped
+        }
+
+        // Compact fixed 48x36 cover matches widget_cover_radius_compact.
+        measureRenderedRadiusDp(context, CompactPlaybackWidget(), 230, 48, "Cue", expectedCompactDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 0.5f)
+        }
+        // Standard responsive cover matches widget_cover_radius_standard at both narrow and wide sizes.
+        measureRenderedRadiusDp(context, StandardPlaybackWidget(), 230, 110, "Cue", expectedStandardDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 1.0f)
+        }
+        measureRenderedRadiusDp(context, StandardPlaybackWidget(), 340, 110, "Cue", expectedStandardDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 1.0f)
+        }
+        // Square layout: width-constrained (120x220) and height-constrained (160x140) with/without subtitle & fontScale.
+        measureRenderedRadiusDp(context, SquarePlaybackWidget(), 120, 220, "Cue", expectedStandardDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 1.0f)
+        }
+        measureRenderedRadiusDp(context, SquarePlaybackWidget(), 160, 140, "Cue", expectedStandardDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 1.5f)
+        }
+        measureRenderedRadiusDp(context, SquarePlaybackWidget(), 160, 140, null, expectedStandardDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 1.5f)
+        }
+        val scaledContext = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { fontScale = 1.5f }
+        )
+        measureRenderedRadiusDp(scaledContext, SquarePlaybackWidget(), 160, 140, "Cue", expectedStandardDp).let { (actual, expected) ->
+            assertEquals(expected, actual, 1.5f)
+        }
+        val square = SquarePlaybackWidget()
+        val ratioWithSub = square.coverCornerRatio(context, 160, 140, hasControls = true, hasSubtitle = true)
+        val ratioNoSub = square.coverCornerRatio(context, 160, 140, hasControls = true, hasSubtitle = false)
+        val ratioScaled = square.coverCornerRatio(scaledContext, 160, 140, hasControls = true, hasSubtitle = true)
+        assertTrue(ratioWithSub > ratioNoSub)
+        assertTrue(ratioScaled > ratioWithSub)
     }
 }

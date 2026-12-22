@@ -1,7 +1,9 @@
 package com.doujin.audio.player.widget
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.widget.RemoteViews
 import com.doujin.audio.R
@@ -110,8 +112,33 @@ internal object PlaybackWidgetTheme {
                 views.setInt(id, method, if (dark) nightColor else dayColor)
             }
         }
+        fun applyTranslucentBorder() {
+            val dayColor = colors["lightBorder"] as? Int ?: return
+            val nightColor = colors["darkBorder"] as? Int ?: return
+            views.setImageViewResource(R.id.widget_border, R.drawable.widget_card_border_tintable)
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (mode == "system") {
+                    views.setColorStateList(
+                        R.id.widget_border,
+                        "setImageTintList",
+                        ColorStateList.valueOf(dayColor),
+                        ColorStateList.valueOf(nightColor)
+                    )
+                } else {
+                    views.setColorStateList(
+                        R.id.widget_border,
+                        "setImageTintList",
+                        ColorStateList.valueOf(if (dark) nightColor else dayColor)
+                    )
+                }
+            } else {
+                val color = if (dark) nightColor else dayColor
+                views.setInt(R.id.widget_border, "setColorFilter", color or 0xFF000000.toInt())
+                views.setInt(R.id.widget_border, "setImageAlpha", Color.alpha(color))
+            }
+        }
         applyRole(R.id.widget_background, "Surface")
-        applyRole(R.id.widget_border, "Border", required = false)
+        applyTranslucentBorder()
         applyRole(R.id.widget_art_placeholder_bg, "Soft", required = false)
         applyRole(R.id.widget_art_placeholder_icon, "Primary")
         applyRole(R.id.widget_title, "Title", "setTextColor")

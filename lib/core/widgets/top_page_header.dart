@@ -227,60 +227,69 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       }
 
       final titleStyle = appPageHeaderTitleStyle(context);
+      Widget titleRow([Widget? suffix]) => Row(
+        children: [
+          if (headerIcon != null) _HeaderTitleIcon(child: headerIcon),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  widget.marqueeTitle
+                      ? MarqueeText(
+                          text: resolvedTitle,
+                          style: titleStyle,
+                          scrollSpeed: 24,
+                          edgePadding: 2,
+                          forceMarquee: widget.forceMarqueeTitle,
+                        )
+                      : Text(
+                          resolvedTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
+                        ),
+                  if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
+                    Text(
+                      widget.subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant.withValues(
+                          alpha: isWindows ? 1 : 0.85,
+                        ),
+                        fontSize: 12,
+                        height: 1.15,
+                        fontWeight: isWindows ? null : FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (suffix != null) ...[const SizedBox(width: 6), suffix],
+        ],
+      );
       return HeaderFloatingSurface(
         height: null,
         padding: _titleCapsulePadding,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 38),
-          child: Row(
-            children: [
-              if (headerIcon != null) _HeaderTitleIcon(child: headerIcon),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      widget.marqueeTitle
-                          ? MarqueeText(
-                              text: resolvedTitle,
-                              style: titleStyle,
-                              scrollSpeed: 24,
-                              edgePadding: 2,
-                              forceMarquee: widget.forceMarqueeTitle,
-                            )
-                          : Text(
-                              resolvedTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: titleStyle,
-                            ),
-                      if (widget.subtitle != null &&
-                          widget.subtitle!.isNotEmpty)
-                        Text(
-                          widget.subtitle!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant.withValues(
-                              alpha: isWindows ? 1 : 0.85,
-                            ),
-                            fontSize: 13,
-                            fontWeight: isWindows ? null : FontWeight.w600,
-                          ),
-                        ),
-                    ],
+          child: widget.titleSuffix == null
+              ? titleRow()
+              : LayoutBuilder(
+                  builder: (context, constraints) => titleRow(
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth / 2,
+                      ),
+                      child: widget.titleSuffix,
+                    ),
                   ),
                 ),
-              ),
-              if (widget.titleSuffix != null) ...[
-                const SizedBox(width: 6),
-                Flexible(child: widget.titleSuffix!),
-              ],
-            ],
-          ),
         ),
       );
     }
@@ -423,9 +432,20 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       final useGlassHeader = AppDesignTokens.of(context).barGlassEnabled;
 
       const topCapsuleHeight = AppPageHeaderMetrics.contentHeight;
-      const secondRowHeight = AppPageHeaderMetrics.contentHeight;
+      final hasSubtitle =
+          widget.subtitle != null && widget.subtitle!.isNotEmpty;
+      final textScaler = MediaQuery.textScalerOf(context);
+      final secondRowHeight = hasSubtitle
+          ? math.max(
+              AppPageHeaderMetrics.contentHeight,
+              (textScaler.scale(16) * 1.15 +
+                      textScaler.scale(12) * 1.15 +
+                      AppSpacing.xxs)
+                  .ceilToDouble(),
+            )
+          : AppPageHeaderMetrics.contentHeight;
       final expandedHeight = hasSecondaryContent
-          ? AppPageHeaderMetrics.expandedContentHeight
+          ? AppPageHeaderMetrics.secondRowOffset + secondRowHeight
           : topCapsuleHeight;
       final collapsedHeight = hasSecondaryContent ? secondRowHeight : 0.0;
 
@@ -615,6 +635,7 @@ class HeaderFloatingSurface extends StatelessWidget {
     this.clipper,
     this.hovered,
     this.pressed,
+    this.focused = false,
   });
 
   final Widget child;
@@ -627,6 +648,7 @@ class HeaderFloatingSurface extends StatelessWidget {
   final CustomClipper<RRect>? clipper;
   final bool? hovered;
   final bool? pressed;
+  final bool focused;
 
   static Color backgroundColorFor(ColorScheme colors) =>
       appFloatingChromeColor(colors);
@@ -635,7 +657,9 @@ class HeaderFloatingSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled;
     final isHovered = hovered ?? false;
     final isPressed = pressed ?? false;
     final background = backgroundColorFor(cs);
@@ -660,9 +684,13 @@ class HeaderFloatingSurface extends StatelessWidget {
       pressed: isPressed,
       hovered: isHovered,
     );
-    final border = Border.all(
-      color: appOverlayBorderColor(cs, tokens, elevated: true),
-    );
+    final showFocusRing =
+        focused && Theme.of(context).platform == TargetPlatform.windows;
+    final border = showFocusRing
+        ? Border.all(color: cs.primary, width: 2)
+        : Border.all(
+            color: appOverlayBorderColor(cs, tokens, elevated: true),
+          );
     final innerChild = padding != null
         ? Padding(padding: padding!, child: child)
         : child;
@@ -795,7 +823,8 @@ class HeaderFloatingActionPill extends StatelessWidget {
     final effectiveFg =
         foregroundColor ??
         (interactive ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.38));
-    final borderRadius = BorderRadius.circular(23);
+    final tokens = AppDesignTokens.of(context);
+    final borderRadius = BorderRadius.circular(tokens.radiusCapsule);
 
     return AppSurfaceButtonShell(
       enabled: enabled,
@@ -816,12 +845,12 @@ class HeaderFloatingActionPill extends StatelessWidget {
         return HeaderFloatingSurface(
           key: pillKey,
           height: 46,
-          radius: 23,
+          radius: tokens.radiusCapsule,
           padding: EdgeInsets.zero,
           child: Material(
             color: surfaceColor,
             animationDuration: feedback.duration,
-            shape: RoundedRectangleBorder(borderRadius: borderRadius),
+            shape: const StadiumBorder(),
             child: InkWell(
               mouseCursor: WidgetStateMouseCursor.clickable,
               borderRadius: borderRadius,
@@ -834,18 +863,10 @@ class HeaderFloatingActionPill extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (loading)
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: effectiveFg,
-                        ),
-                      )
-                    else
+                    if (!loading) ...[
                       Icon(icon, key: iconKey, size: 18, color: contentColor),
-                    const SizedBox(width: 6),
+                      const SizedBox(width: 6),
+                    ],
                     Text(
                       label,
                       style: TextStyle(
@@ -853,6 +874,16 @@ class HeaderFloatingActionPill extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (loading) ...[
+                      const SizedBox(width: 6),
+                      SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: effectiveFg,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -885,6 +916,16 @@ class HeaderFloatingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final animationDuration =
+        !TickerMode.valuesOf(context).enabled ||
+            MediaQuery.disableAnimationsOf(context) ||
+            theme.platform == TargetPlatform.android
+        ? Duration.zero
+        : AppInteractionEffects.of(
+            context,
+          ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
     return HeaderFloatingSurface(
       width: size,
       height: size,
@@ -894,17 +935,20 @@ class HeaderFloatingButton extends StatelessWidget {
       clipper: const _HeaderSurfaceHitClipper(circle: true),
       child: IconButtonTheme(
         data: IconButtonThemeData(
-          style: appIconButtonStyle(
-            IconButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.onSurface,
-              minimumSize: Size(size, size),
-              maximumSize: Size(size, size),
-              padding: EdgeInsets.zero,
-              iconSize: 20,
-              visualDensity: VisualDensity.standard,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: highlightShape,
+          style: appButtonPressInk(
+            appIconButtonStyle(
+              IconButton.styleFrom(
+                foregroundColor: cs.onSurface,
+                minimumSize: Size(size, size),
+                maximumSize: Size(size, size),
+                padding: EdgeInsets.zero,
+                iconSize: 20,
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: highlightShape,
+              ).copyWith(animationDuration: animationDuration),
             ),
+            appPressedTint(cs),
           ),
         ),
         child: Center(
@@ -1013,19 +1057,31 @@ class HeaderActionPill extends StatelessWidget {
             constraints.hasBoundedWidth &&
             (availableForButtons < children.length * buttonWidth - 0.01 ||
                 !allStandardButtons);
+        final theme = Theme.of(context);
+        final animationDuration =
+            !TickerMode.valuesOf(context).enabled ||
+                MediaQuery.disableAnimationsOf(context) ||
+                theme.platform == TargetPlatform.android
+            ? Duration.zero
+            : AppInteractionEffects.of(
+                context,
+              ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
         final buttons = IconButtonTheme(
           data: IconButtonThemeData(
-            style: appIconButtonStyle(
-              IconButton.styleFrom(
-                fixedSize: Size(buttonWidth, _buttonHeight),
-                minimumSize: Size(buttonWidth, _buttonHeight),
-                maximumSize: Size(buttonWidth, _buttonHeight),
-                padding: EdgeInsets.zero,
-                iconSize: 20,
-                visualDensity: VisualDensity.standard,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: HeaderFloatingButton.highlightShape,
+            style: appButtonPressInk(
+              appIconButtonStyle(
+                IconButton.styleFrom(
+                  fixedSize: Size(buttonWidth, _buttonHeight),
+                  minimumSize: Size(buttonWidth, _buttonHeight),
+                  maximumSize: Size(buttonWidth, _buttonHeight),
+                  padding: EdgeInsets.zero,
+                  iconSize: 20,
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: HeaderFloatingButton.highlightShape,
+                ).copyWith(animationDuration: animationDuration),
               ),
+              appPressedTint(theme.colorScheme),
             ),
           ),
           child: IconTheme.merge(
@@ -1407,7 +1463,7 @@ class _HeaderCategorySegmentItemState
         : (widget.isWindows ? null : FontWeight.w600);
     final labelStyle = widget.baseStyle?.copyWith(
       fontWeight: fontWeight,
-      fontSize: widget.isWindows ? null : 12.5,
+      fontSize: widget.isWindows ? null : 13,
     );
     final showFocusRing = widget.isWindows && widget.onTap != null && _focused;
     final radius = BorderRadius.circular(

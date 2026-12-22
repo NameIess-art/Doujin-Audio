@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui show Image, ImageFilter, PictureRecorder;
+import 'dart:ui' as ui show Image, ImageFilter, Picture, PictureRecorder;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../core/ui/cover_image_retention.dart';
 import '../../../../core/widgets/async_cover_image.dart';
 import 'session_detail_theme.dart';
 
@@ -38,6 +39,21 @@ class _SessionDetailBlurredCoverBackgroundState
   static const double _darkBlurSigma = 30.0;
 
   Widget? _cachedChild;
+  String? _resolvedPath;
+  int _cachedPathRevision = 0;
+  Object? _lastReadySourceKey;
+  bool _hasDisplayedDecodedFrame = false;
+  int _requestToken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialCoverPath;
+    if (initial != null && initial.isNotEmpty) {
+      _resolvedPath = initial;
+    }
+    _bindCoverPathFuture(widget.coverPathFuture);
+  }
 
   @override
   void didUpdateWidget(
@@ -46,14 +62,59 @@ class _SessionDetailBlurredCoverBackgroundState
     super.didUpdateWidget(oldWidget);
     final previewAppearedOrCleared =
         (oldWidget.coverPreview == null) != (widget.coverPreview == null);
-    if (oldWidget.isDark != widget.isDark ||
+    final requestChanged =
         oldWidget.requestKey != widget.requestKey ||
-        oldWidget.coverPathFuture != widget.coverPathFuture ||
-        oldWidget.initialCoverPath != widget.initialCoverPath ||
+        !identical(oldWidget.coverPathFuture, widget.coverPathFuture) ||
+        oldWidget.initialCoverPath != widget.initialCoverPath;
+    if (requestChanged) {
+      final initial = widget.initialCoverPath;
+      if (initial != null && initial.isNotEmpty) {
+        _resolvedPath = initial;
+      }
+      _bindCoverPathFuture(widget.coverPathFuture);
+    }
+    if (oldWidget.isDark != widget.isDark ||
+        requestChanged ||
         previewAppearedOrCleared ||
         oldWidget.onImageError != widget.onImageError) {
       _cachedChild = null;
     }
+  }
+
+  void _bindCoverPathFuture(Future<String?> future) {
+    final token = ++_requestToken;
+    var bindingSynchronously = true;
+    void applyResolved(String? path) {
+      final normalized = path != null && path.isNotEmpty ? path : null;
+      if (normalized == _resolvedPath) return;
+      void assign() {
+        _resolvedPath = normalized;
+        if (normalized == null) {
+          _hasDisplayedDecodedFrame = false;
+          _lastReadySourceKey = null;
+        }
+        _cachedChild = null;
+      }
+
+      if (bindingSynchronously) {
+        assign();
+      } else if (mounted) {
+        setState(assign);
+      }
+    }
+
+    unawaited(
+      future
+          .then((path) {
+            if (!mounted || token != _requestToken) return;
+            applyResolved(path);
+          })
+          .catchError((Object _, StackTrace _) {
+            if (!mounted || token != _requestToken) return;
+            applyResolved(null);
+          }),
+    );
+    bindingSynchronously = false;
   }
 
   Widget _buildBackground(Widget image, {Object? sourceKey}) {
@@ -83,42 +144,59 @@ class _SessionDetailBlurredCoverBackgroundState
   Widget _buildPreview(BuildContext context) {
     final preview = widget.coverPreview;
     if (preview == null) return const _SessionDetailBackgroundVeil();
-    // The route owns this decoded cover and only supplies it for its track.
+    // Keep preview textures in a distinct key namespace from decoded files so
+    // a stale route preview can never occupy a revised cover's blur cache slot.
     return _buildBackground(
       RawImage(image: preview, fit: BoxFit.cover),
-      sourceKey: widget.initialCoverPath,
+      sourceKey: ('preview', identityHashCode(preview)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final activePath = _resolvedPath;
+    final activeRevision = activePath == null ? 0 : coverPathRevision(activePath);
+    if (_cachedPathRevision != activeRevision) {
+      _cachedPathRevision = activeRevision;
+      _cachedChild = null;
+    }
+    final requestSourceKey = activePath == null
+        ? null
+        : (activePath, activeRevision);
     return _cachedChild ??= Positioned.fill(
       child: IgnorePointer(
-        child: AsyncCoverImage(
-          key: ValueKey(widget.requestKey),
-          future: widget.coverPathFuture,
-          requestKey: widget.requestKey,
-          initialPath: widget.initialCoverPath,
-          fallbackBuilder: _buildPreview,
-          loadingBuilder: _buildPreview,
-          imageBuilder: (_, path) => RetryingFileImage(
-            key: ValueKey(path),
-            path: path,
-            onImageError: widget.onImageError,
-            // Keep using the decoded flight preview until a cold background
-            // request can start without competing with the route animation.
-            deferLoadDuringInteraction: true,
-            cacheWidth: 200,
-            useDefaultCacheWidth: false,
-            gaplessPlayback: false,
-            fit: BoxFit.cover,
-            fallbackBuilder: _buildPreview,
-            resolvedFrameBuilder: (context, image, frame, synchronous) =>
-                frame == null && !synchronous
-                ? _buildPreview(context)
-                : _buildBackground(image, sourceKey: path),
-          ),
-        ),
+        child: activePath == null
+            ? _buildPreview(context)
+            : RetryingFileImage(
+                path: activePath,
+                onImageError: widget.onImageError,
+                // Keep using the decoded flight preview until a cold background
+                // request can start without competing with the route animation,
+                // then retain the live blurred cover across track switches.
+                deferLoadDuringInteraction: true,
+                cacheWidth: 200,
+                useDefaultCacheWidth: false,
+                gaplessAcrossRetryKey: true,
+                fit: BoxFit.cover,
+                loadingBuilder: _buildPreview,
+                fallbackBuilder: _buildPreview,
+                resolvedFrameBuilder: (context, image, frame, synchronous) {
+                  final ready = synchronous || frame != null;
+                  if (ready && requestSourceKey != null) {
+                    _hasDisplayedDecodedFrame = true;
+                    _lastReadySourceKey = requestSourceKey;
+                  }
+                  if (!ready && !_hasDisplayedDecodedFrame) {
+                    return _buildPreview(context);
+                  }
+                  return _buildBackground(
+                    image,
+                    sourceKey: ready
+                        ? requestSourceKey
+                        : (_lastReadySourceKey ?? requestSourceKey),
+                  );
+                },
+              ),
       ),
     );
   }
@@ -214,9 +292,19 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
   bool _disposed = false;
 
   @visibleForTesting
+  static Future<ui.Image> Function(ui.Picture picture, int width, int height)?
+  debugToImageOverride;
+
+  @visibleForTesting
   Size? get debugBlurredTextureSize => _blurredTexture == null
       ? null
       : Size(_cachedWidth.toDouble(), _cachedHeight.toDouble());
+
+  @visibleForTesting
+  Object? get debugCachedSourceKey => _cachedSourceKey;
+
+  @visibleForTesting
+  Object? get debugPendingSourceKey => _pendingSourceKey;
 
   void _clearPending() {
     _pendingSource?.dispose();
@@ -271,27 +359,29 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     final currentKey = _sourceKey;
     final matchesCachedImage =
         _cachedSource != null && source.isCloneOf(_cachedSource!);
-    final matchesCachedKey =
-        currentKey != null && _cachedSourceKey == currentKey;
-    if (_blurredTexture != null &&
-        _cachedSigma == _sigma &&
-        ((matchesCachedImage &&
-                _cachedWidth == targetW &&
-                _cachedHeight == targetH) ||
-            matchesCachedKey)) {
+    final matchesCached = currentKey != null
+        ? _cachedSourceKey == currentKey
+        : (matchesCachedImage &&
+              _cachedWidth == targetW &&
+              _cachedHeight == targetH);
+    if (_blurredTexture != null && _cachedSigma == _sigma && matchesCached) {
+      if (_pendingSource != null) {
+        // Cancel any in-flight blur for another track (e.g. rapid A -> B -> A)
+        // so it cannot overwrite the cached texture once its toImage finishes.
+        _generation++;
+        _clearPending();
+      }
       return;
     }
 
     final matchesPendingImage =
         _pendingSource != null && source.isCloneOf(_pendingSource!);
-    final matchesPendingKey =
-        currentKey != null && _pendingSourceKey == currentKey;
-    if (_pendingSource != null &&
-        _pendingSigma == _sigma &&
-        ((matchesPendingImage &&
-                _pendingWidth == targetW &&
-                _pendingHeight == targetH) ||
-            matchesPendingKey)) {
+    final matchesPending = currentKey != null
+        ? _pendingSourceKey == currentKey
+        : (matchesPendingImage &&
+              _pendingWidth == targetW &&
+              _pendingHeight == targetH);
+    if (_pendingSource != null && _pendingSigma == _sigma && matchesPending) {
       return;
     }
 
@@ -329,9 +419,11 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     canvas.restore();
     final picture = recorder.endRecording();
 
+    final toImageFuture =
+        debugToImageOverride?.call(picture, targetW, targetH) ??
+        picture.toImage(targetW, targetH);
     unawaited(
-      picture
-          .toImage(targetW, targetH)
+      toImageFuture
           .then(
             (blurred) {
               picture.dispose();

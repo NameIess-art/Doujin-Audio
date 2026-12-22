@@ -412,8 +412,9 @@ class _ThemeColorTile extends StatelessWidget {
     final tokens = AppDesignTokens.of(context);
     final highContrast =
         tokens.highContrast || MediaQuery.highContrastOf(context);
-    return Theme(
-      data: AppEntryInkWell.entryTheme(context),
+    return AppEntryInkWell(
+      borderRadius: AppRadius.borderCard,
+      onTap: onTap,
       child: ListTile(
         title: _settingsTitle(title),
         subtitle: Text(subtitle),
@@ -448,7 +449,6 @@ class _ThemeColorTile extends StatelessWidget {
           ],
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-        onTap: onTap,
       ),
     );
   }
@@ -687,6 +687,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Wrap(
                                     alignment: WrapAlignment.spaceBetween,
@@ -906,12 +907,15 @@ class _HslColorSliderRow extends StatelessWidget {
           Expanded(
             flex: 3,
             child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                activeTrackColor: activeColor,
-                thumbColor: activeColor,
+              data: appCompactSliderTheme(context).copyWith(
+                activeTrackColor: appReadableAccentColor(
+                  activeColor,
+                  cs.surfaceContainerLow,
+                ),
+                thumbColor: appReadableAccentColor(
+                  activeColor,
+                  cs.surfaceContainerLow,
+                ),
               ),
               child: Slider(
                 min: min,

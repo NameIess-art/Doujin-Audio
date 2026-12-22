@@ -97,13 +97,22 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
     final coverResolution = renderScope != null
         ? renderScope.coverResolution
         : ref.watch(coverImageResolutionProvider);
+    final devicePixelRatio = renderScope != null
+        ? renderScope.devicePixelRatio
+        : MediaQuery.devicePixelRatioOf(context);
     final coverCacheWidth = coverThumbnailCacheWidth(
       logicalWidth: width,
-      devicePixelRatio: renderScope != null
-          ? renderScope.devicePixelRatio
-          : MediaQuery.devicePixelRatioOf(context),
+      devicePixelRatio: devicePixelRatio,
       resolution: coverResolution,
     );
+    final cardScope = WorkCardThemeScope.readOf(context);
+    final tokens =
+        cardScope?.theme?.extension<AppDesignTokens>() ??
+        AppDesignTokens.of(context);
+    final borderColor = cardScope != null
+        ? appOverlayBorderColor(cardScope.colorScheme, tokens)
+        : null;
+    final primaryColor = cardScope?.colorScheme.primary;
     final library = ref.read(libraryFacadeProvider);
     final cache = library.coverArtworkCacheService;
     final coverUi = ref.read(libraryCoverUiControllerProvider);
@@ -129,8 +138,13 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
         final coverFuture = url.isEmpty
             ? null
             : _coverFutureFor(coverUi, urls, cover);
+        Widget fallbackArtwork() => CoverFallbackArtwork(
+          iconSize: fallbackIconSize,
+          primaryColor: primaryColor,
+          devicePixelRatio: devicePixelRatio,
+        );
         final artwork = url.isEmpty
-            ? CoverFallbackArtwork(iconSize: fallbackIconSize)
+            ? fallbackArtwork()
             : AsyncRemoteCoverImage(
                 browseThumbnail: true,
                 deferLoadDuringInteraction: true,
@@ -142,13 +156,13 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                 retryDelay: const Duration(seconds: 5),
                 maxRetryAttempts: 2,
                 fit: BoxFit.cover,
+                filterQuality: FilterQuality.low,
                 cacheWidth: coverCacheWidth,
                 useDefaultCacheWidth: false,
                 loadingBuilder: (_) => CoverLoadingArtwork(
-                  placeholder: CoverFallbackArtwork(iconSize: fallbackIconSize),
+                  placeholder: fallbackArtwork(),
                 ),
-                fallbackBuilder: (_) =>
-                    CoverFallbackArtwork(iconSize: fallbackIconSize),
+                fallbackBuilder: (_) => fallbackArtwork(),
               );
         if (widget.artworkOnly) return artwork;
         return SizedBox(
@@ -164,6 +178,7 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                   clipBehavior: Clip.hardEdge,
                   showShadow: false,
                   showBorder: true,
+                  borderColor: borderColor,
                   borderRadius: BorderRadius.circular(
                     LibraryLikeCardMetrics.coverRadius,
                   ),
@@ -174,11 +189,15 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                         Positioned(
                           left: 4,
                           top: 4,
-                          child: WorkListenStatusBadge(
-                            status: status,
-                            label: ref
-                                .read(appLanguageProviderInstanceProvider)
-                                .tr(workListenStatusTranslationKey(status)),
+                          right: width <= 130 ? 56 : 4,
+                          child: Align(
+                            alignment: AlignmentDirectional.topStart,
+                            child: WorkListenStatusBadge(
+                              status: status,
+                              label: ref
+                                  .read(appLanguageProviderInstanceProvider)
+                                  .tr(workListenStatusTranslationKey(status)),
+                            ),
                           ),
                         ),
                       if (widget.duration != null &&

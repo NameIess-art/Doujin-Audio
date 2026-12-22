@@ -1,9 +1,12 @@
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
+import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -1288,6 +1291,386 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'page-opening buttons and options dissipate highlights while opening instead of after pop',
+    (tester) async {
+      final theme = ThemeProvider(loadPersistedState: false);
+      addTearDown(theme.dispose);
+      final navigator = GlobalKey<NavigatorState>();
+      void openPage(BuildContext context) {
+        navigator.currentState!.push<void>(
+          buildAppPageRoute<void>(
+            context: context,
+            child: const Scaffold(body: Center(child: Text('Destination'))),
+          ),
+        );
+      }
+
+      const iconKey = ValueKey('open_icon');
+      const textKey = ValueKey('open_text');
+      const filledKey = ValueKey('open_filled');
+      const outlinedKey = ValueKey('open_outlined');
+      const primaryKey = ValueKey('open_primary');
+      const headerBtnKey = ValueKey('open_header_btn');
+      const headerPillBtnKey = ValueKey('open_header_pill_btn');
+      const floatingPillKey = ValueKey('open_floating_pill');
+      const entryKey = ValueKey('open_entry');
+      const tileKey = ValueKey('open_tile');
+      const linkKey = ValueKey('open_link');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          theme: theme.lightTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    IconButton(
+                      key: iconKey,
+                      onPressed: () => openPage(context),
+                      icon: const Icon(Icons.search_rounded),
+                    ),
+                    TextButton(
+                      key: textKey,
+                      onPressed: () => openPage(context),
+                      child: const Text('TextPage'),
+                    ),
+                    FilledButton(
+                      key: filledKey,
+                      onPressed: () => openPage(context),
+                      child: const Text('FilledPage'),
+                    ),
+                    OutlinedButton(
+                      key: outlinedKey,
+                      onPressed: () => openPage(context),
+                      child: const Text('OutlinedPage'),
+                    ),
+                    SizedBox(
+                      width: 200,
+                      child: AppPrimaryButton(
+                        key: primaryKey,
+                        onPressed: () => openPage(context),
+                        label: 'PrimaryPage',
+                      ),
+                    ),
+                    HeaderFloatingButton(
+                      child: IconButton(
+                        key: headerBtnKey,
+                        onPressed: () => openPage(context),
+                        icon: const Icon(Icons.settings_rounded),
+                      ),
+                    ),
+                    HeaderActionPill(
+                      children: [
+                        IconButton(
+                          key: headerPillBtnKey,
+                          onPressed: () => openPage(context),
+                          icon: const Icon(Icons.tune_rounded),
+                        ),
+                      ],
+                    ),
+                    HeaderFloatingActionPill(
+                      pillKey: floatingPillKey,
+                      icon: Icons.add_rounded,
+                      label: 'FloatingPage',
+                      onTap: () => openPage(context),
+                    ),
+                    Material(
+                      child: AppEntryInkWell(
+                        key: entryKey,
+                        onTap: () => openPage(context),
+                        child: const SizedBox(
+                          width: 200,
+                          height: 44,
+                          child: Center(child: Text('EntryPage')),
+                        ),
+                      ),
+                    ),
+                    Material(
+                      child: ListTile(
+                        key: tileKey,
+                        title: const Text('TilePage'),
+                        onTap: () => openPage(context),
+                      ),
+                    ),
+                    Material(
+                      child: AppTextLink(
+                        key: linkKey,
+                        label: 'LinkPage',
+                        onTap: () => openPage(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final isWindows =
+          Theme.of(tester.element(find.byKey(iconKey))).platform ==
+          TargetPlatform.windows;
+      final mouse = isWindows
+          ? await tester.createGesture(kind: PointerDeviceKind.mouse)
+          : null;
+      if (mouse != null) {
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+      }
+
+      for (final key in [
+        iconKey,
+        textKey,
+        filledKey,
+        outlinedKey,
+        primaryKey,
+        headerBtnKey,
+        headerPillBtnKey,
+        floatingPillKey,
+        entryKey,
+        tileKey,
+        linkKey,
+      ]) {
+        final target = find.byKey(key, skipOffstage: false);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        final restingSurface = _renderedSurfaceColor(tester, target);
+        final center = tester.getCenter(target);
+
+        if (mouse != null) {
+          await mouse.moveTo(center);
+          await tester.pumpAndSettle();
+          await mouse.down(center);
+          await tester.pump(const Duration(milliseconds: 80));
+          await mouse.up();
+        } else {
+          final gesture = await tester.startGesture(center);
+          await tester.pump(const Duration(milliseconds: 80));
+          await gesture.up();
+        }
+
+        // Advance through the open transition so highlights dissipate while opening.
+        await tester.pump();
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Destination'), findsOneWidget);
+        expect(_visibleInk(tester, target), isEmpty, reason: '$key covered');
+        expect(
+          _renderedSurfaceColor(tester, target),
+          restingSurface,
+          reason: '$key surface covered',
+        );
+
+        // Move mouse away before popping so returning does not re-hover.
+        if (mouse != null) {
+          await mouse.moveTo(Offset.zero);
+          await tester.pump();
+        }
+        navigator.currentState!.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(_visibleInk(tester, target), isEmpty, reason: '$key returning');
+        expect(
+          _renderedSurfaceColor(tester, target),
+          restingSurface,
+          reason: '$key surface returning',
+        );
+        await tester.pumpAndSettle();
+        expect(_visibleInk(tester, target), isEmpty, reason: '$key returned');
+        expect(
+          _renderedSurfaceColor(tester, target),
+          restingSurface,
+          reason: '$key surface returned',
+        );
+      }
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'menu and submenu triggers dissipate highlights while opening',
+    (tester) async {
+      final theme = ThemeProvider(loadPersistedState: false);
+      addTearDown(theme.dispose);
+      const popupKey = ValueKey('popup_trigger');
+      const dropdownKey = ValueKey('dropdown_trigger');
+      const panelButtonKey = ValueKey('panel_trigger');
+      const panelOptionKey = ValueKey('panel_sub_option');
+      const menuOptionKey = ValueKey('menu_sub_option');
+      final showSecondary = ValueNotifier<bool>(false);
+      addTearDown(showSecondary.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme.lightTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  HeaderFloatingButton(
+                    child: UnifiedPopupMenuButton<int>(
+                      key: popupKey,
+                      icon: Icons.more_vert_rounded,
+                      tooltip: 'More',
+                      entries: const [
+                        UnifiedMenuEntry.action(value: 1, label: 'Menu Item'),
+                      ],
+                      onSelected: (_) {},
+                    ),
+                  ),
+                  UnifiedDropdownButton<int>(
+                    key: dropdownKey,
+                    value: 1,
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('Choice 1')),
+                      DropdownMenuItem(value: 2, child: Text('Choice 2')),
+                    ],
+                    onChanged: (_) {},
+                  ),
+                  FilledButton(
+                    key: panelButtonKey,
+                    onPressed: () {
+                      showAppOverlayPanel<void>(
+                        context: context,
+                        builder: (panelContext) => Material(
+                          child: ListTile(
+                            key: panelOptionKey,
+                            title: const Text('Open Subpage'),
+                            onTap: () => showAppOverlayPanel<void>(
+                              context: panelContext,
+                              builder: (_) => const SizedBox(
+                                width: 200,
+                                height: 80,
+                                child: Center(child: Text('Subpage')),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Open Panel'),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    height: 60,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: showSecondary,
+                      builder: (context, secondary, _) =>
+                          AppMenuContentTransition(
+                            primary: Material(
+                              child: ListTile(
+                                key: menuOptionKey,
+                                title: const Text('Open Submenu'),
+                                onTap: () => showSecondary.value = true,
+                              ),
+                            ),
+                            secondary: secondary
+                                ? const Material(
+                                    child: Center(child: Text('Submenu')),
+                                  )
+                                : null,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final isWindows =
+          Theme.of(tester.element(find.byKey(popupKey))).platform ==
+          TargetPlatform.windows;
+      final mouse = isWindows
+          ? await tester.createGesture(kind: PointerDeviceKind.mouse)
+          : null;
+      if (mouse != null) {
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+      }
+
+      Future<void> click(Finder target) async {
+        final center = tester.getCenter(target);
+        if (mouse != null) {
+          await mouse.moveTo(center);
+          await tester.pumpAndSettle();
+          await mouse.down(center);
+          await tester.pump(const Duration(milliseconds: 60));
+          await mouse.up();
+        } else {
+          final gesture = await tester.startGesture(center);
+          await tester.pump(const Duration(milliseconds: 60));
+          await gesture.up();
+        }
+      }
+
+      // 1. UnifiedPopupMenuButton inside HeaderFloatingButton
+      final popup = find.byKey(popupKey);
+      await click(popup);
+      await tester.pumpAndSettle();
+      expect(find.text('Menu Item'), findsOneWidget);
+      expect(_visibleInk(tester, popup), isEmpty);
+      if (mouse != null) await mouse.moveTo(Offset.zero);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_visibleInk(tester, popup), isEmpty);
+
+      // 2. UnifiedDropdownButton
+      final dropdown = find.byKey(dropdownKey);
+      final restingDropdownBg = _surfaceColor(tester, dropdown);
+      await click(dropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('Choice 2'), findsOneWidget);
+      expect(_surfaceColor(tester, dropdown), restingDropdownBg);
+      if (mouse != null) await mouse.moveTo(Offset.zero);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_surfaceColor(tester, dropdown), restingDropdownBg);
+
+      // 3. AppOverlayPanel _MenuStack subpage
+      final panelBtn = find.byKey(panelButtonKey);
+      final restingPanelBtnBg = _renderedSurfaceColor(tester, panelBtn);
+      await click(panelBtn);
+      await tester.pumpAndSettle();
+      expect(find.byKey(panelOptionKey), findsOneWidget);
+      expect(_renderedSurfaceColor(tester, panelBtn), restingPanelBtnBg);
+
+      final panelOption = find.byKey(panelOptionKey, skipOffstage: false);
+      await click(panelOption);
+      await tester.pumpAndSettle();
+      expect(find.text('Subpage'), findsOneWidget);
+      expect(_visibleInk(tester, panelOption), isEmpty);
+      if (mouse != null) await mouse.moveTo(Offset.zero);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(_visibleInk(tester, panelOption), isEmpty);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // 4. AppMenuContentTransition submenu
+      final menuOption = find.byKey(menuOptionKey, skipOffstage: false);
+      await click(menuOption);
+      await tester.pumpAndSettle();
+      expect(find.text('Submenu'), findsOneWidget);
+      expect(_visibleInk(tester, menuOption), isEmpty);
+      if (mouse != null) await mouse.moveTo(Offset.zero);
+      showSecondary.value = false;
+      await tester.pump();
+      expect(_visibleInk(tester, menuOption), isEmpty);
+      await tester.pumpAndSettle();
+    },
+    variant: kBothPlatforms,
+  );
 }
 
 double _scale(WidgetTester tester, Finder target) {
@@ -1307,9 +1690,39 @@ double _scale(WidgetTester tester, Finder target) {
   return 1.0;
 }
 
+Color? _renderedSurfaceColor(WidgetTester tester, Finder button) {
+  final shapes = find.descendant(
+    of: button,
+    matching: find.byType(PhysicalShape, skipOffstage: false),
+    skipOffstage: false,
+  );
+  for (final element in shapes.evaluate()) {
+    final render = element.renderObject;
+    if (render is RenderPhysicalShape && render.color.a > 0) {
+      return render.color;
+    }
+  }
+  final models = find.descendant(
+    of: button,
+    matching: find.byType(PhysicalModel, skipOffstage: false),
+    skipOffstage: false,
+  );
+  for (final element in models.evaluate()) {
+    final render = element.renderObject;
+    if (render is RenderPhysicalModel && render.color.a > 0) {
+      return render.color;
+    }
+  }
+  return _surfaceColor(tester, button);
+}
+
 Color? _surfaceColor(WidgetTester tester, Finder button) {
   final materials = tester.widgetList<Material>(
-    find.descendant(of: button, matching: find.byType(Material)),
+    find.descendant(
+      of: button,
+      matching: find.byType(Material, skipOffstage: false),
+      skipOffstage: false,
+    ),
   );
   for (final material in materials) {
     if (material.type != MaterialType.transparency && material.color != null) {
@@ -1317,7 +1730,11 @@ Color? _surfaceColor(WidgetTester tester, Finder button) {
     }
   }
   final containers = tester.widgetList<AnimatedContainer>(
-    find.descendant(of: button, matching: find.byType(AnimatedContainer)),
+    find.descendant(
+      of: button,
+      matching: find.byType(AnimatedContainer, skipOffstage: false),
+      skipOffstage: false,
+    ),
   );
   for (final container in containers) {
     final decoration = container.decoration;
@@ -1326,7 +1743,11 @@ Color? _surfaceColor(WidgetTester tester, Finder button) {
     }
   }
   final inks = tester.widgetList<Ink>(
-    find.descendant(of: button, matching: find.byType(Ink)),
+    find.descendant(
+      of: button,
+      matching: find.byType(Ink, skipOffstage: false),
+      skipOffstage: false,
+    ),
   );
   for (final ink in inks) {
     final decoration = ink.decoration;

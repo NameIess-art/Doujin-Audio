@@ -169,15 +169,16 @@ void main() {
       expect(find.text('rain'), findsOneWidget);
       final cover = find.byType(AsyncLocalCoverImage);
       expect(tester.getSize(cover), const Size.square(38));
-      final idleProgress = find.byType(LinearProgressIndicator);
-      expect(tester.getRect(idleProgress), const Rect.fromLTWH(60, 49, 248, 2));
+      final idleProgress = find.byType(CircularProgressIndicator);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(tester.getRect(idleProgress), tester.getRect(cover).inflate(4));
       expect(
-        tester.widget<LinearProgressIndicator>(idleProgress).borderRadius,
-        BorderRadius.circular(999),
+        tester.widget<CircularProgressIndicator>(idleProgress).value,
+        3 / 60,
       );
       expect(
-        find.ancestor(of: cover, matching: find.byType(ClipRRect)),
-        findsWidgets,
+        find.ancestor(of: cover, matching: find.byType(ClipOval)),
+        findsOneWidget,
       );
       expect(tester.getCenter(cover).dy, 28);
       expect(find.byType(SessionProgressBar), findsNothing);
@@ -187,6 +188,10 @@ void main() {
       final rain = service.sessions['rain']!;
       rain.setOptimisticPosition(const Duration(seconds: 11));
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<CircularProgressIndicator>(idleProgress).value,
+        11 / 60,
+      );
       expect(find.text('Subtitle cue'), findsOneWidget);
       final titleRect = tester.getRect(find.text('rain'));
       final cueRect = tester.getRect(find.text('Subtitle cue'));
@@ -209,6 +214,7 @@ void main() {
       await mouse.moveTo(const Offset(150, 25));
       await tester.pumpAndSettle();
       expect(resizeRequests.last, 184);
+      expect(idleProgress, findsNothing);
       final progressBar = find.byType(SessionProgressBar);
       expect(progressBar, findsOneWidget);
       await mouse.moveTo(outside);
@@ -289,6 +295,12 @@ void main() {
 
       expect(windowDrags, 1);
       final volume = find.widgetWithIcon(IconButton, Icons.volume_up_rounded);
+      final panel = tester.getRect(find.byType(FloatingPlaybackPanel));
+      final subtitleRect = tester.getRect(collapse);
+      final volumeRect = tester.getRect(volume);
+      expect(subtitleRect.right, closeTo(panel.right - 12, 0.1));
+      expect(subtitleRect.bottom, closeTo(panel.bottom - 7, 0.1));
+      expect(volumeRect.centerRight, subtitleRect.centerLeft);
       expect(find.text('100'), findsNothing);
       await tester.sendEventToBinding(
         const PointerScrollEvent(
@@ -322,7 +334,10 @@ void main() {
       await tester.tap(collapse);
       await tester.pumpAndSettle();
       expect(find.text('Subtitle cue'), findsNothing);
-      final expand = find.widgetWithIcon(IconButton, Icons.subtitles_rounded);
+      final expand = find.widgetWithIcon(
+        IconButton,
+        Icons.subtitles_off_rounded,
+      );
       await mouse.moveTo(outside);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
@@ -556,8 +571,8 @@ void main() {
             : appFloatingSurfaceColor(appTheme.colorScheme);
         expect(panelMaterial.color, expectedSurface);
 
-        final progress = tester.widget<LinearProgressIndicator>(
-          find.byType(LinearProgressIndicator),
+        final progress = tester.widget<CircularProgressIndicator>(
+          find.byType(CircularProgressIndicator),
         );
         expect(progress.color, appTheme.colorScheme.primary);
       }
@@ -585,7 +600,7 @@ void main() {
           closeTo(160, 1),
         );
         expect(
-          tester.getBottomRight(find.byIcon(Icons.subtitles_rounded)).dy,
+          tester.getBottomRight(find.byIcon(Icons.subtitles_off_rounded)).dy,
           lessThan(184),
         );
         expect(tester.takeException(), isNull);

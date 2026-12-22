@@ -355,7 +355,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                     ),
                     IconButton(
                       key: const ValueKey<String>('work_text_font_decrease'),
-                      tooltip: 'A-',
+                      tooltip: i18n.tr('text_font_decrease'),
                       onPressed: _fontScale <= 0.8
                           ? null
                           : () {
@@ -378,7 +378,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                     ),
                     IconButton(
                       key: const ValueKey<String>('work_text_font_increase'),
-                      tooltip: 'A+',
+                      tooltip: i18n.tr('text_font_increase'),
                       onPressed: _fontScale >= 1.8
                           ? null
                           : () {
@@ -567,6 +567,13 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
               right: mediaPadding.right,
               child: TopPageHeader(
                 key: const ValueKey<String>('work_text_header'),
+                titleSuffix: _loading
+                    ? const SizedBox.square(
+                        key: ValueKey('text_loading'),
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2.2),
+                      )
+                    : null,
                 icon: AppDesignTokens.textFileIcon,
                 iconColor: AppDesignTokens.of(context).textFileColor,
                 title: file?.displayName ?? i18n.tr('script_text_viewer_title'),
@@ -683,10 +690,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final Widget content;
     if (_loading) {
-      content = const Center(
-        key: ValueKey('text_loading'),
-        child: CircularProgressIndicator(),
-      );
+      content = const SizedBox.shrink();
     } else if (_loadFailed) {
       content = AppOperationFeedback(
         key: const ValueKey('text_failed'),
@@ -697,10 +701,16 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     } else {
       final file = _currentFile;
       if (file == null) {
-        content = AppEmptyState(
-          key: const ValueKey('text_empty_file'),
-          icon: AppDesignTokens.textFileIcon,
-          title: i18n.tr('empty_file'),
+        content = Padding(
+          padding: EdgeInsets.only(
+            top: contentTopInset,
+            bottom: bottomPadding,
+          ),
+          child: AppEmptyState(
+            key: const ValueKey('text_empty_file'),
+            icon: AppDesignTokens.textFileIcon,
+            title: i18n.tr('empty_file'),
+          ),
         );
       } else if (file.isPdf) {
         content = _WorkPdfContent(
@@ -715,10 +725,16 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           bottomPadding: bottomPadding,
         );
       } else if (_document?.isEmpty != false) {
-        content = AppEmptyState(
-          key: const ValueKey('text_empty_doc'),
-          icon: AppDesignTokens.textFileIcon,
-          title: i18n.tr('empty_file'),
+        content = Padding(
+          padding: EdgeInsets.only(
+            top: contentTopInset,
+            bottom: bottomPadding,
+          ),
+          child: AppEmptyState(
+            key: const ValueKey('text_empty_doc'),
+            icon: AppDesignTokens.textFileIcon,
+            title: i18n.tr('empty_file'),
+          ),
         );
       } else {
         content = KeyedSubtree(
@@ -840,7 +856,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                   leftPadding,
                   contentTopInset,
                   rightPadding,
-                  bottomPadding + 76,
+                  bottomPadding + (widget.files.length > 1 ? 76 : AppSpacing.lg),
                 ),
                 sliver: SliverList.builder(
                   itemCount: markdown
@@ -914,7 +930,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             type: MaterialType.transparency,
             shape: const StadiumBorder(),
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
+            child: AppEntryInkWell(
               customBorder: const StadiumBorder(),
               onTap: widget.files.length > 2
                   ? () => _showFileListSheet(context)
@@ -924,13 +940,26 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                 child: Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text(
-                      '${_currentIndex + 1} / ${widget.files.length}',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                        color: cs.onSurface,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${_currentIndex + 1} / ${widget.files.length}',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        if (widget.files.length > 2) ...[
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.unfold_more_rounded,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),

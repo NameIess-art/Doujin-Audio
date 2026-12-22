@@ -1926,7 +1926,7 @@ void registerAsmrControllerStateTests({
   }
 
   test(
-    'ASMR visible categories default to requested five categories',
+    'ASMR visible categories exclude listening status by default',
     () async {
       await resetPrefs();
 
@@ -1946,14 +1946,15 @@ void registerAsmrControllerStateTests({
       AsmrCategoryType.favorites,
       AsmrCategoryType.history,
       AsmrCategoryType.collected,
+      AsmrCategoryType.reviews,
     ]);
 
     expect(await preferences.loadVisibleCategories(), <AsmrCategoryType>[
       AsmrCategoryType.sales,
       AsmrCategoryType.rating,
       AsmrCategoryType.release,
-      AsmrCategoryType.favorites,
       AsmrCategoryType.history,
+      AsmrCategoryType.collected,
     ]);
   });
 

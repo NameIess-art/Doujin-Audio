@@ -17,6 +17,7 @@ typedef _FileTreeRowHeightKey = (
   int,
   bool,
   double,
+  bool,
 );
 
 /// Shared presentation only; callers own expansion, selection and actions.
@@ -91,6 +92,7 @@ class FileTreeRow extends StatelessWidget {
     final theme = Theme.of(context);
     final textDirection = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
+    final isWindows = theme.platform == TargetPlatform.windows;
     final baseTitleStyle = theme.textTheme.bodyMedium;
     final baseSubtitleStyle = reserveSubtitleSpace
         ? theme.textTheme.labelSmall
@@ -105,6 +107,7 @@ class FileTreeRow extends StatelessWidget {
       subtitleMaxLines,
       reserveSubtitleSpace,
       verticalPadding,
+      isWindows,
     );
     final cached = _layoutHeightCache[cacheKey];
     if (cached != null) return cached;
@@ -123,11 +126,17 @@ class FileTreeRow extends StatelessWidget {
     final titleHeight = lineHeight(
       baseTitleStyle?.copyWith(
         height: titleMaxLines > 1 ? 1.2 : null,
-        fontWeight: FontWeight.w700,
+        fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
       ),
     );
     final subtitleHeight = reserveSubtitleSpace
-        ? lineHeight(baseSubtitleStyle) * subtitleMaxLines + 2
+        ? lineHeight(
+                baseSubtitleStyle?.copyWith(
+                  fontWeight: isWindows ? FontWeight.w400 : FontWeight.w600,
+                ),
+              ) *
+              subtitleMaxLines +
+          2
         : 0.0;
     final height = math.max(
       minHeight,
@@ -155,11 +164,13 @@ class FileTreeRow extends StatelessWidget {
   Widget _buildContent(BuildContext context, double maxWidth) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
     final compactTitle = this.compactTitle ?? !isFolder;
     // Preserve room for names and actions even in deeply nested directories.
+    final minContentWidth = selectionControl != null && !isWindows ? 264 : 240;
     final indent = math.min(
       depth * indentWidth,
-      math.max(0.0, maxWidth - 240),
+      math.max(0.0, maxWidth - minContentWidth),
     );
     return Padding(
       padding: EdgeInsetsDirectional.only(start: indent),
@@ -193,7 +204,7 @@ class FileTreeRow extends StatelessWidget {
                 children: [
                   if (selectionControl != null) ...[
                     selectionControl!,
-                    const SizedBox(width: 4),
+                    if (isWindows) const SizedBox(width: 4),
                   ],
                   if (leading != null) ...[
                     leading!,
@@ -216,8 +227,12 @@ class FileTreeRow extends StatelessWidget {
                                     leadingDistribution:
                                         TextLeadingDistribution.even,
                                     fontWeight: !compactTitle || emphasized
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
+                                        ? (isWindows
+                                              ? FontWeight.w600
+                                              : FontWeight.w700)
+                                        : (isWindows
+                                              ? FontWeight.w500
+                                              : FontWeight.w600),
                                   ),
                         ),
                         if (subtitle != null || subtitleWidget != null) ...[
@@ -231,7 +246,9 @@ class FileTreeRow extends StatelessWidget {
                                             const TextStyle())
                                         .copyWith(
                                           color: cs.onSurfaceVariant,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: isWindows
+                                              ? FontWeight.w400
+                                              : FontWeight.w600,
                                         ),
                               ),
                         ],

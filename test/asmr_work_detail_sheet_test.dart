@@ -79,7 +79,7 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
@@ -274,7 +274,7 @@ void main() {
         categoryTransition,
         deferVisualUpdates: true,
       );
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       expect(cache.started, isEmpty);
       coordinator.cancelInteraction(categoryTransition);
@@ -405,7 +405,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pumpAndSettle();
         final card = find.byType(AsyncRemoteCoverImage).first;
         final width = tester.widget<AsyncRemoteCoverImage>(card).cacheWidth;
@@ -595,7 +595,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pumpAndSettle();
         final cardArtwork = tester.widget<AsyncRemoteCoverImage>(
           find.byType(AsyncRemoteCoverImage).first,
@@ -730,7 +730,7 @@ void main() {
             ],
           ),
         );
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pumpAndSettle();
 
         unawaited(
@@ -977,7 +977,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       final originalList = tester.widget<ScrollView>(
         find.byType(CustomScrollView),
@@ -990,7 +990,7 @@ void main() {
       expect(find.byType(CustomScrollView), findsNWidgets(2));
       await tester.pumpAndSettle();
       expect(find.byType(CustomScrollView), findsOneWidget);
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<ScrollView>(find.byType(CustomScrollView)).controller,
@@ -1054,11 +1054,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       final rootScroll = tester
           .widget<ScrollView>(
-            find.byKey(const PageStorageKey(AsmrCategoryType.favorites)),
+            find.byKey(const PageStorageKey(AsmrCategoryType.history)),
           )
           .controller!;
       rootScroll.jumpTo(320);
@@ -1072,7 +1072,10 @@ void main() {
         find.byKey(const ValueKey('asmr_search_suggestions')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('asmr_search_favorites')), findsNothing);
+      expect(
+        find.byKey(const PageStorageKey(AsmrCategoryType.history)),
+        findsNothing,
+      );
       expect(controller.ensureLanguages, hasLength(rootLoads));
       Future<void> query(String value) async {
         final summary = find.byKey(
@@ -1090,7 +1093,7 @@ void main() {
         await pumpUntilFound(
           tester,
           find.descendant(
-            of: find.byKey(const ValueKey<String>('asmr_search_favorites')),
+            of: find.byKey(const ValueKey<String>('asmr_search_history')),
             matching: find.byKey(
               ValueKey<String>('asmr-work-${_work(id: 1).workKey}'),
             ),
@@ -1103,9 +1106,9 @@ void main() {
       final searchScroll = tester
           .widget<ScrollView>(
             find.descendant(
-              of: find.byKey(const ValueKey<String>('asmr_search_favorites')),
+              of: find.byKey(const ValueKey<String>('asmr_search_history')),
               matching: find.byKey(
-                const PageStorageKey(AsmrCategoryType.favorites),
+                const PageStorageKey(AsmrCategoryType.history),
               ),
             ),
           )
@@ -1136,7 +1139,10 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,
       );
-      expect(find.byKey(const ValueKey('asmr_search_favorites')), findsNothing);
+      expect(
+        find.byKey(const PageStorageKey(AsmrCategoryType.history)),
+        findsNothing,
+      );
       final reopenedScroll = tester
           .widget<CustomScrollView>(
             find.byKey(const ValueKey('asmr_search_suggestions')),
@@ -1410,7 +1416,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pumpAndSettle();
         await tester.longPress(find.text('Work 0'));
         await tester.pump();
@@ -1473,29 +1479,14 @@ void main() {
         expect(find.text('Work 1'), findsOneWidget);
         expect(find.text('Work ${count - 1}'), findsNothing);
 
-        final mountedCardCount = find
-            .byType(AsmrWorkCardContent, skipOffstage: false)
-            .evaluate()
-            .length;
         controller.updateFavorites(<AsmrWork>[
           _work(id: count, title: 'New work'),
         ]);
         await tester.pump();
         await tester.pump(UiInteractionCoordinator.instance.idleDelay);
         await tester.pump();
-        final retiringRows = tester.widget<SliverList>(
-          find.descendant(
-            of: find.byKey(const PageStorageKey(AsmrCategoryType.favorites)),
-            matching: find.byWidgetPredicate((widget) => widget is SliverList),
-          ),
-        );
-        expect(
-          (retiringRows.delegate as SliverChildBuilderDelegate).childCount,
-          lessThanOrEqualTo(mountedCardCount + 1),
-          reason:
-              'Only mounted cards and the new work stay in the list '
-              'while removed cards collapse.',
-        );
+        expect(find.text('Work 0'), findsNothing);
+        expect(find.text('Work 1'), findsNothing);
         await tester.pumpAndSettle();
         expect(find.text('New work'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1764,7 +1755,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('收听状态'));
+    await tester.tap(find.text('历史'));
     await tester.pumpAndSettle();
 
     final first = find.byKey(
@@ -1781,84 +1772,6 @@ void main() {
     );
     expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
   });
-
-  testWidgets(
-    'unfavoriting a work in favorites category animates card collapse and shifts items below upward',
-    (WidgetTester tester) async {
-      final coordinator = UiInteractionCoordinator.instance;
-      coordinator.resetForTest();
-      addTearDown(coordinator.resetForTest);
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
-
-      final work1 = _work(id: 101, title: 'First Favorite Work');
-      final work2 = _work(id: 102, title: 'Second Favorite Work');
-      final controller = _TestFavoritesAsmrLibraryController(
-        createTestAsmrServices(),
-        <AsmrWork>[work1, work2],
-      );
-      addTearDown(controller.dispose);
-
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('收听状态'));
-      await tester.pumpAndSettle();
-      await tester.pump(coordinator.idleDelay);
-      await tester.pumpAndSettle();
-
-      expect(find.text('First Favorite Work'), findsOneWidget);
-      expect(find.text('Second Favorite Work'), findsOneWidget);
-
-      final work2InitialTop = tester
-          .getTopLeft(find.text('Second Favorite Work'))
-          .dy;
-
-      controller.updateFavorites(<AsmrWork>[work2]);
-      await tester.pump();
-
-      expect(find.text('First Favorite Work'), findsOneWidget);
-      expect(find.text('Second Favorite Work'), findsOneWidget);
-
-      final sizeTransitionFinder = find.ancestor(
-        of: find.byKey(ValueKey<String>('asmr-work-${_work(id: 101).workKey}')),
-        matching: find.byType(SizeTransition),
-      );
-      expect(sizeTransitionFinder, findsOneWidget);
-      final sizeTransition = tester.widget<SizeTransition>(
-        sizeTransitionFinder,
-      );
-      expect(sizeTransition.sizeFactor.value, 1.0);
-
-      await tester.pump(const Duration(milliseconds: 130));
-      expect(sizeTransition.sizeFactor.value, lessThan(1.0));
-      expect(sizeTransition.sizeFactor.value, greaterThan(0.0));
-
-      final work2MidTop = tester
-          .getTopLeft(find.text('Second Favorite Work'))
-          .dy;
-      expect(work2MidTop, lessThan(work2InitialTop));
-
-      await tester.pumpAndSettle();
-
-      expect(find.text('First Favorite Work'), findsNothing);
-      expect(find.text('Second Favorite Work'), findsOneWidget);
-
-      final work2FinalTop = tester
-          .getTopLeft(find.text('Second Favorite Work'))
-          .dy;
-      expect(work2FinalTop, lessThan(work2MidTop));
-    },
-  );
 
   testWidgets(
     'ASMR work card stays in place on left swipe and tap opens WorkDetailPage',
@@ -1885,7 +1798,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
 
       final card = find.byKey(
@@ -1978,7 +1891,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       if (inSearch) {
         await tester.enterText(find.byType(TextField), 'Batch');
@@ -2034,7 +1947,7 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       if (inSearch) {
         await tester.enterText(find.byType(TextField), 'Batch');
@@ -2100,7 +2013,7 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pumpAndSettle();
         if (inSearch) {
           await tester.enterText(find.byType(TextField), 'Batch');
@@ -2221,7 +2134,7 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.text('收听状态'));
+        await tester.tap(find.text('历史'));
         await tester.pumpAndSettle();
         if (inSearch) {
           await tester.enterText(find.byType(TextField), 'Batch');
@@ -2293,7 +2206,7 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('收听状态'));
+      await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       if (inSearch) {
         await tester.enterText(find.byType(TextField), 'Batch');
@@ -2434,7 +2347,7 @@ class _TestFavoritesAsmrLibraryController extends AsmrLibraryController
 
   @override
   List<AsmrWork> worksFor(AsmrCategoryType category) =>
-      category == AsmrCategoryType.favorites
+      category == AsmrCategoryType.history
       ? favoriteWorks
       : const <AsmrWork>[];
 

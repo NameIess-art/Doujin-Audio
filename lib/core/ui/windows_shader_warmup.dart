@@ -124,14 +124,10 @@ class _WindowsScrollShaderWarmUpLayerState
     sigmaY: 8,
     tileMode: ui.TileMode.clamp,
   );
-  static final ui.ImageFilter _modalFadedBlurFilter = ui.ImageFilter.compose(
-    outer: const ui.ColorFilter.matrix(<double>[
-      1, 0, 0, 0, 0,
-      0, 1, 0, 0, 0,
-      0, 0, 1, 0, 0,
-      0, 0, 0, 0.5, 0,
-    ]),
-    inner: _modalBlurFilter,
+  static final ui.ImageFilter _modalFadedBlurFilter = ui.ImageFilter.blur(
+    sigmaX: 4,
+    sigmaY: 4,
+    tileMode: ui.TileMode.clamp,
   );
 
   final BackdropKey _blur16GroupKey = BackdropKey();

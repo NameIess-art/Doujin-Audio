@@ -3928,8 +3928,8 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(harness.language.tr('asmr_category_favorites')),
-      findsOneWidget,
+      find.text(harness.language.tr('search_listen_status')),
+      findsNothing,
     );
     expect(
       find.text(harness.language.tr('asmr_category_history')),
@@ -3967,6 +3967,17 @@ void main() {
       find.byKey(const ValueKey<String>('recent_search_list')),
       findsNothing,
     );
+    expect(
+      find.text(harness.language.tr('search_listen_status')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('search_other_filters')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('search_subtitle_filter')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('search_listen_status')), findsNothing);
     await tester.tap(find.byKey(const ValueKey<String>('app_search_close')));
     await pumpUntilNotFound(
       tester,
@@ -4565,7 +4576,7 @@ void main() {
           );
           categories.onSelected(AsmrCategoryType.recommendation);
           await tester.pump();
-          categories.onSelected(AsmrCategoryType.favorites);
+          categories.onSelected(AsmrCategoryType.history);
           await tester.pump();
           await fixture.languageProvider.setLanguage(AppLanguage.en);
           await fixture.languageProvider.setLanguage(AppLanguage.ja);
@@ -4587,7 +4598,7 @@ void main() {
           );
           expect(
             controller.categoryLoadRequests,
-            leaveBeforeIdle ? isEmpty : [AsmrCategoryType.favorites],
+            leaveBeforeIdle ? isEmpty : [AsmrCategoryType.history],
           );
           expect(
             controller.categoryLoadLanguages,
@@ -4706,7 +4717,7 @@ void main() {
           );
           categories.onSelected(AsmrCategoryType.recommendation);
           await tester.pump();
-          categories.onSelected(AsmrCategoryType.favorites);
+          categories.onSelected(AsmrCategoryType.history);
           await tester.pump();
           expect(controller.categoryLoadRequests, hasLength(2));
           if (leaveBeforeIdle) {
@@ -4723,7 +4734,7 @@ void main() {
           expect(controller.categoryLoadRequests, [
             AsmrCategoryType.collected,
             AsmrCategoryType.collected,
-            if (!leaveBeforeIdle) AsmrCategoryType.favorites,
+            if (!leaveBeforeIdle) AsmrCategoryType.history,
           ]);
           expect(controller.recommendationRefreshCount, 0);
           expect(tester.takeException(), isNull);
@@ -4891,7 +4902,7 @@ void main() {
       );
       final recommendationEmptyState = find.descendant(
         of: recommendationList,
-        matching: find.text(harness.languageProvider.tr('asmr_empty_category')),
+        matching: find.text(harness.languageProvider.tr('no_search_results')),
       );
       expect(controller.recommendationRefreshCount, 0);
       expect(recommendationSkeletons, findsWidgets);
@@ -5700,7 +5711,8 @@ void main() {
           );
           expect(outgoingScroll.position.isScrollingNotifier.value, isTrue);
           final outgoingOffset = outgoingScroll.offset;
-          select(AsmrCategoryType.favorites);
+          controller.completeRecommendationRefresh();
+          select(AsmrCategoryType.recommendation);
           expect(outgoingScroll.position.isScrollingNotifier.value, isFalse);
           expect(outgoingScroll.offset, outgoingOffset);
           await tester.pumpAndSettle();

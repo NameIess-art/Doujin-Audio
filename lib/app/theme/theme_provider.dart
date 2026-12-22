@@ -11,6 +11,7 @@ import '../../core/widgets/app_tap_highlight.dart';
 import '../../core/persistence/persisted_state_reloader.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../core/widgets/app_transitions.dart';
+import '../../core/widgets/interaction_effects.dart';
 import 'app_design_tokens.dart';
 import 'app_styles.dart';
 
@@ -1329,7 +1330,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       bodySmall: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
       titleMedium: TextStyle(
         fontWeight: FontWeight.w700,
-        fontSize: 14,
+        fontSize: 15,
         height: 1.25,
       ),
       titleSmall: TextStyle(
@@ -1367,12 +1368,18 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       scheme,
       highContrast: highContrast,
     ).merge(tabularTextTheme);
+    final inputBorderColor = effectivePureBlack || highContrast
+        ? scheme.outline
+        : scheme.outlineVariant;
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(tokens.radiusControl),
-      borderSide: BorderSide(color: scheme.outlineVariant),
+      borderSide: BorderSide(color: inputBorderColor),
     );
     final focusedInputBorder = inputBorder.copyWith(
-      borderSide: BorderSide(color: scheme.primary, width: 1.4),
+      borderSide: BorderSide(
+        color: scheme.primary,
+        width: isWindows ? 2.0 : 1.5,
+      ),
     );
     final overlayBorder = BorderSide(
       color: appOverlayBorderColor(scheme, tokens, elevated: true),
@@ -1383,11 +1390,21 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     );
     final pickerActionStyle = appEditPanelActionStyle();
     final pickerTitleStyle = textTheme.titleMedium?.copyWith(
-      fontWeight: FontWeight.w800,
+      fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
     );
 
-    ButtonStyle buttonInk(ButtonStyle style) =>
-        appButtonPressInk(style, appPressedTint(scheme));
+    final effects = AppInteractionEffects.forPlatform(
+      isWindows ? TargetPlatform.windows : defaultTargetPlatform,
+    );
+    final buttonAnimationDuration = isWindows
+        ? effects.buttonDuration(AppButtonFeedbackKind.surface, pressed: false)
+        : Duration.zero;
+    ButtonStyle buttonInk(ButtonStyle style) => appButtonPressInk(
+      style.copyWith(
+        animationDuration: style.animationDuration ?? buttonAnimationDuration,
+      ),
+      appPressedTint(scheme),
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -1433,7 +1450,10 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       splashColor: appPressedTint(scheme),
       scaffoldBackgroundColor: scheme.surface,
       canvasColor: scheme.surface,
-      dividerColor: scheme.outlineVariant,
+      dividerColor: appOverlayBorderColor(scheme, tokens),
+      dividerTheme: DividerThemeData(
+        color: appOverlayBorderColor(scheme, tokens),
+      ),
       splashFactory: AppTapHighlightFactory.forPlatform(defaultTargetPlatform),
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerLow,
@@ -1443,6 +1463,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusCard),
+          side: effectivePureBlack || highContrast
+              ? BorderSide(color: appOverlayBorderColor(scheme, tokens))
+              : BorderSide.none,
         ),
       ),
       navigationRailTheme: NavigationRailThemeData(
@@ -1516,7 +1539,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
             ),
             padding: AppControlMetrics.pillPadding,
             shape: buttonShape,
-            side: BorderSide(color: scheme.outlineVariant),
+            side: BorderSide(color: inputBorderColor),
             textStyle: tabularDigits.copyWith(
               fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
             ),

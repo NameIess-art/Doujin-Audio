@@ -1,7 +1,6 @@
 import 'settings_providers.dart';
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,6 +16,7 @@ import '../../../core/widgets/app_brand_icon.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../application/app_update_service.dart';
@@ -50,7 +50,7 @@ class AboutPage extends ConsumerWidget {
 
   Future<void> _openFeedback(BuildContext context, WidgetRef ref) async {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     final opened = await ref
         .read(appUpdateServiceProvider)
         .openReleasePage(
@@ -116,7 +116,8 @@ class AboutPage extends ConsumerWidget {
           children: [
             Positioned.fill(
               child: AppPageContentTransition(
-                child: ListView(
+                child: ScrollActivityGate(
+                  child: ListView(
                   padding: EdgeInsets.fromLTRB(
                     tokens.pageHorizontalPadding + mediaPadding.left,
                     contentTopInset,
@@ -146,7 +147,7 @@ class AboutPage extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
                                 _AboutLinkTile(
-                                  icon: Icons.menu_book_outlined,
+                                  icon: Icons.menu_book_rounded,
                                   title: i18n.tr('about_wiki'),
                                   onTap: () =>
                                       unawaited(_openWiki(context, ref)),
@@ -178,22 +179,31 @@ class AboutPage extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: AppLabelledButton(
-                                    OutlinedButton.icon,
-                                    onPressed: () =>
-                                        unawaited(_openSponsor(context, ref)),
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size.fromHeight(
-                                        AppControlMetrics.expandedButtonHeight,
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    8,
+                                  ),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: AppLabelledButton(
+                                      OutlinedButton.icon,
+                                      onPressed: () => unawaited(
+                                        _openSponsor(context, ref),
                                       ),
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size.fromHeight(
+                                          AppControlMetrics.expandedButtonHeight,
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.favorite_border_rounded,
+                                        size: AppControlMetrics.buttonIconSize,
+                                      ),
+                                      label: Text(i18n.tr('about_reward')),
                                     ),
-                                    icon: const Icon(
-                                      Icons.favorite_border_rounded,
-                                      size: AppControlMetrics.buttonIconSize,
-                                    ),
-                                    label: Text(i18n.tr('about_reward')),
                                   ),
                                 ),
                               ],
@@ -204,6 +214,7 @@ class AboutPage extends ConsumerWidget {
                     ),
                   ],
                 ).withWindowsSmoothScroll(),
+                ),
               ),
             ),
             Positioned(
@@ -264,8 +275,7 @@ class _AboutIdentity extends ConsumerWidget {
                   fontWeight:
                       Theme.of(context).platform == TargetPlatform.windows
                       ? FontWeight.w600
-                      : FontWeight.w900,
-                  fontSize: 32,
+                      : FontWeight.w800,
                 ),
               ),
             ),
@@ -324,7 +334,7 @@ class _AboutVersionTile extends StatelessWidget {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     return ListTile(
-      leading: const _AboutIconContainer(icon: Icons.new_releases_outlined),
+      leading: const _AboutIconContainer(icon: Icons.new_releases_rounded),
       title: Text(i18n.tr('about_version')),
       trailing: FutureBuilder<AppVersionInfo>(
         future: versionFuture,

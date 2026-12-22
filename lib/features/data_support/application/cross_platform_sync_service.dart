@@ -32,6 +32,8 @@ typedef SyncAppliedCallback =
       Set<(String, String)> updatedDetailTargets,
     });
 
+enum _SyncOperation { local, lan, webDav }
+
 const String _webDavSyncConfigPrefKey = 'cross_platform_webdav_sync_v1';
 const String _webDavPeerStatePrefKey = 'cross_platform_webdav_peers_v1';
 const String _webDavPublishedPrefKey = 'cross_platform_webdav_published_v1';
@@ -107,14 +109,16 @@ class CrossPlatformSyncService extends ChangeNotifier {
 
   WebDavSyncSettings _webDavSettings = const WebDavSyncSettings();
   Future<void>? _initialization;
-  bool _syncing = false;
+  _SyncOperation? _operation;
   int _lanRequests = 0;
   DateTime? _lastAutoSyncAttempt;
   Future<void> _serialTail = Future<void>.value();
   (Object, String)? _lastWebDavSnapshot;
 
   WebDavSyncSettings get webDavSettings => _webDavSettings;
-  bool get isSyncing => _syncing || _lanRequests > 0;
+  bool get isSyncing => _operation != null || _lanRequests > 0;
+  bool get isLanSyncing => _lanRequests > 0 || _operation == _SyncOperation.lan;
+  bool get isWebDavSyncing => _operation == _SyncOperation.webDav;
   Stream<void> get playbackTimesChanged => _playbackTimesChanged.stream;
   Stream<void> get timeSegmentsChanged => _timeSegmentsChanged.stream;
   Stream<void> get workStatesChanged => _workStatesChanged.stream;
@@ -176,7 +180,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       _runSerialized(() async {
         await _applyBundleUnlocked(bytes: peerBytes);
         return _exportBytesUnlocked();
-      });
+      }, operation: _SyncOperation.lan);
 
   Future<CrossPlatformSyncSummary> syncWithLanServer({
     required Uri serverBaseUri,
@@ -198,7 +202,9 @@ class CrossPlatformSyncService extends ChangeNotifier {
       return await importSyncBytes(incoming);
     } finally {
       _lanRequests--;
-      if (!isSyncing && !_playbackTimesChanged.isClosed) notifyListeners();
+      if (_lanRequests == 0 && !_playbackTimesChanged.isClosed) {
+        notifyListeners();
+      }
     }
   }
 
@@ -482,7 +488,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
         client.close();
       }
     }
-  });
+  }, operation: _SyncOperation.webDav);
 
   static String _webDavAccountScope(Uri uri, String username) => sha256
       .convert(
@@ -656,21 +662,24 @@ class CrossPlatformSyncService extends ChangeNotifier {
     return CrossPlatformSyncBundle.fromPayloadJson(envelope);
   }
 
-  Future<T> _runSerialized<T>(Future<T> Function() action) {
+  Future<T> _runSerialized<T>(
+    Future<T> Function() action, {
+    _SyncOperation operation = _SyncOperation.local,
+  }) {
     final completer = Completer<T>();
     _serialTail = _serialTail.then((_) async {
       if (_playbackTimesChanged.isClosed) {
         completer.completeError(StateError('Sync service closed'));
         return;
       }
-      _syncing = true;
+      _operation = operation;
       notifyListeners();
       try {
         completer.complete(await action());
       } catch (error, stackTrace) {
         completer.completeError(error, stackTrace);
       } finally {
-        _syncing = false;
+        _operation = null;
         if (!_playbackTimesChanged.isClosed) notifyListeners();
       }
     });

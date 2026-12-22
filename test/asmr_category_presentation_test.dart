@@ -152,10 +152,10 @@ void main() {
           .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
             find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
           )
-          .onSelected(AsmrCategoryType.favorites);
+          .onSelected(AsmrCategoryType.history);
 
       final favoriteCover = find.descendant(
-        of: find.byKey(const PageStorageKey(AsmrCategoryType.favorites)),
+        of: find.byKey(const PageStorageKey(AsmrCategoryType.history)),
         matching: find.byType(RetryingFileImage),
       );
       await pumpUntilFound(tester, favoriteCover);
@@ -1426,6 +1426,51 @@ void main() {
     );
 
     testWidgets(
+      'ASMR empty search edit action remounts, focuses, and selects query on $platform',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(const {'app_language': 'zh'});
+        final controller = _PresentationController(createTestAsmrServices())
+          ..publishedWorks = immutableList(const [])
+          ..hasMore = false;
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(controller.dispose);
+        addTearDown(fixture.dispose);
+        await tester.pumpWidget(
+          fixture.build(
+            const AsmrSearchPage(),
+            overrides: [
+              asmrLibraryControllerProvider.overrideWithValue(controller),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        const query = 'missing_work';
+        await tester.enterText(find.byType(TextField), query);
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('app_search_confirm')));
+        await tester.pumpAndSettle();
+
+        final editLabel = fixture.languageProvider.tr('edit_search');
+        expect(find.text(editLabel), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+
+        await tester.tap(find.text(editLabel));
+        await tester.pumpAndSettle();
+
+        final fieldFinder = find.byType(TextField);
+        expect(fieldFinder, findsOneWidget);
+        final field = tester.widget<TextField>(fieldFinder);
+        expect(field.focusNode?.hasFocus, isTrue);
+        expect(
+          field.controller?.selection,
+          const TextSelection(baseOffset: 0, extentOffset: query.length),
+        );
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
       'ASMR filter-only search pages past zero matches without refiltering the prefix on $platform',
       (tester) async {
         SharedPreferences.setMockInitialValues(const {'app_language': 'zh'});
@@ -2101,7 +2146,7 @@ void main() {
         controller.categoryRequestQueries.clear();
         await tester.enterText(find.byType(TextField), 'Sleep');
         await fixture.languageProvider.setLanguage(AppLanguage.en);
-        search().onCategorySelected!(AsmrCategoryType.favorites);
+        search().onCategorySelected!(AsmrCategoryType.history);
         await tester.pumpAndSettle();
         final navigator = Navigator.of(tester.element(find.byType(TextField)));
         unawaited(
@@ -2726,7 +2771,7 @@ void main() {
     );
 
     testWidgets(
-      'ASMR single-column favorites retain cards through reorder append and collapse on $platform',
+      'ASMR single-column history retains cards through reorder and removal on $platform',
       (tester) async {
         setTestViewport(tester, const Size(400, 1000));
         final works = [
@@ -2752,7 +2797,7 @@ void main() {
             .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
               find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
             )
-            .onSelected(AsmrCategoryType.favorites);
+            .onSelected(AsmrCategoryType.history);
         await tester.pumpAndSettle();
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
@@ -2760,7 +2805,7 @@ void main() {
             find.byKey(ValueKey<String>('asmr-work-source:asmrOne:$id'));
         final retainedCard = tester.element(card(2));
         final favoriteList = find.byKey(
-          const PageStorageKey(AsmrCategoryType.favorites),
+          const PageStorageKey(AsmrCategoryType.history),
         );
         Finder favoriteSliver(Type type) =>
             find.descendant(of: favoriteList, matching: find.byType(type));
@@ -2779,110 +2824,10 @@ void main() {
         await tester.pump();
         await tester.pump(interaction.idleDelay);
         await tester.pump();
-        expect(card(1), findsOneWidget);
-        expect(tester.element(card(2)), same(retainedCard));
-        expect(
-          find.descendant(
-            of: favoriteList,
-            matching: find.byWidgetPredicate((widget) => widget is SliverList),
-          ),
-          findsOneWidget,
-        );
-        expect(favoriteSliver(SliverFixedExtentList), findsNothing);
-        final nextTop = tester.getTopLeft(card(2)).dy;
-        await tester.pump(const Duration(milliseconds: 16));
-        expect(tester.getTopLeft(card(2)).dy, lessThan(nextTop));
-        expect(card(1), findsOneWidget);
         await tester.pumpAndSettle();
         expect(card(1), findsNothing);
         expect(tester.element(card(2)), same(retainedCard));
         expect(favoriteSliver(SliverFixedExtentList), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-      variant: TargetPlatformVariant({platform}),
-    );
-
-    testWidgets(
-      'ASMR visible removals keep their neighbors when earlier offscreen works are removed on $platform',
-      (tester) async {
-        setTestViewport(tester, const Size(400, 1000));
-        final works = [
-          for (var id = 1; id <= 40; id++)
-            AsmrWork.fromJson({'id': id, 'title': 'Work $id'}),
-        ];
-        final controller = _PresentationController(createTestAsmrServices())
-          ..publishedWorks = works;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Work 1'));
-        await tester.pumpAndSettle();
-        tester
-            .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
-              find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
-            )
-            .onSelected(AsmrCategoryType.favorites);
-        await tester.pumpAndSettle();
-        final list = find.byKey(
-          const PageStorageKey(AsmrCategoryType.favorites),
-        );
-        tester.widget<ScrollView>(list).controller!.jumpTo(1800);
-        await tester.pumpAndSettle();
-        await tester.pump(interaction.idleDelay);
-        await tester.pumpAndSettle();
-
-        Finder card(int id) =>
-            find.byKey(ValueKey<String>('asmr-work-source:asmrOne:$id'));
-        expect(card(1), findsNothing);
-        final viewport = tester.getRect(list);
-        final retiring = works.firstWhere((work) {
-          final candidate = card(work.id);
-          if (candidate.evaluate().isEmpty) return false;
-          final center = tester.getCenter(candidate).dy;
-          return center > viewport.center.dy && center < viewport.bottom - 100;
-        });
-        final previous = card(retiring.id - 1);
-        final next = card(retiring.id + 1);
-        final retiringCard = card(retiring.id);
-        expect(previous, findsOneWidget);
-        expect(next, findsOneWidget);
-
-        controller
-          ..publishedWorks = works
-              .where((work) => work.id != 1 && work.id != retiring.id)
-              .toList()
-          ..publish('Removed offscreen and visible works');
-        await tester.pump();
-        await tester.pump(interaction.idleDelay);
-        await tester.pump();
-
-        expect(
-          tester.getTopLeft(retiringCard).dy,
-          greaterThan(tester.getTopLeft(previous).dy),
-        );
-        expect(
-          tester.getTopLeft(retiringCard).dy,
-          lessThan(tester.getTopLeft(next).dy),
-          reason: 'The visible retiring work must stay before its next work.',
-        );
-        final collapse = tester.widget<SizeTransition>(
-          find.ancestor(
-            of: retiringCard,
-            matching: find.byType(SizeTransition),
-          ),
-        );
-        expect(collapse.sizeFactor.value, greaterThan(0));
-        await tester.pumpAndSettle();
-        expect(retiringCard, findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

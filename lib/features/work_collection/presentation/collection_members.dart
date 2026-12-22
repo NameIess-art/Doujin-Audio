@@ -400,11 +400,14 @@ class _MembersState extends ConsumerState<_Members> {
                 ),
                 child: IconButtonTheme(
                   data: IconButtonThemeData(
-                    style: appCompactIconButtonStyle(
-                      size:
-                          AppPageHeaderMetrics.buttonSize -
-                          HeaderFloatingButton.highlightInset * 2,
-                      foregroundColor: cs.onSurface,
+                    style: appButtonPressInk(
+                      appCompactIconButtonStyle(
+                        size:
+                            AppPageHeaderMetrics.buttonSize -
+                            HeaderFloatingButton.highlightInset * 2,
+                        foregroundColor: cs.onSurface,
+                      ),
+                      appPressedTint(cs),
                     ),
                   ),
                   child: Row(

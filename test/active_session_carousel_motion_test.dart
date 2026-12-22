@@ -137,9 +137,8 @@ void main() {
           );
           expect(tester.getSize(cover), Size.square(width < 340 ? 40 : 48));
           expect(tester.getCenter(cover).dy, tester.getCenter(bar).dy);
-          final entry = find.ancestor(
-            of: cover,
-            matching: find.byType(AppEntryInkWell),
+          final entry = find.byKey(
+            ValueKey<String>('active_session_cover_ink_${sessions.first.id}'),
           );
           final press = await tester.startGesture(
             tester.getCenter(cover),
@@ -169,8 +168,8 @@ void main() {
           matching: find.byType(AppEntryInkWell),
         );
         final textEntry = tester.widget<AppEntryInkWell>(info);
-        expect(textEntry.hoverColor, Colors.transparent);
-        expect(textEntry.splashColor, Colors.transparent);
+        expect(textEntry.hoverColor, isNot(Colors.transparent));
+        expect(textEntry.splashColor, isNot(Colors.transparent));
         expect(textEntry.onTap, isNotNull);
         expect(
           tester.getCenter(find.text('First')).dy,

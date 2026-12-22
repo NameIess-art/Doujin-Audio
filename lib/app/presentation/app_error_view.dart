@@ -93,15 +93,27 @@ class _AppErrorViewState extends State<AppErrorView> {
       key: const ValueKey<String>('app_error_view'),
       color: cs.surface,
       child: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: SingleChildScrollView(
-              padding: AppSpacing.edgeInsetsAllMd,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.error_outline_rounded, size: 56, color: cs.error),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: AppSpacing.edgeInsetsAllMd,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - AppSpacing.md * 2).clamp(
+                  0.0,
+                  double.infinity,
+                ),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 56,
+                        color: cs.error,
+                      ),
                   const SizedBox(height: AppSpacing.lg),
                   Text(
                     _tr(
@@ -151,7 +163,7 @@ class _AppErrorViewState extends State<AppErrorView> {
                           ),
                           onPressed: _exporting ? null : _exportDiagnostics,
                           isLoading: _exporting,
-                          icon: Icons.bug_report_outlined,
+                          icon: Icons.bug_report_rounded,
                           label: _tr('export_diagnostics'),
                         ),
                       ],
@@ -204,8 +216,10 @@ class _AppErrorViewState extends State<AppErrorView> {
                   ],
                 ],
               ),
-            ).withWindowsSmoothScroll(),
+            ),
           ),
+        ),
+      ).withWindowsSmoothScroll(),
         ),
       ),
     );

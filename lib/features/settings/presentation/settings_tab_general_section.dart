@@ -248,11 +248,15 @@ List<Widget> _buildSettingsPageDisplaySection({
                 ),
               ),
             );
+            final disabledColor = cs.onSurface.withValues(alpha: 0.38);
             return AppSettingsGroupCard(
               children: [
                 SwitchListTile(
                   key: const ValueKey<String>('settings_show_asmr_one_switch'),
-                  title: _settingsTitle(i18n.tr('show_asmr_one')),
+                  title: _settingsTitle(
+                    i18n.tr('show_asmr_one'),
+                    color: showLocal ? null : disabledColor,
+                  ),
                   value: showAsmr,
                   onChanged: showLocal
                       ? (value) => _saveSettingsSwitch(
@@ -260,14 +264,20 @@ List<Widget> _buildSettingsPageDisplaySection({
                           () => settings.setShowAsmrOne(value),
                         )
                       : null,
-                  secondary: _settingsIcon(Icons.cloud_rounded, cs.primary),
+                  secondary: _settingsIcon(
+                    Icons.cloud_rounded,
+                    showLocal ? cs.primary : disabledColor,
+                  ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
                 SwitchListTile(
                   key: const ValueKey<String>(
                     'settings_show_local_library_switch',
                   ),
-                  title: _settingsTitle(i18n.tr('show_local_library')),
+                  title: _settingsTitle(
+                    i18n.tr('show_local_library'),
+                    color: showAsmr ? null : disabledColor,
+                  ),
                   value: showLocal,
                   onChanged: showAsmr
                       ? (value) => _saveSettingsSwitch(
@@ -277,7 +287,7 @@ List<Widget> _buildSettingsPageDisplaySection({
                       : null,
                   secondary: _settingsIcon(
                     Icons.library_music_rounded,
-                    cs.primary,
+                    showAsmr ? cs.primary : disabledColor,
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),

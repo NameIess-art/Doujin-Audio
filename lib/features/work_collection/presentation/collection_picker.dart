@@ -236,16 +236,25 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                   bottomInset: inset,
                   displayMode: displayMode,
                 )
-              : AppEmptyState(
-                  icon: _failed
-                      ? Icons.error_outline_rounded
-                      : Icons.search_off_rounded,
-                  title: language.tr(
-                    _failed ? 'operation_failed_retry' : 'no_results_found',
+              : Padding(
+                  padding: EdgeInsets.only(
+                    top: AppSearchPageScaffold.controlsTopInset(
+                      context,
+                      hasSecondRow: false,
+                    ),
+                    bottom: inset,
                   ),
-                  actionLabel: _failed ? language.tr('retry') : null,
-                  actionIcon: Icons.refresh_rounded,
-                  onAction: _failed ? () => _load(retry: true) : null,
+                  child: AppEmptyState(
+                    icon: _failed
+                        ? Icons.error_outline_rounded
+                        : Icons.search_off_rounded,
+                    title: language.tr(
+                      _failed ? 'operation_failed_retry' : 'no_results_found',
+                    ),
+                    actionLabel: _failed ? language.tr('retry') : null,
+                    actionIcon: Icons.refresh_rounded,
+                    onAction: _failed ? () => _load(retry: true) : null,
+                  ),
                 )
         : LayoutBuilder(
             builder: (context, constraints) {
@@ -382,11 +391,9 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                           sliver: SliverToBoxAdapter(
                             child: Center(
                               child: _busy
-                                  ? const SizedBox.square(
-                                      dimension: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                      ),
+                                  ? AppLoadingTitle(
+                                      loading: true,
+                                      child: Text(language.tr('my_load_more')),
                                     )
                                   : TextButton(
                                       style: appTextButtonStyle(),

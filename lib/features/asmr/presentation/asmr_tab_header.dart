@@ -137,15 +137,5 @@ class _AsmrAccountButton extends ConsumerWidget {
   }
 }
 
-String _asmrCategoryLabelKey(AsmrCategoryType category) {
-  return switch (category) {
-    AsmrCategoryType.collected => 'asmr_category_collected',
-    AsmrCategoryType.recommendation => 'asmr_category_recommendation',
-    AsmrCategoryType.sales => 'asmr_category_sales',
-    AsmrCategoryType.rating => 'asmr_category_rating',
-    AsmrCategoryType.reviews => 'asmr_category_reviews',
-    AsmrCategoryType.release => 'asmr_category_release',
-    AsmrCategoryType.favorites => 'asmr_category_favorites',
-    AsmrCategoryType.history => 'asmr_category_history',
-  };
-}
+String _asmrCategoryLabelKey(AsmrCategoryType category) =>
+    'asmr_category_${category.name}';

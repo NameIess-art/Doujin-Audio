@@ -21,6 +21,7 @@
 #include <deque>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -660,36 +661,123 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
   WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
   DWORD bytes = sizeof(saved);
   if (RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"WindowPlacement",RRF_RT_REG_BINARY,nullptr,&saved,&bytes) == ERROR_SUCCESS && bytes == sizeof(saved)) {
-    HMONITOR target_monitor =
-        MonitorFromRect(&saved.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+    // WINDOWPLACEMENT.rcNormalPosition uses workspace coordinates relative to
+    // the monitor's own work-area origin (rcWork.left - rcMonitor.left,
+    // rcWork.top - rcMonitor.top). Match saved bounds against each monitor's
+    // workspace rect so asymmetric taskbars on primary/secondary monitors never
+    // shift valid coordinates.
+    struct MonitorMatch {
+      HMONITOR monitor = nullptr;
+      MONITORINFO info{sizeof(MONITORINFO)};
+      LONG64 best_overlap = -1;
+      LONG64 best_distance_sq = (std::numeric_limits<LONG64>::max)();
+      RECT target_rect{};
+    } match;
+    match.target_rect = saved.rcNormalPosition;
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR hmon, HDC, LPRECT, LPARAM lparam) -> BOOL {
+          auto* state = reinterpret_cast<MonitorMatch*>(lparam);
+          MONITORINFO mi{sizeof(mi)};
+          if (!GetMonitorInfoW(hmon, &mi)) return TRUE;
+          const LONG64 offset_x =
+              static_cast<LONG64>(mi.rcWork.left) - static_cast<LONG64>(mi.rcMonitor.left);
+          const LONG64 offset_y =
+              static_cast<LONG64>(mi.rcWork.top) - static_cast<LONG64>(mi.rcMonitor.top);
+          const LONG64 ws_left = static_cast<LONG64>(mi.rcWork.left) - offset_x;
+          const LONG64 ws_top = static_cast<LONG64>(mi.rcWork.top) - offset_y;
+          const LONG64 ws_right = static_cast<LONG64>(mi.rcWork.right) - offset_x;
+          const LONG64 ws_bottom = static_cast<LONG64>(mi.rcWork.bottom) - offset_y;
+          const LONG64 t_left = static_cast<LONG64>(state->target_rect.left);
+          const LONG64 t_top = static_cast<LONG64>(state->target_rect.top);
+          const LONG64 t_right = static_cast<LONG64>(state->target_rect.right);
+          const LONG64 t_bottom = static_cast<LONG64>(state->target_rect.bottom);
+          const LONG64 inter_w =
+              std::max<LONG64>(0, std::min(t_right, ws_right) - std::max(t_left, ws_left));
+          const LONG64 inter_h =
+              std::max<LONG64>(0, std::min(t_bottom, ws_bottom) - std::max(t_top, ws_top));
+          const LONG64 overlap = inter_w * inter_h;
+          LONG64 dx = 0;
+          if (t_right < ws_left) {
+            dx = ws_left - t_right;
+          } else if (t_left > ws_right) {
+            dx = t_left - ws_right;
+          }
+          LONG64 dy = 0;
+          if (t_bottom < ws_top) {
+            dy = ws_top - t_bottom;
+          } else if (t_top > ws_bottom) {
+            dy = t_top - ws_bottom;
+          }
+          constexpr LONG64 kMaxDist = 1LL << 30;
+          dx = std::min(dx, kMaxDist);
+          dy = std::min(dy, kMaxDist);
+          const LONG64 dist_sq = dx * dx + dy * dy;
+          if (overlap > state->best_overlap ||
+              (overlap == state->best_overlap && dist_sq < state->best_distance_sq)) {
+            state->monitor = hmon;
+            state->info = mi;
+            state->best_overlap = overlap;
+            state->best_distance_sq = dist_sq;
+          }
+          return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&match));
+    HMONITOR target_monitor = match.monitor;
+    MONITORINFO monitor = match.info;
+    bool has_monitor_info = target_monitor != nullptr;
+    if (!has_monitor_info) {
+      target_monitor =
+          MonitorFromRect(&saved.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+      monitor.cbSize = sizeof(monitor);
+      has_monitor_info =
+          target_monitor != nullptr && GetMonitorInfoW(target_monitor, &monitor);
+    }
     const UINT dpi = SafeMonitorDpi(target_monitor, window_);
     DWORD saved_dpi = dpi, dpi_bytes = sizeof(saved_dpi);
     RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"WindowDpi",RRF_RT_REG_DWORD,nullptr,&saved_dpi,&dpi_bytes);
     if (saved_dpi == 0) saved_dpi = dpi;
     auto& normal = saved.rcNormalPosition;
-    LONG width = std::max(MulDiv(960, dpi, 96), MulDiv(normal.right - normal.left, dpi, saved_dpi));
-    LONG height = std::max(MulDiv(600, dpi, 96), MulDiv(normal.bottom - normal.top, dpi, saved_dpi));
-    MONITORINFO monitor{sizeof(monitor)};
-    if (GetMonitorInfoW(target_monitor, &monitor)) {
-      // WINDOWPLACEMENT uses workspace coordinates, excluding top/left appbars.
-      const LONG work_width = monitor.rcWork.right - monitor.rcWork.left;
-      const LONG work_height = monitor.rcWork.bottom - monitor.rcWork.top;
+    const LONG64 raw_width = std::clamp<LONG64>(
+        static_cast<LONG64>(normal.right) - static_cast<LONG64>(normal.left),
+        0, 1LL << 24);
+    const LONG64 raw_height = std::clamp<LONG64>(
+        static_cast<LONG64>(normal.bottom) - static_cast<LONG64>(normal.top),
+        0, 1LL << 24);
+    LONG width = std::max(MulDiv(960, dpi, 96), MulDiv(static_cast<int>(raw_width), dpi, saved_dpi));
+    LONG height = std::max(MulDiv(600, dpi, 96), MulDiv(static_cast<int>(raw_height), dpi, saved_dpi));
+    if (has_monitor_info) {
+      const auto& work = monitor.rcWork;
+      const LONG64 offset_x =
+          static_cast<LONG64>(work.left) - static_cast<LONG64>(monitor.rcMonitor.left);
+      const LONG64 offset_y =
+          static_cast<LONG64>(work.top) - static_cast<LONG64>(monitor.rcMonitor.top);
+      const LONG work_width = std::max<LONG>(1, work.right - work.left);
+      const LONG work_height = std::max<LONG>(1, work.bottom - work.top);
       width = std::min(width, work_width);
       height = std::min(height, work_height);
-      normal.left = std::clamp(normal.left, monitor.rcMonitor.left,
-                               monitor.rcMonitor.left + work_width - width);
-      normal.top = std::clamp(normal.top, monitor.rcMonitor.top,
-                              monitor.rcMonitor.top + work_height - height);
+      const LONG64 screen_left = static_cast<LONG64>(normal.left) + offset_x;
+      const LONG64 screen_top = static_cast<LONG64>(normal.top) + offset_y;
+      const LONG64 clamped_left = std::clamp<LONG64>(
+          screen_left, work.left, std::max<LONG64>(work.left, static_cast<LONG64>(work.right) - width));
+      const LONG64 clamped_top = std::clamp<LONG64>(
+          screen_top, work.top, std::max<LONG64>(work.top, static_cast<LONG64>(work.bottom) - height));
+      const LONG64 restored_left = clamped_left - offset_x;
+      const LONG64 restored_top = clamped_top - offset_y;
+      constexpr LONG64 kLongMin = (std::numeric_limits<LONG>::min)();
+      constexpr LONG64 kLongMax = (std::numeric_limits<LONG>::max)();
+      normal.left = static_cast<LONG>(std::clamp<LONG64>(restored_left, kLongMin, kLongMax));
+      normal.top = static_cast<LONG>(std::clamp<LONG64>(restored_top, kLongMin, kLongMax));
+      normal.right = static_cast<LONG>(std::clamp<LONG64>(restored_left + width, kLongMin, kLongMax));
+      normal.bottom = static_cast<LONG>(std::clamp<LONG64>(restored_top + height, kLongMin, kLongMax));
+      if (saved.showCmd == SW_SHOWMAXIMIZED) initial_show_command_ = SW_SHOWMAXIMIZED;
+      saved.length = sizeof(saved);
+      saved.flags = 0;
+      // Get/SetWindowPlacement use workspace coordinates and handle changed monitors.
+      // Keep startup hidden until Flutter's first frame is ready.
+      saved.showCmd = SW_HIDE;
+      SetWindowPlacement(window_,&saved);
     }
-    if (saved.showCmd == SW_SHOWMAXIMIZED) initial_show_command_ = SW_SHOWMAXIMIZED;
-    normal.right = normal.left + width;
-    normal.bottom = normal.top + height;
-    saved.length = sizeof(saved);
-    saved.flags = 0;
-    // Get/SetWindowPlacement use workspace coordinates and handle changed monitors.
-    // Keep startup hidden until Flutter's first frame is ready.
-    saved.showCmd = SW_HIDE;
-    SetWindowPlacement(window_,&saved);
   }
   UpdateTheme();
   UpdateHitTestMetrics();
@@ -1198,7 +1286,7 @@ void DesktopIntegration::UpdateTheme() {
   const auto& preferred = dark ? dark_window_border_color_ : light_window_border_color_;
   const COLORREF border_color = fullscreen_ || floating_player_
       ? kDwmwaColorNone
-      : high_contrast ? kDwmwaColorDefault : preferred.value_or(kDwmwaColorNone);
+      : high_contrast ? kDwmwaColorDefault : preferred.value_or(kDwmwaColorDefault);
   if (applied_border_color_ != border_color) {
     DwmSetWindowAttribute(window_, kDwmwaBorderColor, &border_color, sizeof(border_color));
     applied_border_color_ = border_color;
@@ -1833,7 +1921,12 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     UpdateHitTestMetrics();
     if (message == WM_DPICHANGED && deferred_init_done_) AddTray();
   }
-  if (message == WM_DWMCOLORIZATIONCOLORCHANGED) { UpdateTheme(); return 0; }
+  if (message == WM_DWMCOLORIZATIONCOLORCHANGED ||
+      message == WM_THEMECHANGED ||
+      message == WM_SYSCOLORCHANGE) {
+    UpdateTheme();
+    if (message == WM_DWMCOLORIZATIONCOLORCHANGED) return 0;
+  }
   if (message == WM_SETTINGCHANGE) {
     UpdateHitTestMetrics();
     if (lp == 0 ||

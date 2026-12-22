@@ -65,7 +65,7 @@
         </LinearLayout>
         <include
             layout="@layout/widget_controls"
-            android:layout_width="116dp"
+            android:layout_width="120dp"
             android:layout_height="42dp" />
     </LinearLayout>
 </FrameLayout>

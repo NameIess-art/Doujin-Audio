@@ -148,11 +148,64 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
 
     private fun update(context: Context, manager: AppWidgetManager, id: Int, options: Bundle, state: PlaybackWidgetState?) {
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-        val views = render(context, state, height)
+        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val views = render(context, state, height, width)
         manager.updateAppWidget(id, views)
     }
 
-    internal fun render(context: Context, state: PlaybackWidgetState?, height: Int): RemoteViews {
+    internal fun coverCornerRatio(
+        context: Context,
+        widthDp: Int,
+        heightDp: Int,
+        hasControls: Boolean,
+        hasSubtitle: Boolean = true
+    ): Float {
+        val compact = layout == R.layout.widget_compact
+        val radiusPx = context.resources.getDimension(
+            if (compact) R.dimen.widget_cover_radius_compact else R.dimen.widget_cover_radius_standard
+        )
+        val metrics = context.resources.displayMetrics
+        val density = metrics.density.coerceAtLeast(1f)
+        val fontScale = context.resources.configuration.fontScale.coerceAtLeast(0.5f)
+        val radiusDp = radiusPx / density
+        val displayedCoverHeightDp = when (layout) {
+            R.layout.widget_compact -> 36f
+            R.layout.widget_square -> {
+                val w = (widthDp.takeIf { it > 0 } ?: 110).toFloat()
+                val h = (heightDp.takeIf { it > 0 } ?: 110).toFloat()
+                val innerW = (w - 20f).coerceAtLeast(1f)
+                // Match widget_square.xml: padding 10dp*2, cover marginBottom 6dp,
+                // includeFontPadding=false 1-line title (14sp) + optional subtitle
+                // (marginTop 2dp + 12sp), and optional controls (40dp + marginTop 4dp).
+                fun lineHeightDp(sp: Float): Float {
+                    val fm = Paint().apply { textSize = sp * fontScale * density }.fontMetrics
+                    val measured = (fm.descent - fm.ascent) / density
+                    return if (measured > 0f) measured else sp * fontScale * 1.18f
+                }
+                val titleHeight = lineHeightDp(14f)
+                val subtitleHeight = if (hasSubtitle) 2f + lineHeightDp(12f) else 0f
+                val controlsHeight = if (hasControls) 44f else 0f
+                val reservedVertical = 20f + 6f + titleHeight + subtitleHeight + controlsHeight
+                val innerH = (h - reservedVertical).coerceAtLeast(1f)
+                minOf(innerH, innerW * 3f / 4f)
+            }
+            else -> {
+                val w = (widthDp.takeIf { it > 0 } ?: 250).toFloat()
+                val h = (heightDp.takeIf { it > 0 } ?: 110).toFloat()
+                val slotW = ((w - 36f) * 0.4f).coerceAtLeast(1f)
+                val availH = (h - 16f).coerceAtLeast(1f)
+                minOf(81f, availH, slotW * 3f / 4f)
+            }
+        }
+        return (radiusDp / displayedCoverHeightDp).coerceIn(0f, 0.5f)
+    }
+
+    internal fun render(
+        context: Context,
+        state: PlaybackWidgetState?,
+        height: Int,
+        width: Int = 0
+    ): RemoteViews {
         val views = RemoteViews(context.packageName, layout)
         PlaybackWidgetTheme.apply(context, views, state?.coverColors)
         views.setOnClickPendingIntent(R.id.widget_root, PlaybackDetailIntent.create(context, state?.sessionId))
@@ -168,11 +221,13 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
         }
         views.bindSubtitle(subtitle)
         val art = state?.artwork
-        val cornerRatio = when (layout) {
-            R.layout.widget_compact -> 0.30f
-            R.layout.widget_square -> 0.16f
-            else -> 0.12f
-        }
+        val cornerRatio = coverCornerRatio(
+            context,
+            width,
+            height,
+            hasControls = state != null,
+            hasSubtitle = !subtitle.isNullOrBlank()
+        )
         if (art != null && !art.isRecycled) {
             views.setImageViewBitmap(R.id.widget_art, roundedCover(art, if (compact) 192 else 384, cornerRatio))
             views.setViewVisibility(R.id.widget_art, View.VISIBLE)
@@ -442,6 +497,9 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             }
         }
 
+        @Volatile
+        private var lastAppliedSubtitleVisible: Boolean? = null
+
         private fun applyRefresh(
             context: Context,
             state: PlaybackWidgetState?,
@@ -451,12 +509,16 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context) ?: return
             var anyPresent = false
             var querySucceeded = true
+            val subtitleVisible = if (state == null) true else !state.displaySubtitle.isNullOrBlank()
+            val subtitleVisibilityChanged = lastAppliedSubtitleVisible != subtitleVisible
             for (provider in providers) {
                 try {
                     val ids = manager.getAppWidgetIds(ComponentName(context, provider.javaClass))
                     if (ids.isEmpty()) continue
                     anyPresent = true
-                    if (subtitleOnly) {
+                    val squareNeedsFullCoverRelayout =
+                        provider is SquarePlaybackWidget && subtitleVisibilityChanged && state?.artwork != null
+                    if (subtitleOnly && !squareNeedsFullCoverRelayout) {
                         val partial = RemoteViews(context.packageName, provider.layout)
                         partial.bindSubtitle(state?.displaySubtitle)
                         manager.partiallyUpdateAppWidget(ids, partial)
@@ -470,6 +532,9 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                     // A launcher or binder failure must never roll back foreground playback.
                     Log.w("PlaybackWidget", "Unable to update ${provider.javaClass.simpleName}", error)
                 }
+            }
+            if (querySucceeded) {
+                lastAppliedSubtitleVisible = subtitleVisible
             }
             if (querySucceeded || anyPresent) {
                 val previous = cachedInstances?.takeIf { it.owner === context }?.hasAny

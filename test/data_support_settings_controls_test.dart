@@ -209,7 +209,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
         for (final key in cardKeys) {
           final card = find.byKey(key);
           expect(tester.element(card), same(cardElements[key]));

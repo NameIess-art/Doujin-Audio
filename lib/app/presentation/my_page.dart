@@ -673,11 +673,19 @@ class _MyPageState extends ConsumerState<MyPage>
           (_, true) => (colors.primary.withValues(alpha: .16), colors.primary),
           _ => (Colors.transparent, colors.onSurfaceVariant),
         };
+        final needsBorder =
+            (selected || collection) &&
+            (tokens.highContrast || tokens.pureBlack);
         return Semantics(
           selected: overview ? null : selected,
           child: Material(
             color: background,
-            borderRadius: radius,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: needsBorder
+                  ? BorderSide(color: appOverlayBorderColor(colors, tokens))
+                  : BorderSide.none,
+            ),
             child: AppEntryInkWell(
               key: ValueKey(key),
               borderRadius: radius,
@@ -706,7 +714,7 @@ class _MyPageState extends ConsumerState<MyPage>
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: selected || count == 0
+                        color: collection || selected || count == 0
                             ? accent
                             : colors.onSurface,
                       ),
@@ -782,7 +790,11 @@ class _MyPageState extends ConsumerState<MyPage>
           ?.tag;
     }
 
-    Widget interestBox(MyInterestType type, {required bool overview}) {
+    Widget interestBox(
+      MyInterestType type, {
+      required bool overview,
+      double? cardWidth,
+    }) {
       final state = interests[type]!;
       final list = state.value ?? const <AsmrTagInterest>[];
       final active = overview ? null : selectedTag(type);
@@ -796,7 +808,7 @@ class _MyPageState extends ConsumerState<MyPage>
                   borderRadius: radius,
                   onTap: () => _go(type.index + 1, focus: tag),
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: windows ? 38 : 44),
+                    constraints: BoxConstraints(minHeight: windows ? 38 : 48),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -939,42 +951,83 @@ class _MyPageState extends ConsumerState<MyPage>
         loading: state.isLoading,
         insetList: overview,
         trailing: overview
-            ? Flexible(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    const chevron = Icon(Icons.chevron_right_rounded, size: 18);
-                    if (constraints.maxWidth <
-                        MediaQuery.textScalerOf(context).scale(104)) {
-                      return IconButton(
-                        key: viewAllKey,
-                        tooltip: viewAllLabel,
-                        onPressed: viewAll,
-                        icon: chevron,
-                        style: appCompactIconButtonStyle(
-                          size: AppControlMetrics.compactIconButtonSize,
-                        ),
+            ? (cardWidth != null
+                  ? () {
+                      const chevron = Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
                       );
-                    }
-                    return TextButton.icon(
-                      key: viewAllKey,
-                      style: appCompactTextButtonStyle(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+                      final compact =
+                          (cardWidth - 32) * 0.45 <
+                          MediaQuery.textScalerOf(context).scale(104);
+                      if (compact) {
+                        return IconButton(
+                          key: viewAllKey,
+                          tooltip: viewAllLabel,
+                          onPressed: viewAll,
+                          icon: chevron,
+                          style: appCompactIconButtonStyle(
+                            size: AppControlMetrics.compactIconButtonSize,
+                          ),
+                        );
+                      }
+                      return TextButton.icon(
+                        key: viewAllKey,
+                        style: appCompactTextButtonStyle(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                         ),
+                        iconAlignment: IconAlignment.end,
+                        icon: chevron,
+                        label: Text(
+                          viewAllLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onPressed: viewAll,
+                      );
+                    }()
+                  : Flexible(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          const chevron = Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                          );
+                          if (constraints.maxWidth <
+                              MediaQuery.textScalerOf(context).scale(104)) {
+                            return IconButton(
+                              key: viewAllKey,
+                              tooltip: viewAllLabel,
+                              onPressed: viewAll,
+                              icon: chevron,
+                              style: appCompactIconButtonStyle(
+                                size: AppControlMetrics.compactIconButtonSize,
+                              ),
+                            );
+                          }
+                          return TextButton.icon(
+                            key: viewAllKey,
+                            style: appCompactTextButtonStyle(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                            ),
+                            iconAlignment: IconAlignment.end,
+                            icon: chevron,
+                            label: Text(
+                              viewAllLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onPressed: viewAll,
+                          );
+                        },
                       ),
-                      iconAlignment: IconAlignment.end,
-                      icon: chevron,
-                      label: Text(
-                        viewAllLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onPressed: viewAll,
-                    );
-                  },
-                ),
-              )
+                    ))
             : UnifiedPopupMenuButton<bool>(
                 tooltip: i18n.tr('my_manage_interests'),
                 icon: Icons.tune_rounded,
@@ -1051,15 +1104,19 @@ class _MyPageState extends ConsumerState<MyPage>
         ),
         LayoutBuilder(
           builder: (context, box) {
+            final isThreeColumn = box.maxWidth >= 720;
+            final cardWidth = isThreeColumn ? (box.maxWidth - 32) / 3 : null;
             final boxes = [
               for (final type in MyInterestType.values)
-                interestBox(type, overview: true),
+                interestBox(type, overview: true, cardWidth: cardWidth),
             ];
-            return box.maxWidth >= 720
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 16,
-                    children: [for (final box in boxes) Expanded(child: box)],
+            return isThreeColumn
+                ? IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 16,
+                      children: [for (final box in boxes) Expanded(child: box)],
+                    ),
                   )
                 : Column(children: boxes);
           },
@@ -1126,7 +1183,12 @@ class _MyPageState extends ConsumerState<MyPage>
         tiles.isNotEmpty &&
         ref.watch(workLibraryDisplayModeProvider) ==
             WorkLibraryDisplayMode.grid;
-    final bottom = MobileOverlayInset.of(context) + 16;
+    final bottom =
+        math.max(
+          MediaQuery.paddingOf(context).bottom,
+          MobileOverlayInset.of(context),
+        ) +
+        AppSpacing.md;
     final selecting = page == _page && _selectedWorkIds.isNotEmpty;
     final content = LayoutBuilder(
       builder: (context, box) {

@@ -20,6 +20,7 @@ typedef SubtitleOverlayRuntimeStyle = ({
   double? backgroundOpacity,
   String? fontFamily,
   double? borderDepth,
+  String? language,
 });
 
 typedef SubtitleOverlayTarget = ({
@@ -222,7 +223,8 @@ final class SubtitleOverlayController {
       a.textColor == b.textColor &&
       a.backgroundOpacity == b.backgroundOpacity &&
       a.fontFamily == b.fontFamily &&
-      a.borderDepth == b.borderDepth;
+      a.borderDepth == b.borderDepth &&
+      a.language == b.language;
 
   Future<void> _applyRuntimeStyle({required bool immediate}) {
     final styleReader = _runtimeStyle;
@@ -247,6 +249,7 @@ final class SubtitleOverlayController {
       backgroundOpacity: style.backgroundOpacity,
       fontFamily: style.fontFamily,
       borderDepth: style.borderDepth,
+      language: style.language,
     );
   }
 
@@ -274,6 +277,7 @@ final class SubtitleOverlayController {
           backgroundOpacity: style.backgroundOpacity,
           fontFamily: style.fontFamily,
           borderDepth: style.borderDepth,
+          language: style.language,
         ),
       );
     });
@@ -413,6 +417,7 @@ final class SubtitleOverlayController {
     double? backgroundOpacity,
     String? fontFamily,
     double? borderDepth,
+    String? language,
   }) async {
     final args = <String, Object?>{
       'fontSize': fontSize,
@@ -421,6 +426,7 @@ final class SubtitleOverlayController {
       'backgroundOpacity': backgroundOpacity,
       'fontFamily': fontFamily,
       'borderDepth': borderDepth,
+      'language': language,
     }..removeWhere((_, value) => value == null);
     await _platform.updateStyle(args);
   }

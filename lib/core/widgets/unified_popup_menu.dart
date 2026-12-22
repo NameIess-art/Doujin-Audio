@@ -21,10 +21,43 @@ import 'app_transitions.dart';
 import 'interaction_effects.dart';
 import 'marquee_text.dart' show MarqueePauseScope;
 import 'mobile_overlay_inset.dart';
-import 'scroll_activity_gate.dart';
 import 'windows_smooth_scroll_controller.dart';
 
-const _textSelectionMenuWidth = 236.0;
+const _contextMenuScale = 0.75;
+const _textSelectionMenuWidth = 236.0 * _contextMenuScale;
+
+// Report the painted size to the anchor delegate so edge placement and hit
+// testing use the same bounds, including when a long menu needs to scroll.
+class _ContextMenuSize extends SingleChildRenderObjectWidget {
+  const _ContextMenuSize({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderContextMenuSize();
+}
+
+class _RenderContextMenuSize extends RenderTransform {
+  _RenderContextMenuSize()
+    : super(
+        transform: Matrix4.diagonal3Values(
+          _contextMenuScale,
+          _contextMenuScale,
+          1,
+        ),
+      );
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.constrain(
+    child!.getDryLayout(constraints / _contextMenuScale) * _contextMenuScale,
+  );
+
+  @override
+  void performLayout() {
+    child!.layout(constraints / _contextMenuScale, parentUsesSize: true);
+    size = constraints.constrain(child!.size * _contextMenuScale);
+  }
+}
+
 const _windowsMenuBackdropCurve = Curves.easeInOut;
 
 class _AnchoredMenuScale extends SingleChildRenderObjectWidget {
@@ -484,6 +517,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
     this.backdropClipper,
     this.menuInsets = EdgeInsets.zero,
     this.pointerAnchored = false,
+    this.contextMenu = false,
     this.openBelow = false,
     this.onTrailingSelected,
     this.compact = false,
@@ -497,6 +531,7 @@ class _UnifiedPopupOverlay<T> extends StatefulWidget {
   final bool hoverEnabled;
   final bool isWindows;
   final bool pointerAnchored;
+  final bool contextMenu;
   final bool openBelow;
   final bool compact;
   final Future<void> Function() onDismiss;
@@ -667,6 +702,7 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                               child: _UnifiedPopupMenuCard<T>(
                                 entries: widget.entries,
                                 fitContent: true,
+                                contextMenu: widget.contextMenu,
                                 compact: widget.compact,
                                 suppressHover: !widget.hoverEnabled,
                                 appearance: _curved,
@@ -814,6 +850,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
   const _UnifiedPopupMenuCard({
     required this.entries,
     required this.fitContent,
+    this.contextMenu = false,
     required this.onSelected,
     this.compact = false,
     this.onTrailingSelected,
@@ -822,6 +859,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
   });
 
   final bool fitContent;
+  final bool contextMenu;
   final bool compact;
   final bool suppressHover;
   final List<UnifiedMenuEntry<T>> entries;
@@ -946,9 +984,13 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
         ],
       );
     }
-    if (!fitContent) return card;
-    if (useLazyRows) return SizedBox(width: double.infinity, child: card);
-    return IntrinsicWidth(child: card);
+    Widget menu = card;
+    if (fitContent) {
+      menu = useLazyRows
+          ? SizedBox(width: double.infinity, child: card)
+          : IntrinsicWidth(child: card);
+    }
+    return contextMenu ? _ContextMenuSize(child: menu) : menu;
   }
 }
 
@@ -1371,12 +1413,14 @@ Future<T?> showDockAwareMenu<T>({
   required BuildContext context,
   required RelativeRect position,
   required List<UnifiedMenuEntry<T>> entries,
+  bool contextMenu = false,
   Listenable? dismissOn,
   MenuHighlightedItem? highlightedItem,
 }) => _showDockAwareMenu(
   context: context,
   position: position,
   entries: entries,
+  contextMenu: contextMenu,
   dismissOn: dismissOn,
   highlightedItem: highlightedItem,
 );
@@ -1387,6 +1431,7 @@ Future<T?> _showDockAwareMenu<T>({
   required List<UnifiedMenuEntry<T>> entries,
   Listenable? dismissOn,
   bool pointerAnchored = false,
+  bool contextMenu = false,
   bool compact = false,
   MenuHighlightedItem? highlightedItem,
   double Function(bool)? onHighlightDismissStart,
@@ -1453,6 +1498,7 @@ Future<T?> _showDockAwareMenu<T>({
       key: menuKey,
       position: position,
       pointerAnchored: pointerAnchored,
+      contextMenu: contextMenu || pointerAnchored,
       compact: compact,
       entries: entries,
       themes: themes,
@@ -1582,6 +1628,7 @@ class _DockMenuOverlay<T> extends StatefulWidget {
     super.key,
     required this.position,
     required this.pointerAnchored,
+    required this.contextMenu,
     required this.compact,
     required this.entries,
     required this.themes,
@@ -1600,6 +1647,7 @@ class _DockMenuOverlay<T> extends StatefulWidget {
 
   final RelativeRect position;
   final bool pointerAnchored;
+  final bool contextMenu;
   final bool compact;
   final List<UnifiedMenuEntry<T>> entries;
   final CapturedThemes themes;
@@ -1801,6 +1849,7 @@ class _DockMenuOverlayState<T> extends State<_DockMenuOverlay<T>>
                 isWindows: Theme.of(context).platform == TargetPlatform.windows,
                 hoverEnabled: widget.hoverEnabled,
                 pointerAnchored: widget.pointerAnchored,
+                contextMenu: widget.contextMenu,
                 compact: widget.compact,
                 backdropClipper: widget.backdropClipper,
                 menuInsets: widget.menuInsets,
@@ -2097,8 +2146,7 @@ class _UnifiedContextMenuRegionState extends State<UnifiedContextMenuRegion> {
       if (_hovered) setState(() => _hovered = false);
       return;
     }
-    if (!widget.enabled ||
-        ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
+    if (!widget.enabled) {
       return;
     }
     if (_holdingHoverHandoff) {
@@ -2573,6 +2621,26 @@ Widget _buildTextSelectionMenu(
   TextSelectionToolbarAnchors anchors,
   List<ContextMenuButtonItem> items,
 ) {
+  if (Theme.of(context).platform == TargetPlatform.android) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return TextSelectionToolbar(
+      anchorAbove: anchors.primaryAnchor,
+      anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
+      toolbarBuilder: (context, child) => _ContextMenuSize(
+        child: Material(
+          color: Theme.of(context).colorScheme.surface,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          elevation: 2,
+          child: child,
+        ),
+      ),
+      children: AdaptiveTextSelectionToolbar.getAdaptiveButtons(
+        context,
+        items,
+      ).toList(),
+    );
+  }
   if (Theme.of(context).platform != TargetPlatform.windows) {
     return AdaptiveTextSelectionToolbar.buttonItems(
       anchors: anchors,
@@ -2686,6 +2754,7 @@ class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
         final card = _UnifiedPopupMenuCard<VoidCallback>(
           entries: widget.entries,
           fitContent: false,
+          contextMenu: true,
           appearance: disableAnimations ? null : _curved,
           onSelected: widget.onSelected,
         );

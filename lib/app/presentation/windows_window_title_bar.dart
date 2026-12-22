@@ -328,11 +328,29 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
                 return colors.onSurface.withValues(alpha: 0.38);
               }
               if (isClose &&
-                  (states.contains(WidgetState.hovered) ||
+                  (nativeHovered ||
+                      nativePressed ||
+                      states.contains(WidgetState.hovered) ||
                       states.contains(WidgetState.pressed))) {
                 return Colors.white;
               }
               return colors.onSurface;
+            }),
+            side: WidgetStateProperty.resolveWith((states) {
+              if (!states.contains(WidgetState.focused) ||
+                  states.contains(WidgetState.disabled)) {
+                return BorderSide.none;
+              }
+              final onRedCloseSurface =
+                  isClose &&
+                  (nativeHovered ||
+                      nativePressed ||
+                      states.contains(WidgetState.hovered) ||
+                      states.contains(WidgetState.pressed));
+              return BorderSide(
+                color: onRedCloseSurface ? Colors.white : colors.primary,
+                width: 2,
+              );
             }),
           ),
           null,

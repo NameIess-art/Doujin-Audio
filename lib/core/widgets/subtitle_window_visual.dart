@@ -5,10 +5,16 @@ import 'package:flutter/material.dart';
 String? resolveSubtitleFontFamily(
   String family, {
   required TargetPlatform platform,
+  String? languageCode,
 }) {
   if (platform == TargetPlatform.windows) {
+    final normalizedLanguage = languageCode?.toLowerCase() ?? '';
     return switch (family) {
-      '' || 'sans-serif' => 'Segoe UI',
+      '' || 'sans-serif' => switch (normalizedLanguage) {
+        'ja' => 'Yu Gothic UI',
+        'zh' => 'Microsoft YaHei UI',
+        _ => 'Segoe UI',
+      },
       'serif' => 'Times New Roman',
       'monospace' => 'Consolas',
       _ => family,
@@ -91,6 +97,7 @@ class SubtitleWindowVisual extends StatelessWidget {
             fontFamily: resolveSubtitleFontFamily(
               settings.fontFamily,
               platform: Theme.of(context).platform,
+              languageCode: Localizations.maybeLocaleOf(context)?.languageCode,
             ),
             fontFamilyFallback: Theme.of(
               context,
@@ -103,7 +110,13 @@ class SubtitleWindowVisual extends StatelessWidget {
               ),
             ],
           ),
-          child: Text(text, textAlign: TextAlign.center),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            textScaler: Theme.of(context).platform == TargetPlatform.windows
+                ? TextScaler.noScaling
+                : null,
+          ),
         ),
       ),
     );

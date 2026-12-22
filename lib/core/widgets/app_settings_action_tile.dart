@@ -12,7 +12,7 @@ class AppSettingsActionTile extends StatelessWidget {
     required this.onTap,
     this.busy = false,
     this.trailing,
-    this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.card)),
+    this.borderRadius = AppRadius.borderCard,
   });
 
   final String title;
@@ -38,7 +38,7 @@ class AppSettingsActionTile extends StatelessWidget {
           child: Icon(
             icon,
             color: enabled ? cs.primary : disabledColor,
-            size: AppDesignTokens.opticalIconSize(icon, 26),
+            size: AppDesignTokens.opticalIconSize(icon, 30),
           ),
         ),
         title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -51,6 +51,7 @@ class AppSettingsActionTile extends StatelessWidget {
                   )
                 : Icon(
                     Icons.chevron_right_rounded,
+                    size: AppControlMetrics.standardIconSize,
                     color: enabled ? cs.onSurfaceVariant : disabledColor,
                   )),
       ),

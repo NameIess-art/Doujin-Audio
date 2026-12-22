@@ -1556,6 +1556,7 @@ class AppFeedbackSurface extends StatelessWidget {
             ),
           );
 
+    final isWindows = theme.platform == TargetPlatform.windows;
     final textContent = Column(
       key: ValueKey((message, title)),
       mainAxisSize: MainAxisSize.min,
@@ -1568,7 +1569,7 @@ class AppFeedbackSurface extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelMedium?.copyWith(
               color: cs.onSurface,
-              fontWeight: FontWeight.w800,
+              fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
             ),
           ),
           const SizedBox(height: 1),
@@ -1586,8 +1587,8 @@ class AppFeedbackSurface extends StatelessWidget {
                         ? cs.onSurfaceVariant
                         : cs.onSurface,
                     fontWeight: title != null
-                        ? FontWeight.w600
-                        : FontWeight.w700,
+                        ? (isWindows ? FontWeight.w400 : FontWeight.w600)
+                        : (isWindows ? FontWeight.w600 : FontWeight.w700),
                     height: 1.25,
                     fontFeatures: const [
                       FontFeature.tabularFigures(),

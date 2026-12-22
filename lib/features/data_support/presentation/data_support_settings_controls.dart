@@ -30,6 +30,7 @@ import '../../../app/presentation/onboarding_page.dart';
 import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../../core/widgets/app_settings_action_tile.dart';
 
 class DataSupportSettingsControls extends ConsumerStatefulWidget {
@@ -45,7 +46,7 @@ class _DataSupportSettingsControlsState
   UiOperationService get _operationService =>
       ref.read(uiOperationServiceProvider);
   late final DataSupportFileService _fileService;
-  bool _changingSync = false;
+  ({bool lan, String? sourceId})? _changingSync;
 
   @override
   void initState() {
@@ -95,12 +96,12 @@ class _DataSupportSettingsControlsState
     bool lan = false,
     RemoteMediaSource? source,
   }) async {
-    if (_changingSync) return;
+    if (_changingSync != null) return;
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
     );
     final remoteLibrary = ref.read(remoteLibraryControllerProvider);
-    setState(() => _changingSync = true);
+    setState(() => _changingSync = (lan: lan, sourceId: source?.id));
     try {
       await saveSettingsWithFeedback(context, () {
         if (source != null) {
@@ -110,7 +111,7 @@ class _DataSupportSettingsControlsState
         return remoteLibrary.setWebDavSyncEnabled(enabled);
       });
     } finally {
-      if (mounted) setState(() => _changingSync = false);
+      if (mounted) setState(() => _changingSync = null);
     }
   }
 
@@ -413,8 +414,10 @@ class _DataSupportSettingsControlsState
           ),
         )
         .isBusy;
-    final isSyncing = ref.watch(
-      crossPlatformSyncServiceProvider.select((s) => s.isSyncing),
+    final (isSyncing, lanBusy, webDavBusy) = ref.watch(
+      crossPlatformSyncServiceProvider.select(
+        (s) => (s.isSyncing, s.isLanSyncing, s.isWebDavSyncing),
+      ),
     );
     final sources = ref.watch(
       remoteLibraryControllerProvider.select((c) => c.sources),
@@ -432,137 +435,133 @@ class _DataSupportSettingsControlsState
         diagnosticsBusy || backupExportBusy || backupRestoreBusy || isSyncing;
     final cs = Theme.of(context).colorScheme;
     final disabledColor = cs.onSurface.withValues(alpha: 0.38);
-    final canChangeLanSync = !dataOperationBusy && !_changingSync;
+    final canChangeLanSync = !dataOperationBusy && _changingSync == null;
     final canChangeWebDavSync =
         !dataOperationBusy &&
-        !_changingSync &&
+        _changingSync == null &&
         (webDavSyncEnabled || canEnableWebDavSync);
     return PopScope(
       canPop: !backupRestoreBusy,
-      child: Stack(
+      child: AppSettingsGroupCard(
         children: [
-          AppSettingsGroupCard(
-            children: [
-              AppSettingsActionTile(
-                key: const ValueKey('data-support-export-backup'),
-                title: i18n.tr('export_backup'),
-                icon: Icons.archive_outlined,
-                busy: backupExportBusy,
-                onTap: dataOperationBusy ? null : _exportBackup,
-              ),
-              AppSettingsActionTile(
-                key: const ValueKey('data-support-restore-backup'),
-                title: i18n.tr('restore_backup'),
-                icon: Icons.settings_backup_restore_rounded,
-                busy: backupRestoreBusy,
-                onTap: dataOperationBusy ? null : _restoreBackup,
-              ),
-              SwitchListTile(
-                key: const ValueKey('data-support-lan-sync'),
-                secondary: SizedBox(
-                  width: SettingsTileTheme.leadingWidth,
-                  child: Icon(
-                    Icons.lan_outlined,
-                    size: AppDesignTokens.opticalIconSize(
-                      Icons.lan_outlined,
-                      SettingsTileTheme.iconSize,
-                    ),
-                    color: canChangeLanSync ? cs.primary : disabledColor,
-                  ),
-                ),
-                title: Text(i18n.tr('cross_platform_sync_lan')),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                value: lanSyncEnabled,
-                onChanged: canChangeLanSync
-                    ? (value) => _setSync(value, lan: true)
-                    : null,
-              ),
-              SwitchListTile(
-                key: const ValueKey('data-support-webdav-sync'),
-                secondary: SizedBox(
-                  width: SettingsTileTheme.leadingWidth,
-                  child: Icon(
-                    Icons.cloud_sync_outlined,
-                    size: AppDesignTokens.opticalIconSize(
-                      Icons.cloud_sync_outlined,
-                      SettingsTileTheme.iconSize,
-                    ),
-                    color: canChangeWebDavSync ? cs.primary : disabledColor,
-                  ),
-                ),
-                title: Text(i18n.tr('cross_platform_sync_webdav')),
-                subtitle: webDavSources.isNotEmpty
-                    ? Text(i18n.tr('webdav_sync_targets'))
-                    : webDav.hasLegacyEndpoint
-                    ? Text(
-                        _syncDestination(webDav.url, webDav.username),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                value: webDavSyncEnabled,
-                onChanged: canChangeWebDavSync
-                    ? (value) => _setSync(value)
-                    : null,
-              ),
-              for (final source in webDavSources)
-                CheckboxListTile(
-                  key: ValueKey('webdav-sync-source-${source.id}'),
-                  secondary: SizedBox(
-                    width: SettingsTileTheme.leadingWidth,
-                    child: Icon(
-                      Icons.cloud_rounded,
-                      color: dataOperationBusy || _changingSync
-                          ? disabledColor
-                          : cs.primary,
-                    ),
-                  ),
-                  title: Text(source.name),
-                  subtitle: Text(
-                    _syncDestination(source.baseUrl, source.username),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  value: source.allowSync,
-                  onChanged: dataOperationBusy || _changingSync
-                      ? null
-                      : (value) => _setSync(value!, source: source),
-                ),
-              AppSettingsActionTile(
-                key: const ValueKey('data-support-export-diagnostics'),
-                title: i18n.tr('export_diagnostics'),
-                icon: Icons.bug_report_outlined,
-                busy: diagnosticsBusy,
-                onTap: dataOperationBusy ? null : _exportDiagnostics,
-              ),
-              AppSettingsActionTile(
-                key: const ValueKey('data-support-privacy-summary'),
-                title: i18n.tr('privacy_summary_title'),
-                icon: Icons.privacy_tip_outlined,
-                onTap: backupRestoreBusy
-                    ? null
-                    : () => Navigator.of(context).push(
-                        buildAppPageRoute<void>(
-                          context: context,
-                          child: const PrivacySummaryPage(),
-                        ),
-                      ),
-              ),
-            ],
+          AppSettingsActionTile(
+            key: const ValueKey('data-support-export-backup'),
+            title: i18n.tr('export_backup'),
+            icon: Icons.archive_outlined,
+            busy: backupExportBusy,
+            onTap: dataOperationBusy ? null : _exportBackup,
           ),
-          if (dataOperationBusy)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: LinearProgressIndicator(
-                minHeight: 4,
-                borderRadius: BorderRadius.circular(
-                  AppDesignTokens.of(context).radiusCapsule,
+          AppSettingsActionTile(
+            key: const ValueKey('data-support-restore-backup'),
+            title: i18n.tr('restore_backup'),
+            icon: Icons.settings_backup_restore_rounded,
+            busy: backupRestoreBusy,
+            onTap: dataOperationBusy ? null : _restoreBackup,
+          ),
+          SwitchListTile(
+            key: const ValueKey('data-support-lan-sync'),
+            secondary: SizedBox(
+              width: SettingsTileTheme.leadingWidth,
+              child: Icon(
+                Icons.lan_outlined,
+                size: AppDesignTokens.opticalIconSize(
+                  Icons.lan_outlined,
+                  SettingsTileTheme.iconSize,
                 ),
+                color: canChangeLanSync ? cs.primary : disabledColor,
               ),
             ),
+            title: AppLoadingTitle(
+              loading: lanBusy || _changingSync?.lan == true,
+              child: Text(i18n.tr('cross_platform_sync_lan')),
+            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            value: lanSyncEnabled,
+            onChanged: canChangeLanSync
+                ? (value) => _setSync(value, lan: true)
+                : null,
+          ),
+          SwitchListTile(
+            key: const ValueKey('data-support-webdav-sync'),
+            secondary: SizedBox(
+              width: SettingsTileTheme.leadingWidth,
+              child: Icon(
+                Icons.cloud_sync_outlined,
+                size: AppDesignTokens.opticalIconSize(
+                  Icons.cloud_sync_outlined,
+                  SettingsTileTheme.iconSize,
+                ),
+                color: canChangeWebDavSync ? cs.primary : disabledColor,
+              ),
+            ),
+            title: AppLoadingTitle(
+              loading:
+                  webDavBusy || _changingSync == (lan: false, sourceId: null),
+              child: Text(i18n.tr('cross_platform_sync_webdav')),
+            ),
+            subtitle: webDavSources.isNotEmpty
+                ? Text(i18n.tr('webdav_sync_targets'))
+                : webDav.hasLegacyEndpoint
+                ? Text(
+                    _syncDestination(webDav.url, webDav.username),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                : null,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            value: webDavSyncEnabled,
+            onChanged: canChangeWebDavSync ? (value) => _setSync(value) : null,
+          ),
+          for (final source in webDavSources)
+            CheckboxListTile(
+              key: ValueKey('webdav-sync-source-${source.id}'),
+              secondary: SizedBox(
+                width: SettingsTileTheme.leadingWidth,
+                child: Icon(
+                  Icons.cloud_rounded,
+                  size: AppDesignTokens.opticalIconSize(
+                    Icons.cloud_rounded,
+                    SettingsTileTheme.iconSize,
+                  ),
+                  color: dataOperationBusy || _changingSync != null
+                      ? disabledColor
+                      : cs.primary,
+                ),
+              ),
+              title: AppLoadingTitle(
+                loading: _changingSync?.sourceId == source.id,
+                child: Text(source.name),
+              ),
+              subtitle: Text(
+                _syncDestination(source.baseUrl, source.username),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              value: source.allowSync,
+              onChanged: dataOperationBusy || _changingSync != null
+                  ? null
+                  : (value) => _setSync(value!, source: source),
+            ),
+          AppSettingsActionTile(
+            key: const ValueKey('data-support-export-diagnostics'),
+            title: i18n.tr('export_diagnostics'),
+            icon: Icons.bug_report_outlined,
+            busy: diagnosticsBusy,
+            onTap: dataOperationBusy ? null : _exportDiagnostics,
+          ),
+          AppSettingsActionTile(
+            key: const ValueKey('data-support-privacy-summary'),
+            title: i18n.tr('privacy_summary_title'),
+            icon: Icons.privacy_tip_outlined,
+            onTap: backupRestoreBusy
+                ? null
+                : () => Navigator.of(context).push(
+                    buildAppPageRoute<void>(
+                      context: context,
+                      child: const PrivacySummaryPage(),
+                    ),
+                  ),
+          ),
         ],
       ),
     );

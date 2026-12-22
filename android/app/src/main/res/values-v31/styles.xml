@@ -194,4 +194,12 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
+
+    <!-- System-mode Pure Black (Light by day, Pure Black by night) -->
+    <style name="LaunchTheme_Rose_PureBlack" parent="LaunchTheme_Rose_Light" />
+    <style name="LaunchTheme_Lavender_PureBlack" parent="LaunchTheme_Lavender_Light" />
+    <style name="LaunchTheme_Blue_PureBlack" parent="LaunchTheme_Blue_Light" />
+    <style name="LaunchTheme_Mint_PureBlack" parent="LaunchTheme_Mint_Light" />
+    <style name="LaunchTheme_Amber_PureBlack" parent="LaunchTheme_Amber_Light" />
+    <style name="LaunchTheme_Gray_PureBlack" parent="LaunchTheme_Gray_Light" />
 </resources>

@@ -371,10 +371,14 @@ class _UnifiedDropdownPointerShell extends StatelessWidget {
           valueListenable: states,
           child: child,
           builder: (context, value, staticChild) {
-            final disableAnimations = MediaQuery.disableAnimationsOf(context);
+            final visible = TickerMode.valuesOf(context).enabled;
+            final disableAnimations =
+                !visible || MediaQuery.disableAnimationsOf(context);
             final isWindows = theme.platform == TargetPlatform.windows;
-            final hovered = enabled && value.contains(WidgetState.hovered);
-            final pressed = enabled && value.contains(WidgetState.pressed);
+            final hovered =
+                visible && enabled && value.contains(WidgetState.hovered);
+            final pressed =
+                visible && enabled && value.contains(WidgetState.pressed);
             final innerTrigger =
                 staticChild ??
                 builder!(context, (hovered: hovered, pressed: pressed));

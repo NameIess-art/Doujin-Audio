@@ -11,6 +11,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_selection_tree.dart';
 import 'package:doujin_audio/features/library/application/cover_artwork_cache_service.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +98,8 @@ void main() {
       await _pumpList(tester, model);
       final rows = find.byType(FileTreeRow);
       expect(rows, findsNWidgets(5));
+      final expectedRowHeight =
+          defaultTargetPlatform == TargetPlatform.android ? 48.0 : 44.0;
       for (var index = 0; index < 5; index++) {
         final row = rows.at(index);
         final title = tester.widget<FileTreeRow>(row).title;
@@ -104,7 +107,7 @@ void main() {
         final text = tester.widget<Text>(textFinder);
         final nameRect = tester.getRect(textFinder);
         final rowRect = tester.getRect(row);
-        expect(rowRect.height, 44);
+        expect(rowRect.height, expectedRowHeight);
         expect(text.maxLines, 2);
         expect(nameRect.center.dy, closeTo(rowRect.center.dy, 0.01));
         final painter = TextPainter(
@@ -250,12 +253,19 @@ void main() {
     expect(find.text('2.0 KB'), findsOneWidget);
     expect(find.text('1.0 KB'), findsNWidgets(2));
     expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     expect(find.byType(Checkbox), findsNWidgets(3));
-    expect(tester.getSize(find.byType(Checkbox).first), const Size.square(36));
-    expect(tester.getSize(find.byType(FileTreeRow).first).height, 44);
+    expect(
+      tester.getSize(find.byType(Checkbox).first),
+      Size.square(isAndroid ? 48 : 36),
+    );
+    expect(
+      tester.getSize(find.byType(FileTreeRow).first).height,
+      isAndroid ? 48 : 44,
+    );
     final rows = find.byType(FileTreeRow);
     for (var index = 0; index < 3; index++) {
-      expect(tester.getSize(rows.at(index)).height, 44);
+      expect(tester.getSize(rows.at(index)).height, isAndroid ? 48 : 44);
       if (index > 0) {
         expect(
           tester.getRect(rows.at(index)).top,
@@ -277,6 +287,22 @@ void main() {
     expect(model.stateForPath('root'), isNull);
     expect(find.text('2.0 KB'), findsOneWidget);
     expect(model.selectedTotalSizeBytes(), 1024);
+
+    if (isAndroid) {
+      // Collapse folder, then tap near the boundary of its 48x48 checkbox:
+      // selection must toggle without expanding the folder.
+      await tester.tap(find.text('root'));
+      await tester.pumpAndSettle();
+      expect(find.text('one'), findsNothing);
+      final folderCheckbox = find.byType(Checkbox).first;
+      final checkboxRect = tester.getRect(folderCheckbox);
+      expect(checkboxRect.size, const Size.square(48));
+      final before = model.stateForPath('root');
+      await tester.tapAt(checkboxRect.topLeft + const Offset(3, 3));
+      await tester.pumpAndSettle();
+      expect(model.stateForPath('root'), isNot(before));
+      expect(find.text('one'), findsNothing);
+    }
   });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {

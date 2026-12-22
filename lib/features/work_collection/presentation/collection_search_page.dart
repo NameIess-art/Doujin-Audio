@@ -643,26 +643,21 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
                   alignment: WrapAlignment.center,
                   children: [
                     if (hasActiveFilters)
-                      AppPillButton(
+                      AppPrimaryButton(
                         key: const ValueKey<String>(
                           'collection_search_clear_filters_button',
                         ),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(
-                            112,
-                            AppControlMetrics.buttonHeight,
-                          ),
-                        ),
+                        expanded: false,
                         onPressed: _clearFilters,
-                        child: Text(i18n.tr('clear_filters')),
+                        label: i18n.tr('clear_filters'),
                       ),
-                    AppPillButton(
+                    AppSecondaryButton(
                       key: const ValueKey<String>(
                         'collection_search_edit_search_button',
                       ),
+                      expanded: false,
                       onPressed: _editSearch,
-                      style: appTonalButtonStyle(context, minWidth: 112),
-                      child: Text(i18n.tr('edit_search')),
+                      label: i18n.tr('edit_search'),
                     ),
                   ],
                 ),

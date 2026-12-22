@@ -5,6 +5,7 @@ import '../../../core/widgets/operation_feedback.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 
@@ -104,21 +105,28 @@ class DlsiteReviewErrorView extends StatelessWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Flexible(
-          child: AppEmptyState(
-            icon: Icons.cloud_off_rounded,
-            title: i18n.tr('dlsite_fetch_failed'),
-            actionLabel: i18n.tr('retry'),
-            actionIcon: Icons.refresh_rounded,
-            onAction: onRetry,
-          ),
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AppEmptyState(
+              icon: Icons.cloud_off_rounded,
+              title: i18n.tr('dlsite_fetch_failed'),
+              actionLabel: i18n.tr('retry'),
+              actionIcon: Icons.refresh_rounded,
+              onAction: onRetry,
+            ),
+            if (onSkip != null)
+              TextButton(
+                style: appTextButtonStyle(),
+                onPressed: onSkip,
+                child: Text(i18n.tr('skip')),
+              ),
+          ],
         ),
-        if (onSkip != null)
-          TextButton(onPressed: onSkip, child: Text(i18n.tr('skip'))),
-      ],
+      ),
     );
   }
 }

@@ -929,6 +929,7 @@ class RetryingFileImage extends StatelessWidget {
     this.retainInImageCache,
     this.filterQuality = FilterQuality.medium,
     this.gaplessPlayback = true,
+    this.gaplessAcrossRetryKey = false,
     this.retryDelay = const Duration(seconds: 2),
     this.maxRetryAttempts = 12,
   });
@@ -951,27 +952,31 @@ class RetryingFileImage extends StatelessWidget {
   final bool? retainInImageCache;
   final FilterQuality filterQuality;
   final bool gaplessPlayback;
+  final bool gaplessAcrossRetryKey;
   final Duration retryDelay;
   final int maxRetryAttempts;
 
   final ValueChanged<String>? onImageError;
 
-  Widget _buildRetrying(int? effectiveCacheWidth) => RetryingImage(
-    retryKey: (
-      path,
-      effectiveCacheWidth,
-      cacheHeight,
-      resizePolicy,
-      coverPathRevision(path),
-    ),
-    onImageError: () => onImageError?.call(path),
-    imageProviderBuilder: () => resizeFileImageIfNeeded(
-      path: path,
-      cacheWidth: effectiveCacheWidth,
-      cacheHeight: cacheHeight,
-      resizePolicy: resizePolicy,
-      useDefaultCacheWidth: false,
-    ),
+  Widget _buildRetrying(int? effectiveCacheWidth) {
+    final revision = coverPathRevision(path);
+    return RetryingImage(
+      retryKey: (
+        path,
+        effectiveCacheWidth,
+        cacheHeight,
+        resizePolicy,
+        revision,
+      ),
+      onImageError: () => onImageError?.call(path),
+      imageProviderBuilder: () => resizeFileImageIfNeeded(
+        path: path,
+        cacheWidth: effectiveCacheWidth,
+        cacheHeight: cacheHeight,
+        resizePolicy: resizePolicy,
+        useDefaultCacheWidth: false,
+        revision: gaplessAcrossRetryKey ? revision : null,
+      ),
     fallbackBuilder: fallbackBuilder,
     loadingBuilder: loadingBuilder,
     resolvedFrameBuilder: resolvedFrameBuilder,
@@ -981,16 +986,18 @@ class RetryingFileImage extends StatelessWidget {
     colorBlendMode: colorBlendMode,
     filterQuality: filterQuality,
     gaplessPlayback: gaplessPlayback,
+    gaplessAcrossRetryKey: gaplessAcrossRetryKey,
     retryDelay: retryDelay,
     maxRetryAttempts: maxRetryAttempts,
     browseThumbnail: browseThumbnail,
     loadDuringFastScroll: loadDuringFastScroll,
     deferLoadDuringInteraction: deferLoadDuringInteraction,
-    retainInImageCache:
-        retainInImageCache ??
-        (defaultTargetPlatform == TargetPlatform.windows ||
-            defaultTargetPlatform == TargetPlatform.android),
-  );
+      retainInImageCache:
+          retainInImageCache ??
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.android),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1030,6 +1037,7 @@ class RetryingImage extends StatefulWidget {
     this.colorBlendMode,
     this.filterQuality = FilterQuality.medium,
     this.gaplessPlayback = true,
+    this.gaplessAcrossRetryKey = false,
     this.retryDelay = const Duration(seconds: 2),
     this.maxRetryAttempts = 12,
     this.browseThumbnail = false,
@@ -1053,6 +1061,7 @@ class RetryingImage extends StatefulWidget {
   final BlendMode? colorBlendMode;
   final FilterQuality filterQuality;
   final bool gaplessPlayback;
+  final bool gaplessAcrossRetryKey;
   final Duration retryDelay;
   final int maxRetryAttempts;
   final bool browseThumbnail;
@@ -1165,6 +1174,7 @@ class _RetryingImageState extends State<RetryingImage> {
   final UiInteractionCoordinator _interaction =
       UiInteractionCoordinator.instance;
   int _retryAttempt = 0;
+  int _gaplessImageEpoch = 0;
   Timer? _retryTimer;
   late bool _loadEnabled;
   Object? _cacheCheckKey;
@@ -1267,12 +1277,14 @@ class _RetryingImageState extends State<RetryingImage> {
   void didUpdateWidget(covariant RetryingImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.retryKey != widget.retryKey) {
+      final keepLiveFrame =
+          widget.gaplessAcrossRetryKey && _hasDisplayedFrame;
       _retryTimer?.cancel();
       _retryTimer = null;
       _interaction.cancelCommit(_retryCommitKey);
       _interaction.cancelCommit(_loadCommitKey);
       _retryAttempt = 0;
-      _loadEnabled = _canLoadImmediately;
+      _loadEnabled = keepLiveFrame || _canLoadImmediately;
       _cacheCheckKey = null;
       _hasCheckedBuildCache = false;
       _requestedProvider = null;
@@ -1281,7 +1293,7 @@ class _RetryingImageState extends State<RetryingImage> {
       _retainedProvider = null;
       _stopWatchingDecodeViewport();
       _previewProvider = null;
-      _hasDisplayedFrame = false;
+      _hasDisplayedFrame = keepLiveFrame;
       _startedWithPlaceholder = false;
       _decodeToken = Object();
       _decodeQueued = false;
@@ -1528,6 +1540,9 @@ class _RetryingImageState extends State<RetryingImage> {
         provider.evict().ignore();
         setState(() {
           _retryAttempt = nextAttempt;
+          if (widget.gaplessAcrossRetryKey) {
+            _gaplessImageEpoch++;
+          }
           _hasDisplayedFrame = false;
           _requestedProvider = null;
           _requestedProviderKey = null;
@@ -1704,7 +1719,11 @@ class _RetryingImageState extends State<RetryingImage> {
     ImageFrameBuilder? frameBuilder,
     ImageErrorWidgetBuilder? errorBuilder,
   }) => Image(
-    key: ValueKey('${widget.retryKey}#$_retryAttempt'),
+    key: ValueKey(
+      widget.gaplessAcrossRetryKey
+          ? 'gapless#$_gaplessImageEpoch'
+          : '${widget.retryKey}#$_retryAttempt',
+    ),
     image: provider,
     fit: widget.fit ?? BoxFit.cover,
     alignment: widget.alignment,
@@ -1717,6 +1736,25 @@ class _RetryingImageState extends State<RetryingImage> {
   );
 }
 
+@immutable
+class _RevisionedFileImage extends FileImage {
+  const _RevisionedFileImage(super.file, {required this.revision});
+
+  final int revision;
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) return false;
+    return other is _RevisionedFileImage &&
+        other.file.path == file.path &&
+        other.scale == scale &&
+        other.revision == revision;
+  }
+
+  @override
+  int get hashCode => Object.hash(file.path, scale, revision);
+}
+
 ImageProvider<Object> resizeFileImageIfNeeded({
   required String path,
   int? cacheWidth,
@@ -1724,8 +1762,12 @@ ImageProvider<Object> resizeFileImageIfNeeded({
   ResizeImagePolicy resizePolicy = ResizeImagePolicy.exact,
   bool useDefaultCacheWidth = true,
   bool allowUnboundedOriginal = false,
+  int? revision,
 }) {
-  final provider = FileImage(File(PathMatcher.normalize(path)));
+  final file = File(PathMatcher.normalize(path));
+  final provider = revision != null && revision > 0
+      ? _RevisionedFileImage(file, revision: revision)
+      : FileImage(file);
   final width =
       cacheWidth ??
       (useDefaultCacheWidth

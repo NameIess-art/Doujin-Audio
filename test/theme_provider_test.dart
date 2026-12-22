@@ -1631,6 +1631,51 @@ void main() {
       expect(notifications, 1);
     },
   );
+
+  test('high contrast and pure black control borders meet 3:1 contrast', () async {
+    final provider = ThemeProvider(
+      loadPersistedState: false,
+      preferenceWriter: (_, _) async => true,
+    );
+    addTearDown(provider.dispose);
+    await provider.setAppThemeColor(ThemeAccentPreset.gray);
+
+    void verifyControlBorders(ThemeData theme, {required String label}) {
+      final scheme = theme.colorScheme;
+      final inputBorder =
+          theme.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+      final inputSide = inputBorder.borderSide;
+      expect(inputSide.color.a, 1.0, reason: '$label input border should be opaque');
+      final inputSurface = theme.inputDecorationTheme.fillColor ?? scheme.surface;
+      expect(
+        _contrastRatio(inputSide.color, inputSurface),
+        greaterThanOrEqualTo(3.0),
+        reason: '$label input border contrast',
+      );
+      final buttonSide = theme.outlinedButtonTheme.style!.side!.resolve({});
+      expect(buttonSide, isNotNull);
+      expect(buttonSide!.color.a, 1.0, reason: '$label outlined border should be opaque');
+      expect(
+        _contrastRatio(buttonSide.color, scheme.surface),
+        greaterThanOrEqualTo(3.0),
+        reason: '$label outlined button border contrast',
+      );
+    }
+
+    verifyControlBorders(
+      provider.themeFor(Brightness.light, highContrast: true),
+      label: 'high-contrast light',
+    );
+    verifyControlBorders(
+      provider.themeFor(Brightness.dark, highContrast: true),
+      label: 'high-contrast dark',
+    );
+    await provider.setPureBlackTheme(true);
+    verifyControlBorders(
+      provider.themeFor(Brightness.dark, highContrast: false),
+      label: 'pure-black dark',
+    );
+  });
 }
 
 double _contrastRatio(Color foreground, Color background) {

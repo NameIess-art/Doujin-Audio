@@ -794,7 +794,7 @@ class AppSearchCapsule extends StatelessWidget {
           child: child,
         ),
         child: _SearchFloatingCapsule(
-          radius: 19,
+          radius: AppRadius.pill,
           child:
               content ??
               TextSelectionTheme(

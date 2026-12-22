@@ -311,7 +311,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     var timelineWidth = 0.0;
-    if (history.firstOrNull?.lastPlayedAt != null) {
+    if (history.any((entry) => entry.lastPlayedAt != null)) {
       final sampleText = localizations.formatTimeOfDay(
         const TimeOfDay(hour: 0, minute: 0),
         alwaysUse24HourFormat: true,
@@ -400,17 +400,26 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                             if (history.isNotEmpty) {
                               return const SizedBox.shrink();
                             }
-                            return ShimmerLoader(
-                              child: Column(
-                                spacing: 8,
-                                children: [
-                                  for (var i = 0; i < 6; i++)
-                                    ShimmerContainer(
-                                      height: _HistoryWorkRow.layoutHeight(
-                                        context,
-                                      ),
-                                    ),
-                                ],
+                            return Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: AppDesignTokens.of(
+                                    context,
+                                  ).readableContentMaxWidth,
+                                ),
+                                child: ShimmerLoader(
+                                  child: Column(
+                                    spacing: 8,
+                                    children: [
+                                      for (var i = 0; i < 6; i++)
+                                        ShimmerContainer(
+                                          height: _HistoryWorkRow.layoutHeight(
+                                            context,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             );
                           }
@@ -439,9 +448,9 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                                           date,
                                         ))
                                   Padding(
-                                    padding: const EdgeInsets.fromLTRB(
+                                    padding: EdgeInsets.fromLTRB(
                                       8,
-                                      8,
+                                      index == 0 ? 8 : AppSpacing.lg,
                                       8,
                                       6,
                                     ),

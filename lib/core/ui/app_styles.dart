@@ -135,12 +135,13 @@ SwitchThemeData appSwitchTheme(ColorScheme scheme) => SwitchThemeData(
 class AppSpacing {
   AppSpacing._();
 
-  static const double xxs = 4.0;
-  static const double xs = 8.0;
-  static const double sm = 12.0;
-  static const double md = 16.0;
-  static const double lg = 20.0;
-  static const double xl = 24.0;
+  static const double xxs = AppDesignTokens.defaultSpaceXxs;
+  static const double xs = AppDesignTokens.defaultSpaceXs;
+  static const double sm = AppDesignTokens.defaultSpaceSm;
+  static const double md = AppDesignTokens.defaultSpaceMd;
+  static const double lg = AppDesignTokens.defaultSpaceLg;
+  static const double xl = AppDesignTokens.defaultSpaceXl;
+  static const double xxl = AppDesignTokens.defaultSpaceXxl;
 
   static const EdgeInsets edgeInsetsAllMd = EdgeInsets.all(md);
 }
@@ -203,22 +204,34 @@ abstract final class AppControlMetrics {
 class AppRadius {
   AppRadius._();
 
-  static const double micro = 4.0;
-  static const double small = 8.0;
-  static const double medium = 10.0;
-  static const double card = 12.0;
-  static const double section = 16.0;
-  static const double dialog = 20.0;
-  static const double pill = 999.0;
+  static const double micro = AppDesignTokens.defaultRadiusMicro;
+  static const double small = AppDesignTokens.defaultRadiusSmall;
+  static const double medium = AppDesignTokens.defaultRadiusControl;
+  static const double card = AppDesignTokens.defaultRadiusCard;
+  static const double section = AppDesignTokens.defaultRadiusSection;
+  static const double dialog = AppDesignTokens.defaultRadiusOverlay;
+  static const double pill = AppDesignTokens.defaultRadiusCapsule;
 
+  static const BorderRadius borderMicro = BorderRadius.all(
+    Radius.circular(micro),
+  );
   static const BorderRadius borderSmall = BorderRadius.all(
     Radius.circular(small),
   );
   static const BorderRadius borderMedium = BorderRadius.all(
     Radius.circular(medium),
   );
+  static const BorderRadius borderCard = BorderRadius.all(
+    Radius.circular(card),
+  );
+  static const BorderRadius borderSection = BorderRadius.all(
+    Radius.circular(section),
+  );
   static const BorderRadius borderDialog = BorderRadius.all(
     Radius.circular(dialog),
+  );
+  static const BorderRadius borderCapsule = BorderRadius.all(
+    Radius.circular(pill),
   );
 }
 
@@ -267,4 +280,14 @@ abstract final class AppPageHeaderMetrics {
         additionalHeight: additionalHeight,
       ) +
       firstContentSpacing;
+}
+
+abstract final class AppShellMetrics {
+  static const double desktopBreakpoint = 980;
+  static const double minShellDimension = 300;
+  static const double mobileDockMaxWidth = 430;
+  static const double mobileDockWidthFactor = 0.96;
+
+  static bool supportsShellChrome(Size size) =>
+      size.width >= minShellDimension && size.height >= minShellDimension;
 }

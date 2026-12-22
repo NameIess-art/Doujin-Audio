@@ -19,6 +19,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.AlignmentSpan
+import android.text.style.ForegroundColorSpan
 import android.text.style.LineHeightSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
@@ -122,7 +123,7 @@ class SubtitleOverlayService : Service() {
 
         params.alpha = 0f
         params.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        params.y = 100 
+        params.y = dpInt(100f)
         params.x = 0
 
         val textView = TextView(this).apply {
@@ -136,10 +137,11 @@ class SubtitleOverlayService : Service() {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
             includeFontPadding = false
             
-            // Initial style
+            // Initial style (matches default borderDepth = 0.5 -> 2dp stroke)
             val shape = GradientDrawable().apply {
                 cornerRadius = dp(16f * 0.9f)
                 setColor(Color.parseColor("#33000000"))
+                setStroke(dpInt(2f), Color.parseColor("#40FFFFFF"))
             }
             background = shape
         }
@@ -246,10 +248,16 @@ class SubtitleOverlayService : Service() {
         val displayWidth = resources.displayMetrics.widthPixels
         val width = if (params.width > 0) minOf(params.width, displayWidth) else displayWidth
         val textWidth = (width - view.paddingLeft - view.paddingRight).coerceAtLeast(0).toFloat()
+        val sourceColor = run {
+            val baseColor = view.currentTextColor
+            val alpha = (Color.alpha(baseColor) * 0.75f).toInt().coerceIn(0, 255)
+            Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+        }
         view.text = SpannableStringBuilder().apply {
             for ((text, source) in content) {
-                val label = source?.let {
-                    TextUtils.ellipsize("$it：", labelPaint, textWidth, TextUtils.TruncateAt.END)
+                val cleanedSource = source?.trimEnd(' ', '\t', ':', '\uFF1A')?.takeIf { it.isNotEmpty() }
+                val label = cleanedSource?.let {
+                    TextUtils.ellipsize(it, labelPaint, textWidth, TextUtils.TruncateAt.END)
                 }
                 val hasLabel = !label.isNullOrEmpty()
                 if (!hasLabel && text.isEmpty()) continue
@@ -269,6 +277,7 @@ class SubtitleOverlayService : Service() {
                     }
                     setSpan(AlignmentSpan.Standard(alignment), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(RelativeSizeSpan(SOURCE_SIZE_RATIO), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(sourceColor), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     if (text.isNotEmpty()) append('\n')
                 }
                 append(text)

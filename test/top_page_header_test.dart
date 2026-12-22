@@ -1392,4 +1392,56 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+
+  testWidgets(
+    'two-row header with subtitle avoids overflow when expanded and collapsed across text scales',
+    (tester) async {
+      for (final scale in [1.0, 1.5]) {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: defaultTargetPlatform),
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: Scaffold(
+                body: Stack(
+                  children: [
+                    ListView.builder(
+                      controller: controller,
+                      itemCount: 30,
+                      itemExtent: 48,
+                      itemBuilder: (_, index) => Text('Item $index'),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: TopPageHeader(
+                        topCapsuleTitle: 'Library',
+                        title: 'Section Title',
+                        subtitle: '12 items',
+                        collapseController: controller,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Section Title'), findsOneWidget);
+        expect(find.text('12 items'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        controller.jumpTo(120);
+        await tester.pumpAndSettle();
+        expect(find.text('Section Title'), findsOneWidget);
+        expect(find.text('12 items'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    },
+    variant: kBothPlatforms,
+  );
 }

@@ -183,6 +183,8 @@ class _DlsiteMetadataBatchResultsPageState
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
+    final session = widget.session;
+    final total = session.itemCount;
     final topInset = AppPageHeaderMetrics.contentTopInset(
       context,
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
@@ -197,8 +199,6 @@ class _DlsiteMetadataBatchResultsPageState
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
     );
-    final session = widget.session;
-    final total = session.itemCount;
     final done = session.completedLookupCount;
     final confirmed = session.confirmedCount + session.appliedCount;
     final colorScheme = Theme.of(context).colorScheme;
@@ -300,66 +300,92 @@ class _DlsiteMetadataBatchResultsPageState
                               DlsiteMetadataBatchLookupStatus.applied;
                           final cs = Theme.of(context).colorScheme;
                           final isWindows =
-                              defaultTargetPlatform == TargetPlatform.windows;
+                              Theme.of(context).platform ==
+                              TargetPlatform.windows;
                           void toggleExcluded() {
                             if (!_savingAll && !isApplied) {
                               widget.session.toggleExcluded(index);
                             }
                           }
 
-                          Widget row = Opacity(
-                            opacity: isExcluded ? 0.38 : 1.0,
-                            child: FileTreeRow(
-                              key: ValueKey<String>(
-                                'batch_metadata_result_$index',
-                              ),
-                              minHeight: 48,
-                              titleMaxLines: 2,
-                              reserveSubtitleSpace: true,
-                              title: title,
-                              subtitle: entry.detail.rjCode.isEmpty
-                                  ? null
-                                  : entry.detail.rjCode,
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _BatchMetadataStatusIcon(
+                          final rjCode = entry.detail.rjCode;
+                          Widget row = FileTreeRow(
+                            key: ValueKey<String>(
+                              'batch_metadata_result_$index',
+                            ),
+                            minHeight: 48,
+                            titleMaxLines: 2,
+                            reserveSubtitleSpace: true,
+                            title: title,
+                            titleColor: isExcluded
+                                ? cs.onSurface.withValues(alpha: 0.38)
+                                : null,
+                            subtitle: rjCode.isEmpty || isExcluded
+                                ? null
+                                : rjCode,
+                            subtitleWidget: rjCode.isEmpty || !isExcluded
+                                ? null
+                                : Text(
+                                    rjCode,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        (Theme.of(
+                                                  context,
+                                                ).textTheme.labelSmall ??
+                                                const TextStyle())
+                                            .copyWith(
+                                              color: cs.onSurfaceVariant
+                                                  .withValues(alpha: 0.38),
+                                              fontWeight: isWindows
+                                                  ? FontWeight.w400
+                                                  : FontWeight.w600,
+                                            ),
+                                  ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Opacity(
+                                  opacity: isExcluded ? 0.38 : 1.0,
+                                  child: _BatchMetadataStatusIcon(
                                     key: ValueKey<String>(
                                       'batch_metadata_status_$index',
                                     ),
                                     status: item.status,
                                     isExcluded: isExcluded,
                                   ),
-                                  if (isWindows && !isApplied)
-                                    IconButton(
-                                      key: ValueKey<String>(
-                                        'batch_metadata_exclude_$index',
-                                      ),
-                                      tooltip: i18n.tr(
-                                        isExcluded
-                                            ? 'batch_metadata_action_restore'
-                                            : 'batch_metadata_action_exclude',
-                                      ),
-                                      onPressed: _savingAll
-                                          ? null
-                                          : toggleExcluded,
-                                      style: appCompactIconButtonStyle(
-                                        foregroundColor: isExcluded
-                                            ? null
-                                            : colorScheme.error,
-                                      ),
-                                      icon: Icon(
-                                        isExcluded
-                                            ? Icons.restore_rounded
-                                            : Icons.block_rounded,
-                                      ),
+                                ),
+                                if (isWindows && !isApplied) ...[
+                                  const SizedBox(width: AppSpacing.xxs),
+                                  IconButton(
+                                    key: ValueKey<String>(
+                                      'batch_metadata_exclude_$index',
                                     ),
+                                    tooltip: i18n.tr(
+                                      isExcluded
+                                          ? 'batch_metadata_action_restore'
+                                          : 'batch_metadata_action_exclude',
+                                    ),
+                                    onPressed: _savingAll
+                                        ? null
+                                        : toggleExcluded,
+                                    style: appCompactIconButtonStyle(
+                                      foregroundColor: isExcluded
+                                          ? null
+                                          : colorScheme.error,
+                                    ),
+                                    icon: Icon(
+                                      isExcluded
+                                          ? Icons.restore_rounded
+                                          : Icons.block_rounded,
+                                    ),
+                                  ),
                                 ],
-                              ),
-                              onTap: isExcluded || isApplied
-                                  ? null
-                                  : () => _handleItemTap(index),
+                              ],
                             ),
+                            onTap: isExcluded || isApplied
+                                ? null
+                                : () => _handleItemTap(index),
                           );
                           if (isApplied) {
                             return row;
@@ -462,15 +488,6 @@ class _DlsiteMetadataBatchResultsPageState
                             i18n.tr('batch_filter_${filter.name}'),
                         accentColor: colorScheme.primary,
                       ),
-                  additionalChild: session.hasPendingLookups && total > 0
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: LinearProgressIndicator(
-                            value: done / total,
-                            minHeight: 2,
-                          ),
-                        )
-                      : null,
                   trailing: Theme.of(context).platform == TargetPlatform.windows
                       ? HeaderActionPill(children: actions)
                       : Row(

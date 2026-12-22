@@ -409,7 +409,14 @@ void main() {
       final placeholder = find.byKey(const ValueKey('my-banner-placeholder'));
       final refresh = find.byTooltip(tr('my_refresh'));
       final banner = find.ancestor(of: refresh, matching: find.byType(Card));
-      expect(tester.getSize(refresh), const Size.square(44));
+      expect(
+        tester.getSize(refresh),
+        Size.square(
+          Theme.of(tester.element(refresh)).platform == TargetPlatform.android
+              ? 48
+              : 44,
+        ),
+      );
       expect(
         find.descendant(of: placeholder, matching: find.byType(Slider)),
         findsNothing,
@@ -2415,6 +2422,18 @@ void main() {
               .dy,
         ),
       );
+      final intervals = find.descendant(
+        of: find.byKey(const ValueKey('listening-chart-intervals')),
+        matching: find.byType(ChoiceChip),
+      );
+      expect(intervals, findsNWidgets(4));
+      for (var i = 1; i < 4; i++) {
+        expect(
+          tester.getRect(intervals.at(i)).left -
+              tester.getRect(intervals.at(i - 1)).right,
+          closeTo(8, 0.01),
+        );
+      }
       await tester.ensureVisible(find.text(i18n.tr('my_interval_year')));
       await tester.tap(find.text(i18n.tr('my_interval_year')));
       await tester.pumpAndSettle();
@@ -2462,6 +2481,79 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'recommendation loading skeleton matches banner cover aspect ratio and compact layout',
+    (tester) async {
+      final pending = Completer<List<AsmrWork>>();
+      final controller = _PendingRecommendationController(
+        createTestAsmrServices(),
+        pending,
+      );
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(() {
+        if (!pending.isCompleted) pending.complete(const []);
+        controller.dispose();
+        fixture.dispose();
+      });
+      final active = ValueNotifier<int>(3);
+      addTearDown(active.dispose);
+
+      setTestViewport(tester, const Size(390, 640));
+      await tester.pumpWidget(
+        fixture.build(
+          MyPage(tabIndex: 3, activeTabIndexListenable: active),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+            listeningActivityProvider.overrideWith(
+              (ref) => Stream.value(const ListeningActivityView()),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final placeholder = find.byKey(const ValueKey('my-banner-placeholder'));
+      final cover = find.byKey(const ValueKey('my-banner-skeleton-cover'));
+      expect(placeholder, findsOneWidget);
+      expect(cover, findsOneWidget);
+      final coverSize = tester.getSize(cover);
+      expect(
+        coverSize.width / coverSize.height,
+        closeTo(kStandardCoverAspectRatio, 0.05),
+      );
+      expect(
+        tester.getRect(placeholder).bottom,
+        greaterThan(tester.getRect(cover).bottom),
+      );
+      expect(
+        find.descendant(of: placeholder, matching: find.byType(Slider)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: placeholder, matching: find.byType(IconButton)),
+        findsNothing,
+      );
+
+      pending.complete(const []);
+      await pumpAndSettleWithAsync(tester);
+    },
+    variant: kBothPlatforms,
+  );
+}
+
+class _PendingRecommendationController extends _InterestController {
+  _PendingRecommendationController(super.services, this.pending);
+
+  final Completer<List<AsmrWork>> pending;
+
+  @override
+  Future<List<AsmrWork>> personalRecommendations(
+    String query,
+    int seed,
+    AsmrRequestCancellationToken cancellation,
+  ) => pending.future;
 }
 
 class _HistoryOnline extends _InterestController {

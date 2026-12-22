@@ -2573,9 +2573,6 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
   }
 
   void _setHover(bool value) {
-    if (value && ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
-      return;
-    }
     if (!value && _motion == null) return;
     final motion = _ensureMotion();
     if (motion.hovered == value) return;

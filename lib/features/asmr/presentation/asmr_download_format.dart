@@ -20,6 +20,7 @@ Widget asmrDownloadFileLeading(
   BuildContext context,
   AsmrTrackFile track, {
   bool expanded = false,
+  double? slotWidth,
 }) {
   final icon = _fileIcon(track, expanded: expanded);
   final tokens = AppDesignTokens.of(context);
@@ -37,9 +38,14 @@ Widget asmrDownloadFileLeading(
     },
   );
   final url = track.remoteImageUrl;
-  return url == null
+  final leading = url == null
       ? fallback
       : WorkImageEntryThumbnail(path: url, fallbackIcon: fallback);
+  if (slotWidth == null) return leading;
+  return SizedBox(
+    width: slotWidth,
+    child: Center(child: leading),
+  );
 }
 
 IconData _fileIcon(AsmrTrackFile track, {required bool expanded}) {

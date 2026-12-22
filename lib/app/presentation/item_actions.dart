@@ -18,7 +18,7 @@ enum ItemAction {
   reviewMetadata('dlsite_review_title', Icons.rate_review_rounded),
   restoreMetadata('batch_metadata_action_restore', Icons.undo_rounded),
   excludeMetadata('batch_metadata_action_exclude', Icons.block_rounded),
-  editSegment('segment_edit', Icons.edit_outlined, contextOnly: true),
+  editSegment('segment_edit', Icons.edit_rounded, contextOnly: true),
   loop('segment_menu_loop', Icons.repeat_rounded),
   stopLoop('segment_stop_loop', Icons.repeat_one_rounded),
   insertBelow('subtitle_add_below', Icons.add_rounded),
@@ -47,7 +47,7 @@ enum ItemAction {
   ),
   cover(
     'audio_detail_set_cover',
-    Icons.photo_size_select_actual_outlined,
+    Icons.photo_size_select_actual_rounded,
     single: true,
   ),
   link('collection_link', Icons.link_rounded, single: true),

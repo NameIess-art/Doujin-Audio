@@ -4,6 +4,21 @@ import 'package:flutter/material.dart';
 
 @immutable
 class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
+  static const double defaultSpaceXxs = 4.0;
+  static const double defaultSpaceXs = 8.0;
+  static const double defaultSpaceSm = 12.0;
+  static const double defaultSpaceMd = 16.0;
+  static const double defaultSpaceLg = 20.0;
+  static const double defaultSpaceXl = 24.0;
+  static const double defaultSpaceXxl = 32.0;
+
+  static const double defaultRadiusMicro = 4.0;
+  static const double defaultRadiusSmall = 8.0;
+  static const double defaultRadiusControl = 10.0;
+  static const double defaultRadiusCard = 12.0;
+  static const double defaultRadiusSection = 16.0;
+  static const double defaultRadiusOverlay = 20.0;
+  static const double defaultRadiusCapsule = 999.0;
   static const folderIcon = Icons.folder_rounded;
   static const openFolderIcon = Icons.folder_open_rounded;
   static const audioFileIcon = Icons.audio_file_rounded;
@@ -52,25 +67,25 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     this.barGlassEnabled = false,
     this.pureBlack = false,
     this.highContrast = false,
-    this.spaceXxs = 4,
-    this.spaceXs = 8,
-    this.spaceSm = 12,
-    this.spaceMd = 16,
-    this.spaceLg = 20,
-    this.spaceXl = 24,
-    this.spaceXxl = 32,
+    this.spaceXxs = defaultSpaceXxs,
+    this.spaceXs = defaultSpaceXs,
+    this.spaceSm = defaultSpaceSm,
+    this.spaceMd = defaultSpaceMd,
+    this.spaceLg = defaultSpaceLg,
+    this.spaceXl = defaultSpaceXl,
+    this.spaceXxl = defaultSpaceXxl,
     this.minimumTapTarget = 48,
     this.iconSmall = 18,
     this.iconStandard = 24,
-    this.pageHorizontalPadding = 16,
+    this.pageHorizontalPadding = defaultSpaceMd,
     this.compactContentMaxWidth = 720,
     this.readableContentMaxWidth = 1040,
-    this.radiusSmall = 8,
-    this.radiusControl = 10,
-    this.radiusCard = 12,
-    this.radiusSection = 16,
-    this.radiusOverlay = 20,
-    this.radiusCapsule = 999,
+    this.radiusSmall = defaultRadiusSmall,
+    this.radiusControl = defaultRadiusControl,
+    this.radiusCard = defaultRadiusCard,
+    this.radiusSection = defaultRadiusSection,
+    this.radiusOverlay = defaultRadiusOverlay,
+    this.radiusCapsule = defaultRadiusCapsule,
     this.iconContainerSize = 36,
     this.motionFast = const Duration(milliseconds: 220),
     this.motionStandard = const Duration(milliseconds: 280),

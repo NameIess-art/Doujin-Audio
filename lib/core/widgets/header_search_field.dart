@@ -24,6 +24,7 @@ class HeaderSearchField extends StatefulWidget {
 class _HeaderSearchFieldState extends State<HeaderSearchField> {
   Timer? _timer;
   late String _text;
+  final FocusNode _focusNode = FocusNode();
   void _listen() {
     _text = widget.controller.text;
     widget.controller.addListener(_changed);
@@ -64,6 +65,7 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
   void dispose() {
     _timer?.cancel();
     widget.controller.removeListener(_changed);
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -71,20 +73,30 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge([widget.controller, _focusNode]),
       builder: (context, _) {
         final hasText = widget.controller.text.isNotEmpty;
-        return HeaderFloatingSurface(
-          child: TextSelectionTheme(
-            data: TextSelectionThemeData(
-              cursorColor: cs.primary,
-              selectionColor: cs.primary.withValues(alpha: 0.24),
-              selectionHandleColor: cs.primary,
+        return DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(
+              side: _focusNode.hasFocus
+                  ? BorderSide(color: cs.primary, width: 2)
+                  : BorderSide.none,
             ),
-            child: TextField(
-              contextMenuBuilder: buildAppEditableTextMenu,
-              controller: widget.controller,
-              cursorColor: cs.primary,
+          ),
+          child: HeaderFloatingSurface(
+            child: TextSelectionTheme(
+              data: TextSelectionThemeData(
+                cursorColor: cs.primary,
+                selectionColor: cs.primary.withValues(alpha: 0.24),
+                selectionHandleColor: cs.primary,
+              ),
+              child: TextField(
+                contextMenuBuilder: buildAppEditableTextMenu,
+                controller: widget.controller,
+                focusNode: _focusNode,
+                cursorColor: cs.primary,
               textInputAction: TextInputAction.search,
               style: Theme.of(
                 context,
@@ -130,10 +142,11 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                 contentPadding: const EdgeInsets.only(right: 10),
                 isDense: true,
               ),
-              onSubmitted: (value) {
-                _timer?.cancel();
-                widget.onChanged(value.trim());
-              },
+                onSubmitted: (value) {
+                  _timer?.cancel();
+                  widget.onChanged(value.trim());
+                },
+              ),
             ),
           ),
         );

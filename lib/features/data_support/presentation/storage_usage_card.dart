@@ -147,7 +147,11 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         leading: SizedBox(
           width: 40,
-          child: Icon(Icons.sd_storage_rounded, color: cs.primary, size: 26),
+          child: Icon(
+            Icons.sd_storage_rounded,
+            color: cs.primary,
+            size: AppDesignTokens.opticalIconSize(Icons.sd_storage_rounded, 30),
+          ),
         ),
         title: Text(i18n.tr('storage_usage_title')),
         subtitle: Text(i18n.tr('storage_usage_unavailable')),
@@ -252,7 +256,17 @@ class _StorageUsageCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.sd_storage_rounded, color: cs.primary),
+                SizedBox(
+                  width: 40,
+                  child: Icon(
+                    Icons.sd_storage_rounded,
+                    color: cs.primary,
+                    size: AppDesignTokens.opticalIconSize(
+                      Icons.sd_storage_rounded,
+                      30,
+                    ),
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -290,12 +304,14 @@ class _StorageUsageCard extends StatelessWidget {
               const ShimmerLoader(child: ShimmerContainer(height: 12))
             else
               ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(
+                  AppDesignTokens.of(context).radiusCapsule,
+                ),
                 child: SizedBox(
                   key: const ValueKey('data-support-storage-bar'),
                   height: 12,
                   child: ColoredBox(
-                    color: cs.surfaceContainerLow,
+                    color: cs.surfaceContainerHighest,
                     child: SizedBox.expand(
                       child: current.totalBytes > 0
                           ? Row(
@@ -357,12 +373,9 @@ class _StorageUsageCard extends StatelessWidget {
                 }
                 return Column(
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
                   children: [
-                    for (final segment in segments)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: buildLegendRow(segment),
-                      ),
+                    for (final segment in segments) buildLegendRow(segment),
                   ],
                 );
               },
@@ -404,7 +417,9 @@ class _StorageUsageLegendRow extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusSmall / 2,
+              ),
             ),
           ),
         ),

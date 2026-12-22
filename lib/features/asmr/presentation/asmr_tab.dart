@@ -54,12 +54,10 @@ import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/work_listen_status_badge.dart';
-import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
-import '../../../core/widgets/scroll_to_top_list.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/selection_checkmark.dart';
@@ -171,12 +169,15 @@ Future<void> _downloadAsmrWorks(
   BuildContext context,
   List<AsmrWork> works,
 ) async {
+  // Leaving selection mode unmounts the action bar before the next work.
+  final navigator = Navigator.of(context);
+  final source = ModalRoute.of(context);
   for (var i = 0; i < works.length; i++) {
     final work = works[i];
-    if (!context.mounted) return;
-    final result = await Navigator.of(context).push<AsmrDownloadPageResult>(
+    if (!navigator.mounted || source?.isCurrent == false) return;
+    final result = await navigator.push<AsmrDownloadPageResult>(
       buildAppPageRoute<AsmrDownloadPageResult>(
-        context: context,
+        context: navigator.context,
         child: AsmrDownloadPage(
           work: work,
           batchIndex: works.length > 1 ? i + 1 : null,
@@ -470,7 +471,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     AsmrCategoryType.collected,
     AsmrCategoryType.recommendation,
     AsmrCategoryType.history,
-    AsmrCategoryType.favorites,
   ];
 
   late final ValueNotifier<int> _activeCategoryIndex;
@@ -1114,7 +1114,22 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                             workLibraryDisplayModeProvider,
                           ),
                         )
-                      : const SizedBox.expand(),
+                      : Padding(
+                          padding: EdgeInsets.only(
+                            top: headerContentHeight,
+                            bottom: bottomInset + 16,
+                          ),
+                          child: Center(
+                            child: Icon(
+                              Icons.cloud_off_rounded,
+                              size: 48,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                        ),
                   content: AppFadeThroughIndexedStack.lazy(
                     key: const ValueKey<String>('asmr_category_stack'),
                     indexListenable: _activeCategoryIndex,
@@ -1180,6 +1195,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                               isPartialError:
                                   state.lastError
                                       is AsmrPartialCatalogException,
+                              isBusy: state.isLoading || state.isRefreshing,
                             );
                           }),
                         )
@@ -1236,16 +1252,25 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                   final isWindows =
                                       Theme.of(context).platform ==
                                       TargetPlatform.windows;
+                                  final refreshBusy = stats?.isBusy == true;
                                   final refreshButton = IconButton(
                                     key: const ValueKey('asmr_refresh_button'),
-                                    onPressed: globalInitialized
+                                    onPressed:
+                                        globalInitialized && !refreshBusy
                                         ? () => unawaited(
                                             _refreshCategoryWithFeedback(
                                               showSnackbar: true,
                                             ),
                                           )
                                         : null,
-                                    icon: const Icon(Icons.refresh_rounded),
+                                    icon: refreshBusy
+                                        ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.refresh_rounded),
                                     tooltip: i18n.tr('refresh'),
                                   );
                                   final searchButton = IconButton(

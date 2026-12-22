@@ -60,55 +60,57 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
         height: null,
         radius: tokens.radiusSection,
         padding: const EdgeInsets.all(16),
-        child: ShimmerLoader(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (initialRjCode != null && initialRjCode!.trim().isNotEmpty)
-                Text(
-                  initialRjCode!.trim(),
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                )
-              else
-                const ShimmerContainer(width: 200, height: 18),
-              const SizedBox(height: 10),
-              const Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (initialRjCode != null && initialRjCode!.trim().isNotEmpty)
+              Text(
+                initialRjCode!.trim(),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              )
+            else
+              const ShimmerLoader(
+                child: ShimmerContainer(width: 200, height: 18),
+              ),
+            const SizedBox(height: 10),
+            const ShimmerLoader(
+              child: Row(
                 children: [
                   ShimmerContainer(width: 16, height: 16, borderRadius: 8),
                   SizedBox(width: 6),
                   ShimmerContainer(width: 140, height: 12),
                 ],
               ),
-              if (customWorkFolderName != null &&
-                  customWorkFolderName!.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.folder_rounded,
-                      size: 16,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        customWorkFolderName!.trim(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
+            ),
+            if (customWorkFolderName != null &&
+                customWorkFolderName!.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    Icons.folder_rounded,
+                    size: 16,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      customWorkFolderName!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ],
-          ),
+          ],
         ),
       );
     }

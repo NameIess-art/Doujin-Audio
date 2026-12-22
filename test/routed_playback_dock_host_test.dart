@@ -1099,4 +1099,545 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     },
   );
+
+  testWidgets(
+    'popping collection and detail routes over MainScreen moves raised playback dock straight up without leftward parallax drift and preserves AppPageTransitionHost',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      SharedPreferences.setMockInitialValues({'mobile_playback_raised': true});
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 820);
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+
+      final fixture = AppRuntimeWidgetTestFixture(
+        configureSettingsRepository: (settings) {
+          settings.showAsmrOne = false;
+          settings.showLocalLibrary = true;
+        },
+      );
+      addTearDown(fixture.dispose);
+      fixture.settings.syncSlice(isInitialized: true);
+      fixture.libraryService.syncSlice(
+        isInitialized: true,
+        detailRevision: 0,
+        treeSnapshotRevision:
+            fixture.library.snapshotCacheService.cardSnapshotRevision,
+      );
+      final session = PlaybackSession(
+        id: 'dock_session',
+        currentTrackPath: '/audio/dock.mp3',
+        loopMode: SessionLoopMode.single,
+        nonSingleLoopMode: SessionLoopMode.single,
+        volume: 1,
+        createdAt: DateTime(2026),
+        state: const PlayerState(true, ProcessingState.ready),
+      );
+      addTearDown(session.shutdown);
+      fixture.playbackService.registerSession(session);
+
+      final navigator = GlobalKey<NavigatorState>();
+      final geometry = PlaybackDockGeometryController();
+      addTearDown(geometry.dispose);
+      final interactionObserver = UiInteractionNavigatorObserver();
+      addTearDown(interactionObserver.resetForTest);
+
+      await tester.pumpWidget(
+        fixture.build(
+          RoutedPlaybackDockHost(
+            navigatorKey: navigator,
+            geometry: geometry,
+            builder: (context, observer, dockGeometry, wrapNavigator) =>
+                MaterialApp(
+                  navigatorKey: navigator,
+                  navigatorObservers: [observer, interactionObserver],
+                  theme: ThemeData(
+                    pageTransitionsTheme: const PageTransitionsTheme(
+                      builders: {
+                        TargetPlatform.android: AppPageTransitionsBuilder(),
+                      },
+                    ),
+                  ),
+                  builder: (context, child) => wrapNavigator(context, child!),
+                  home: MainScreen(playbackDockGeometry: dockGeometry),
+                ),
+          ),
+          overrides: [
+            mainOverlayUiProvider.overrideWithValue(
+              MainOverlayUiState(
+                overlaySessions: [PlaybackSessionSnapshot.fromRuntime(session)],
+                playingSessionCount: 1,
+                hasPlayingAudioSession: true,
+                activeSessionCount: 1,
+                isInitialized: true,
+                startupReady: true,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(geometry.mainDockRaised, isTrue);
+      final restingRect = geometry.mainDockRect!;
+      final transitionHostRenderObject = tester.renderObject(
+        find.byType(AppPageTransitionHost),
+      );
+
+      for (final routeName in [workCollectionRouteName, workDetailRouteName]) {
+        unawaited(
+          navigator.currentState!.push(
+            buildAppPageRoute<void>(
+              context: navigator.currentContext!,
+              settings: RouteSettings(name: routeName),
+              child: Scaffold(body: Text('Route $routeName')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Entering a keyboard dock route must not remount AppPageTransitionHost.
+        expect(
+          tester.renderObject(find.byType(AppPageTransitionHost)),
+          same(transitionHostRenderObject),
+        );
+
+        // MainScreen underneath is shifted left by covered-page parallax, yet
+        // the reported resting dock geometry must stay unshifted.
+        final mainDockBox = tester.renderObject<RenderBox>(
+          find.byKey(
+            const ValueKey<String>('mobile_dock_playback'),
+            skipOffstage: false,
+          ),
+        );
+        expect(
+          mainDockBox.localToGlobal(Offset.zero).dx,
+          lessThan(restingRect.left - 80),
+        );
+        expect(geometry.mainDockRect!.left, closeTo(restingRect.left, 0.01));
+        expect(geometry.mainDockRect!.top, closeTo(restingRect.top, 0.01));
+
+        final targetRect = tester.getRect(_dock);
+        expect(targetRect.left, closeTo(restingRect.left, 0.01));
+        expect(targetRect.top, greaterThan(restingRect.top));
+
+        navigator.currentState!.pop();
+        await tester.pump();
+        var previousTop = targetRect.top;
+        var movedUp = false;
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (_dock.evaluate().isEmpty) break;
+          final frameRect = tester.getRect(_dock);
+          expect(frameRect.left, closeTo(restingRect.left, 0.01));
+          expect(frameRect.width, closeTo(restingRect.width, 0.01));
+          expect(frameRect.top, lessThanOrEqualTo(previousTop + 0.01));
+          if (frameRect.top < targetRect.top - 1) movedUp = true;
+          previousTop = frameRect.top;
+        }
+        expect(movedUp, isTrue);
+
+        await tester.pumpAndSettle();
+        expect(_dock, findsNothing);
+        expect(
+          tester.renderObject(find.byType(AppPageTransitionHost)),
+          same(transitionHostRenderObject),
+        );
+      }
+
+      await tester.pump(UiInteractionCoordinator.instance.idleDelay);
+      expect(UiInteractionCoordinator.instance.isInteracting, isFalse);
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets(
+    'unshiftedPageGlobalOrigin removes route slide offset while preserving outer window frame offset',
+    (tester) async {
+      final boxKey = GlobalKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 32, left: 10),
+              child: SizedBox(
+                width: 400,
+                height: 600,
+                child: AppSlideTransition(
+                  position: const AlwaysStoppedAnimation<Offset>(
+                    Offset(-0.26, 0),
+                  ),
+                  isRouteTransition: true,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 20, top: 40),
+                      child: SizedBox(key: boxKey, width: 100, height: 56),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final box = boxKey.currentContext!.findRenderObject()! as RenderBox;
+      // Raw localToGlobal includes the -104px route parallax shift.
+      expect(box.localToGlobal(Offset.zero).dx, closeTo(30 - 104, 0.01));
+      // Unshifted origin removes route parallax while keeping frame + layout offsets.
+      final origin = unshiftedPageGlobalOrigin(box);
+      expect(origin.dx, closeTo(30, 0.01));
+      expect(origin.dy, closeTo(72, 0.01));
+    },
+  );
+
+  for (final viewportSize in const [Size(390, 820), Size(600, 900)]) {
+    testWidgets(
+      'starting playback while CollectionPage covers MainScreen reports unshifted raised dock geometry and pops straight up at ${viewportSize.width.toInt()}x${viewportSize.height.toInt()}',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        SharedPreferences.setMockInitialValues({'mobile_playback_raised': true});
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = viewportSize;
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          tester.view.resetDevicePixelRatio();
+          tester.view.resetPhysicalSize();
+        });
+
+        final fixture = AppRuntimeWidgetTestFixture(
+          configureSettingsRepository: (settings) {
+            settings.showAsmrOne = false;
+            settings.showLocalLibrary = true;
+          },
+        );
+        addTearDown(fixture.dispose);
+        fixture.settings.syncSlice(isInitialized: true);
+        fixture.libraryService.syncSlice(
+          isInitialized: true,
+          detailRevision: 0,
+          treeSnapshotRevision:
+              fixture.library.snapshotCacheService.cardSnapshotRevision,
+        );
+        final session = PlaybackSession(
+          id: 'covered_session_${viewportSize.width.toInt()}',
+          currentTrackPath: '/audio/covered.mp3',
+          loopMode: SessionLoopMode.single,
+          nonSingleLoopMode: SessionLoopMode.single,
+          volume: 1,
+          createdAt: DateTime(2026),
+          state: const PlayerState(true, ProcessingState.ready),
+        );
+        addTearDown(session.shutdown);
+        final overlayState = ValueNotifier<MainOverlayUiState>(
+          const MainOverlayUiState(
+            overlaySessions: [],
+            playingSessionCount: 0,
+            hasPlayingAudioSession: false,
+            activeSessionCount: 0,
+            isInitialized: true,
+            startupReady: true,
+          ),
+        );
+        addTearDown(overlayState.dispose);
+
+        final navigator = GlobalKey<NavigatorState>();
+        final geometry = PlaybackDockGeometryController();
+        addTearDown(geometry.dispose);
+        final interactionObserver = UiInteractionNavigatorObserver();
+        addTearDown(interactionObserver.resetForTest);
+
+        await tester.pumpWidget(
+          ValueListenableBuilder<MainOverlayUiState>(
+            valueListenable: overlayState,
+            builder: (context, overlay, _) => fixture.build(
+              RoutedPlaybackDockHost(
+                navigatorKey: navigator,
+                geometry: geometry,
+                builder: (context, observer, dockGeometry, wrapNavigator) =>
+                    MaterialApp(
+                      navigatorKey: navigator,
+                      navigatorObservers: [observer, interactionObserver],
+                      theme: ThemeData(
+                        pageTransitionsTheme: const PageTransitionsTheme(
+                          builders: {
+                            TargetPlatform.android: AppPageTransitionsBuilder(),
+                          },
+                        ),
+                      ),
+                      builder: (context, child) =>
+                          wrapNavigator(context, child!),
+                      home: MainScreen(playbackDockGeometry: dockGeometry),
+                    ),
+              ),
+              overrides: [mainOverlayUiProvider.overrideWithValue(overlay)],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(geometry.mainDockRect, isNull);
+
+        final transitionHostRenderObject = tester.renderObject(
+          find.byType(AppPageTransitionHost),
+        );
+
+        // Push CollectionPage with no active playback so MainScreen has not
+        // reported any dock geometry yet.
+        unawaited(
+          navigator.currentState!.push(
+            buildAppPageRoute<void>(
+              context: navigator.currentContext!,
+              settings: const RouteSettings(name: workCollectionRouteName),
+              child: const Scaffold(body: Text('Collections')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Start playback while MainScreen is fully covered and parallax-shifted.
+        fixture.playbackService.registerSession(session);
+        overlayState.value = MainOverlayUiState(
+          overlaySessions: [PlaybackSessionSnapshot.fromRuntime(session)],
+          playingSessionCount: 1,
+          hasPlayingAudioSession: true,
+          activeSessionCount: 1,
+          isInitialized: true,
+          startupReady: true,
+        );
+        await tester.pumpAndSettle();
+
+        final expectedWidth =
+            (viewportSize.width - 24).clamp(0.0, 430.0) * 0.96;
+        final expectedLeft = (viewportSize.width - expectedWidth) / 2;
+
+        // Raw localToGlobal on MainScreen's dock is shifted left by parallax.
+        final mainDockBox = tester.renderObject<RenderBox>(
+          find.byKey(
+            const ValueKey<String>('mobile_dock_playback'),
+            skipOffstage: false,
+          ),
+        );
+        expect(
+          mainDockBox.localToGlobal(Offset.zero).dx,
+          lessThan(expectedLeft - 80),
+        );
+
+        // Reported resting geometry measured while covered must match exact
+        // centered width with zero parallax shift.
+        expect(geometry.mainDockRect, isNotNull);
+        expect(geometry.mainDockRect!.width, closeTo(expectedWidth, 0.01));
+        expect(geometry.mainDockRect!.left, closeTo(expectedLeft, 0.01));
+
+        // Push a nested CollectionPage, pop it, then pop back to MainScreen.
+        unawaited(
+          navigator.currentState!.push(
+            buildAppPageRoute<void>(
+              context: navigator.currentContext!,
+              settings: const RouteSettings(name: workCollectionRouteName),
+              child: const Scaffold(body: Text('Collection Group')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject(find.byType(AppPageTransitionHost)),
+          same(transitionHostRenderObject),
+        );
+
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+
+        final targetRect = tester.getRect(_dock);
+        expect(targetRect.width, closeTo(expectedWidth, 0.01));
+        expect(targetRect.left, closeTo(expectedLeft, 0.01));
+
+        navigator.currentState!.pop();
+        await tester.pump();
+        var previousTop = targetRect.top;
+        var movedUp = false;
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (_dock.evaluate().isEmpty) break;
+          final frameRect = tester.getRect(_dock);
+          expect(frameRect.left, closeTo(expectedLeft, 0.01));
+          expect(frameRect.width, closeTo(expectedWidth, 0.01));
+          expect(frameRect.top, lessThanOrEqualTo(previousTop + 0.01));
+          if (frameRect.top < targetRect.top - 1) movedUp = true;
+          previousTop = frameRect.top;
+        }
+        expect(movedUp, isTrue);
+
+        await tester.pumpAndSettle();
+        expect(_dock, findsNothing);
+        expect(
+          tester.renderObject(find.byType(AppPageTransitionHost)),
+          same(transitionHostRenderObject),
+        );
+
+        // Push CollectionPage and interrupt immediately before settling.
+        unawaited(
+          navigator.currentState!.push(
+            buildAppPageRoute<void>(
+              context: navigator.currentContext!,
+              settings: const RouteSettings(name: workCollectionRouteName),
+              child: const Scaffold(body: Text('Collections Interrupted')),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(_dock, findsOneWidget);
+        expect(tester.getRect(_dock).left, closeTo(expectedLeft, 0.01));
+
+        navigator.currentState!.pop();
+        await tester.pump();
+        for (var frame = 0; frame < 16; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (_dock.evaluate().isEmpty) break;
+          expect(tester.getRect(_dock).left, closeTo(expectedLeft, 0.01));
+          expect(tester.getRect(_dock).width, closeTo(expectedWidth, 0.01));
+        }
+        await tester.pumpAndSettle();
+        expect(_dock, findsNothing);
+
+        // Push and pop AppSearchPage (keyboard dock route, non-sliding) and
+        // verify AppPageTransitionHost stays mounted.
+        unawaited(
+          navigator.currentState!.push(
+            buildAppPageRoute<void>(
+              context: navigator.currentContext!,
+              settings: const RouteSettings(name: appSearchRouteName),
+              slide: false,
+              child: const Scaffold(body: Text('Search')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject(find.byType(AppPageTransitionHost)),
+          same(transitionHostRenderObject),
+        );
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject(find.byType(AppPageTransitionHost)),
+          same(transitionHostRenderObject),
+        );
+
+        await tester.pump(UiInteractionCoordinator.instance.idleDelay);
+        expect(UiInteractionCoordinator.instance.isInteracting, isFalse);
+        expect(tester.takeException(), isNull);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
+
+  testWidgets(
+    'portrait dock fade mask tracks the sliding page edge in RTL as well as LTR',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 820);
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final session = PlaybackSession(
+        id: 'rtl_dock_session',
+        currentTrackPath: '/audio/rtl.mp3',
+        loopMode: SessionLoopMode.single,
+        nonSingleLoopMode: SessionLoopMode.single,
+        volume: 1,
+        createdAt: DateTime(2026),
+        state: const PlayerState(true, ProcessingState.ready),
+      );
+      addTearDown(session.shutdown);
+      fixture.playbackService.registerSession(session);
+      final navigator = GlobalKey<NavigatorState>();
+      final interactionObserver = UiInteractionNavigatorObserver();
+      addTearDown(interactionObserver.resetForTest);
+      await tester.pumpWidget(
+        fixture.build(
+          RoutedPlaybackDockHost(
+            navigatorKey: navigator,
+            builder: (context, observer, geometry, wrapNavigator) {
+              geometry.updateMainGeometry(
+                coverRect: const Rect.fromLTWH(24, 756, 48, 48),
+                dockRect: const Rect.fromLTWH(20, 752, 350, 56),
+                expandedDockRect: const Rect.fromLTWH(20, 752, 350, 56),
+              );
+              return MaterialApp(
+                navigatorKey: navigator,
+                navigatorObservers: [observer, interactionObserver],
+                builder: (context, child) => Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Builder(
+                    builder: (context) => wrapNavigator(context, child!),
+                  ),
+                ),
+                home: const Scaffold(body: Text('Home')),
+              );
+            },
+          ),
+          overrides: [
+            mainOverlayUiProvider.overrideWithValue(
+              MainOverlayUiState(
+                overlaySessions: [PlaybackSessionSnapshot.fromRuntime(session)],
+                playingSessionCount: 1,
+                hasPlayingAudioSession: true,
+                activeSessionCount: 1,
+                isInitialized: true,
+                startupReady: true,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final maskFinder = find.byKey(
+        const ValueKey<String>('routed_playback_dock_fade_mask'),
+      );
+      unawaited(
+        navigator.currentState!.push(
+          buildAppPageRoute<void>(
+            context: navigator.currentContext!,
+            settings: const RouteSettings(name: workCollectionRouteName),
+            child: const Scaffold(body: Text('RTL Collections')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        Directionality.of(tester.element(_dock)),
+        TextDirection.rtl,
+      );
+      expect(maskFinder, findsOneWidget);
+      expect(tester.getRect(maskFinder).left, closeTo(0, 0.01));
+
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(maskFinder, findsOneWidget);
+      final maskRect = tester.getRect(maskFinder);
+      expect(maskRect.left, greaterThan(40));
+      expect(maskRect.right, closeTo(390, 0.01));
+
+      await tester.pumpAndSettle();
+      expect(_dock, findsNothing);
+      await tester.pump(UiInteractionCoordinator.instance.idleDelay);
+      expect(UiInteractionCoordinator.instance.isInteracting, isFalse);
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }

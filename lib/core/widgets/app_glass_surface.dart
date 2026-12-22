@@ -37,8 +37,9 @@ class AppGlassSurface extends StatelessWidget {
       <double, ui.ImageFilter>{};
   static final _fadeFilters = <(double, int), ui.ImageFilter>{};
 
-  // Modal backdrops and bar surfaces share the same quantized kernels. Only
-  // materialize steps actually painted, including after a reversed transition.
+  // Modal backdrops and bar surfaces share quantized pure blur kernels so
+  // Impeller never swaps between ImageFilter.compose(ColorFilter, blur) and
+  // plain ImageFilter.blur during open/close animations.
   static ui.ImageFilter blurFilterFor(double sigma, double progress) {
     final base = _blurFilters.putIfAbsent(
       sigma,
@@ -51,15 +52,14 @@ class AppGlassSurface extends StatelessWidget {
     if (progress >= 1 || progress <= 0) return base;
     final step = (_fadeSteps * progress).round().clamp(1, _fadeSteps);
     if (step == _fadeSteps) return base;
-    return _fadeFilters.putIfAbsent((sigma, step), () => ui.ImageFilter.compose(
-      outer: ui.ColorFilter.matrix(<double>[
-        1, 0, 0, 0, 0,
-        0, 1, 0, 0, 0,
-        0, 0, 1, 0, 0,
-        0, 0, 0, step / _fadeSteps, 0,
-      ]),
-      inner: base,
-    ));
+    return _fadeFilters.putIfAbsent((sigma, step), () {
+      final stepSigma = sigma * (step / _fadeSteps);
+      return ui.ImageFilter.blur(
+        sigmaX: stepSigma,
+        sigmaY: stepSigma,
+        tileMode: ui.TileMode.clamp,
+      );
+    });
   }
 
   final Widget child;

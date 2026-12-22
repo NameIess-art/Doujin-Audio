@@ -167,55 +167,62 @@ class FeatureSwitchTile extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 66),
       child: Material(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.18),
+        color: cs.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusSection),
           side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
         ),
         clipBehavior: Clip.antiAlias,
-        child: AppEntryInkWell(
-          borderRadius: BorderRadius.circular(tokens.radiusSection),
-          onTap: () => onChanged(!value),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  color: value ? cs.primary : cs.onSurfaceVariant,
-                  size: 22,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+        child: Semantics(
+          toggled: value,
+          child: AppEntryInkWell(
+            borderRadius: BorderRadius.circular(tokens.radiusSection),
+            onTap: () => onChanged(!value),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    color: value ? cs.primary : cs.onSurfaceVariant,
+                    size: 22,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Switch(value: value, onChanged: onChanged),
-              ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ExcludeFocus(
+                    child: ExcludeSemantics(
+                      child: Switch(value: value, onChanged: onChanged),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -696,23 +703,26 @@ class EqualizerPage extends ConsumerWidget {
         Material(
           color: cs.surfaceContainer,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.radiusCard),
+            borderRadius: BorderRadius.circular(tokens.radiusSection),
             side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
           ),
           clipBehavior: Clip.antiAlias,
-          child: SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            title: Text(
-              i18n.tr('equalizer'),
-              style: const TextStyle(fontWeight: FontWeight.w700),
+          child: Theme(
+            data: AppEntryInkWell.entryTheme(context),
+            child: SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: Text(
+                i18n.tr('equalizer'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              value: eqEnabled,
+              onChanged: (value) {
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                );
+                unawaited(playback.setSessionEqEnabled(session.id, value));
+              },
             ),
-            value: eqEnabled,
-            onChanged: (value) {
-              AppInteractionFeedback.trigger(
-                AppInteractionFeedbackType.selection,
-              );
-              unawaited(playback.setSessionEqEnabled(session.id, value));
-            },
           ),
         ),
         const SizedBox(height: 12),
@@ -864,7 +874,10 @@ class EqualizerPage extends ConsumerWidget {
                           ? 'delete_equalizer_preset'
                           : 'save_equalizer_preset',
                     ),
-                    style: sessionDetailResetButtonStyle(context),
+                    style: sessionDetailResetButtonStyle(
+                      context,
+                      accent: isCustomPresetSelected ? cs.error : null,
+                    ),
                     onPressed: presetAction,
                     child: Text(
                       i18n.tr(
@@ -892,7 +905,6 @@ class EqualizerPage extends ConsumerWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    final strings = MaterialLocalizations.of(context);
     final name = await showAppTextInputPanel<String>(
       context: context,
       header: AppEditPanelHeader(
@@ -901,8 +913,8 @@ class EqualizerPage extends ConsumerWidget {
       ),
       initialValue: '',
       decoration: InputDecoration(labelText: i18n.tr('eq_preset_name')),
-      cancelLabel: strings.cancelButtonLabel,
-      submitLabel: strings.okButtonLabel,
+      cancelLabel: i18n.tr('cancel'),
+      submitLabel: i18n.tr('confirm'),
       parse: (value) => value.trim(),
     );
     if (name == null || name.isEmpty || !context.mounted) return;
@@ -975,15 +987,20 @@ class _EqBandSliderState extends State<EqBandSlider> {
         .round()
         .clamp(1, 80)
         .toInt();
+    final enabled = widget.onChanged != null;
+    final disabledTextColor = Theme.of(
+      context,
+    ).colorScheme.onSurface.withValues(alpha: 0.38);
     return Row(
       children: [
         SizedBox(
           width: 56,
           child: Text(
             widget.label,
-            style: Theme.of(
-              context,
-            ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: enabled ? null : disabledTextColor,
+            ),
           ),
         ),
         Expanded(
@@ -1040,8 +1057,9 @@ class _EqBandSliderState extends State<EqBandSlider> {
                   child: Text(
                     '${activeValue.toStringAsFixed(1)} dB',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontFeatures: [FontFeature.tabularFigures()],
+                    style: TextStyle(
+                      color: enabled ? null : disabledTextColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                       leadingDistribution: TextLeadingDistribution.even,
                     ),
                   ),

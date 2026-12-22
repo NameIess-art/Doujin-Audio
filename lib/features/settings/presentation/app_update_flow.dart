@@ -3,9 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -14,6 +12,7 @@ import '../../../core/platform/app_platform.dart';
 import '../../../core/ui/permission_action_controller.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../application/app_update_service.dart';
@@ -166,7 +165,8 @@ class AppUpdateFlow {
                 ),
               ),
             if (info.releaseUrl.trim().isNotEmpty)
-              TextButton.icon(
+              AppLabelledButton(
+                TextButton.icon,
                 onPressed: () =>
                     unawaited(_updateService.openReleasePage(info.releaseUrl)),
                 label: Text(i18n.tr('open_release_page')),
@@ -232,19 +232,19 @@ class AppUpdateFlow {
   ) async {
     final i18n = _languageProvider;
     if (operations.isBusy(UiOperationScope.settingsUpdate)) return;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final progressRoute = DialogRoute<void>(
-      context: context,
-      builder: (context) => Dialog(
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Consumer(
-          builder: (context, ref, _) {
-            final progress = ref
-                .watch(
-                  uiOperationForScopeProvider(UiOperationScope.settingsUpdate),
-                )
+    VoidCallback? dismissProgress;
+    final progressChanges = operations.changes.where(
+      (scope) => scope == UiOperationScope.settingsUpdate,
+    );
+    unawaited(
+      showAppDialog<void>(
+        context: context,
+        onDismissReady: (dismiss) => dismissProgress = dismiss,
+        builder: (dialogContext) => StreamBuilder<UiOperationScope>(
+          stream: progressChanges,
+          builder: (context, _) {
+            final progress = operations
+                .operationFor(UiOperationScope.settingsUpdate)
                 .progress;
             return AppDialog(
               icon: Icons.download_rounded,
@@ -258,24 +258,28 @@ class AppUpdateFlow {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 12,
                 children: [
-                  Text(
-                    info.assetName!.trim(),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(
-                      AppDesignTokens.of(context).radiusCapsule,
+                  AppLoadingTitle(
+                    loading: progress == null,
+                    child: Text(
+                      info.assetName!.trim(),
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
+                  if (progress != null)
+                    LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusCapsule,
+                      ),
+                    ),
                 ],
               ),
               actions: AppDialogActions(
                 children: [
                   AppSecondaryButton(
                     label: i18n.tr('update_download_background'),
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: () => Navigator.of(dialogContext).pop(),
                   ),
                 ],
               ),
@@ -284,7 +288,6 @@ class AppUpdateFlow {
         ),
       ),
     );
-    unawaited(navigator.push(progressRoute));
     File updateFile;
     try {
       updateFile = await operations
@@ -299,7 +302,7 @@ class AppUpdateFlow {
             ),
           )
           .whenComplete(() {
-            if (progressRoute.isActive) navigator.removeRoute(progressRoute);
+            dismissProgress?.call();
           });
     } catch (error, stackTrace) {
       AppLogService.error(

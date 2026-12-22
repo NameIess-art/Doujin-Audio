@@ -223,7 +223,6 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
     ref.watch(
       libraryStateProvider.select(
         (state) => state.value?.structureRevision ?? 0,
@@ -334,20 +333,15 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
                                     ),
                                     if (_searchQuery.isNotEmpty) ...[
                                       const SizedBox(height: 16),
-                                      AppPillButton(
+                                      AppSecondaryButton(
                                         key: const ValueKey<String>(
                                           'library_edit_clear_search',
                                         ),
+                                        expanded: false,
                                         onPressed: () {
                                           _searchController.clear();
                                         },
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor:
-                                              cs.secondaryContainer,
-                                          foregroundColor:
-                                              cs.onSecondaryContainer,
-                                        ),
-                                        child: Text(i18n.tr('clear_search')),
+                                        label: i18n.tr('clear_search'),
                                       ),
                                     ],
                                   ],

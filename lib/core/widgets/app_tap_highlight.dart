@@ -15,7 +15,6 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     this.showQuickTap = false,
     this.animate = true,
     this.animateRipple = true,
-    this.dismissOnConfirm = false,
     this.fixedColor,
     this.excludeMarkedRegions = false,
   });
@@ -70,7 +69,6 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
   final bool showQuickTap;
   final bool animate;
   final bool animateRipple;
-  final bool dismissOnConfirm;
   final Color? fixedColor;
   final bool excludeMarkedRegions;
 
@@ -119,7 +117,6 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
       showQuickTap: showQuickTap,
       animateRipple: animateRipple && !reduceMotion,
       fadeFill: !animateRipple && !reduceMotion,
-      dismissOnConfirm: dismissOnConfirm,
       fixedColor: fixedColor,
     );
   }
@@ -144,7 +141,6 @@ class _EntrySplash extends InteractiveInkFeature {
     required this.showQuickTap,
     required this.animateRipple,
     required this.fadeFill,
-    required this.dismissOnConfirm,
     required this.fixedColor,
     super.customBorder,
     super.onRemoved,
@@ -166,7 +162,6 @@ class _EntrySplash extends InteractiveInkFeature {
   final bool showQuickTap;
   final bool animateRipple;
   final bool fadeFill;
-  final bool dismissOnConfirm;
   final Color? fixedColor;
 
   @override
@@ -177,7 +172,10 @@ class _EntrySplash extends InteractiveInkFeature {
   bool _disposed = false;
   double _confirmStartExpand = 0.0;
   bool _quickTapConfirm = false;
+  Duration _fadeDuration = Duration.zero;
+  double _fadeProgress = 0.0;
   AnimationController? _controller;
+  Ticker? _fadeTicker;
   Timer? _release;
 
   Duration get _expandDuration => Duration(
@@ -189,10 +187,21 @@ class _EntrySplash extends InteractiveInkFeature {
     controller.markNeedsPaint();
   }
 
-  void _handleFadeStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) {
+  void _handleConfirmTick(Duration elapsed) {
+    if (_disposed || !referenceBox.attached) {
       dispose();
+      return;
     }
+    final durationUs = _fadeDuration.inMicroseconds;
+    final progress = durationUs <= 0
+        ? 1.0
+        : (elapsed.inMicroseconds / durationUs).clamp(0.0, 1.0);
+    _fadeProgress = progress;
+    if (progress >= 1.0) {
+      dispose();
+      return;
+    }
+    controller.markNeedsPaint();
   }
 
   double _currentExpandProgress() {
@@ -200,7 +209,7 @@ class _EntrySplash extends InteractiveInkFeature {
     if (!_confirming) {
       return _controller?.value ?? 1.0;
     }
-    final fadeT = _controller?.value ?? 1.0;
+    final fadeT = _fadeProgress;
     if (!_quickTapConfirm) {
       return ui.lerpDouble(
             _confirmStartExpand,
@@ -219,7 +228,7 @@ class _EntrySplash extends InteractiveInkFeature {
 
   double _fadeOpacity() {
     if (!_confirming) return 1.0;
-    final fadeT = _controller?.value ?? 0.0;
+    final fadeT = _fadeProgress;
     if (_quickTapConfirm) {
       const holdPortion = 0.24;
       if (fadeT <= holdPortion) return 1.0;
@@ -314,10 +323,6 @@ class _EntrySplash extends InteractiveInkFeature {
   @override
   void confirm() {
     if (_disposed || _confirming) return;
-    if (dismissOnConfirm) {
-      dispose();
-      return;
-    }
     if (!animateRipple && !fadeFill) {
       // A quick tap can create and confirm the ink before Flutter paints a frame.
       if (showQuickTap && !_painted) {
@@ -329,26 +334,21 @@ class _EntrySplash extends InteractiveInkFeature {
     }
     _confirming = true;
     _confirmStartExpand = _controller?.value ?? 1.0;
-    _controller?.stop();
+    _controller?.dispose();
+    _controller = null;
     _quickTapConfirm = !_painted || _confirmStartExpand < 0.65;
-    final fadeDuration = fadeFill
+    _fadeDuration = fadeFill
         ? kAppQuickTapFeedback
         : Duration(
             milliseconds: _quickTapConfirm
                 ? (showQuickTap ? 200 : 155)
                 : (showQuickTap ? 165 : 135),
           );
-    _controller ??= AnimationController(vsync: controller.vsync)
-      ..addListener(_handleTick);
-    _controller!
-      ..duration = fadeDuration
-      ..addStatusListener(_handleFadeStatus)
-      ..forward(from: 0);
-    // Covered routes mute page tickers; ensure release ink still finishes cleanly.
-    _release = Timer(
-      fadeFill ? fadeDuration : fadeDuration + const Duration(milliseconds: 16),
-      dispose,
-    );
+    _fadeProgress = 0.0;
+    // Drive release fade with an unmuted ticker so tap highlights dissipate
+    // smoothly even when navigation or panel switches mute page tickers.
+    _fadeTicker = Ticker(_handleConfirmTick)..start();
+    _release = Timer(_fadeDuration + const Duration(milliseconds: 50), dispose);
   }
 
   @override
@@ -360,6 +360,8 @@ class _EntrySplash extends InteractiveInkFeature {
     _disposed = true;
     _release?.cancel();
     _release = null;
+    _fadeTicker?.dispose();
+    _fadeTicker = null;
     _controller?.dispose();
     _controller = null;
     super.dispose();

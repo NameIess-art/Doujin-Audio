@@ -227,6 +227,26 @@ void main() {
     variant: kBothPlatforms,
   );
 
+  testWidgets('Android long-press text menu scales and selects all', (tester) async {
+    final controller = TextEditingController(text: 'One two three');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Center(child: TextField(
+        controller: controller,
+        contextMenuBuilder: buildAppEditableTextMenu,
+      ))),
+    ));
+    final field = find.byType(TextField);
+    await tester.longPressAt(tester.getTopLeft(field) + const Offset(12, 24));
+    await tester.pumpAndSettle();
+    final selectAll = find.text(MaterialLocalizations.of(tester.element(field)).selectAllButtonLabel);
+    expect(tester.renderObject<RenderBox>(selectAll).getTransformTo(null).entry(0, 0), 0.75);
+    await tester.tap(selectAll);
+    await tester.pumpAndSettle();
+    expect(controller.selection.textInside(controller.text), controller.text);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('Windows text right-click menu keeps selection and add styling', (
     tester,
   ) async {
@@ -260,7 +280,7 @@ void main() {
     await tester.pumpAndSettle();
     final selectAll = find.byIcon(Icons.select_all_rounded);
     final row = find.ancestor(of: selectAll, matching: find.byType(AppEntryInkWell));
-    expect(tester.getSize(row), const Size(224, 36));
+    expect(tester.getRect(row).size, const Size(168, 27));
     expect(find.byType(AppModalBackground), findsNothing);
     await tester.tap(selectAll);
     await tester.pumpAndSettle();
@@ -452,17 +472,17 @@ void main() {
         final corner = Offset(atLeft ? 0 : box.size.width, box.size.height);
         final pinnedPoint = box.localToGlobal(corner);
         var scale = box.getTransformTo(null).entry(0, 0);
-        expect(scale, 1.0);
+        expect(scale, 0.75);
         for (var frame = 0; frame < 14; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           final nextScale = box.getTransformTo(null).entry(0, 0);
-          expect(nextScale, 1.0);
+          expect(nextScale, 0.75);
           final cornerInViewport = box.localToGlobal(corner);
           expect(cornerInViewport.dx, closeTo(pinnedPoint.dx, 0.001));
           expect(cornerInViewport.dy, closeTo(pinnedPoint.dy, 0.001));
           scale = nextScale;
         }
-        expect(scale, 1.0);
+        expect(scale, 0.75);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(await result, isNull);
@@ -627,13 +647,14 @@ void main() {
           final cardBounds = tester.getRect(card);
           final firstRow = tester.getRect(rows.first);
           final lastRow = tester.getRect(rows.last);
-          const inset = AppControlMetrics.menuOuterInset;
+          final scale = mode == 'context' ? 0.75 : 1.0;
+          final inset = AppControlMetrics.menuOuterInset * scale;
           expect(firstRow.top, closeTo(cardBounds.top + inset, 0.01));
           expect(lastRow.bottom, closeTo(cardBounds.bottom - inset, 0.01));
           expect(firstRow.left, closeTo(cardBounds.left + inset, 0.01));
           expect(firstRow.right, closeTo(cardBounds.right - inset, 0.01));
           final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-          final rowHeight = isWindows ? 36.0 : 44.0;
+          final rowHeight = (isWindows ? 36.0 : 44.0) * scale;
           expect(firstRow.height, closeTo(rowHeight, 0.01));
           expect(lastRow.height, closeTo(rowHeight, 0.01));
           expect(
@@ -662,7 +683,10 @@ void main() {
 
           final short = glyphBounds('Short');
           final long = glyphBounds('Long option');
-          expect(cardBounds.width, closeTo(long.width + (isWindows ? 66 : 68), 1));
+          expect(
+            cardBounds.width,
+            closeTo(long.width + (isWindows ? 66 : 68) * scale, 1),
+          );
           expect(short.left, closeTo(long.left, 0.01));
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
@@ -676,7 +700,7 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets(
-      'Add, more and right-click menus share row and icon styles ($brightness)',
+      'Only context menus scale rows, labels and icons ($brightness)',
       (tester) async {
         const entries = [
           UnifiedMenuEntry.action(
@@ -747,10 +771,18 @@ void main() {
           final text = tester.renderObject<RenderParagraph>(label);
           final isWindows = theme.platform == TargetPlatform.windows;
           final iconSize = isWindows ? 18.0 : 20.0;
-          expect(tester.getRect(row).height, closeTo(isWindows ? 36 : 44, 0.01));
+          final scale = mode == 'context' ? 0.75 : 1.0;
+          expect(
+            tester.getRect(row).height,
+            closeTo((isWindows ? 36 : 44) * scale, 0.01),
+          );
           expect(
             tester.getRect(row).width,
-            closeTo(text.getMaxIntrinsicWidth(double.infinity) + 36 + iconSize, 1),
+            closeTo(
+              (text.getMaxIntrinsicWidth(double.infinity) + 36 + iconSize) *
+                  scale,
+              1,
+            ),
           );
           expect(
             textStyle,
@@ -762,7 +794,7 @@ void main() {
           expect(iconTheme.size, iconSize);
           expect(
             tester.getRect(find.byIcon(Icons.folder)).width,
-            closeTo(iconSize, 0.01),
+            closeTo(iconSize * scale, 0.01),
           );
           expect(iconTheme.color, theme.colorScheme.onSurface);
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -961,8 +993,8 @@ void main() {
         }
 
         expect(isHighlighted(first), isFalse);
-        expect(tester.getCenter(first).dy, closeTo(224, 0.01));
-        expect(tester.getCenter(second).dy, closeTo(260, 0.01));
+        expect(tester.getCenter(first).dy, closeTo(218, 0.01));
+        expect(tester.getCenter(second).dy, closeTo(245, 0.01));
 
         await mouse.moveTo(tester.getCenter(first));
         await tester.pumpAndSettle();
@@ -1396,6 +1428,10 @@ void main() {
       await tester.tap(find.byTooltip('Menu'));
       await tester.pump();
       if (stage != 'enter') await tester.pumpAndSettle();
+      if (stage == 'open') {
+        final label = tester.renderObject<RenderBox>(find.text('Play'));
+        expect(label.getTransformTo(null).entry(0, 0), 0.75);
+      }
       if (stage == 'exit') {
         await tester.tap(find.text('Play'));
         await tester.pump(const Duration(milliseconds: 40));

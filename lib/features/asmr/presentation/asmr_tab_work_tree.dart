@@ -123,7 +123,6 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         customBorder: cardShape,
         excludeMarkedRegions: true,
         lightweight: true,
-        hoverWhileScrolling: true,
         canRequestFocus:
             widget.isSelectionMode ||
             Theme.of(context).platform == TargetPlatform.windows,

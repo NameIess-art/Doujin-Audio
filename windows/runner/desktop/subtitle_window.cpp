@@ -47,8 +47,19 @@ COLORREF ParseColor(const std::string& value, COLORREF previous) {
   } catch (...) { return previous; }
 }
 
-const wchar_t* ResolveSubtitleFontFamily(const std::wstring& family) {
-  if (family.empty() || family == L"sans-serif") return L"Segoe UI";
+const wchar_t* ResolveSubtitleFontFamily(
+    const std::wstring& family,
+    const std::string& language) {
+  if (family.empty() || family == L"sans-serif") {
+    if (language == "ja") return L"Yu Gothic UI";
+    if (language == "zh") return L"Microsoft YaHei UI";
+    if (language.empty()) {
+      const LANGID primary = PRIMARYLANGID(GetUserDefaultUILanguage());
+      if (primary == LANG_JAPANESE) return L"Yu Gothic UI";
+      if (primary == LANG_CHINESE) return L"Microsoft YaHei UI";
+    }
+    return L"Segoe UI";
+  }
   if (family == L"serif") return L"Times New Roman";
   if (family == L"monospace") return L"Consolas";
   return family.c_str();
@@ -250,6 +261,7 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
     if (!number || !std::isfinite(*number)) throw std::invalid_argument(key);
   }
   const auto old_family = family_;
+  const auto old_language = language_;
   const auto old_size = font_size_, old_border = border_depth_;
   const auto old_text = text_color_, old_background = background_;
   const auto old_opacity = opacity_;
@@ -264,12 +276,13 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
       if (const auto number = std::get_if<double>(&value)) border_depth_ = std::clamp(*number, 0.0, 8.0);
     } else if (const auto text = std::get_if<std::string>(&value)) {
       if (*name == "fontFamily") family_ = winrt::to_hstring(*text);
+      if (*name == "language") language_ = *text;
       if (*name == "textColor") text_color_ = ParseColor(*text, text_color_);
       if (*name == "backgroundColor") background_ = ParseColor(*text, background_);
     }
   }
-  const bool layout_changed = old_family != family_ || old_size != font_size_
-      || old_border != border_depth_;
+  const bool layout_changed = old_family != family_ || old_language != language_
+      || old_size != font_size_ || old_border != border_depth_;
   const bool background_changed = old_size != font_size_ || old_border != border_depth_
       || old_background != background_ || old_opacity != opacity_;
   if (!layout_changed && !background_changed && old_text == text_color_) return;
@@ -401,11 +414,15 @@ int SubtitleWindow::MeasureText(HDC dc, int width, int source_width, UINT dpi) {
 
 bool SubtitleWindow::EnsureFont(UINT dpi) {
   const int height = static_cast<int>(std::lround(font_size_ * dpi / 96.0));
-  if (font_ && height == font_height_ && family_ == font_family_) return true;
-  const auto create_font = [this](int pixel_height) {
+  const std::wstring resolved_family =
+      ResolveSubtitleFontFamily(family_, language_);
+  if (font_ && height == font_height_ && resolved_family == font_family_) {
+    return true;
+  }
+  const auto create_font = [&resolved_family](int pixel_height) {
     return CreateFontW(-pixel_height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-        DEFAULT_PITCH, ResolveSubtitleFontFamily(family_));
+        DEFAULT_PITCH, resolved_family.c_str());
   };
   auto font = create_font(height);
   if (!font) return false;
@@ -419,7 +436,7 @@ bool SubtitleWindow::EnsureFont(UINT dpi) {
   font_ = font;
   source_font_ = source_font;
   font_height_ = height;
-  font_family_ = family_;
+  font_family_ = resolved_family;
   measured_text_width_ = 0;
   measured_source_width_ = 0;
   content_dirty_ = true;
@@ -878,7 +895,14 @@ void SubtitleWindow::Paint(HDC screen) {
         const DWORD red = GetRValue(text_color_), green = GetGValue(text_color_);
         const DWORD blue = GetBValue(text_color_);
         const int shadow_dy = std::max(1, static_cast<int>(std::lround(2.0 * scale)));
-        const int blur_r = std::max(1, static_cast<int>(std::lround(4.5 * scale)));
+        // Flutter's Shadow(blurRadius: 4) uses sigma = 4 * 0.57735 + 0.5 ~= 2.8094
+        // logical px. For a 2-pass box blur per axis, sigma^2 = 2*r*(r + 1)/3,
+        // so r = (sqrt(1 + 6 * sigma_phys^2) - 1) / 2 tracks Flutter across DPIs.
+        const double target_sigma = (4.0 * 0.57735 + 0.5) * scale;
+        const int blur_r = std::max(
+            1,
+            static_cast<int>(std::lround(
+                (std::sqrt(1.0 + 6.0 * target_sigma * target_sigma) - 1.0) / 2.0)));
         const int blur_spread = blur_r * 2;
         if (!IsRectEmpty(&glyph_bounds)) {
           painted_text_bounds_.left = std::max<LONG>(0, text_rect.left + glyph_bounds.left - blur_spread);

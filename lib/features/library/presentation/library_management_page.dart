@@ -137,16 +137,13 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                                 ),
                                 if (query.isNotEmpty) ...[
                                   const SizedBox(height: 16),
-                                  AppPillButton(
+                                  AppSecondaryButton(
                                     key: const ValueKey<String>(
                                       'library_management_clear_search',
                                     ),
+                                    expanded: false,
                                     onPressed: () => _searchController.clear(),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: cs.secondaryContainer,
-                                      foregroundColor: cs.onSecondaryContainer,
-                                    ),
-                                    child: Text(i18n.tr('clear_search')),
+                                    label: i18n.tr('clear_search'),
                                   ),
                                 ],
                               ],

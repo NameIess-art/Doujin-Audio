@@ -491,15 +491,32 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
             padding: EdgeInsets.symmetric(horizontal: gap),
             child: Row(
               children: [
-                AppEntryInkWell(
-                  borderRadius: windows
-                      ? BorderRadius.circular(
-                          LibraryLikeCardMetrics.coverRadius,
-                        )
-                      : null,
-                  hoverColor: Colors.transparent,
-                  onTap: () => widget.onOpen(context),
-                  child: artwork,
+                Stack(
+                  children: [
+                    artwork,
+                    Positioned.fill(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        borderRadius: windows
+                            ? BorderRadius.circular(
+                                LibraryLikeCardMetrics.coverRadius,
+                              )
+                            : BorderRadius.circular(cover.width / 2),
+                        clipBehavior: Clip.antiAlias,
+                        child: AppEntryInkWell(
+                          key: ValueKey<String>(
+                            'active_session_cover_ink_${session.id}',
+                          ),
+                          borderRadius: windows
+                              ? BorderRadius.circular(
+                                  LibraryLikeCardMetrics.coverRadius,
+                                )
+                              : BorderRadius.circular(cover.width / 2),
+                          onTap: () => widget.onOpen(context),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (!windows) SizedBox(width: gap),
                 Expanded(
@@ -508,8 +525,9 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       AppEntryInkWell(
-                        hoverColor: Colors.transparent,
-                        splashColor: Colors.transparent,
+                        borderRadius: BorderRadius.circular(
+                          AppDesignTokens.of(context).radiusSmall,
+                        ),
                         onTap: () => widget.onOpen(context),
                         child: MediaQuery.withClampedTextScaling(
                           maxScaleFactor: windows ? 1.1 : 1.2,
@@ -870,7 +888,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
           : isWindows
           ? FontWeight.w600
           : FontWeight.w800,
-      fontSize: landscapeBar && !windowsBar ? 14 : 13.5,
+      fontSize: 14,
       height: windowsBar ? 1.1 : (isWindows ? 1.18 : 1.12),
     );
     final secondaryStyle = theme.textTheme.bodySmall?.copyWith(
@@ -881,8 +899,8 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
           ? FontWeight.w500
           : FontWeight.w600,
       fontSize: landscapeBar
-          ? (windowsBar ? 12.5 : 12)
-          : (isWindows ? 11.5 : 11.0),
+          ? 12.0
+          : (isWindows ? 12.0 : 11.0),
       height: windowsBar ? 1.1 : (isWindows ? 1.18 : 1.15),
     );
     return PlaybackSubtitleCueBuilder(
@@ -1176,10 +1194,19 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
             onImageError: coverCache.reportArtworkReadFailure,
           ),
           if (theme.platform == TargetPlatform.windows)
-            ColoredBox(
-              color: cs.surface.withValues(
-                alpha: theme.brightness == Brightness.dark ? 0.58 : 0.38,
-              ),
+            Builder(
+              builder: (context) {
+                final tokens = AppDesignTokens.of(context);
+                final isDark = theme.brightness == Brightness.dark;
+                final scrimAlpha = tokens.pureBlack && isDark
+                    ? 0.90
+                    : tokens.highContrast
+                    ? (isDark ? 0.82 : 0.78)
+                    : (isDark ? 0.58 : 0.38);
+                return ColoredBox(
+                  color: cs.surface.withValues(alpha: scrimAlpha),
+                );
+              },
             ),
           Material(
             type: MaterialType.transparency,

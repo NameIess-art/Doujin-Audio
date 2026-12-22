@@ -875,11 +875,9 @@ class _PlaybackQueueAudioEditPageState
                                       }),
                                       child: Text(i18n.tr('retry')),
                                     )
-                                  : const SizedBox.square(
-                                      dimension: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                  : AppLoadingTitle(
+                                      loading: true,
+                                      child: Text(i18n.tr('my_load_more')),
                                     ),
                             ),
                           )
@@ -1222,7 +1220,10 @@ class _PlaybackQueueAudioEditPageState
                             child: VerticalDivider(
                               width: 1,
                               thickness: 1,
-                              color: cs.outlineVariant.withValues(alpha: 0.35),
+                              color: appOverlayBorderColor(
+                                cs,
+                                AppDesignTokens.of(context),
+                              ),
                             ),
                           ),
                           Expanded(child: sourceSection),
@@ -1837,7 +1838,7 @@ TextStyle? _queueSectionTitleStyle(BuildContext context) {
   final isWindows = Theme.of(context).platform == TargetPlatform.windows;
   return appPageHeaderTitleStyle(
     context,
-  )?.copyWith(fontSize: 13.5, fontWeight: isWindows ? null : FontWeight.w700);
+  )?.copyWith(fontSize: 14, fontWeight: isWindows ? null : FontWeight.w700);
 }
 
 class _QueueSectionCapsule extends StatelessWidget {
@@ -1863,29 +1864,31 @@ class _QueueSectionCapsule extends StatelessWidget {
       height: 32,
       radius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (iconWidget != null)
-            IconTheme.merge(
-              data: IconThemeData(size: iconSize, color: cs.primary),
-              child: iconWidget!,
-            )
-          else
-            Icon(
-              icon,
-              size: AppDesignTokens.opticalIconSize(icon, iconSize),
-              color: cs.primary,
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (iconWidget != null)
+              IconTheme.merge(
+                data: IconThemeData(size: iconSize, color: cs.primary),
+                child: iconWidget!,
+              )
+            else
+              Icon(
+                icon,
+                size: AppDesignTokens.opticalIconSize(icon, iconSize),
+                color: cs.primary,
+              ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                style: _queueSectionTitleStyle(context),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              style: _queueSectionTitleStyle(context),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2032,6 +2035,7 @@ class _QueueAudioSourceSectionState
       required bool local,
     }) {
       final selected = showLocalLibrary == local;
+      final isAndroid = Theme.of(context).platform == TargetPlatform.android;
       return Semantics(
         selected: selected,
         child: selected
@@ -2048,17 +2052,29 @@ class _QueueAudioSourceSectionState
                     foregroundColor: cs.onSurfaceVariant,
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: isAndroid
+                        ? MaterialTapTargetSize.padded
+                        : MaterialTapTargetSize.shrinkWrap,
                     textStyle: _queueSectionTitleStyle(context),
                   ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconTheme.merge(
-                      data: IconThemeData(size: 17, color: cs.onSurfaceVariant),
-                      child: iconWidget ?? Icon(icon),
-                    ),
+                    if (iconWidget != null)
+                      IconTheme.merge(
+                        data: IconThemeData(
+                          size: 17,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        child: iconWidget,
+                      )
+                    else
+                      Icon(
+                        icon,
+                        size: AppDesignTokens.opticalIconSize(icon, 17),
+                        color: cs.onSurfaceVariant,
+                      ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(label, overflow: TextOverflow.ellipsis),

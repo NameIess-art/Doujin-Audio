@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../core/widgets/app_dialog.dart';
+import '../../../../core/widgets/unified_popup_menu.dart';
 import '../../application/subtitle_model_store.dart';
 
 class SubtitleModelDownloadDialog extends ConsumerStatefulWidget {
@@ -172,6 +173,7 @@ class _SubtitleModelDownloadDialogState
                 const SizedBox(height: 12),
                 SelectableText(
                   i18n.tr('subtitle_model_download_failed'),
+                  contextMenuBuilder: buildAppEditableTextMenu,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
                 if (errorDetail.isNotEmpty) ...[
@@ -179,6 +181,7 @@ class _SubtitleModelDownloadDialogState
                   SelectableText(
                     errorDetail,
                     key: const ValueKey('subtitle_model_download_error_detail'),
+                    contextMenuBuilder: buildAppEditableTextMenu,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.error,
                     ),

@@ -4,6 +4,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+import com.flutter.gradle.FlutterPluginConstants
 import java.util.Properties
 
 val keystorePropertiesFile = rootProject.file("key.properties")
@@ -178,7 +179,34 @@ val buildSubtitleNative by tasks.registering(Exec::class) {
     outputs.dir(subtitleLicenses)
 }
 
+val targetPlatforms = providers.gradleProperty("target-platform").orNull?.split(",")
+    ?: FlutterPluginConstants.DEFAULT_PLATFORMS
+val nativeAssets = rootProject.file("../build/native_assets/android/jniLibs/lib")
+val sqliteLibraries = targetPlatforms.map { platform ->
+    val abi = FlutterPluginConstants.PLATFORM_ARCH_MAP.getValue(platform)
+    nativeAssets.resolve("$abi/libsqlite3.so")
+}
+val flutterBuildCache = rootProject.file("../.dart_tool/flutter_build")
+
 tasks.configureEach {
+    if (name.startsWith("compileFlutterBuild")) {
+        // Flutter tracks native_assets.json but not the .so files copied into build/.
+        // A partial clean can leave the manifest valid while SQLite is missing.
+        outputs.upToDateWhen { sqliteLibraries.all { it.isFile } }
+        doFirst {
+            if (sqliteLibraries.any { !it.isFile }) {
+                flutterBuildCache.listFiles()?.forEach { dir ->
+                    val manifest = dir.resolve("native_assets.json")
+                    if (manifest.isFile && manifest.readText().contains("\"android_")) {
+                        dir.resolve("install_code_assets.stamp").delete()
+                    }
+                }
+            }
+        }
+        doLast {
+            sqliteLibraries.forEach { check(it.isFile) { "Missing SQLite native asset: $it" } }
+        }
+    }
     if (
         (name.startsWith("merge") && name.endsWith("JniLibFolders")) ||
         (name.startsWith("merge") && name.endsWith("Assets"))

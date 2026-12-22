@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../../core/widgets/app_buttons.dart';
 import '../../core/widgets/app_dialog.dart';
 import '../../core/widgets/app_feedback.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -686,6 +687,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                     : () => widget.onStyleChanged!(style),
                 style: appCompactIconButtonStyle(
                   size: 36,
+                  tapTargetSize: isWindows
+                      ? MaterialTapTargetSize.shrinkWrap
+                      : MaterialTapTargetSize.padded,
                   backgroundColor: widget.style == style
                       ? colors.secondaryContainer
                       : Colors.transparent,
@@ -709,42 +713,44 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     final chart = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: placeholderFor(
-                FittedBox(
-                  alignment: AlignmentDirectional.centerStart,
-                  fit: BoxFit.scaleDown,
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        for (final token in RegExp(
-                          r'\d+|[^\d]+',
-                        ).allMatches(summary))
-                          TextSpan(
-                            text: token[0],
-                            style: int.tryParse(token[0]!) == null
-                                ? theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  )
-                                : theme.textTheme.headlineSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                          ),
-                      ],
+        LayoutBuilder(
+          builder: (context, headerBox) => Row(
+            children: [
+              Expanded(
+                child: placeholderFor(
+                  FittedBox(
+                    alignment: AlignmentDirectional.centerStart,
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          for (final token in RegExp(
+                            r'\d+|[^\d]+',
+                          ).allMatches(summary))
+                            TextSpan(
+                              text: token[0],
+                              style: int.tryParse(token[0]!) == null
+                                  ? theme.textTheme.bodyMedium?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    )
+                                  : theme.textTheme.headlineSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                            ),
+                        ],
+                      ),
+                      key: const ValueKey('listening-duration'),
+                      maxLines: 1,
                     ),
-                    key: const ValueKey('listening-duration'),
-                    maxLines: 1,
                   ),
+                  height: 26,
                 ),
-                height: 26,
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(120.0, headerBox.maxWidth * 0.65),
+                ),
                 child: placeholderFor(
                   AppLabelledButton(
                     TextButton.icon,
@@ -779,14 +785,14 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                   alignment: Alignment.centerRight,
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 2),
         SizedBox(
           key: const ValueKey('listening-chart-bars'),
           height:
-              _BarListeningChartState._barPlotHeight +
+              _BarListeningChartState.barPlotHeightFor(context, labelStyle) +
               8 +
               labelHeight.ceilToDouble(),
           child: AnimatedSwitcher(
@@ -1059,10 +1065,23 @@ class _BarListeningChart extends StatefulWidget {
 
 class _BarListeningChartState extends State<_BarListeningChart>
     with SingleTickerProviderStateMixin {
-  static const double _barPlotHeight = 136.0;
+  static const double _barMaxHeight = 124.0;
   static const Duration _barHeightTransitionDuration = Duration(
     milliseconds: 140,
   );
+
+  static double axisHeaderHeightFor(
+    BuildContext context,
+    TextStyle labelStyle,
+  ) {
+    final fontSize = labelStyle.fontSize ?? 12.0;
+    final lineHeight = labelStyle.height ?? 1.2;
+    final scaled = MediaQuery.textScalerOf(context).scale(fontSize) * lineHeight;
+    return (scaled + 4.0).clamp(20.0, 56.0);
+  }
+
+  static double barPlotHeightFor(BuildContext context, TextStyle labelStyle) =>
+      _barMaxHeight + axisHeaderHeightFor(context, labelStyle);
 
   final _axisMaximum = ValueNotifier<int>(0);
   final _bars = <_ChartBarState>{};
@@ -1093,14 +1112,15 @@ class _BarListeningChartState extends State<_BarListeningChart>
     _refreshBars();
   }
 
+  double _axisHeaderHeight = 20.0;
+
+  double get _barPlotHeight => _barMaxHeight + _axisHeaderHeight;
+
   double _heightFor(int index) {
     final periods = widget.periods;
     if (index >= periods.length) return 2;
     final ms = periods[periods.length - index - 1].duration.inMilliseconds;
-    return math.max(
-      2,
-      (_barPlotHeight - 12) * ms / math.max(1, _axisMaximum.value),
-    );
+    return math.max(2, _barMaxHeight * ms / math.max(1, _axisMaximum.value));
   }
 
   void _refreshBars() {
@@ -1193,6 +1213,16 @@ class _BarListeningChartState extends State<_BarListeningChart>
 
   @override
   Widget build(BuildContext context) {
+    final nextAxisHeaderHeight = axisHeaderHeightFor(
+      context,
+      widget.labelStyle,
+    );
+    if (_axisHeaderHeight != nextAxisHeaderHeight) {
+      _axisHeaderHeight = nextAxisHeaderHeight;
+      for (final bar in _bars) {
+        bar.snap();
+      }
+    }
     final periods = widget.periods;
     final colors = widget.colors;
     // Darkening a fully saturated pastel can turn it into a vivid warning red.
@@ -1209,29 +1239,35 @@ class _BarListeningChartState extends State<_BarListeningChart>
             top: 0,
             left: 0,
             right: 0,
+            height: _axisHeaderHeight,
             child: IgnorePointer(
               child: ValueListenableBuilder<int>(
                 valueListenable: _axisMaximum,
                 builder: (context, windowMaxMs, _) {
                   if (windowMaxMs <= 0) return const SizedBox.shrink();
-                  return Row(
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Container(
-                          height: 1,
-                          color: colors.outlineVariant.withValues(alpha: 0.35),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Text(
+                          key: const ValueKey('listening-chart-window-max'),
+                          _compactAxisDuration(
+                            widget.i18n,
+                            Duration(milliseconds: windowMaxMs),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: widget.labelStyle.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        key: const ValueKey('listening-chart-window-max'),
-                        _compactAxisDuration(
-                          widget.i18n,
-                          Duration(milliseconds: windowMaxMs),
-                        ),
-                        style: widget.labelStyle.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                      const SizedBox(height: 2),
+                      Container(
+                        height: 1,
+                        color: colors.outlineVariant.withValues(alpha: 0.35),
                       ),
                     ],
                   );
@@ -1252,44 +1288,52 @@ class _BarListeningChartState extends State<_BarListeningChart>
             final active = widget.selectedStart == period.start;
             return widget.wrapPeriod(
               period,
-              Column(
-                children: [
-                  SizedBox(
-                    height: _barPlotHeight,
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: widget.skeleton
-                          ? ShimmerContainer(
-                              width: 18,
-                              height: 28.0 + (index % 4) * 30,
-                              borderRadius: 5,
-                            )
-                          : _ChartBar(
-                              chart: this,
-                              index: index,
-                              child: _BarFill(
-                                selected: active,
-                                color: colors.primaryContainer,
-                                activeColor: activeColor,
+              AppButtonPointerRegion(
+                builder: (context, states) => Column(
+                  children: [
+                    SizedBox(
+                      height: _barPlotHeight,
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: widget.skeleton
+                            ? ShimmerContainer(
+                                width: 18,
+                                height: 28.0 + (index % 4) * 30,
+                                borderRadius: 5,
+                              )
+                            : _ChartBar(
+                                chart: this,
+                                index: index,
+                                child: _BarFill(
+                                  selected: active,
+                                  pointerStates: states,
+                                  color: colors.primaryContainer,
+                                  activeColor: activeColor,
+                                ),
                               ),
-                            ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: widget.labelHeight.ceilToDouble() + 2,
-                    child: widget.wrapPlaceholder(
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          widget.labelFor(period),
-                          maxLines: 1,
-                          style: widget.labelStyle,
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: widget.labelHeight.ceilToDouble() + 2,
+                      child: widget.wrapPlaceholder(
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            widget.labelFor(period),
+                            maxLines: 1,
+                            style: active
+                                ? widget.labelStyle.copyWith(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : widget.labelStyle,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           },
@@ -1350,7 +1394,7 @@ class _ChartBarState extends State<_ChartBar> {
   @override
   Widget build(BuildContext context) => SizedBox(
     width: 18,
-    height: _BarListeningChartState._barPlotHeight,
+    height: widget.chart._barPlotHeight,
     child: CustomSingleChildLayout(
       delegate: _BarHeightLayout(this, widget.chart._progress),
       child: widget.child,
@@ -1371,11 +1415,16 @@ class _BarHeightLayout extends SingleChildLayoutDelegate {
   final Animation<double> progress;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints.tightFor(
-        width: constraints.maxWidth,
-        height: math.min(constraints.maxHeight, bar.heightAt(progress.value)),
-      );
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final maxBarHeight = math.min(
+      constraints.maxHeight,
+      _BarListeningChartState._barMaxHeight,
+    );
+    return BoxConstraints.tightFor(
+      width: constraints.maxWidth,
+      height: math.min(maxBarHeight, bar.heightAt(progress.value)),
+    );
+  }
 
   @override
   Offset getPositionForChild(Size size, Size childSize) =>
@@ -1389,31 +1438,31 @@ class _BarHeightLayout extends SingleChildLayoutDelegate {
 class _BarFill extends StatelessWidget {
   const _BarFill({
     required this.selected,
+    required this.pointerStates,
     required this.color,
     required this.activeColor,
   });
 
   final bool selected;
+  final ValueListenable<Set<WidgetState>> pointerStates;
   final Color color;
   final Color activeColor;
 
   @override
-  Widget build(BuildContext context) => AppButtonPointerRegion(
-    builder: (context, states) => ValueListenableBuilder<Set<WidgetState>>(
-      valueListenable: states,
-      builder: (context, value, _) {
-        final active =
-            selected ||
-            value.contains(WidgetState.pressed) ||
-            value.contains(WidgetState.hovered);
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: active ? activeColor : color,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
-          ),
-        );
-      },
-    ),
+  Widget build(BuildContext context) => ValueListenableBuilder<Set<WidgetState>>(
+    valueListenable: pointerStates,
+    builder: (context, value, _) {
+      final active =
+          selected ||
+          value.contains(WidgetState.pressed) ||
+          value.contains(WidgetState.hovered);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: active ? activeColor : color,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
+        ),
+      );
+    },
   );
 }
 

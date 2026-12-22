@@ -33,7 +33,8 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   final ValueNotifier<_AsmrSuggestionSelection> _suggestionSelection =
       ValueNotifier(const _AsmrSuggestionSelection());
   bool _matchAll = true;
-  late final ValueNotifier<(AsmrSearchSuggestions?, Object?)> _suggestions;
+  late final ValueNotifier<(AsmrSearchSuggestions?, Object?, bool)>
+      _suggestions;
   late final Listenable _remoteSuggestionChanges;
   bool _showSearchPlaceholder = false;
   int _requestSerial = 0;
@@ -66,6 +67,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     _suggestions = ValueNotifier((
       _searchController?.searchSuggestions,
       _searchController?.searchSuggestionsError,
+      _searchController?.isLoadingSearchSuggestions ?? false,
     ));
     _remoteSuggestionChanges = Listenable.merge([
       _suggestionSelection,
@@ -134,6 +136,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     final next = (
       _searchController?.searchSuggestions,
       _searchController?.searchSuggestionsError,
+      _searchController?.isLoadingSearchSuggestions ?? false,
     );
     if (next == _suggestions.value) return;
     UiInteractionCoordinator.instance.scheduleCommit(
@@ -144,6 +147,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       commit: () => _suggestions.value = (
         _searchController?.searchSuggestions,
         _searchController?.searchSuggestionsError,
+        _searchController?.isLoadingSearchSuggestions ?? false,
       ),
     );
   }
@@ -178,6 +182,29 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     } else {
       updateDraft();
     }
+  }
+
+  void _editSearch() {
+    UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
+    _refreshPending = false;
+    if (_submittedQuery != null) {
+      _searchController?.setSearchQuery('', _category);
+      _resetScroll();
+    }
+    setState(() {
+      _submittedQuery = null;
+      _requestSerial++;
+      _showSearchPlaceholder = false;
+      _clearSelection();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focusNode.requestFocus();
+      _controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _controller.text.length,
+      );
+    });
   }
 
   void _setDraft(String query) {
@@ -436,6 +463,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                   },
                   translate: i18n.tr,
                   filters: _filters,
+                  showListenStatus: false,
                   onFiltersChanged: (value) =>
                       setState(() => _filters = value),
                 ),
@@ -467,7 +495,8 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
             ListenableBuilder(
               listenable: _remoteSuggestionChanges,
               builder: (context, _) {
-                final (suggestions, error) = _suggestions.value;
+                final (suggestions, error, isLoadingSuggestions) =
+                    _suggestions.value;
                 final errorText = error == null
                     ? null
                     : localizedAsmrCatalogErrorText(i18n, error);
@@ -483,6 +512,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       title: i18n.tr('search_hot_voice_actors'),
                       items: suggestions?.voiceActors ?? const [],
                       maxExpandedItems: AsmrSearchSuggestions.displayLimit,
+                      isLoading: isLoadingSuggestions,
                       isSelected: isSuggestionSelected,
                       onToggle: _toggleSuggestion,
                       emptyText: i18n.tr('no_search_results'),
@@ -502,6 +532,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       title: i18n.tr('search_hot_tags'),
                       items: suggestions?.tags ?? const [],
                       maxExpandedItems: AsmrSearchSuggestions.displayLimit,
+                      isLoading: isLoadingSuggestions,
                       isSelected: isSuggestionSelected,
                       onToggle: _toggleSuggestion,
                       emptyText: i18n.tr('no_search_results'),
@@ -605,7 +636,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                 isActive: () => category == _category,
                 isPageActive: () => _submittedQuery != null,
                 category: category,
-                isLoadPending: _showSearchPlaceholder,
+                isLoadPending: category == _category && _showSearchPlaceholder,
                 scrollController: _scrollControllers[category]!,
                 searchQuery: _query,
                 filters: _filters,
@@ -616,6 +647,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                 onClearFilters: _filters == emptySearchFilters
                     ? null
                     : _clearFilters,
+                onEditSearch: _editSearch,
                 selectionListenable: _selectionListenable,
                 onToggleSelection: _toggleWorkSelection,
               );

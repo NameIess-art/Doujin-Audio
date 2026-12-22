@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/media/media_file_support.dart' show formatMediaFileSize;
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/time_text_formatters.dart';
@@ -93,6 +94,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       context: context,
       position: RelativeRect.fromRect(rect, Offset.zero & box.size),
       entries: availableMenuEntries(_buildMenuEntries()),
+      contextMenu: true,
       dismissOn: dismissal,
       highlightedItem: _highlightedItem,
     );
@@ -210,7 +212,10 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
         // Match the image thumbnail's left inset to its top/bottom inset inside
         // the tile while keeping icons centered on the same vertical axis.
         minLeadingWidth: 36 + thumbnailOutset,
-        contentPadding: const EdgeInsetsDirectional.only(start: thumbnailInset),
+        contentPadding: EdgeInsetsDirectional.only(
+          start: thumbnailInset,
+          end: hasMenu ? 0 : AppSpacing.sm,
+        ),
         shape: _shape,
         selected: isActiveTrack || opacity > 0,
         selectedTileColor: widget.accentColor.withValues(

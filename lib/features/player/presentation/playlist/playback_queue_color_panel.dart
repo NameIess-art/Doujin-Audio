@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
@@ -111,37 +112,26 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: color,
-                      border: Border.all(color: cs.outlineVariant),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    hexCode,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    style: appIconButtonStyle(IconButton.styleFrom()),
-                    key: const ValueKey('playback_queue_color_back'),
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: widget.onBack,
+                  Builder(
+                    builder: (context) {
+                      final isAndroid =
+                          Theme.of(context).platform == TargetPlatform.android;
+                      return IconButton(
+                        style: appIconButtonStyle(IconButton.styleFrom()),
+                        key: const ValueKey('playback_queue_color_back'),
+                        tooltip: i18n.tr('back'),
+                        visualDensity: isAndroid
+                            ? VisualDensity.standard
+                            : VisualDensity.compact,
+                        constraints: BoxConstraints(
+                          minWidth: isAndroid ? 48 : 36,
+                          minHeight: isAndroid ? 48 : 36,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        onPressed: widget.onBack,
+                      );
+                    },
                   ),
                 ],
               ),
@@ -152,7 +142,36 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: 28),
+                    const SizedBox(height: AppSpacing.md),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: color,
+                            border: Border.all(
+                              color: appOverlayBorderColor(
+                                cs,
+                                AppDesignTokens.of(context),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          hexCode,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
                     // Preset color palette: one row of five
                     Row(
                       children: [
@@ -250,56 +269,69 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
         (presetColor.toARGB32() & 0xFFFFFF);
     final hex =
         '#${(presetColor.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+    final swatch = DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: isSelected
+            ? [
+                BoxShadow(
+                  color: presetColor.withValues(alpha: 0.45),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
+      ),
+      child: SizedBox.square(
+        dimension: 36,
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          decoration: BoxDecoration(
+            color: presetColor,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isSelected
+                  ? cs.onSurface
+                  : cs.outlineVariant.withValues(alpha: 0.4),
+              width: isSelected ? 2.5 : 1,
+            ),
+          ),
+          child: isSelected
+              ? Icon(
+                  Icons.check_rounded,
+                  size: 18,
+                  color: appReadableOnColor(presetColor),
+                )
+              : null,
+        ),
+      ),
+    );
     return Tooltip(
       message: hex,
       child: Semantics(
         button: true,
         selected: isSelected,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: presetColor.withValues(alpha: 0.45),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: SizedBox.square(
-            dimension: 36,
-            child: Material(
-              color: presetColor,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: AppEntryInkWell(
-                onTap: () => _commitImmediateColor(presetColor.toARGB32()),
-                customBorder: const CircleBorder(),
-                child: AnimatedContainer(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected
-                          ? cs.onSurface
-                          : cs.outlineVariant.withValues(alpha: 0.4),
-                      width: isSelected ? 2.5 : 1,
-                    ),
+        child: SizedBox.square(
+          dimension: isAndroid ? 48 : 36,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              swatch,
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: AppEntryInkWell(
+                    onTap: () => _commitImmediateColor(presetColor.toARGB32()),
+                    customBorder: const CircleBorder(),
                   ),
-                  child: isSelected
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: 18,
-                          color: appReadableOnColor(presetColor),
-                        )
-                      : null,
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),

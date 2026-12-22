@@ -144,9 +144,11 @@ class TimecodeLabel extends StatelessWidget {
       children: [
         // Keep a stable layout while the visible time changes its hour fields.
         // The zero-opacity template neither paints nor contributes semantics.
-        Opacity(
-          opacity: 0,
-          child: Text(reserved, style: label.style, maxLines: 1),
+        ExcludeSemantics(
+          child: Opacity(
+            opacity: 0,
+            child: Text(reserved, style: label.style, maxLines: 1),
+          ),
         ),
         Positioned.fill(child: label),
       ],

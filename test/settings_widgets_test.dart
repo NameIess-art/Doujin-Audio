@@ -82,25 +82,32 @@ void main() {
         of: find.text(i18n.tr('asmr_download_path_setting')),
         matching: find.byType(ListTile),
       );
-      final choose = tester.widget<ListTile>(row).onTap!;
+      final rowInk = find.ancestor(
+        of: row,
+        matching: find.byType(AppEntryInkWell),
+      );
+      final choose = tester.widget<AppEntryInkWell>(rowInk).onTap!;
       choose();
       choose();
       expect(manager.pickCalls, 1);
       await tester.pump();
       await tester.pump();
-      expect(tester.widget<ListTile>(row).onTap, isNull);
+      expect(tester.widget<AppEntryInkWell>(rowInk).onTap, isNull);
       expect(tester.widget<ListTile>(row).enabled, isFalse);
       expect(
-        tester
-            .widget<IconButton>(
-              find.descendant(of: row, matching: find.byType(IconButton)),
-            )
-            .onPressed,
-        isNull,
+        find.descendant(of: row, matching: find.byType(IconButton)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
       );
       manager.destination.complete(null);
       await tester.pumpAndSettle();
-      expect(tester.widget<ListTile>(row).onTap, isNotNull);
+      expect(tester.widget<AppEntryInkWell>(rowInk).onTap, isNotNull);
       expect(tester.widget<ListTile>(row).enabled, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -1089,7 +1096,7 @@ void main() {
         const ValueKey('asmr_download_folder_name_header_icon'),
       );
       expect(headerIcon, findsOneWidget);
-      expect(tester.widget<Icon>(headerIcon).size, 24);
+      expect(tester.widget<Icon>(headerIcon).size, 22);
       expect(
         tester.widget<Icon>(headerIcon).icon,
         Icons.drive_file_rename_outline_rounded,

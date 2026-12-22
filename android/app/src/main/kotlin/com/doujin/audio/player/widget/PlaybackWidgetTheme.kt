@@ -99,17 +99,14 @@ internal object PlaybackWidgetTheme {
         }
         if (requiredKeys.any { colors[it] !is Int }) return
         val dark = mode == "dark" || (mode == "system" && isNight(context))
-        fun applyRole(id: Int, role: String, method: String = "setColorFilter", required: Boolean = true) {
+        fun applyRole(id: Int, role: String) {
             val dayColor = colors["light$role"] as? Int
             val nightColor = colors["dark$role"] as? Int
-            if (dayColor == null || nightColor == null) {
-                if (required) return
-                return
-            }
+            if (dayColor == null || nightColor == null) return
             if (Build.VERSION.SDK_INT >= 31 && mode == "system") {
-                views.setColorInt(id, method, dayColor, nightColor)
+                views.setColorInt(id, "setColorFilter", dayColor, nightColor)
             } else {
-                views.setInt(id, method, if (dark) nightColor else dayColor)
+                views.setInt(id, "setColorFilter", if (dark) nightColor else dayColor)
             }
         }
         fun applyTranslucentBorder() {
@@ -139,13 +136,8 @@ internal object PlaybackWidgetTheme {
         }
         applyRole(R.id.widget_background, "Surface")
         applyTranslucentBorder()
-        applyRole(R.id.widget_art_placeholder_bg, "Soft", required = false)
+        applyRole(R.id.widget_art_placeholder, "Soft")
         applyRole(R.id.widget_art_placeholder_icon, "Primary")
-        applyRole(R.id.widget_title, "Title", "setTextColor")
-        applyRole(R.id.widget_subtitle, "Subtitle", "setTextColor")
-        // Keep secondary transport icons neutral so the filled primary play button leads visual hierarchy.
-        applyRole(R.id.widget_previous, "Title")
-        applyRole(R.id.widget_next, "Title")
         applyRole(R.id.widget_toggle_background, "Primary")
         applyRole(R.id.widget_toggle, "OnPrimary")
     }

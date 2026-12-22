@@ -48,6 +48,8 @@ import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
+import 'package:doujin_audio/core/widgets/playlist_icon.dart';
+import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:flutter/foundation.dart'
@@ -2516,16 +2518,75 @@ void main() {
 
       final placeholder = find.byKey(const ValueKey('my-banner-placeholder'));
       final cover = find.byKey(const ValueKey('my-banner-skeleton-cover'));
+      final progress = find.byKey(
+        const ValueKey('my-banner-skeleton-progress'),
+      );
       expect(placeholder, findsOneWidget);
       expect(cover, findsOneWidget);
+      expect(progress, findsOneWidget);
       final coverSize = tester.getSize(cover);
       expect(
         coverSize.width / coverSize.height,
         closeTo(kStandardCoverAspectRatio, 0.05),
       );
+      final progressRect = tester.getRect(progress);
+      expect(progressRect.height, closeTo(12.0, 0.01));
+      final trackRect = tester.getRect(
+        find.byKey(const ValueKey('my-banner-skeleton-progress-track')),
+      );
+      final thumbRect = tester.getRect(
+        find.byKey(const ValueKey('my-banner-skeleton-progress-thumb')),
+      );
+      expect(trackRect.left, closeTo(progressRect.left, 0.01));
+      expect(trackRect.right, closeTo(progressRect.right, 0.01));
+      expect(thumbRect.center.dx, closeTo(progressRect.left, 0.01));
+      // No stray shimmer bars or pills appear below the progress bar; only the
+      // control icon silhouettes occupy the row underneath it.
+      final coverRect = tester.getRect(cover);
+      final shimmers = find.descendant(
+        of: placeholder,
+        matching: find.byType(ShimmerContainer),
+      );
+      for (final element in shimmers.evaluate()) {
+        final rect = tester.getRect(find.byElementPredicate((e) => e == element));
+        if ((rect.left - coverRect.left).abs() < 1 &&
+            (rect.width - coverRect.width).abs() < 1) {
+          continue;
+        }
+        expect(rect.bottom, lessThanOrEqualTo(progressRect.bottom + 0.01));
+      }
+      for (final icon in const [
+        Icons.skip_previous_rounded,
+        Icons.play_circle_fill_rounded,
+        Icons.skip_next_rounded,
+        Icons.star_border_rounded,
+      ]) {
+        final iconFinder = find.descendant(
+          of: placeholder,
+          matching: find.byIcon(icon),
+        );
+        expect(iconFinder, findsOneWidget);
+        expect(
+          tester.getRect(iconFinder).top,
+          greaterThan(progressRect.bottom),
+        );
+      }
+      final playlistIconFinder = find.descendant(
+        of: placeholder,
+        matching: find.byType(PlaylistIcon),
+      );
+      expect(playlistIconFinder, findsOneWidget);
+      expect(
+        tester.widget<PlaylistIcon>(playlistIconFinder).variant,
+        PlaylistIconVariant.add,
+      );
+      expect(
+        tester.getRect(playlistIconFinder).top,
+        greaterThan(progressRect.bottom),
+      );
       expect(
         tester.getRect(placeholder).bottom,
-        greaterThan(tester.getRect(cover).bottom),
+        greaterThan(coverRect.bottom),
       );
       expect(
         find.descendant(of: placeholder, matching: find.byType(Slider)),
@@ -2540,6 +2601,108 @@ void main() {
       await pumpAndSettleWithAsync(tester);
     },
     variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'recommendation loading skeleton places controls beside cover in wide desktop layout and matches loaded card geometry',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final pending = Completer<List<AsmrWork>>();
+      final controller = _PendingRecommendationController(
+        createTestAsmrServices(),
+        pending,
+      );
+      final fixture = AppRuntimeWidgetTestFixture();
+      final active = ValueNotifier<int>(3);
+      addTearDown(() {
+        if (!pending.isCompleted) pending.complete(const []);
+        active.dispose();
+        controller.dispose();
+        fixture.dispose();
+        debugDefaultTargetPlatformOverride = null;
+      });
+      final track = testMusicTrack(
+        path: '/library/RJ123456/01_track.mp3',
+        groupKey: '/library/RJ123456',
+        groupTitle: 'RJ123456',
+        name: '01_track',
+      );
+      fixture.library.addWatchedFolder(track.groupKey, notify: false);
+      fixture.library.addTracks([track], persist: false);
+      await tester.runAsync(fixture.library.ensureCardSnapshot);
+
+      setTestViewport(tester, const Size(1100, 640));
+      await tester.pumpWidget(
+        fixture.build(
+          MyPage(tabIndex: 3, activeTabIndexListenable: active),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+            listeningActivityProvider.overrideWith(
+              (ref) => Stream.value(const ListeningActivityView()),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final placeholder = find.byKey(const ValueKey('my-banner-placeholder'));
+      final cover = find.byKey(const ValueKey('my-banner-skeleton-cover'));
+      final progress = find.byKey(
+        const ValueKey('my-banner-skeleton-progress'),
+      );
+      final skeletonCard = find
+          .ancestor(of: placeholder, matching: find.byType(Card))
+          .first;
+      final skeletonCardRect = tester.getRect(skeletonCard);
+      final coverRect = tester.getRect(cover);
+      final progressRect = tester.getRect(progress);
+
+      expect(progressRect.height, closeTo(12.0, 0.01));
+      final trackRect = tester.getRect(
+        find.byKey(const ValueKey('my-banner-skeleton-progress-track')),
+      );
+      final thumbRect = tester.getRect(
+        find.byKey(const ValueKey('my-banner-skeleton-progress-thumb')),
+      );
+      expect(trackRect.left, closeTo(progressRect.left, 0.01));
+      expect(trackRect.right, closeTo(progressRect.right, 0.01));
+      expect(thumbRect.center.dx, closeTo(progressRect.left, 0.01));
+      final starFinder = find.descendant(
+        of: placeholder,
+        matching: find.byIcon(Icons.star_border_rounded),
+      );
+      final playlistFinder = find.descendant(
+        of: placeholder,
+        matching: find.byType(PlaylistIcon),
+      );
+      expect(starFinder, findsOneWidget);
+      expect(playlistFinder, findsOneWidget);
+      expect(
+        tester.widget<PlaylistIcon>(playlistFinder).variant,
+        PlaylistIconVariant.add,
+      );
+      // In wide layout (>= 440), controls sit in the left column beside cover.
+      expect(tester.getRect(starFinder).right, lessThan(coverRect.left));
+      expect(tester.getRect(starFinder).top, greaterThan(progressRect.bottom));
+      expect(tester.getRect(playlistFinder).right, lessThan(coverRect.left));
+      expect(
+        tester.getRect(playlistFinder).top,
+        greaterThan(progressRect.bottom),
+      );
+
+      pending.complete(const []);
+      await pumpAndSettleWithAsync(tester);
+
+      final loadedCard = find
+          .ancestor(of: find.byType(Slider), matching: find.byType(Card))
+          .first;
+      expect(
+        tester.getRect(loadedCard).height,
+        closeTo(skeletonCardRect.height, 0.5),
+      );
+      debugDefaultTargetPlatformOverride = null;
+    },
   );
 }
 

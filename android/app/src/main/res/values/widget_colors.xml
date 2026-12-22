@@ -1,8 +1,8 @@
 <resources>
     <color name="widget_surface">#FFFFFF</color>
     <color name="widget_border">#57C5C8CE</color>
-    <color name="widget_ink">#1C1B1F</color>
-    <color name="widget_ink_muted">#534347</color>
+    <color name="widget_ink">#FFFFFF</color>
+    <color name="widget_ink_muted">#E6FFFFFF</color>
     <color name="widget_accent">#D81B60</color>
     <color name="widget_on_accent">#FFFFFF</color>
     <color name="widget_soft">#F4E4E9</color>

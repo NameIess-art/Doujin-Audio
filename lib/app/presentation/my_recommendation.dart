@@ -208,37 +208,92 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final placeholderColor = isDark
+        ? cs.surfaceContainerHigh
+        : cs.surfaceContainerHighest;
     final tokens = AppDesignTokens.of(context);
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final isWindows = theme.platform == TargetPlatform.windows;
     final secondaryButtonExtent = isWindows ? 40.0 : 48.0;
     const primaryButtonExtent = 52.0;
+    final textScaler = MediaQuery.textScalerOf(context);
+    double lineHeight(
+      TextStyle? style,
+      double fallbackFontSize,
+      double fallbackFactor,
+    ) =>
+        textScaler.scale(style?.fontSize ?? fallbackFontSize) *
+        (style?.height ?? fallbackFactor);
+    final titleLineHeight = lineHeight(theme.textTheme.titleMedium, 16, 1.5);
+    final subtitleLineHeight = lineHeight(theme.textTheme.bodySmall, 12, 1.33);
+    final timeLineHeight = lineHeight(theme.textTheme.labelSmall, 11, 1.45);
 
-    Widget controlCircle({
-      required double slotSize,
-      required double circleSize,
-    }) => SizedBox.square(
-      dimension: slotSize,
-      child: Center(
-        child: ShimmerContainer(
-          width: circleSize,
-          height: circleSize,
-          borderRadius: circleSize / 2,
+    Widget textLine({
+      required double slotHeight,
+      required double barHeight,
+      required double widthFactor,
+    }) => SizedBox(
+      height: slotHeight,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FractionallySizedBox(
+          widthFactor: widthFactor,
+          child: ShimmerContainer(height: barHeight, borderRadius: 4),
         ),
       ),
     );
 
+    Widget controlSlot({required double slotSize, required Widget icon}) =>
+        SizedBox.square(
+          dimension: slotSize,
+          child: Center(child: icon),
+        );
+
     final controls = Row(
       children: [
-        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
-        controlCircle(slotSize: primaryButtonExtent, circleSize: 32),
-        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
+        controlSlot(
+          slotSize: secondaryButtonExtent,
+          icon: Icon(
+            Icons.skip_previous_rounded,
+            size: 22,
+            color: placeholderColor,
+          ),
+        ),
+        controlSlot(
+          slotSize: primaryButtonExtent,
+          icon: Icon(
+            Icons.play_circle_fill_rounded,
+            size: 32,
+            color: placeholderColor,
+          ),
+        ),
+        controlSlot(
+          slotSize: secondaryButtonExtent,
+          icon: Icon(
+            Icons.skip_next_rounded,
+            size: 22,
+            color: placeholderColor,
+          ),
+        ),
         const Spacer(),
-        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
-        controlCircle(slotSize: secondaryButtonExtent, circleSize: 20),
+        controlSlot(
+          slotSize: secondaryButtonExtent,
+          icon: PlaylistIcon.add(size: 22, color: placeholderColor),
+        ),
+        controlSlot(
+          slotSize: secondaryButtonExtent,
+          icon: Icon(
+            Icons.star_border_rounded,
+            size: 22,
+            color: placeholderColor,
+          ),
+        ),
       ],
     );
 
-    return ShimmerLoader(
+    return ExcludeSemantics(
       child: LayoutBuilder(
         builder: (context, box) {
           final compact = box.maxWidth < 440;
@@ -247,7 +302,7 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
             box.maxWidth * (compact ? .36 : .34),
           );
           final coverHeight = coverWidth / kStandardCoverAspectRatio;
-          return Column(
+          final skeletonContent = Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
@@ -256,74 +311,101 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Padding(
-                          padding: EdgeInsetsDirectional.fromSTEB(0, 4, 6, 4),
+                        Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            0,
+                            4,
+                            6,
+                            4,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 6,
                             children: [
-                              FractionallySizedBox(
-                                widthFactor: 0.92,
-                                child: ShimmerContainer(
-                                  height: 18,
-                                  borderRadius: AppRadius.small,
-                                ),
+                              textLine(
+                                slotHeight: titleLineHeight,
+                                barHeight: 14,
+                                widthFactor: 0.88,
                               ),
-                              FractionallySizedBox(
-                                widthFactor: 0.62,
-                                child: ShimmerContainer(
-                                  height: 18,
-                                  borderRadius: AppRadius.small,
-                                ),
+                              textLine(
+                                slotHeight: titleLineHeight,
+                                barHeight: 14,
+                                widthFactor: 0.56,
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        const FractionallySizedBox(
-                          widthFactor: 0.56,
-                          child: ShimmerContainer(
-                            height: 13,
-                            borderRadius: AppRadius.small,
-                          ),
+                        textLine(
+                          slotHeight: subtitleLineHeight,
+                          barHeight: 11,
+                          widthFactor: 0.52,
                         ),
-                        SizedBox(
-                          height: isWindows ? 28 : 36,
-                          child: const Stack(
-                            alignment: Alignment.centerLeft,
-                            children: [
-                              ShimmerContainer(
-                                height: 4,
-                                borderRadius: AppRadius.pill,
-                              ),
-                              ShimmerContainer(
-                                width: 10,
-                                height: 10,
-                                borderRadius: 5,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const ShimmerContainer(
-                          width: 72,
+                        const SizedBox(
+                          key: ValueKey('my-banner-skeleton-progress'),
                           height: 12,
-                          borderRadius: AppRadius.small,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            alignment: AlignmentDirectional.centerStart,
+                            children: [
+                              ShimmerContainer(
+                                key: ValueKey(
+                                  'my-banner-skeleton-progress-track',
+                                ),
+                                width: double.infinity,
+                                height: 3,
+                                borderRadius: 1.5,
+                              ),
+                              PositionedDirectional(
+                                start: -6,
+                                child: ShimmerContainer(
+                                  key: ValueKey(
+                                    'my-banner-skeleton-progress-thumb',
+                                  ),
+                                  width: 12,
+                                  height: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        if (!compact) ...[const SizedBox(height: 4), controls],
+                        SizedBox(height: timeLineHeight),
+                        if (!compact) controls,
                       ],
                     ),
                   ),
                   const SizedBox(width: 12),
-                  ShimmerContainer(
+                  SizedBox(
                     key: const ValueKey('my-banner-skeleton-cover'),
                     width: coverWidth,
                     height: coverHeight,
-                    borderRadius: tokens.radiusSmall,
+                    child: CoverArtworkFrame(
+                      borderRadius: BorderRadius.circular(tokens.radiusSmall),
+                      showShadow: false,
+                      showBorder: true,
+                      clipBehavior: Clip.hardEdge,
+                      child: const ShimmerContainer(borderRadius: 0),
+                    ),
                   ),
                 ],
               ),
-              if (compact) ...[const SizedBox(height: 4), controls],
+              if (compact) controls,
             ],
+          );
+          // Give ShimmerLoader 6px horizontal bleed inside the card padding so
+          // the zero-progress thumb centered on the track start (matching
+          // Slider(padding: EdgeInsets.zero)) is not clipped by ShaderMaskLayer.
+          return SizedBox(
+            width: box.maxWidth,
+            child: OverflowBox(
+              fit: OverflowBoxFit.deferToChild,
+              minWidth: box.maxWidth + 12,
+              maxWidth: box.maxWidth + 12,
+              child: ShimmerLoader(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: skeletonContent,
+                ),
+              ),
+            ),
           );
         },
       ),

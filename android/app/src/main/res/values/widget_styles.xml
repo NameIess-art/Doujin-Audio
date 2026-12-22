@@ -1,4 +1,9 @@
 <resources>
+    <style name="WidgetRoot">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@drawable/widget_card</item>
+    </style>
     <style name="WidgetCard">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">match_parent</item>
@@ -10,10 +15,11 @@
         <item name="android:scaleType">fitXY</item>
         <item name="android:importantForAccessibility">no</item>
     </style>
-    <style name="WidgetCover">
-        <item name="android:src">@drawable/ic_stat_playback</item>
+    <style name="WidgetPlaceholderIcon">
         <item name="android:scaleType">fitCenter</item>
         <item name="android:importantForAccessibility">no</item>
+        <item name="android:src">@drawable/ic_stat_playback</item>
+        <item name="android:tint">@color/widget_accent</item>
     </style>
     <style name="WidgetText">
         <item name="android:layout_width">match_parent</item>

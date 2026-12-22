@@ -1,0 +1,15 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <ImageView
+        android:id="@+id/widget_background"
+        style="@style/WidgetBackground"
+        android:src="@drawable/widget_card" />
+    <ImageView
+        android:id="@+id/widget_art_placeholder"
+        style="@style/WidgetBackground"
+        android:src="@drawable/widget_cover_placeholder" />
+    <ImageView
+        android:id="@+id/widget_art"
+        style="@style/WidgetBackground"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+</merge>

@@ -19,15 +19,17 @@ ASMR・同人音声のための Android / Windows プレーヤーです。手持
 
 <p align="center">
   <img src="docs/screenshots/android-local-library-grid.png" alt="Android の作品ライブラリ" width="22%">
-  <img src="docs/screenshots/windows-playback-details.png" alt="Windows の再生画面" width="74%">
+  <img src="docs/screenshots/windows-my-page.png" alt="Windows のマイページにあるランダムおすすめと再生時間のヒートマップ" width="74%">
 </p>
 
-[すべてのスクリーンショットを見る](https://github.com/NameIess-art/Doujin-Audio/wiki/Screenshots)
+[すべてのスクリーンショットを見る](https://github.com/NameIess-art/Doujin-Audio/wiki/Japanese#スクリーンショット)
 
 ## 主な機能
 
+- **お気に入り** オンラインや LAN の作品は、RJ 番号が一致するローカル作品が 1 件だけあれば優先します。ローカル作品を削除すると元の参照先に戻ります。
 - **複数同時再生** セッションごとに再生位置、音量、字幕、音声効果を調整できます。
 - **ローカルライブラリ** 音声・動画フォルダーをスキャンし、ジャケットから作品を探したり、RJ 番号などを編集したりできます。
+- **マイページ** おすすめの作品をその場で再生したり、ヒートマップで日ごとの再生時間を確認したりできます。
 - **オンライン作品** ASMR.ONE や Japanese ASMR の作品をストリーミング再生、またはダウンロードできます。
 - **字幕と台本** オフラインで音声を文字に起こしたり、手持ちの台本を音声に同期させたりできます。翻訳した字幕は別の SRT ファイルに保存できます。
 - **デスクトップ再生** Windows ではショートカットキーで再生を操作でき、タスクトレイに格納してもフローティング字幕を表示できます。

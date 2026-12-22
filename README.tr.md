@@ -19,15 +19,17 @@ Android ve Windows için ASMR ve doujin ses oynatıcısı. Arşivinizi düzenley
 
 <p align="center">
   <img src="docs/screenshots/android-local-library-grid.png" alt="Android kitaplığı" width="22%">
-  <img src="docs/screenshots/windows-playback-details.png" alt="Windows oynatıcısı" width="74%">
+  <img src="docs/screenshots/windows-my-page.png" alt="Windows’ta Ben sayfasındaki rastgele öneri ve dinleme süresi ısı haritası" width="74%">
 </p>
 
-[Tüm ekran görüntüleri](https://github.com/NameIess-art/Doujin-Audio/wiki/Screenshots)
+[Tüm ekran görüntüleri](https://github.com/NameIess-art/Doujin-Audio/wiki/Turkish#ekran-görüntüleri)
 
 ## Öne çıkan özellikler
 
 - **Birden fazla oturum** Her oturumun oynatma konumunu, ses düzeyini, altyazılarını ve ses efektlerini ayrı ayrı ayarlayın.
 - **Yerel kitaplık** Ses ve video klasörlerini tarayın, eserlere kapaklarından göz atın ve RJ numarası gibi bilgileri düzenleyin.
+- **Favoriler** Çevrimiçi ve yerel ağ favorilerinde RJ numarasıyla eşleşen tek bir yerel eser varsa bu kopya kullanılır. Kopya kaldırılınca özgün kaynağa dönülür.
+- **Ben** Rastgele önerilen bir eseri dinleyin veya ısı haritasından günlük dinleme sürenizi inceleyin.
 - **Çevrimiçi kataloglar** ASMR.ONE ve Japanese ASMR içeriklerini çevrimiçi dinleyin veya indirin.
 - **Altyazılar ve metinler** Konuşmayı çevrimdışı olarak yazıya dökün veya mevcut metni sesle eşleştirin. Çevrilen altyazıları ayrı bir SRT dosyasına kaydedin.
 - **Masaüstünde oynatma** Windows’ta oynatmayı klavye kısayollarıyla yönetin. Uygulama sistem tepsisindeyken de kayan altyazıları görebilirsiniz.

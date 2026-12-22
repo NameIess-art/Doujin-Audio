@@ -1,4 +1,7 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/widget_soft" />
-    <corners android:radius="@dimen/widget_cover_radius_standard" />
+    <corners android:radius="@dimen/widget_card_radius" />
+    <gradient
+        android:angle="315"
+        android:startColor="@color/widget_soft"
+        android:endColor="@android:color/transparent" />
 </shape>

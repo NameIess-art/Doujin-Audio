@@ -1,11 +1,19 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    style="@style/WidgetRoot"
+    android:clipToOutline="true">
+    <include layout="@layout/widget_artwork" />
     <ImageView
-        android:id="@+id/widget_background"
+        android:id="@+id/widget_art_placeholder_icon"
+        style="@style/WidgetPlaceholderIcon"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.25"
+        android:padding="4dp" />
+    <ImageView
+        android:id="@+id/widget_scrim"
         style="@style/WidgetBackground"
-        android:src="@drawable/widget_card" />
+        android:src="@drawable/widget_compact_scrim" />
     <ImageView
         android:id="@+id/widget_border"
         style="@style/WidgetBackground"
@@ -13,38 +21,10 @@
     <LinearLayout
         style="@style/WidgetCard"
         android:orientation="horizontal"
-        android:paddingStart="8dp"
+        android:paddingStart="12dp"
         android:paddingTop="3dp"
         android:paddingEnd="6dp"
         android:paddingBottom="3dp">
-        <FrameLayout
-            android:layout_width="48dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="8dp">
-            <ImageView
-                android:id="@+id/widget_art"
-                style="@style/WidgetCover"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone" />
-            <FrameLayout
-                android:id="@+id/widget_art_placeholder"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent">
-                <ImageView
-                    android:id="@+id/widget_art_placeholder_bg"
-                    style="@style/WidgetBackground"
-                    android:src="@drawable/widget_cover_placeholder_compact" />
-                <ImageView
-                    android:id="@+id/widget_art_placeholder_icon"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_stat_playback"
-                    android:tint="@color/widget_accent" />
-            </FrameLayout>
-        </FrameLayout>
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"

@@ -35,6 +35,7 @@ void main() {
   tearDown(interaction.resetForTest);
 
   for (final (platform, width) in [
+    (TargetPlatform.android, 320.0),
     (TargetPlatform.android, 360.0),
     (TargetPlatform.windows, 320.0),
     (TargetPlatform.windows, 360.0),
@@ -128,13 +129,18 @@ void main() {
         );
         final title = find.text('First');
         final titleY = tester.getCenter(title).dy;
+        final cover = find.descendant(
+          of: find.byKey(
+            ValueKey('active_session_cover_${sessions.first.id}'),
+          ),
+          matching: find.byType(CoverArtworkFrame),
+        );
+        final cardRect = tester.getRect(bar);
+        final coverRect = tester.getRect(cover);
+        final inset = coverRect.left - cardRect.left;
+        expect(coverRect.top - cardRect.top, inset);
+        expect(cardRect.bottom - coverRect.bottom, inset);
         if (windows) {
-          final cover = find.descendant(
-            of: find.byKey(
-              ValueKey('active_session_cover_${sessions.first.id}'),
-            ),
-            matching: find.byType(CoverArtworkFrame),
-          );
           expect(tester.getSize(cover), Size.square(width < 340 ? 40 : 48));
           expect(tester.getCenter(cover).dy, tester.getCenter(bar).dy);
           final entry = find.byKey(

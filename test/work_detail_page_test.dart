@@ -25,6 +25,7 @@ import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/dlsite_metadata.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
@@ -60,6 +61,7 @@ import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/application/library_state_models.dart';
 import 'package:doujin_audio/features/library/application/library_organizer.dart';
 import 'package:doujin_audio/features/library/domain/library_node.dart';
+import 'package:doujin_audio/features/library/domain/library_work_index.dart';
 import 'support/app_runtime_test_fixture.dart';
 import 'support/test_playback_commands.dart';
 import 'support/test_persistence_repository.dart';
@@ -345,6 +347,29 @@ class _ControlledWorkDetailCoverService extends CoverArtworkCacheService {
     imageRequests++;
     return images.future;
   }
+}
+
+class _IndexedDetailCovers extends _ControlledWorkDetailCoverService {
+  int version = 0;
+
+  @override
+  Future<String?> setFolderCoverSelection(
+    String folderPath,
+    String coverPath, {
+    bool newlySaved = false,
+    String? sourcePath,
+  }) async {
+    version++;
+    return cachedCover = coverPath;
+  }
+
+  @override
+  Future<String?> prepareLibraryThumbnail(
+    String source, {
+    required int maxEdge,
+    int? sizeBytes,
+    int? modifiedAtMs,
+  }) async => 'thumb-$version.png';
 }
 
 class _FailingWorkDetailCoverService extends _ControlledWorkDetailCoverService {
@@ -4228,6 +4253,142 @@ void main() {
   });
 
   group('WorkImageViewerPage', () {
+    _detailTestWidgets(
+      'indexed cover follows viewer selection and same-path thumbnail updates',
+      (tester) async {
+        final root = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('indexed_detail_'),
+        ))!;
+        addTearDown(() => root.delete(recursive: true));
+        final image = File('${root.path}/new.png');
+        final target = AudioDetailTarget.libraryRootFolder(root.path);
+        final db = (await tester.runAsync(() async {
+          final db = await SqliteDatabase.open(inMemoryDatabasePath);
+          await AppDatabase.createSchemaForTest(db);
+          return db;
+        }))!;
+        addTearDown(db.close);
+        final fixture = AppRuntimeWidgetTestFixture(
+          providedPersistenceRepository: TestPersistenceRepository(
+            database: AppDatabase.test(db),
+          ),
+          usePreparedWorkIndex: true,
+          coverArtworkCacheService: _IndexedDetailCovers()
+            ..images.complete([image.path])
+            ..cover.complete(image.path),
+        );
+        _detailFixtures.add(fixture);
+        addTearDown(fixture.dispose);
+        final store = fixture.persistenceRepository;
+        final track = testMusicTrack(
+          name: 'Audio',
+          path: '${root.path}/audio.mp3',
+          groupKey: root.path,
+          groupTitle: 'Indexed work',
+        );
+
+        final library = fixture.library;
+        await tester.runAsync(() async {
+          await image.writeAsBytes(
+            base64Decode(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+            ),
+          );
+          library.configurePersistence(enabled: true);
+          await store.upsertTracks([track]);
+          await store.replaceWorkIndex([
+            LibraryWorkRecord(
+              target: target,
+              sourceRoot: root.parent.path,
+              title: 'Indexed work',
+              trackCount: 1,
+              durationMs: 0,
+              hasSubtitle: false,
+              sourceFingerprint: 'prepared',
+              coverPath: 'old.png',
+              thumbnailPath: 'thumb-0.png',
+              entries: [
+                LibraryWorkEntry(
+                  sourcePath: image.path,
+                  displayPath: image.path,
+                  relativePath: 'new.png',
+                  parentPath: '',
+                  name: 'new.png',
+                  kind: LibraryWorkEntryKind.image,
+                ),
+              ],
+            ),
+          ]);
+          await library.loadPersistedState();
+          fixture.libraryService.libraryDerivedGeneration++;
+        });
+        await tester.pumpWidget(
+          fixture.build(WorkDetailPage.forLocal(target: target)),
+        );
+        await _settleDetail(tester);
+        String? header() => tester
+            .widget<AsyncLocalCoverImage>(
+              find.byType(AsyncLocalCoverImage).first,
+            )
+            .initialPath;
+        expect(header(), 'thumb-0.png');
+        await tester.runAsync(
+          () => precacheImage(
+            FileImage(image),
+            tester.element(find.byType(WorkDetailPage)),
+          ),
+        );
+        final row = find.byKey(const ValueKey('work_entry_more_new.png'));
+        await tester.ensureVisible(row);
+        await tester.tap(
+          find.ancestor(of: row, matching: find.byType(ListTile)),
+        );
+        await _settleDetail(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('viewer_set_as_cover_button')),
+        );
+        await _settleDetail(tester);
+        expect(
+          library.resolvedPreparedWork(target)?.thumbnailPath,
+          'thumb-1.png',
+        );
+        expect(
+          tester
+              .widget<AsyncLocalCoverImage>(
+                find.byType(AsyncLocalCoverImage, skipOffstage: false).first,
+              )
+              .initialPath,
+          'thumb-1.png',
+        );
+        Navigator.of(tester.element(find.byType(WorkImageViewerPage))).pop();
+        await _settleDetail(tester);
+        expect(header(), 'thumb-1.png');
+        String? saved;
+        unawaited(
+          library.setFolderManualCover(root.path, image.path).then((path) {
+            saved = path;
+          }),
+        );
+        for (var frame = 0; saved == null && frame < 100; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
+        expect(saved, image.path);
+        await _settleDetail(tester);
+        expect(header(), 'thumb-2.png');
+        await tester.tap(row);
+        await _settleDetail(tester);
+        await tester.tap(
+          find.text(fixture.languageProvider.tr('audio_detail_set_cover')),
+        );
+        await _settleDetail(tester);
+        expect(header(), 'thumb-3.png');
+      },
+      variant: kBothPlatforms,
+    );
+
     _detailTestWidgets(
       'local image viewer marks the current cover and keeps it on save failure',
       (tester) async {

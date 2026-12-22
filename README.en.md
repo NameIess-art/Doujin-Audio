@@ -19,15 +19,17 @@ An ASMR and doujin audio player for Android and Windows. Organize your collectio
 
 <p align="center">
   <img src="docs/screenshots/android-local-library-grid.png" alt="Android library" width="22%">
-  <img src="docs/screenshots/windows-playback-details.png" alt="Windows player" width="74%">
+  <img src="docs/screenshots/windows-my-page.png" alt="Random pick and listening time heatmap on the Windows Me page" width="74%">
 </p>
 
-[View all screenshots](https://github.com/NameIess-art/Doujin-Audio/wiki/Screenshots)
+[View all screenshots](https://github.com/NameIess-art/Doujin-Audio/wiki/English#screenshots)
 
 ## Highlights
 
 - **Multiple sessions** Control playback position, volume, subtitles, and audio effects separately for each session.
 - **Local library** Scan audio and video folders, browse cover art, and edit details such as RJ numbers.
+- **Favorites** Online and LAN favorites use the local copy when exactly one work matches the RJ number. Removing the copy restores the original source.
+- **Me** Play a random pick or check the heatmap to see how long you listened each day.
 - **Online catalogs** Browse ASMR.ONE and Japanese ASMR, stream titles, or download them for offline listening.
 - **Subtitles and scripts** Transcribe speech offline or align an existing script with the audio. Save translated subtitles as a separate SRT file.
 - **Desktop playback** Use Windows keyboard shortcuts and keep floating subtitles visible while the app is in the system tray.

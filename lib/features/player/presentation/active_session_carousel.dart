@@ -57,13 +57,8 @@ Rect landscapePlaybackCoverRect(Rect dock) {
   final tight = dock.width < _landscapeCompactWidth;
   final windows = defaultTargetPlatform == TargetPlatform.windows;
   final dimension = tight ? 40.0 : (windows ? 48.0 : 52.0);
-  final inset = windows ? _windowsBarInset : 10.0;
-  return Rect.fromLTWH(
-    dock.left + (tight ? 4 : inset),
-    dock.center.dy - dimension / 2,
-    dimension,
-    dimension,
-  );
+  final inset = (dock.height - dimension) / 2;
+  return Rect.fromLTWH(dock.left + inset, dock.top + inset, dimension, dimension);
 }
 
 const double kActiveSessionCarouselCapsuleHeight = 56;

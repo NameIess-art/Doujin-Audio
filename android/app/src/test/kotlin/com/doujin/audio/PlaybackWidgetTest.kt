@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.PorterDuffColorFilter
 import android.os.Build
 import android.view.View
@@ -35,7 +36,7 @@ class PlaybackWidgetTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
     @Test
-    fun `standard keeps readable transport icons at minimum width and grows the cover with space`() {
+    fun `standard keeps readable transport icons and full width fallback at minimum width`() {
         val state = PlaybackWidgetState("s", "Track", "Cue", null, true, true, true)
         val root = StandardPlaybackWidget().render(context, state, 110).apply(context, FrameLayout(context))
         for (width in listOf(230, 320)) {
@@ -49,7 +50,7 @@ class PlaybackWidgetTest {
                 assertTrue(button.width - button.paddingLeft - button.paddingRight >= 20)
             }
             val cover = root.findViewById<View>(R.id.widget_art_placeholder)
-            assertTrue(cover.width >= if (width == 230) 76 else 108)
+            assertEquals(width, cover.width)
         }
     }
 
@@ -109,8 +110,8 @@ class PlaybackWidgetTest {
             PlaybackWidgetTheme.sync(context, "system", palette)
             val root = provider.render(context, paused, 140).apply(context, FrameLayout(context))
             fun checkColors(prefix: String) {
-                assertEquals(palette[prefix + "Title"], root.findViewById<TextView>(R.id.widget_title).currentTextColor)
-                assertEquals(palette[prefix + "Subtitle"], root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
+                assertEquals(Color.WHITE, root.findViewById<TextView>(R.id.widget_title).currentTextColor)
+                assertEquals(0xE6FFFFFF.toInt(), root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
                 fun tint(id: Int) = shadowOf(
                     root.findViewById<ImageView>(id).colorFilter as PorterDuffColorFilter
                 ).color
@@ -123,17 +124,17 @@ class PlaybackWidgetTest {
                     assertEquals(expectedBorder or 0xFF000000.toInt(), tint(R.id.widget_border))
                     assertEquals(Color.alpha(expectedBorder), borderView.imageAlpha)
                 }
-                assertEquals(palette[prefix + "Soft"], tint(R.id.widget_art_placeholder_bg))
+                assertEquals(palette[prefix + "Soft"], tint(R.id.widget_art_placeholder))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_art_placeholder_icon))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_toggle_background))
-                assertEquals(palette[prefix + "Title"], tint(R.id.widget_previous))
-                assertEquals(palette[prefix + "Title"], tint(R.id.widget_next))
+                assertEquals(Color.WHITE, root.findViewById<ImageView>(R.id.widget_previous).imageTintList?.defaultColor)
+                assertEquals(Color.WHITE, root.findViewById<ImageView>(R.id.widget_next).imageTintList?.defaultColor)
                 assertEquals(palette[prefix + "OnPrimary"], tint(R.id.widget_toggle))
             }
             checkColors("dark")
-            val artwork = palette + ("darkTitle" to 0xff85e1ff.toInt())
+            val artwork = palette + ("darkPrimary" to 0xff85e1ff.toInt())
             provider.render(context, paused.copy(coverColors = artwork), 140).reapply(context, root)
-            assertEquals(artwork["darkTitle"], root.findViewById<TextView>(R.id.widget_title).currentTextColor)
+            assertEquals(artwork["darkPrimary"], shadowOf(root.findViewById<ImageView>(R.id.widget_toggle_background).colorFilter as PorterDuffColorFilter).color)
             provider.render(context, paused, 140).reapply(context, root)
             checkColors("dark")
             PlaybackWidgetTheme.sync(context, "light", palette)
@@ -158,17 +159,6 @@ class PlaybackWidgetTest {
         assertEquals("夜", subtitle.text)
         assertEquals("再生", root.findViewById<View>(R.id.widget_toggle).contentDescription)
         assertFalse(root.findViewById<View>(R.id.widget_next).isEnabled)
-    }
-
-    @Test
-    fun `covers use a four by three center crop without recycling notification artwork`() {
-        for ((width, height) in listOf(640 to 480, 600 to 600, 320 to 800, 960 to 360)) {
-            val source = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val cover = PlaybackWidget.roundedCover(source, 384)
-            assertEquals(cover.width * 3, cover.height * 4)
-            assertTrue(cover.width <= 384)
-            assertFalse(source.isRecycled)
-        }
     }
 
     @Test
@@ -256,74 +246,83 @@ class PlaybackWidgetTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [26, 33], qualifiers = "en-rUS-mdpi")
-    fun `cover corner radius matches dimen across measured compact, standard, and square layouts`() {
-        val cover = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
-        val expectedCompactDp = context.resources.getDimension(R.dimen.widget_cover_radius_compact) /
-            context.resources.displayMetrics.density
-        val expectedStandardDp = context.resources.getDimension(R.dimen.widget_cover_radius_standard) /
-            context.resources.displayMetrics.density
-
-        fun measureRenderedRadiusDp(
-            ctx: Context,
-            provider: PlaybackWidget,
-            widthDp: Int,
-            heightDp: Int,
-            subtitle: String?,
-            targetRadiusDp: Float
-        ): Pair<Float, Float> {
-            val state = PlaybackWidgetState("s", "Track", subtitle, cover, true, true, true)
-            val root = provider.render(ctx, state, heightDp, widthDp).apply(ctx, FrameLayout(ctx))
-            root.measure(
-                View.MeasureSpec.makeMeasureSpec(widthDp, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(heightDp, View.MeasureSpec.EXACTLY)
-            )
-            root.layout(0, 0, widthDp, heightDp)
-            val art = root.findViewById<View>(R.id.widget_art)
-            val displayedHeightDp = minOf(art.height.toFloat(), art.width.toFloat() * 3f / 4f)
-            assertTrue("Expected positive cover height for ${provider.javaClass.simpleName} ${widthDp}x${heightDp}", displayedHeightDp > 0f)
-            val ratio = provider.coverCornerRatio(
-                ctx,
-                widthDp,
-                heightDp,
-                hasControls = true,
-                hasSubtitle = !subtitle.isNullOrBlank()
-            )
-            val expectedCapped = minOf(targetRadiusDp, displayedHeightDp * 0.5f)
-            return (displayedHeightDp * ratio) to expectedCapped
-        }
-
-        // Compact fixed 48x36 cover matches widget_cover_radius_compact.
-        measureRenderedRadiusDp(context, CompactPlaybackWidget(), 230, 48, "Cue", expectedCompactDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 0.5f)
-        }
-        // Standard responsive cover matches widget_cover_radius_standard at both narrow and wide sizes.
-        measureRenderedRadiusDp(context, StandardPlaybackWidget(), 230, 110, "Cue", expectedStandardDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 1.0f)
-        }
-        measureRenderedRadiusDp(context, StandardPlaybackWidget(), 340, 110, "Cue", expectedStandardDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 1.0f)
-        }
-        // Square layout: width-constrained (120x220) and height-constrained (160x140) with/without subtitle & fontScale.
-        measureRenderedRadiusDp(context, SquarePlaybackWidget(), 120, 220, "Cue", expectedStandardDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 1.0f)
-        }
-        measureRenderedRadiusDp(context, SquarePlaybackWidget(), 160, 140, "Cue", expectedStandardDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 1.5f)
-        }
-        measureRenderedRadiusDp(context, SquarePlaybackWidget(), 160, 140, null, expectedStandardDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 1.5f)
-        }
-        val scaledContext = context.createConfigurationContext(
-            Configuration(context.resources.configuration).apply { fontScale = 1.5f }
+    fun `all covers fill the card behind controls and follow artwork visibility`() {
+        val art = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
+        art.eraseColor(Color.RED)
+        val state = PlaybackWidgetState("s", "Track", "Cue", art, true, true, true)
+        val sizes = listOf(
+            Triple(SquarePlaybackWidget(), 110, 110),
+            Triple(SquarePlaybackWidget(), 120, 220),
+            Triple(SquarePlaybackWidget(), 180, 140),
+            Triple(StandardPlaybackWidget(), 250, 110),
+            Triple(StandardPlaybackWidget(), 340, 140),
+            Triple(CompactPlaybackWidget(), 250, 48),
+            Triple(CompactPlaybackWidget(), 360, 64)
         )
-        measureRenderedRadiusDp(scaledContext, SquarePlaybackWidget(), 160, 140, "Cue", expectedStandardDp).let { (actual, expected) ->
-            assertEquals(expected, actual, 1.5f)
+        for ((provider, width, height) in sizes) {
+            val root = provider.render(context, state, height, width).apply(context, FrameLayout(context))
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+            root.layout(0, 0, width, height)
+            val image = root.findViewById<ImageView>(R.id.widget_art)
+            val scrim = root.findViewById<ImageView>(R.id.widget_scrim)
+            if (Build.VERSION.SDK_INT >= 31) {
+                assertTrue(root.clipToOutline)
+            } else {
+                val bitmap = (image.drawable as BitmapDrawable).bitmap
+                assertEquals(Color.TRANSPARENT, bitmap.getPixel(0, 0))
+                assertEquals(Color.RED, bitmap.getPixel(width / 2, height / 2))
+            }
+            assertEquals(ImageView.ScaleType.CENTER_CROP, image.scaleType)
+            for (layer in listOf(image, scrim)) {
+                assertEquals(View.VISIBLE, layer.visibility)
+                assertEquals(width, layer.width)
+                assertEquals(height, layer.height)
+            }
+            assertEquals(Color.WHITE, root.findViewById<TextView>(R.id.widget_title).currentTextColor)
+            val controls = root.findViewById<View>(R.id.widget_controls)
+            val title = root.findViewById<TextView>(R.id.widget_title)
+            assertTrue(title.width > 80)
+            when (provider) {
+                is SquarePlaybackWidget -> {
+                    assertEquals(height - 8, controls.bottom)
+                    assertEquals(40, controls.height)
+                }
+                is CompactPlaybackWidget -> {
+                    assertEquals(width - 6, controls.right)
+                    assertEquals(120, controls.width)
+                    assertEquals(42, controls.height)
+                }
+                is StandardPlaybackWidget -> {
+                    assertEquals(44, controls.height)
+                    assertTrue(controls.width >= 120)
+                }
+            }
+            assertFalse(art.isRecycled)
+            fun bounds(view: View): List<Int> {
+                val xy = IntArray(2)
+                view.getLocationInWindow(xy)
+                return listOf(xy[0], xy[1], view.width, view.height)
+            }
+            val original = listOf(title, controls).map(::bounds)
+            provider.render(context, state.copy(artwork = null), height, width).reapply(context, root)
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+            root.layout(0, 0, width, height)
+            assertEquals(original, listOf(title, controls).map(::bounds))
+            assertEquals(View.VISIBLE, scrim.visibility)
+            assertEquals(Color.WHITE, title.currentTextColor)
+            val fallback = root.findViewById<View>(R.id.widget_art_placeholder)
+            assertEquals(View.VISIBLE, fallback.visibility)
+            assertEquals(listOf(0, 0, width, height), bounds(fallback))
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_art_placeholder_icon).visibility)
+            provider.render(context, state, height, width).reapply(context, root)
+            assertEquals(View.GONE, fallback.visibility)
+            assertEquals(View.INVISIBLE, root.findViewById<View>(R.id.widget_art_placeholder_icon).visibility)
         }
-        val square = SquarePlaybackWidget()
-        val ratioWithSub = square.coverCornerRatio(context, 160, 140, hasControls = true, hasSubtitle = true)
-        val ratioNoSub = square.coverCornerRatio(context, 160, 140, hasControls = true, hasSubtitle = false)
-        val ratioScaled = square.coverCornerRatio(scaledContext, 160, 140, hasControls = true, hasSubtitle = true)
-        assertTrue(ratioWithSub > ratioNoSub)
-        assertTrue(ratioScaled > ratioWithSub)
     }
 }

@@ -55,7 +55,7 @@ void main() {
   );
 
   test(
-    'LAN identity wins, only a unique RJ copy can play while offline',
+    'a unique local RJ copy takes priority even when the LAN peer is connected',
     () async {
       final host = TestCollectionStore();
       final store = TestCollectionStore();
@@ -87,8 +87,8 @@ void main() {
       addTearDown(controller.dispose);
       await controller.settled;
       CollectionWork item() => controller.group(id)!.items.single.work;
-      expect(item().lan, same(peer));
-      expect(item().isRemote, isTrue);
+      expect(item().target, first.target);
+      expect(item().isLocal, isTrue);
       expect(controller.contains(first), isTrue);
       connected.clear();
       controller.retry();
@@ -116,6 +116,51 @@ void main() {
     },
   );
 
+  testWidgets(
+    'online favorites follow catalog changes without losing their source',
+    (tester) async {
+      final store = TestCollectionStore();
+      final changes = StreamController<int>.broadcast(sync: true);
+      final catalog = <CollectionWork>[];
+      final controller = CollectionController(
+        store,
+        catalog: () => catalog,
+        catalogChanges: changes.stream,
+      );
+      addTearDown(store.dispose);
+      addTearDown(changes.close);
+      addTearDown(controller.dispose);
+      final group = await controller.saveGroup('Original');
+      final other = await controller.saveGroup('Other');
+      await controller.setMembership([remote], {group: true});
+      CollectionWork item(String id) => controller.group(id)!.items.single.work;
+      expect(item(group).online?.id, remote.online!.id);
+
+      catalog.add(first);
+      changes.add(1);
+      await tester.pump(const Duration(milliseconds: 300));
+      await controller.settled;
+      expect(item(group).target, first.target);
+      expect(item(group).title, first.title);
+      expect(item(group).id, remote.id);
+      await controller.setMembership(
+        [item(group)],
+        {other: true, group: false},
+      );
+      expect(controller.group(group)!.items, isEmpty);
+      expect(item(other).target, first.target);
+      expect(store.rows.values.any((row) => row.kind == 'binding'), isFalse);
+
+      catalog.clear();
+      changes.add(2);
+      await tester.pump(const Duration(milliseconds: 300));
+      await controller.settled;
+      expect(item(other).online?.id, remote.online!.id);
+      expect(item(other).title, remote.title);
+      expect(item(other).target, isNull);
+    },
+  );
+
   test('mixed membership and cross-device placeholder matching', () async {
     final store = TestCollectionStore();
     final c = CollectionController(store, catalog: () => [first]);
@@ -128,7 +173,8 @@ void main() {
     expect(c.group(g)!.items, hasLength(2));
     expect(c.contains(first), isTrue);
     expect(c.contains(remote), isTrue);
-    expect(c.group(g)!.items.first.work.online?.id, 123456);
+    expect(c.group(g)!.items.first.work.id, remote.id);
+    expect(c.group(g)!.items.first.work.target, first.target);
     expect(c.group(other)!.items.last.work.target, first.target);
     await c.setMembership([first], {g: false});
     expect(c.contains(first), isTrue);
@@ -163,15 +209,10 @@ void main() {
     library = [another];
     synced.retry();
     await synced.settled;
-    expect(
-      synced
-          .group(other)!
-          .items
-          .singleWhere((item) => item.work.isLocal)
-          .work
-          .target,
+    expect(synced.group(other)!.items.map((item) => item.work.target), [
       another.target,
-    );
+      another.target,
+    ]);
     expect(synced.contains(another), isTrue);
     await c.deleteGroup(other);
     expect(c.contains(first), isFalse);

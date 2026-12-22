@@ -20,6 +20,7 @@ String _uuid() {
 }
 
 typedef Member = ({String id, CollectionWork work, int created});
+typedef _BoundWork = ({CollectionWork reference, CollectionWork work});
 typedef RowKey = ({String kind, String id});
 
 class WorkGroup {
@@ -46,7 +47,7 @@ class CollectionController extends ChangeNotifier {
       if (!_writing) _scheduleReload();
     });
     _catalogChanges = catalogChanges?.listen((_) {
-      if (_bound.values.any((work) => work.online == null)) {
+      if (_bound.values.any((entry) => _needsCatalog(entry.reference))) {
         _scheduleCatalogRebind();
       }
     });
@@ -75,7 +76,7 @@ class CollectionController extends ChangeNotifier {
   );
   List<WorkGroup> groups = const [];
   Map<String, String> _localIds = {};
-  Map<String, CollectionWork> _bound = {};
+  Map<String, _BoundWork> _bound = {};
   Future<void> get settled => _pending;
 
   @override
@@ -87,6 +88,9 @@ class CollectionController extends ChangeNotifier {
     unawaited(_catalogChanges?.cancel());
     super.dispose();
   }
+
+  static bool _needsCatalog(CollectionWork work) =>
+      work.isLocal || work.code.startsWith('RJ');
 
   void _scheduleCatalogRebind() {
     if (_closed) return;
@@ -149,22 +153,28 @@ class CollectionController extends ChangeNotifier {
         bindings[row.id] = key;
       }
     }
-    final activeIds = {
-      for (final row in rows)
-        if (row.kind == 'item' && names.containsKey(row.data['group']))
-          row.data['work'],
-    };
+    final references = <String, CollectionWork>{};
+    for (final row in rows) {
+      final data = row.data;
+      if (row.kind != 'item' || !names.containsKey(data['group'])) continue;
+      references.putIfAbsent(
+        data['work']!,
+        () => _parsedItemCache[data] ??= CollectionWork.fromItem(data),
+      );
+    }
     final localIds = <String, String>{
       for (final entry in bindings.entries)
-        if (activeIds.contains(entry.key)) entry.value: entry.key,
+        if (references.containsKey(entry.key)) entry.value: entry.key,
     };
     final byKey = <String, CollectionWork>{};
     final byCode = <String, CollectionWork?>{};
-    if (rows.any((r) => r.kind == 'item' && r.data['source'] == 'local')) {
+    if (references.values.any(_needsCatalog)) {
       // A peer can favorite an original before its owner creates a binding.
-      final unbound = activeIds.whereType<String>().where(
-        (id) => id.startsWith('local:lan:') && !bindings.containsKey(id),
-      ).toSet();
+      final unbound = references.keys
+          .where(
+            (id) => id.startsWith('local:lan:') && !bindings.containsKey(id),
+          )
+          .toSet();
       for (final work in catalog()) {
         byKey[work.id] = work;
         if (unbound.isNotEmpty && work.target != null) {
@@ -185,31 +195,37 @@ class CollectionController extends ChangeNotifier {
       if (key == null || key.isEmpty) continue;
       peers[key] = peers.containsKey(key) ? null : work;
     }
-    final resolved = <String, CollectionWork>{};
+    CollectionWork resolve(CollectionWork reference) {
+      final localKey = bindings[reference.id];
+      final bound = byKey[localKey];
+      if (bound != null) {
+        return bound.withId(reference.id, origin: reference.origin);
+      }
+      // A matching copy is a playback choice, never a new source binding.
+      final copy = byCode[reference.code.toUpperCase()];
+      if (copy != null) {
+        if (reference.isLocal) {
+          localIds.putIfAbsent(copy.id, () => reference.id);
+        }
+        return copy.withId(reference.id, origin: reference.origin);
+      }
+      if (!reference.isLocal) return reference;
+      final peer = peers[reference.id];
+      if (peer != null) return reference.onLan(peer);
+      return localKey == null ? reference.onLan(null) : reference;
+    }
+
+    final resolved = references.map(
+      (id, reference) =>
+          MapEntry(id, (reference: reference, work: resolve(reference))),
+    );
     for (final row in rows) {
       if (row.kind != 'item') continue;
       final d = row.data;
       final groupId = d['group']!;
       if (!names.containsKey(groupId)) continue;
       final workId = d['work']!;
-      final work = resolved.putIfAbsent(workId, () {
-        final reference = _parsedItemCache[d] ??= CollectionWork.fromItem(d);
-        if (!reference.isLocal) return reference;
-        final localKey = bindings[reference.id];
-        final bound = byKey[localKey];
-        if (bound != null) {
-          return bound.withId(reference.id, origin: reference.origin);
-        }
-        // A matching copy is a playback choice, never a new source binding.
-        final copy = byCode[reference.code.toUpperCase()];
-        if (copy != null) localIds.putIfAbsent(copy.id, () => reference.id);
-        final peer = peers[reference.id];
-        if (peer != null) return reference.onLan(peer);
-        if (copy != null) {
-          return copy.withId(reference.id, origin: reference.origin);
-        }
-        return localKey == null ? reference.onLan(null) : reference;
-      });
+      final work = resolved[workId]!.work;
       final created = int.parse(d['created']!);
       updated[groupId] = max(updated[groupId]!, created);
       (members[groupId] ??= []).add((id: row.id, work: work, created: created));
@@ -319,8 +335,8 @@ class CollectionController extends ChangeNotifier {
   ) {
     if (local.target == null ||
         !placeholder.isLocal ||
-        _bound[placeholder.id]?.isRemote == true ||
-        !_bound.containsKey(placeholder.id)) {
+        _bound[placeholder.id]?.work.isRemote == true ||
+        _bound[placeholder.id]?.reference.isLocal != true) {
       throw StateError('Invalid binding');
     }
     final used = _localIds[local.id];
@@ -338,13 +354,13 @@ class CollectionController extends ChangeNotifier {
     final unique = {for (final work in works) identity(work): work};
     var offset = 0;
     for (final entry in unique.entries) {
-      var work = entry.value.withId(
-        entry.key,
-        origin: _bound[entry.key]?.origin,
-      );
+      // Moving a matched copy must preserve the portable source for other devices.
+      var work = _bound[entry.key]?.reference ?? entry.value.withId(entry.key);
       if (work.isLocal && !work.id.startsWith('local:')) {
         if (!changes.containsValue(true)) continue;
-        work = work.withId(localCollectionId?.call(work.target!) ?? 'local:${_uuid()}');
+        work = work.withId(
+          localCollectionId?.call(work.target!) ?? 'local:${_uuid()}',
+        );
         rows.add(CollectionRow.binding(work.id, work.target!));
       }
       for (final change in changes.entries) {

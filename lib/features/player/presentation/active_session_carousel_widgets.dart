@@ -473,11 +473,11 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
           Offset.zero & constraints.biggest,
         );
         final tight = constraints.maxWidth < _landscapeCompactWidth;
-        final gap = cover.left;
         final windows = Theme.of(context).platform == TargetPlatform.windows;
+        final gap = tight ? 4.0 : (windows ? _windowsBarInset : 10.0);
         final fullWidth = windows ? _windowsControlsWidth : 192.0;
         final controlsWidth = tight && windows ? 140.0 : fullWidth;
-        final available = constraints.maxWidth - cover.width - gap * 4;
+        final available = constraints.maxWidth - cover.right - gap * 3;
         final controlSpace = (available * 0.8).clamp(0.0, controlsWidth);
         final showTime = windows && available - controlSpace >= 300;
         // The slider already includes its thumb inset. Align the text to the painted track.
@@ -488,7 +488,7 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
           isRoutedDock: widget.isRoutedDock,
           dimension: cover.width,
           landscapeBuilder: (artwork) => Padding(
-            padding: EdgeInsets.symmetric(horizontal: gap),
+            padding: EdgeInsets.only(left: cover.left, right: gap),
             child: Row(
               children: [
                 Stack(

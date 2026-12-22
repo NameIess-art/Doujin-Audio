@@ -322,13 +322,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             textService.resolvedWorkImageFiles(folderPath) ?? const [];
       }
       _localDetail =
-          widget.initialDetail ??
           library.resolvedAudioDetail(_localTarget!) ??
+          widget.initialDetail ??
           prepared?.detail ??
           library.categorySnapshot?.detailFor(_localTarget!);
       _localManualCover =
+          library.resolvedCoverPathForFolder(folderPath) ??
           widget.initialCoverPath ??
-          library.resolvedCoverPathForFolder(_localTarget!.targetPath) ??
           _localDetail?.cardCoverPath;
       _localDetailSubscription = library.detailCacheService.changes.listen((
         change,
@@ -340,7 +340,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           _publishDataUpdate(() {
             if (_localTarget != target) return;
             final latest = library.resolvedAudioDetail(target);
-            if (latest != null) _localDetail = latest;
+            if (latest == null) return;
+            if (_indexedWork == null &&
+                latest.cardCoverPath != _localDetail?.cardCoverPath) {
+              _localManualCover =
+                  library.resolvedCoverPathForFolder(target.targetPath) ??
+                  latest.cardCoverPath;
+            }
+            _localDetail = latest;
           });
         }
       });
@@ -488,7 +495,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   void _usePreparedWork(LibraryFacade library, LibraryWorkRecord work) {
     final previous = _indexedWork;
     _indexedWork = work;
-    _localDetail = work.detail ?? AudioDetail.empty(work.target);
+    _localDetail = library.resolvedAudioDetail(work.target) ??
+        work.detail ??
+        AudioDetail.empty(work.target);
     _localManualCover = work.coverPath ?? work.thumbnailPath;
     if (previous?.target == work.target &&
         previous?.generation == work.generation) {
@@ -1272,8 +1281,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       sourcePath: sourcePath,
     );
     if (savedCover == null) throw StateError('Folder cover was not saved');
-    if (!mounted) return;
-    setState(() => _localManualCover = imagePath);
+    if (!mounted || _localTarget?.targetPath != folderPath) return;
+    // Index notifications wait behind the viewer route. Read the committed
+    // artwork now so the first frame of the return transition is current.
+    final prepared = library.resolvedPreparedWork(_localTarget!);
+    setState(() {
+      if (prepared != null && prepared.generation == _indexedWork?.generation) {
+        _usePreparedWork(library, prepared);
+      } else {
+        _localManualCover = savedCover;
+      }
+    });
   }
 
   Future<List<MusicTrack>> _collectPlayableLocalTracks() async {
@@ -1424,7 +1442,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           }
         case WorkEntryAction.setCover:
           if (widget.isLocal) {
-            await _setLocalImageAsCover(item.fullPathOrUrl);
+            await _setLocalImageAsCover(
+              item.imageItem?.path ?? item.fullPathOrUrl,
+              sourcePath: item.imageItem?.sourcePath,
+            );
             if (mounted) {
               showAppSnackBar(
                 context,
@@ -1644,31 +1665,27 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     }
 
     final folderPath = _localTarget?.targetPath;
+    final library = ref.read(libraryFacadeProvider);
+    String? coverSource(String? path) => path == null
+        ? null
+        : library.coverArtworkCacheService.sourcePathForFolderImage(path);
     final Widget page;
     if (folderPath == null) {
       page = _buildRemoteViewer((data) => viewer(data?.images ?? const []));
     } else if (_indexedLocalDirectory != null) {
       page = _buildRemoteViewer(
-        (data) => viewer(data?.images ?? const [], _localManualCover),
+        (data) => viewer(data?.images ?? const [], coverSource(_localManualCover)),
       );
     } else {
       final images = _directory?.images ?? const <WorkImageItem>[];
-      final library = ref.read(libraryFacadeProvider);
       final coverPath =
           library.resolvedCoverPathForFolder(folderPath) ?? _localManualCover;
-      final covers = library.coverArtworkCacheService;
       page = FutureBuilder<String?>(
         initialData: coverPath,
         future: coverPath == null
             ? library.coverPathFutureForFolder(folderPath)
             : null,
-        builder: (context, snapshot) {
-          final path = snapshot.data;
-          return viewer(
-            images,
-            path == null ? null : covers.sourcePathForFolderImage(path),
-          );
-        },
+        builder: (context, snapshot) => viewer(images, coverSource(snapshot.data)),
       );
     }
 
@@ -2427,18 +2444,20 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             );
     }
 
+    // A same-path replacement can change just the prepared thumbnail.
+    final headerPath = _indexedWork?.thumbnailPath ?? coverPath;
     final coverKey = (
       widget.isLocal,
       _localTarget,
       remote?.navigationKey,
-      coverPath,
+      headerPath,
+      _indexedWork?.generation,
     );
     if (_headerCoverKey != coverKey || _headerCoverWidget == null) {
       _headerCoverKey = coverKey;
-      final resolvedCoverPath = coverPath;
       _headerCoverWidget = Consumer(
         builder: (context, coverRef, _) =>
-            _buildCoverWidget(context, coverRef, resolvedCoverPath),
+            _buildCoverWidget(context, coverRef, headerPath),
       );
     }
 
@@ -3093,11 +3112,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         },
       );
     } else if (widget.isLocal && _indexedWork != null) {
-      final path = _indexedWork!.thumbnailPath;
       return AsyncLocalCoverImage(
-        future: SynchronousFuture<String?>(path),
-        initialPath: path,
-        requestKey: (_indexedWork!.target, _indexedWork!.generation),
+        future: SynchronousFuture<String?>(coverPath),
+        initialPath: coverPath,
+        requestKey: (_indexedWork!.target, _indexedWork!.generation, coverPath),
         cacheWidth: headerCacheWidth,
         useDefaultCacheWidth: false,
         fit: BoxFit.cover,

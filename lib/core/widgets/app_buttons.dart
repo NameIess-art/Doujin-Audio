@@ -205,6 +205,21 @@ Color appAccentFeedbackColor(ColorScheme cs, Color accent) {
   )!;
 }
 
+double _reducedMotionOpacity(bool reduceMotion, bool pressed, bool hovered) =>
+    reduceMotion && pressed
+    ? 0.72
+    : reduceMotion && hovered
+    ? 0.85
+    : 1.0;
+
+Duration _surfaceAnimationDuration(BuildContext context) =>
+    !TickerMode.valuesOf(context).enabled ||
+        MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : AppInteractionEffects.of(
+        context,
+      ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false);
+
 /// Computes the icon transform, opacity, color, and duration for pointer button
 /// feedback while respecting [TickerMode], reduced motion, and Windows hover.
 ({double scale, double opacity, Color? color, Duration duration})
@@ -230,24 +245,16 @@ resolveAppButtonIconFeedback({
       allowThemeHighlight &&
       (isHovered || (isPressed && !isTransportControl)) &&
       _hasReadableContrast(cs.primary, backgroundColor);
-  final Color? color;
-  if (!highlight) {
-    color = baseColor;
-  } else if (baseColor != null &&
-      baseColor.toARGB32() == cs.primary.toARGB32()) {
-    color = appAccentFeedbackColor(cs, cs.primary);
-  } else {
-    color = cs.primary;
-  }
+  final color = !highlight
+      ? baseColor
+      : baseColor != null && baseColor.toARGB32() == cs.primary.toARGB32()
+      ? appAccentFeedbackColor(cs, cs.primary)
+      : cs.primary;
   return (
     scale: !reduceMotion && isPressed
         ? effects.iconPressScale(transport: isTransportControl)
         : 1.0,
-    opacity: reduceMotion && isPressed
-        ? 0.72
-        : reduceMotion && isHovered
-        ? 0.85
-        : 1.0,
+    opacity: _reducedMotionOpacity(reduceMotion, isPressed, isHovered),
     color: color,
     duration: !visible || reduceMotion || !enabled
         ? Duration.zero
@@ -294,11 +301,7 @@ resolveAppTextButtonFeedback({
     scale: pressedScale == null
         ? null
         : (!reduceMotion && isPressed ? pressedScale : 1.0),
-    opacity: reduceMotion && isPressed
-        ? 0.72
-        : reduceMotion && isHovered
-        ? 0.85
-        : 1.0,
+    opacity: _reducedMotionOpacity(reduceMotion, isPressed, isHovered),
     color: color,
     duration: !visible || reduceMotion || !enabled
         ? Duration.zero
@@ -1234,7 +1237,6 @@ class AppLabelledButton extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final visible = TickerMode.valuesOf(context).enabled;
     final defaultBg = switch (button) {
       _ when button == FilledButton.tonalIcon => cs.secondaryContainer,
       _ when button == ElevatedButton.icon => cs.surfaceContainerLow,
@@ -1252,11 +1254,7 @@ class AppLabelledButton extends StatelessWidget {
       colorScheme: cs,
       platform: theme.platform,
       defaultBackgroundColor: defaultBg,
-      animationDuration: !visible || MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : AppInteractionEffects.of(
-              context,
-            ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false),
+      animationDuration: _surfaceAnimationDuration(context),
     );
     return AppSurfaceButtonShell(
       enabled: onPressed != null,
@@ -1473,7 +1471,6 @@ class AppPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final visible = TickerMode.valuesOf(context).enabled;
     final feedbackStyle = appSurfaceButtonStyle(
       style: style,
       colorScheme: theme.colorScheme,
@@ -1481,11 +1478,7 @@ class AppPillButton extends StatelessWidget {
       defaultBackgroundColor: _outlined
           ? Colors.transparent
           : theme.colorScheme.primary,
-      animationDuration: !visible || MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : AppInteractionEffects.of(
-              context,
-            ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false),
+      animationDuration: _surfaceAnimationDuration(context),
     );
     return _outlined
         ? OutlinedButton(
@@ -1525,6 +1518,23 @@ class AppModalActionStyleScope extends InheritedWidget {
   bool updateShouldNotify(AppModalActionStyleScope oldWidget) =>
       compact != oldWidget.compact;
 }
+
+Widget _buildButtonSpinner(Color color, {double size = AppControlMetrics.buttonIconSize}) =>
+    SizedBox.square(
+      dimension: size,
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
+    );
+
+Size _actionPillMinSize(bool fullWidth) => fullWidth
+    ? const Size.fromHeight(AppControlMetrics.expandedButtonHeight)
+    : const Size(
+        AppControlMetrics.buttonMinWidth,
+        AppControlMetrics.buttonHeight,
+      );
+
+EdgeInsetsGeometry _actionPillPadding(bool fullWidth) => fullWidth
+    ? AppControlMetrics.expandedPillPadding
+    : AppControlMetrics.pillPadding;
 
 class AppPrimaryButton extends StatelessWidget {
   final VoidCallback? onPressed;
@@ -1570,15 +1580,8 @@ class AppPrimaryButton extends StatelessWidget {
       backgroundColor: fill,
       disabledBackgroundColor: isLoading ? fill.withValues(alpha: 0.72) : null,
       disabledForegroundColor: isLoading ? foregroundColor : null,
-      minimumSize: fullWidth
-          ? const Size.fromHeight(AppControlMetrics.expandedButtonHeight)
-          : const Size(
-              AppControlMetrics.buttonMinWidth,
-              AppControlMetrics.buttonHeight,
-            ),
-      padding: fullWidth
-          ? AppControlMetrics.expandedPillPadding
-          : AppControlMetrics.pillPadding,
+      minimumSize: _actionPillMinSize(fullWidth),
+      padding: _actionPillPadding(fullWidth),
       tapTargetSize: (compact || !expanded) && isWindows
           ? MaterialTapTargetSize.shrinkWrap
           : null,
@@ -1593,14 +1596,7 @@ class AppPrimaryButton extends StatelessWidget {
         iconAlignment: IconAlignment.end,
         onPressed: null,
         style: appButtonStyle(style),
-        icon: SizedBox(
-          width: AppControlMetrics.buttonIconSize,
-          height: AppControlMetrics.buttonIconSize,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: foregroundColor,
-          ),
-        ),
+        icon: _buildButtonSpinner(foregroundColor),
         label: Text(label),
       );
     }
@@ -1614,7 +1610,6 @@ class AppPrimaryButton extends StatelessWidget {
         label: Text(label),
       );
     }
-
     return AppPillButton(
       onPressed: onPressed,
       autofocus: autofocus,
@@ -1649,12 +1644,11 @@ class AppSecondaryButton extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final compact = AppModalActionStyleScope.isCompactOf(context);
-
     final foregroundColor = isDestructive
         ? colorScheme.error
         : colorScheme.primary;
-
     final isWindows = theme.platform == TargetPlatform.windows;
+
     if (compact) {
       final compactStyle = appTextButtonStyle(
         style: TextButton.styleFrom(
@@ -1677,13 +1671,9 @@ class AppSecondaryButton extends StatelessWidget {
           onPressed: null,
           autofocus: autofocus,
           style: compactStyle,
-          icon: SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: foregroundColor.withValues(alpha: 0.5),
-            ),
+          icon: _buildButtonSpinner(
+            foregroundColor.withValues(alpha: 0.5),
+            size: 16,
           ),
           label: Text(label),
         );
@@ -1707,15 +1697,8 @@ class AppSecondaryButton extends StatelessWidget {
 
     final style = OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
-      minimumSize: expanded
-          ? const Size.fromHeight(AppControlMetrics.expandedButtonHeight)
-          : const Size(
-              AppControlMetrics.buttonMinWidth,
-              AppControlMetrics.buttonHeight,
-            ),
-      padding: expanded
-          ? AppControlMetrics.expandedPillPadding
-          : AppControlMetrics.pillPadding,
+      minimumSize: _actionPillMinSize(expanded),
+      padding: _actionPillPadding(expanded),
       tapTargetSize: !expanded && isWindows
           ? MaterialTapTargetSize.shrinkWrap
           : null,
@@ -1736,14 +1719,7 @@ class AppSecondaryButton extends StatelessWidget {
         onPressed: null,
         autofocus: autofocus,
         style: appButtonStyle(style),
-        icon: SizedBox(
-          width: AppControlMetrics.buttonIconSize,
-          height: AppControlMetrics.buttonIconSize,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: foregroundColor.withValues(alpha: 0.5),
-          ),
-        ),
+        icon: _buildButtonSpinner(foregroundColor.withValues(alpha: 0.5)),
         label: Text(label),
       );
     }
@@ -1757,7 +1733,6 @@ class AppSecondaryButton extends StatelessWidget {
         label: Text(label),
       );
     }
-
     return AppPillButton.outlined(
       onPressed: onPressed,
       autofocus: autofocus,

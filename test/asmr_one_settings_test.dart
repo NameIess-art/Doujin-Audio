@@ -30,6 +30,42 @@ part 'asmr_account_sync_tests.part.dart';
 part 'asmr_controller_state_tests.part.dart';
 part 'asmr_remote_catalog_tests.part.dart';
 
+AsmrLibraryController _catalogController(
+  AsmrPreferencesStore preferences, [
+  AsmrApiService? api,
+]) => createTestAsmrController(
+  preferencesStore: preferences,
+  apiService: api,
+  persistenceRepository: _FakeTestPersistenceRepository(const <MusicTrack>[]),
+);
+
+AsmrAuthService _memoryAuth(AsmrApiService api, [AsmrTokenStore? store]) =>
+    AsmrAuthService(apiService: api, tokenStore: store ?? _MemoryAsmrTokenStore());
+
+AsmrLibraryController _accountController(
+  AsmrPreferencesStore preferences,
+  AsmrApiService api, {
+  AsmrTokenStore? tokenStore,
+}) => createTestAsmrController(
+  preferencesStore: preferences,
+  apiService: api,
+  authService: _memoryAuth(api, tokenStore),
+  persistenceRepository: _FakeTestPersistenceRepository(const <MusicTrack>[]),
+);
+
+AsmrAccountSyncService _accountService(
+  AsmrPreferencesStore preferences, [
+  AsmrApiService? api,
+]) => AsmrAccountSyncService(
+  authService: _memoryAuth(api ?? _FakeAsmrApiService()),
+  apiService: api ?? _FakeAsmrApiService(),
+  preferencesStore: preferences,
+);
+
+extension _CatalogChecks on AsmrLibraryController {
+  Iterable<int> workIds(AsmrCategoryType category) => worksFor(category).map((work) => work.id);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(UiInteractionCoordinator.instance.resetForTest);
@@ -60,19 +96,29 @@ void main() {
     await db.close();
   });
 
+  (_ControlledAccountInitialization, AsmrLibraryController)
+  controlledInitialization(AsmrApiService api) {
+    final services = createTestAsmrServices(
+      apiService: api,
+      preferencesStore: preferences,
+      persistenceRepository: persistenceRepository,
+    );
+    final account = _ControlledAccountInitialization(api, preferences);
+    final controller = AsmrLibraryController(
+      preferencesStore: preferences,
+      remoteCatalogService: services.remoteCatalogService,
+      accountSyncService: account,
+    );
+    return (account, controller);
+  }
+
   registerAsmrControllerStateTests(
     resetPrefs: resetPrefs,
     preferencesStore: () => preferences,
     persistenceRepository: () => persistenceRepository,
   );
-  registerAsmrRemoteCatalogTests(
-    resetPrefs: resetPrefs,
-    preferencesStore: () => preferences,
-  );
-  registerAsmrAccountSyncTests(
-    resetPrefs: resetPrefs,
-    preferencesStore: () => preferences,
-  );
+  registerAsmrRemoteCatalogTests(resetPrefs: resetPrefs, preferencesStore: () => preferences);
+  registerAsmrAccountSyncTests(resetPrefs: resetPrefs, preferencesStore: () => preferences);
 
   test('ASMR test assembly shares one HTTP client between services', () {
     final overrides = _CountingHttpOverrides();
@@ -110,17 +156,7 @@ void main() {
     () async {
       await resetPrefs();
       final api = _CloseCountingAsmrApiService();
-      final services = createTestAsmrServices(
-        apiService: api,
-        preferencesStore: preferences,
-        persistenceRepository: persistenceRepository,
-      );
-      final account = _ControlledAccountInitialization(api, preferences);
-      final controller = AsmrLibraryController(
-        preferencesStore: preferences,
-        remoteCatalogService: services.remoteCatalogService,
-        accountSyncService: account,
-      );
+      final (account, controller) = controlledInitialization(api);
       final container = ProviderContainer(
         overrides: [
           asmrLibraryControllerProvider.overrideWith((ref) {
@@ -151,17 +187,7 @@ void main() {
   test('ASMR initialization can retry after a dependency failure', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService();
-    final services = createTestAsmrServices(
-      apiService: api,
-      preferencesStore: preferences,
-      persistenceRepository: persistenceRepository,
-    );
-    final account = _ControlledAccountInitialization(api, preferences);
-    final controller = AsmrLibraryController(
-      preferencesStore: preferences,
-      remoteCatalogService: services.remoteCatalogService,
-      accountSyncService: account,
-    );
+    final (account, controller) = controlledInitialization(api);
     addTearDown(controller.dispose);
     final first = controller.initializeForVisiblePage();
     final failure = expectLater(first, throwsStateError);
@@ -218,10 +244,7 @@ void main() {
       Future<void> prepareQueries() async {
         await Future.wait([
           for (final query in ['Alpha', 'Beta'])
-            controller.ensureCategoryLoaded(
-              AsmrCategoryType.favorites,
-              searchQuery: query,
-            ),
+            controller.ensureCategoryLoaded(AsmrCategoryType.favorites, searchQuery: query),
         ]);
       }
 
@@ -230,10 +253,7 @@ void main() {
       UiInteractionCoordinator.instance.flushPendingCommitsForTest();
       UiInteractionCoordinator.instance.flushPendingCommitsForTest();
       await container.pump();
-      expect(
-        container.read(alphaProvider).value!.works.map((work) => work.id),
-        [11],
-      );
+      expect(container.read(alphaProvider).value!.works.map((work) => work.id), [11]);
       expect(container.read(betaProvider).value!.works.map((work) => work.id), [
         12,
       ]);
@@ -365,10 +385,7 @@ class _FakeAsmrApiService extends AsmrApiService {
       );
     }
     _lastLoginName = name;
-    return AsmrAuthSession(
-      token: loginTokenOverride ?? 'token-$name',
-      userName: name,
-    );
+    return AsmrAuthSession(token: loginTokenOverride ?? 'token-$name', userName: name);
   }
 
   @override
@@ -386,10 +403,7 @@ class _FakeAsmrApiService extends AsmrApiService {
       return null;
     }
     final name = _lastLoginName.isEmpty ? 'restored' : _lastLoginName;
-    return AsmrAuthSession(
-      token: token,
-      userName: emptyCheckSessionUserName ? '' : name,
-    );
+    return AsmrAuthSession(token: token, userName: emptyCheckSessionUserName ? '' : name);
   }
 
   @override
@@ -423,21 +437,11 @@ class _FakeAsmrApiService extends AsmrApiService {
     if (beforeResponse != null) {
       return () async {
         await beforeResponse(request);
-        return _buildFetchWorksPage(
-          order: order,
-          page: page,
-          pageSize: pageSize,
-          token: token,
-        );
+        return _buildFetchWorksPage(order: order, page: page, pageSize: pageSize, token: token);
       }();
     }
     return SynchronousFuture<AsmrWorkPage>(
-      _buildFetchWorksPage(
-        order: order,
-        page: page,
-        pageSize: pageSize,
-        token: token,
-      ),
+      _buildFetchWorksPage(order: order, page: page, pageSize: pageSize, token: token),
     );
   }
 
@@ -595,8 +599,7 @@ class _FakeAsmrApiService extends AsmrApiService {
     if (page > 1) {
       return const <AsmrReviewRecord>[];
     }
-    return remoteReviewRecords
-        .where((record) => filter == null || record.progress == filter)
+    return remoteReviewRecords.where((record) => filter == null || record.progress == filter)
         .toList(growable: false);
   }
 
@@ -719,8 +722,7 @@ class _FailingAsmrPreferencesStore extends AsmrPreferencesStore {
 class _BlockingAsmrAuthService extends AsmrAuthService {
   _BlockingAsmrAuthService() : super(apiService: _FakeAsmrApiService());
 
-  final Completer<AsmrAuthSession?> _restoreCompleter =
-      Completer<AsmrAuthSession?>();
+  final Completer<AsmrAuthSession?> _restoreCompleter = Completer<AsmrAuthSession?>();
   int restoreCount = 0;
 
   @override

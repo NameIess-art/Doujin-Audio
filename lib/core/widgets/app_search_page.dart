@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show FlutterView;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -10,9 +11,11 @@ import '../media/search_query_utils.dart';
 import 'app_buttons.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_entry_ink_well.dart';
+import 'app_search_suggestions.dart';
 import 'app_transitions.dart';
 import 'horizontal_edge_fade_scroll.dart';
 import 'mobile_overlay_inset.dart';
+import 'operation_feedback.dart';
 import 'page_header_inset.dart';
 import 'scroll_activity_gate.dart';
 import 'top_page_header.dart';
@@ -867,4 +870,416 @@ class _SearchButtonCircleBorder extends CircleBorder {
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
       super.paint(canvas, _insetRect(rect), textDirection: textDirection);
+}
+
+@immutable
+class AppSearchSuggestionSelection {
+  const AppSearchSuggestionSelection({
+    this.canonicalDraft = '',
+    this.selectedLowerTerms = const <String>{},
+  });
+
+  final String canonicalDraft;
+  final Set<String> selectedLowerTerms;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppSearchSuggestionSelection &&
+      other.canonicalDraft == canonicalDraft &&
+      setEquals(other.selectedLowerTerms, selectedLowerTerms);
+
+  @override
+  int get hashCode =>
+      Object.hash(canonicalDraft, Object.hashAllUnordered(selectedLowerTerms));
+}
+
+/// Shared draft, IME composing, suggestion-selection, and submission state for
+/// element-based search pages.
+final class AppSearchDraftController {
+  AppSearchDraftController() {
+    textController.addListener(_handleControllerChanged);
+  }
+
+  final TextEditingController textController = TextEditingController();
+  final FocusNode focusNode = FocusNode();
+  final ValueNotifier<String> draftQuery = ValueNotifier<String>('');
+  final ValueNotifier<AppSearchSuggestionSelection> suggestionSelection =
+      ValueNotifier<AppSearchSuggestionSelection>(
+        const AppSearchSuggestionSelection(),
+      );
+
+  SearchElements? parsedDraftElements = emptySearchElements;
+  String canonicalDraftQuery = '';
+  SearchElements? parsedSubmittedElements;
+  String? submittedQuery;
+  SearchFilters filters = emptySearchFilters;
+  bool matchAll = true;
+
+  static bool canSubmitElements(
+    SearchElements? elements,
+    SearchFilters filters,
+  ) =>
+      elements != null &&
+      (elements.all.isNotEmpty ||
+          elements.any.isNotEmpty ||
+          filters != emptySearchFilters);
+
+  bool get canSubmitDraft => canSubmitElements(parsedDraftElements, filters);
+
+  bool get hasActiveFilters => filters != emptySearchFilters;
+
+  void _handleControllerChanged() {
+    if (textController.text != draftQuery.value) return;
+    final composing = textController.value.composing;
+    if (!composing.isValid || composing.isCollapsed) {
+      syncSuggestionSelection();
+    }
+  }
+
+  void syncSuggestionSelection({bool allowDuringComposing = false}) {
+    if (!allowDuringComposing) {
+      final composing = textController.value.composing;
+      if (composing.isValid && !composing.isCollapsed) return;
+    }
+    final elements = parsedDraftElements;
+    final selected = matchAll ? elements?.all : elements?.any;
+    final selectedLower = selected == null || selected.isEmpty
+        ? const <String>{}
+        : <String>{for (final term in selected) term.toLowerCase()};
+    final next = AppSearchSuggestionSelection(
+      canonicalDraft: canonicalDraftQuery,
+      selectedLowerTerms: selectedLower,
+    );
+    if (suggestionSelection.value != next) {
+      suggestionSelection.value = next;
+    }
+  }
+
+  /// Updates draft text and returns true if the page needs a rebuild (submitted
+  /// state was cleared or confirm-button enablement changed).
+  bool updateDraft(String value) {
+    final wasEnabled = canSubmitDraft;
+    final parsed = parseSearchElements(value);
+    parsedDraftElements = parsed;
+    canonicalDraftQuery = parsed == null ? '' : formatSearchElements(parsed);
+    final enabled = canSubmitElements(parsed, filters);
+    draftQuery.value = value;
+    syncSuggestionSelection();
+    final needsRebuild = submittedQuery != null || enabled != wasEnabled;
+    submittedQuery = null;
+    parsedSubmittedElements = null;
+    return needsRebuild;
+  }
+
+  void setTextValue(String text) {
+    textController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  String? toggleElementText(String element) {
+    final elements = parsedDraftElements;
+    if (elements == null) return null;
+    return toggleSearchElement(elements, element, matchAll: matchAll);
+  }
+
+  /// Validates and commits [value], returning the canonical submitted query or
+  /// null when neither elements nor filters allow submission.
+  String? commitSubmit(String value) {
+    final parsed = value == draftQuery.value
+        ? parsedDraftElements
+        : parseSearchElements(value);
+    if (!canSubmitElements(parsed, filters)) return null;
+    final query = parsed == null ? '' : formatSearchElements(parsed);
+    parsedDraftElements = parsed;
+    canonicalDraftQuery = query;
+    draftQuery.value = query;
+    setTextValue(query);
+    syncSuggestionSelection(allowDuringComposing: true);
+    submittedQuery = query;
+    parsedSubmittedElements = query.isEmpty ? null : parsed;
+    return query;
+  }
+
+  void setMatchAll(bool value) {
+    matchAll = value;
+    syncSuggestionSelection(allowDuringComposing: true);
+  }
+
+  void clearFilters() {
+    filters = emptySearchFilters;
+    if (submittedQuery == '') {
+      submittedQuery = null;
+      parsedSubmittedElements = null;
+    }
+  }
+
+  void clearSubmitted() {
+    submittedQuery = null;
+    parsedSubmittedElements = null;
+  }
+
+  void closeOrClear(BuildContext context, VoidCallback onClear) {
+    if (submittedQuery == null && textController.text.isEmpty) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    textController.clear();
+    onClear();
+  }
+
+  void requestFocusPostFrame(
+    bool Function() isMounted, {
+    bool selectAll = false,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isMounted()) return;
+      focusNode.requestFocus();
+      if (selectAll) {
+        textController.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: textController.text.length,
+        );
+      }
+    });
+  }
+
+  void dispose() {
+    textController.removeListener(_handleControllerChanged);
+    textController.dispose();
+    focusNode.dispose();
+    draftQuery.dispose();
+    suggestionSelection.dispose();
+  }
+}
+
+class AppSearchEmptyResults extends StatelessWidget {
+  const AppSearchEmptyResults({
+    super.key,
+    required this.keyPrefix,
+    required this.topInset,
+    required this.bottomInset,
+    required this.title,
+    required this.message,
+    required this.hasActiveFilters,
+    required this.clearFiltersLabel,
+    required this.editSearchLabel,
+    this.onClearFilters,
+    this.onEditSearch,
+  });
+
+  final String keyPrefix;
+  final double topInset;
+  final double bottomInset;
+  final String title;
+  final String message;
+  final bool hasActiveFilters;
+  final String clearFiltersLabel;
+  final String editSearchLabel;
+  final VoidCallback? onClearFilters;
+  final VoidCallback? onEditSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasRecoveryActions =
+        (hasActiveFilters && onClearFilters != null) || onEditSearch != null;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(
+              0.0,
+              constraints.maxHeight - topInset - bottomInset,
+            ),
+          ),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppEmptyState(
+                  key: ValueKey<String>('${keyPrefix}_empty'),
+                  icon: Icons.search_off_rounded,
+                  title: title,
+                  message: message,
+                ),
+                if (hasRecoveryActions) ...[
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (hasActiveFilters && onClearFilters != null)
+                        AppPrimaryButton(
+                          expanded: false,
+                          key: ValueKey<String>(
+                            '${keyPrefix}_clear_filters_button',
+                          ),
+                          onPressed: onClearFilters,
+                          label: clearFiltersLabel,
+                        ),
+                      if (onEditSearch != null)
+                        AppSecondaryButton(
+                          expanded: false,
+                          key: ValueKey<String>(
+                            '${keyPrefix}_edit_search_button',
+                          ),
+                          onPressed: onEditSearch,
+                          label: editSearchLabel,
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AppSearchSuggestionsView extends StatelessWidget {
+  const AppSearchSuggestionsView({
+    super.key,
+    required this.scrollViewKey,
+    required this.scrollController,
+    required this.topInset,
+    required this.draft,
+    required this.translate,
+    required this.keyPrefix,
+    required this.history,
+    required this.voiceTerms,
+    required this.tagTerms,
+    required this.onSubmitHistory,
+    required this.onToggleTerm,
+    required this.onClearHistory,
+    required this.buildHistoryMenu,
+    required this.onMatchAllChanged,
+    required this.onFiltersChanged,
+    this.errorSliver,
+    this.isLoading = false,
+    this.failed = false,
+    this.onRetry,
+  });
+
+  final ValueKey<String> scrollViewKey;
+  final ScrollController scrollController;
+  final double topInset;
+  final AppSearchDraftController draft;
+  final String Function(String key) translate;
+  final String keyPrefix;
+  final List<String> history;
+  final List<String> voiceTerms;
+  final List<String> tagTerms;
+  final ValueChanged<String> onSubmitHistory;
+  final ValueChanged<String> onToggleTerm;
+  final VoidCallback onClearHistory;
+  final List<UnifiedMenuEntry<VoidCallback>> Function(String item)
+  buildHistoryMenu;
+  final ValueChanged<bool> onMatchAllChanged;
+  final ValueChanged<SearchFilters> onFiltersChanged;
+  final Widget? errorSliver;
+  final bool isLoading;
+  final bool failed;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomScrollView(
+      key: scrollViewKey,
+      controller: scrollController,
+      slivers: [
+        SliverToBoxAdapter(child: SizedBox(height: topInset)),
+        SliverToBoxAdapter(
+          child: ValueListenableBuilder<String>(
+            valueListenable: draft.draftQuery,
+            builder: (context, value, _) => AppSearchElementTabs(
+              draft: value,
+              matchAll: draft.matchAll,
+              onSelected: onMatchAllChanged,
+              translate: translate,
+              filters: draft.filters,
+              onFiltersChanged: onFiltersChanged,
+            ),
+          ),
+        ),
+        ?errorSliver,
+        ValueListenableBuilder<AppSearchSuggestionSelection>(
+          valueListenable: draft.suggestionSelection,
+          builder: (context, selection, _) {
+            final selectedLowerSet = selection.selectedLowerTerms;
+            final canonicalDraft = selection.canonicalDraft;
+            bool isSelected(String element) =>
+                selectedLowerSet.isNotEmpty &&
+                selectedLowerSet.contains(element.toLowerCase());
+
+            AppSearchSuggestionSection section(
+              String suffix,
+              String title,
+              List<String> items,
+              String emptyText, {
+              bool metadata = false,
+              bool isHistory = false,
+              VoidCallback? onClear,
+            }) => AppSearchSuggestionSection(
+              key: ValueKey('${keyPrefix}_$suffix'),
+              title: title,
+              items: items,
+              isSelected: isHistory
+                  ? (item) => item == canonicalDraft
+                  : isSelected,
+              onToggle: isHistory ? onSubmitHistory : onToggleTerm,
+              buildItemMenu: isHistory ? buildHistoryMenu : null,
+              emptyText: emptyText,
+              expandLabel: translate('expand'),
+              collapseLabel: translate('collapse'),
+              onClear: onClear,
+              clearLabel: translate('clear'),
+              isLoading: metadata && isLoading,
+              errorText: metadata && failed
+                  ? translate('operation_failed_retry')
+                  : null,
+              retryLabel: translate('retry'),
+              onRetry: metadata && failed ? onRetry : null,
+            );
+
+            return SliverMainAxisGroup(
+              slivers: [
+                section(
+                  'history',
+                  translate('search_history'),
+                  history,
+                  translate('search_history_empty'),
+                  isHistory: true,
+                  onClear: onClearHistory,
+                ),
+                section(
+                  'voices',
+                  translate('library_category_voice_actors'),
+                  voiceTerms,
+                  translate('library_category_no_voice_actors'),
+                  metadata: true,
+                ),
+                section(
+                  'tags',
+                  translate('library_category_tags'),
+                  tagTerms,
+                  translate('library_category_no_tags'),
+                  metadata: true,
+                ),
+              ],
+            );
+          },
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: AppSearchPageScaffold.contentBottomInset(context),
+          ),
+        ),
+      ],
+    );
+  }
 }

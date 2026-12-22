@@ -226,6 +226,7 @@ Future<CollectionQueueOptions?> _chooseQueue(
         }
 
         return AppEditPanelForm(
+          scrollable: false,
           header: header,
           fields: Column(
             mainAxisSize: MainAxisSize.min,

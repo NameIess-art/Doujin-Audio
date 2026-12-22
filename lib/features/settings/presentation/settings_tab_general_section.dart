@@ -1,47 +1,29 @@
 part of 'settings_tab.dart';
 
-List<Widget> _buildSettingsLanguageSection({
+List<_SettingsSectionCard> _buildSettingsLanguageSection({
   required BuildContext context,
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
   required ColorScheme cs,
 }) {
-  return <Widget>[
+  return [
     _SettingsSectionCard(
       title: i18n.tr('language'),
       children: [
-        ListTile(
+        _settingsChoice<AppLanguagePreference>(
           leading: _settingsIcon(Icons.language_rounded, cs.primary),
-          title: _settingsDropdownRow(
-            label: _settingsTitle(i18n.tr('interface_language')),
-            dropdown: _settingsDropdown<AppLanguagePreference>(
-              value: i18n.preference,
-              onChanged: (value) {
-                if (value != null) {
-                  unawaited(
-                    saveSettingsWithFeedback(
-                      context,
-                      () => i18n.setLanguagePreference(value),
-                    ),
-                  );
-                }
-              },
-              items: AppLanguagePreference.values.map((preference) {
-                final language = preference.explicitLanguage;
-                return DropdownMenuItem<AppLanguagePreference>(
-                  value: preference,
-                  child: _settingsDropdownText(
-                    language == null
-                        ? i18n.tr('follow_system')
-                        : i18n.languageName(language),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          title: i18n.tr('interface_language'),
+          value: i18n.preference,
+          values: AppLanguagePreference.values,
+          labelFor: (preference) {
+            final language = preference.explicitLanguage;
+            return language == null
+                ? i18n.tr('follow_system')
+                : i18n.languageName(language);
+          },
+          onChanged: _saveChoice(context, i18n.setLanguagePreference),
         ),
-        _settingsDropdownTile<ContentLanguagePreference>(
+        _SettingsDropdownTile<ContentLanguagePreference>(
           title: i18n.tr('dlsite_metadata_language'),
           icon: Icons.storefront_rounded,
           iconColor: cs.primary,
@@ -66,39 +48,18 @@ List<Widget> _buildSettingsLanguageSection({
               ),
             );
             final controller = ref.read(asmrLibraryControllerProvider);
-            return ListTile(
+            return _settingsChoice<ContentLanguagePreference>(
               leading: _settingsIcon(Icons.translate_rounded, cs.primary),
-              title: _settingsDropdownRow(
-                label: _settingsTitle(i18n.tr('asmr_page_language')),
-                dropdown: _settingsDropdown<ContentLanguagePreference>(
-                  value: preference,
-                  onChanged: controller == null
-                      ? null
-                      : (value) {
-                          if (value != null) {
-                            unawaited(
-                              saveSettingsWithFeedback(
-                                context,
-                                () => controller.setContentLanguagePreference(
-                                  value,
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                  items: ContentLanguagePreference.values
-                      .map(
-                        (value) => DropdownMenuItem<ContentLanguagePreference>(
-                          value: value,
-                          child: _settingsDropdownText(
-                            i18n.tr(asmrLanguageLabelKey(value)),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: i18n.tr('asmr_page_language'),
+              value: preference,
+              values: ContentLanguagePreference.values,
+              labelFor: (value) => i18n.tr(asmrLanguageLabelKey(value)),
+              onChanged: controller == null
+                  ? null
+                  : _saveChoice(
+                      context,
+                      controller.setContentLanguagePreference,
+                    ),
             );
           },
         ),
@@ -107,14 +68,13 @@ List<Widget> _buildSettingsLanguageSection({
   ];
 }
 
-List<Widget> _buildSettingsGeneralSection({
+List<_SettingsSectionCard> _buildSettingsGeneralSection({
   required BuildContext context,
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
-  required SettingsCommandController settingsController,
   required ColorScheme cs,
 }) {
-  return <Widget>[
+  return [
     ..._buildSettingsLanguageSection(
       context: context,
       i18n: i18n,
@@ -148,35 +108,13 @@ List<Widget> _buildSettingsGeneralSection({
             final effectiveStartupPage = availablePages.contains(startupPage)
                 ? startupPage
                 : availablePages.first;
-            return ListTile(
+            return _settingsChoice<StartupPage>(
               leading: _settingsIcon(Icons.home_rounded, cs.primary),
-              title: _settingsDropdownRow(
-                label: _settingsTitle(i18n.tr('startup_page')),
-                dropdown: _settingsDropdown<StartupPage>(
-                  value: effectiveStartupPage,
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          context,
-                          () => settings.setStartupPage(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: availablePages
-                      .map(
-                        (page) => DropdownMenuItem<StartupPage>(
-                          value: page,
-                          child: _settingsDropdownText(
-                            i18n.tr('startup_page_${page.name}'),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: i18n.tr('startup_page'),
+              value: effectiveStartupPage,
+              values: availablePages,
+              labelFor: (page) => i18n.tr('startup_page_${page.name}'),
+              onChanged: _saveChoice(context, settings.setStartupPage),
             );
           },
         ),
@@ -185,7 +123,7 @@ List<Widget> _buildSettingsGeneralSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_general_behavior'),
       children: [
-        _settingsSwitchTile(
+        _SettingsSwitchTile(
           title: i18n.tr('reduce_animations'),
           icon: Icons.animation_rounded,
           iconColor: cs.primary,
@@ -226,12 +164,12 @@ List<Widget> _buildSettingsGeneralSection({
   ];
 }
 
-List<Widget> _buildSettingsPageDisplaySection({
+List<_SettingsSectionCard> _buildSettingsPageDisplaySection({
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
   required ColorScheme cs,
 }) {
-  return <Widget>[
+  return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_page_display'),
       childrenUseOwnCards: true,
@@ -249,91 +187,58 @@ List<Widget> _buildSettingsPageDisplaySection({
               ),
             );
             final disabledColor = cs.onSurface.withValues(alpha: 0.38);
+            Widget pageSwitch(
+              Key key,
+              String title,
+              IconData icon,
+              bool value,
+              Future<void> Function(bool)? save,
+            ) => SwitchListTile(
+              key: key,
+              title: _settingsTitle(
+                title,
+                color: save == null ? disabledColor : null,
+              ),
+              value: value,
+              onChanged: save == null
+                  ? null
+                  : (next) => _saveSettingsSwitch(context, () => save(next)),
+              secondary: _settingsIcon(
+                icon,
+                save == null ? disabledColor : cs.primary,
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            );
             return AppSettingsGroupCard(
               children: [
-                SwitchListTile(
-                  key: const ValueKey<String>('settings_show_asmr_one_switch'),
-                  title: _settingsTitle(
-                    i18n.tr('show_asmr_one'),
-                    color: showLocal ? null : disabledColor,
-                  ),
-                  value: showAsmr,
-                  onChanged: showLocal
-                      ? (value) => _saveSettingsSwitch(
-                          context,
-                          () => settings.setShowAsmrOne(value),
-                        )
-                      : null,
-                  secondary: _settingsIcon(
-                    Icons.cloud_rounded,
-                    showLocal ? cs.primary : disabledColor,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                pageSwitch(
+                  const ValueKey<String>('settings_show_asmr_one_switch'),
+                  i18n.tr('show_asmr_one'),
+                  Icons.cloud_rounded,
+                  showAsmr,
+                  showLocal ? settings.setShowAsmrOne : null,
                 ),
-                SwitchListTile(
-                  key: const ValueKey<String>(
-                    'settings_show_local_library_switch',
-                  ),
-                  title: _settingsTitle(
-                    i18n.tr('show_local_library'),
-                    color: showAsmr ? null : disabledColor,
-                  ),
-                  value: showLocal,
-                  onChanged: showAsmr
-                      ? (value) => _saveSettingsSwitch(
-                          context,
-                          () => settings.setShowLocalLibrary(value),
-                        )
-                      : null,
-                  secondary: _settingsIcon(
-                    Icons.library_music_rounded,
-                    showAsmr ? cs.primary : disabledColor,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                pageSwitch(
+                  const ValueKey<String>('settings_show_local_library_switch'),
+                  i18n.tr('show_local_library'),
+                  Icons.library_music_rounded,
+                  showLocal,
+                  showAsmr ? settings.setShowLocalLibrary : null,
                 ),
-                SwitchListTile(
-                  key: const ValueKey<String>('settings_show_my_page_switch'),
-                  title: _settingsTitle(i18n.tr('nav_my')),
-                  value: showMyPage,
-                  onChanged: (value) => _saveSettingsSwitch(
-                    context,
-                    () => settings.setShowMyPage(value),
-                  ),
-                  secondary: _settingsIcon(
-                    Icons.person_rounded,
-                    cs.primary,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                pageSwitch(
+                  const ValueKey<String>('settings_show_my_page_switch'),
+                  i18n.tr('nav_my'),
+                  Icons.person_rounded,
+                  showMyPage,
+                  settings.setShowMyPage,
                 ),
-                ListTile(
+                _settingsChoice<WorkNameDisplay>(
                   leading: _settingsIcon(Icons.title_rounded, cs.primary),
-                  title: _settingsDropdownRow(
-                    label: _settingsTitle(i18n.tr('work_name_display')),
-                    dropdown: _settingsDropdown<WorkNameDisplay>(
-                      value: displayMode,
-                      onChanged: (value) {
-                        if (value != null) {
-                          unawaited(
-                            saveSettingsWithFeedback(
-                              context,
-                              () => settings.setWorkNameDisplay(value),
-                            ),
-                          );
-                        }
-                      },
-                      items: WorkNameDisplay.values
-                          .map(
-                            (mode) => DropdownMenuItem<WorkNameDisplay>(
-                              value: mode,
-                              child: _settingsDropdownText(
-                                i18n.tr('work_name_display_${mode.name}'),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: i18n.tr('work_name_display'),
+                  value: displayMode,
+                  values: WorkNameDisplay.values,
+                  labelFor: (mode) => i18n.tr('work_name_display_${mode.name}'),
+                  onChanged: _saveChoice(context, settings.setWorkNameDisplay),
                 ),
               ],
             );

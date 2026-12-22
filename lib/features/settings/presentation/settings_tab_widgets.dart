@@ -114,43 +114,68 @@ Widget _settingsDropdown<T>({
   );
 }
 
-Widget _settingsSwitchTile({
-  String? subtitle,
-  bool retryOnFailure = false,
+Widget _settingsChoice<T>({
   Key? key,
+  required Widget leading,
   required String title,
-  required IconData icon,
-  required Color iconColor,
-  required bool Function(SettingsState? state) select,
-  required Future<void> Function(bool value) onSave,
-  EdgeInsetsGeometry? contentPadding = const EdgeInsets.symmetric(
-    horizontal: 16,
+  required T value,
+  required Iterable<T> values,
+  required String Function(T) labelFor,
+  required ValueChanged<T>? onChanged,
+  bool enabled = true,
+  Color? titleColor,
+}) => ListTile(
+  key: key,
+  enabled: enabled,
+  leading: leading,
+  title: _settingsDropdownRow(
+    label: _settingsTitle(title, color: titleColor),
+    dropdown: _settingsDropdown<T>(
+      value: value,
+      onChanged: onChanged == null
+          ? null
+          : (next) {
+              if (next != null) onChanged(next);
+            },
+      items: [
+        for (final item in values)
+          DropdownMenuItem<T>(
+            value: item,
+            child: _settingsDropdownText(labelFor(item)),
+          ),
+      ],
+    ),
   ),
-}) {
-  return _SettingsSwitchTile(
-    tileKey: key,
-    title: title,
-    subtitle: subtitle,
-    icon: icon,
-    iconColor: iconColor,
-    select: select,
-    onSave: onSave,
-    retryOnFailure: retryOnFailure,
-    contentPadding: contentPadding,
-  );
-}
+  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+);
+
+ValueChanged<T> _saveChoice<T>(
+  BuildContext context,
+  Future<void> Function(T) save,
+) =>
+    (value) => unawaited(saveSettingsWithFeedback(context, () => save(value)));
+
+const _savingIcon = SizedBox(
+  width: SettingsTileTheme.leadingWidth,
+  child: Center(
+    child: SizedBox.square(
+      dimension: 24,
+      child: CircularProgressIndicator(strokeWidth: 2.2),
+    ),
+  ),
+);
 
 class _SettingsSwitchTile extends ConsumerStatefulWidget {
   const _SettingsSwitchTile({
     this.tileKey,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.icon,
     required this.iconColor,
     required this.select,
     required this.onSave,
-    required this.retryOnFailure,
-    required this.contentPadding,
+    this.retryOnFailure = false,
+    this.contentPadding = const EdgeInsets.symmetric(horizontal: 16),
   });
 
   final Key? tileKey;
@@ -197,45 +222,11 @@ class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
       subtitle: widget.subtitle == null ? null : Text(widget.subtitle!),
       title: _settingsTitle(widget.title),
       secondary: _saving
-          ? const SizedBox(
-              width: SettingsTileTheme.leadingWidth,
-              child: Center(
-                child: SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
-                ),
-              ),
-            )
+          ? _savingIcon
           : _settingsIcon(widget.icon, widget.iconColor),
       contentPadding: widget.contentPadding,
     );
   }
-}
-
-Widget _settingsDropdownTile<T>({
-  Key? key,
-  required String title,
-  required IconData icon,
-  required Color iconColor,
-  required T Function(SettingsState? state) select,
-  required List<T> values,
-  required String Function(T value) labelFor,
-  required Future<void> Function(T value) onSave,
-  bool Function(SettingsState?)? enabledWhen,
-  bool retryOnFailure = false,
-}) {
-  return _SettingsDropdownTile<T>(
-    key: key,
-    title: title,
-    icon: icon,
-    iconColor: iconColor,
-    select: select,
-    values: values,
-    labelFor: labelFor,
-    onSave: onSave,
-    enabledWhen: enabledWhen,
-    retryOnFailure: retryOnFailure,
-  );
 }
 
 class _SettingsDropdownTile<T> extends ConsumerStatefulWidget {
@@ -248,8 +239,8 @@ class _SettingsDropdownTile<T> extends ConsumerStatefulWidget {
     required this.values,
     required this.labelFor,
     required this.onSave,
-    required this.enabledWhen,
-    required this.retryOnFailure,
+    this.enabledWhen,
+    this.retryOnFailure = false,
   });
 
   final String title;
@@ -298,79 +289,49 @@ class _SettingsDropdownTileState<T>
     final disabledColor = Theme.of(
       context,
     ).colorScheme.onSurface.withValues(alpha: 0.38);
-    return ListTile(
+    return _settingsChoice<T>(
       enabled: enabled,
       leading: _saving
-          ? const SizedBox(
-              width: SettingsTileTheme.leadingWidth,
-              child: Center(
-                child: SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
-                ),
-              ),
-            )
+          ? _savingIcon
           : _settingsIcon(
               widget.icon,
               enabled ? widget.iconColor : disabledColor,
             ),
-      title: _settingsDropdownRow(
-        label: _settingsTitle(
-          widget.title,
-          color: enabled ? null : disabledColor,
-        ),
-        dropdown: _settingsDropdown<T>(
-          value: value,
-          onChanged: !_saving && enabled
-              ? (next) {
-                  if (next != null) unawaited(_save(next));
-                }
-              : null,
-          items: [
-            for (final item in widget.values)
-              DropdownMenuItem<T>(
-                value: item,
-                child: _settingsDropdownText(widget.labelFor(item)),
-              ),
-          ],
-        ),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      title: widget.title,
+      titleColor: enabled ? null : disabledColor,
+      value: value,
+      values: widget.values,
+      labelFor: widget.labelFor,
+      onChanged: !_saving && enabled ? _save : null,
     );
   }
 }
 
-class _SettingsSectionCard extends StatelessWidget {
+class _SettingsSectionCard {
   const _SettingsSectionCard({
     required this.title,
     required this.children,
     this.leadingContent,
-    this.titleKey,
     this.childrenUseOwnCards = false,
   });
 
   final String title;
   final List<Widget> children;
   final Widget? leadingContent;
-  final Key? titleKey;
   final bool childrenUseOwnCards;
 
-  @override
-  Widget build(BuildContext context) {
+  Widget buildCard(Key titleKey) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (titleKey == null)
-            _SettingsSectionTitlePill(title: title)
-          else
-            Semantics(
-              key: titleKey,
-              header: true,
-              label: title,
-              child: const SizedBox(height: AppPageHeaderMetrics.contentHeight),
-            ),
+          Semantics(
+            key: titleKey,
+            header: true,
+            label: title,
+            child: const SizedBox(height: AppPageHeaderMetrics.contentHeight),
+          ),
           const SizedBox(height: 8),
           if (leadingContent != null) ...[
             leadingContent!,
@@ -622,3 +583,44 @@ ButtonStyle _settingsCompactTonalButtonStyle(
   BuildContext context, {
   required double height,
 }) => appTonalButtonStyle(context, minHeight: height);
+
+Widget _secretVisibilityButton(
+  AppLanguageProvider i18n,
+  bool obscure,
+  VoidCallback? toggle,
+) => IconButton(
+  tooltip: i18n.tr(obscure ? 'show_password' : 'hide_password'),
+  onPressed: toggle,
+  icon: Icon(
+    obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+  ),
+);
+
+Widget _settingsTextField({
+  Key? key,
+  required TextEditingController controller,
+  required String label,
+  required bool enabled,
+  String? hint,
+  String? error,
+  Widget? suffixIcon,
+  ValueChanged<String>? onChanged,
+  bool numeric = false,
+  bool? obscure,
+}) => TextField(
+  key: key,
+  contextMenuBuilder: buildAppEditableTextMenu,
+  controller: controller,
+  enabled: enabled,
+  onChanged: onChanged,
+  obscureText: obscure ?? false,
+  enableSuggestions: obscure == null,
+  autocorrect: false,
+  keyboardType: numeric ? TextInputType.number : TextInputType.text,
+  decoration: InputDecoration(
+    labelText: label,
+    hintText: hint,
+    errorText: error,
+    suffixIcon: suffixIcon,
+  ),
+);

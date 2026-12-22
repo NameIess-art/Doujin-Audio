@@ -10,8 +10,8 @@ import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/natural_sort.dart';
+import '../../../core/media/remote_media_file.dart';
 import '../../../core/network/webdav_client.dart';
-import '../../asmr/domain/asmr_models.dart';
 import '../domain/remote_media_source.dart';
 import 'library_facade.dart' show AudioDetailRenameException;
 
@@ -19,30 +19,10 @@ import 'library_facade.dart' show AudioDetailRenameException;
 typedef WebDavSidecar = ({String etag, AudioDetail detail});
 
 typedef WebDavWorkDirectory = ({
-  List<AsmrTrackFile> entries,
+  List<RemoteMediaFile> entries,
   String? discoveredCoverUrl,
   bool hasSubtitle,
 });
-
-const Set<String> _webDavSubtitleExts = <String>{
-  '.lrc',
-  '.vtt',
-  '.srt',
-  '.ass',
-  '.ssa',
-};
-
-const Set<String> _webDavImageExts = <String>{
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.gif',
-  '.bmp',
-  '.avif',
-  '.heic',
-  '.heif',
-};
 
 const Set<String> _webDavTextExts = <String>{
   '.txt',
@@ -169,7 +149,7 @@ class WebDavMediaSourceAdapter {
             final hasSub = children.any(
               (c) =>
                   !c.isDirectory &&
-                  _webDavSubtitleExts.contains(
+                  remoteMediaSubtitleExtensions.contains(
                     path.posix.extension(c.name).toLowerCase(),
                   ),
             );
@@ -716,7 +696,7 @@ class WebDavMediaSourceAdapter {
             return compareNatural(a.name, b.name);
           });
 
-    final nodes = <AsmrTrackFile>[];
+    final nodes = <RemoteMediaFile>[];
     var hasSubtitle = false;
     for (final entry in sorted) {
       if (entry.name == audioDetailDocumentName) continue;
@@ -729,12 +709,12 @@ class WebDavMediaSourceAdapter {
         type = 'video';
       } else if (isSupportedMediaFile(entry.name)) {
         type = 'audio';
-      } else if (_webDavSubtitleExts.contains(ext)) {
+      } else if (remoteMediaSubtitleExtensions.contains(ext)) {
         type = 'text';
         hasSubtitle = true;
       } else if (_webDavTextExts.contains(ext)) {
         type = ext == '.pdf' ? 'pdf' : 'text';
-      } else if (_webDavImageExts.contains(ext)) {
+      } else if (remoteMediaImageExtensions.contains(ext)) {
         type = 'image';
       } else {
         continue;
@@ -742,7 +722,7 @@ class WebDavMediaSourceAdapter {
 
       final url = entry.uri.toString();
       nodes.add(
-        AsmrTrackFile(
+        RemoteMediaFile(
           hash: _stableWorkId(url),
           title: entry.name,
           type: type,
@@ -751,7 +731,7 @@ class WebDavMediaSourceAdapter {
           lowQualityUrl: null,
           duration: Duration.zero,
           size: entry.isDirectory ? 0 : (entry.contentLength ?? 0),
-          children: const <AsmrTrackFile>[],
+          children: const <RemoteMediaFile>[],
           workId: 0,
           workTitle: work.title,
           sourceId: work.rjCode,
@@ -763,7 +743,7 @@ class WebDavMediaSourceAdapter {
       );
     }
     return (
-      entries: List<AsmrTrackFile>.unmodifiable(nodes),
+      entries: List<RemoteMediaFile>.unmodifiable(nodes),
       discoveredCoverUrl: cover,
       hasSubtitle: hasSubtitle,
     );
@@ -795,10 +775,10 @@ class WebDavMediaSourceAdapter {
 
     var cover = directories['']!.discoveredCoverUrl;
     var hasSubtitle = false;
-    List<AsmrTrackFile> build(String relativePath) {
+    List<RemoteMediaFile> build(String relativePath) {
       final directory = directories[relativePath]!;
       hasSubtitle |= directory.hasSubtitle;
-      final tree = <AsmrTrackFile>[];
+      final tree = <RemoteMediaFile>[];
       for (final entry in directory.entries) {
         if (entry.isFolder) {
           final children = build(entry.relativePath);
@@ -880,7 +860,7 @@ class WebDavMediaSourceAdapter {
         .where(
           (e) =>
               !e.isDirectory &&
-              _webDavImageExts.contains(
+              remoteMediaImageExtensions.contains(
                 path.posix.extension(e.name).toLowerCase(),
               ),
         )

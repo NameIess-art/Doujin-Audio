@@ -97,37 +97,26 @@ class SyncSqliteDatabase {
   bool get isOpen => !_disposed;
   bool get autocommit => _db.autocommit;
 
-  int getVersion() {
+  T _runSqlite<T>(T Function() action) {
     _ensureOpen();
     try {
-      return _db.userVersion;
+      return action();
     } on sqlite.SqliteException catch (error) {
       throw DatabaseException.fromSqlite(error);
     }
   }
 
-  void setVersion(int version) {
-    _ensureOpen();
-    try {
-      _db.userVersion = version;
-    } on sqlite.SqliteException catch (error) {
-      throw DatabaseException.fromSqlite(error);
-    }
-  }
+  int getVersion() => _runSqlite(() => _db.userVersion);
 
-  sqlite.ResultSet select(String sql, [List<Object?>? arguments]) {
-    _ensureOpen();
-    try {
-      final args = arguments ?? const <Object?>[];
-      if (_isCacheableSql(sql)) {
-        final stmt = _prepareCached(sql);
-        return stmt.select(args);
-      }
-      return _db.select(sql, args);
-    } on sqlite.SqliteException catch (error) {
-      throw DatabaseException.fromSqlite(error);
-    }
-  }
+  void setVersion(int version) => _runSqlite(() => _db.userVersion = version);
+
+  sqlite.ResultSet select(String sql, [List<Object?>? arguments]) =>
+      _runSqlite(() {
+        final args = arguments ?? const <Object?>[];
+        return _isCacheableSql(sql)
+            ? _prepareCached(sql).select(args)
+            : _db.select(sql, args);
+      });
 
   List<Map<String, Object?>> rawQuery(String sql, [List<Object?>? arguments]) {
     return _materializeResultSet(select(sql, arguments));
@@ -159,30 +148,17 @@ class SyncSqliteDatabase {
     return rawQuery(sql, whereArgs);
   }
 
-  void execute(String sql, [List<Object?>? arguments]) {
-    _ensureOpen();
-    try {
-      if (_shouldInvalidateStatementCache(sql)) {
-        clearStatementCache();
-      }
-      final args = arguments;
-      if (args == null || args.isEmpty) {
-        if (_isCacheableSql(sql)) {
-          _prepareCached(sql).execute(const <Object?>[]);
-        } else {
-          _db.execute(sql);
-        }
-        return;
-      }
-      if (_isCacheableSql(sql)) {
-        _prepareCached(sql).execute(args);
-      } else {
-        _db.execute(sql, args);
-      }
-    } on sqlite.SqliteException catch (error) {
-      throw DatabaseException.fromSqlite(error);
+  void execute(String sql, [List<Object?>? arguments]) => _runSqlite(() {
+    if (_shouldInvalidateStatementCache(sql)) clearStatementCache();
+    final args = arguments ?? const <Object?>[];
+    if (_isCacheableSql(sql)) {
+      _prepareCached(sql).execute(args);
+    } else if (args.isEmpty) {
+      _db.execute(sql);
+    } else {
+      _db.execute(sql, args);
     }
-  }
+  });
 
   int rawInsert(String sql, [List<Object?>? arguments]) {
     execute(sql, arguments);

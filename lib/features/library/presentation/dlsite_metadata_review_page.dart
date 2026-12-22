@@ -1089,9 +1089,45 @@ class _DlsiteMetadataReviewPageState
         topInset: listTopPadding,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final maxContentWidth = AppDesignTokens.of(
-              context,
-            ).readableContentMaxWidth;
+            final tokens = AppDesignTokens.of(context);
+            final maxContentWidth = tokens.readableContentMaxWidth;
+            Widget centeredCover(Widget child) => Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: coverMaxWidth,
+                  maxHeight: coverMaxHeight,
+                ),
+                child: child,
+              ),
+            );
+
+            Widget remoteCover(String url) {
+              Future<String?> load() => ref
+                  .read(libraryCoverUiControllerProvider)
+                  .deferredRemoteCover(url);
+              return centeredCover(
+                CoverArtworkFrame(
+                  borderRadius: BorderRadius.circular(tokens.radiusSection),
+                  child: AspectRatio(
+                    aspectRatio: kStandardCoverAspectRatio,
+                    child: AsyncRemoteCoverImage(
+                      url: url,
+                      future: load(),
+                      initialPath: library.resolvedCoverPathForRemoteCover(url),
+                      retryFutureBuilder: load,
+                      fit: BoxFit.cover,
+                      cacheWidth: coverCacheWidth,
+                      useDefaultCacheWidth: coverCacheWidth != null,
+                      loadingBuilder: (_) => const CoverLoadingArtwork(
+                        placeholder: CoverFallbackArtwork(),
+                      ),
+                      fallbackBuilder: (_) => const CoverFallbackArtwork(),
+                    ),
+                  ),
+                ),
+              );
+            }
+
             final centeredPadding =
                 (constraints.maxWidth - maxContentWidth) / 2;
             final leftPadding = math.max(
@@ -1228,137 +1264,33 @@ class _DlsiteMetadataReviewPageState
                                 if (widget.editing &&
                                     editingDetail.target.isLibraryRootFolder &&
                                     widget.remoteSaveEdits == null) ...[
-                                  Center(
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth: coverMaxWidth,
-                                        maxHeight: coverMaxHeight,
+                                  centeredCover(
+                                    FolderCoverSelector(
+                                      key: ValueKey<String>(
+                                        _coverRefreshVersion == 0
+                                            ? 'metadata_edit_cover_${editingDetail.target.targetPath}'
+                                            : 'metadata_edit_cover_${editingDetail.target.targetPath}_$_coverRefreshVersion',
                                       ),
-                                      child: FolderCoverSelector(
-                                        key: ValueKey<String>(
-                                          _coverRefreshVersion == 0
-                                              ? 'metadata_edit_cover_${editingDetail.target.targetPath}'
-                                              : 'metadata_edit_cover_${editingDetail.target.targetPath}_$_coverRefreshVersion',
-                                        ),
-                                        folderPath:
+                                      folderPath:
+                                          editingDetail.target.targetPath,
+                                      initialCoverPath: library
+                                          .resolvedCoverPathForFolder(
                                             editingDetail.target.targetPath,
-                                        initialCoverPath: library
-                                            .resolvedCoverPathForFolder(
-                                              editingDetail.target.targetPath,
-                                            ),
-                                        compactNavigation: true,
-                                        showLabel: false,
-                                        onCoverSelected: _handleCoverSelected,
-                                      ),
+                                          ),
+                                      compactNavigation: true,
+                                      showLabel: false,
+                                      onCoverSelected: _handleCoverSelected,
                                     ),
                                   ),
                                   const SizedBox(height: 20),
                                 ] else if (widget.editing &&
-                                    widget.remoteInitialCoverUrl != null &&
-                                    widget
-                                        .remoteInitialCoverUrl!
-                                        .isNotEmpty) ...[
-                                  Center(
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth: coverMaxWidth,
-                                        maxHeight: coverMaxHeight,
-                                      ),
-                                      child: CoverArtworkFrame(
-                                        borderRadius: BorderRadius.circular(
-                                          AppDesignTokens.of(
-                                            context,
-                                          ).radiusSection,
-                                        ),
-                                        child: AspectRatio(
-                                          aspectRatio:
-                                              kStandardCoverAspectRatio,
-                                          child: AsyncRemoteCoverImage(
-                                            url: widget.remoteInitialCoverUrl!,
-                                            future: ref
-                                                .read(
-                                                  libraryCoverUiControllerProvider,
-                                                )
-                                                .deferredRemoteCover(
-                                                  widget.remoteInitialCoverUrl!,
-                                                ),
-                                            initialPath: library
-                                                .resolvedCoverPathForRemoteCover(
-                                                  widget.remoteInitialCoverUrl!,
-                                                ),
-                                            retryFutureBuilder: () => ref
-                                                .read(
-                                                  libraryCoverUiControllerProvider,
-                                                )
-                                                .deferredRemoteCover(
-                                                  widget.remoteInitialCoverUrl!,
-                                                ),
-                                            fit: BoxFit.cover,
-                                            cacheWidth: coverCacheWidth,
-                                            useDefaultCacheWidth:
-                                                coverCacheWidth != null,
-                                            loadingBuilder: (_) =>
-                                                const CoverLoadingArtwork(
-                                                  placeholder:
-                                                      CoverFallbackArtwork(),
-                                                ),
-                                            fallbackBuilder: (_) =>
-                                                const CoverFallbackArtwork(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                                    widget.remoteInitialCoverUrl?.isNotEmpty ==
+                                        true) ...[
+                                  remoteCover(widget.remoteInitialCoverUrl!),
                                   const SizedBox(height: 20),
                                 ],
                                 if (coverUrl != null) ...[
-                                  Center(
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth: coverMaxWidth,
-                                        maxHeight: coverMaxHeight,
-                                      ),
-                                      child: CoverArtworkFrame(
-                                        borderRadius: BorderRadius.circular(
-                                          AppDesignTokens.of(
-                                            context,
-                                          ).radiusSection,
-                                        ),
-                                        child: AspectRatio(
-                                          aspectRatio:
-                                              kStandardCoverAspectRatio,
-                                          child: AsyncRemoteCoverImage(
-                                            url: coverUrl,
-                                            future: ref
-                                                .read(
-                                                  libraryCoverUiControllerProvider,
-                                                )
-                                                .deferredRemoteCover(coverUrl),
-                                            initialPath: library
-                                                .resolvedCoverPathForRemoteCover(
-                                                  coverUrl,
-                                                ),
-                                            retryFutureBuilder: () => ref
-                                                .read(
-                                                  libraryCoverUiControllerProvider,
-                                                )
-                                                .deferredRemoteCover(coverUrl),
-                                            fit: BoxFit.cover,
-                                            cacheWidth: coverCacheWidth,
-                                            useDefaultCacheWidth:
-                                                coverCacheWidth != null,
-                                            loadingBuilder: (_) =>
-                                                const CoverLoadingArtwork(
-                                                  placeholder:
-                                                      CoverFallbackArtwork(),
-                                                ),
-                                            fallbackBuilder: (_) =>
-                                                const CoverFallbackArtwork(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                                  remoteCover(coverUrl),
                                   Theme(
                                     data: AppEntryInkWell.entryTheme(context),
                                     child: SwitchListTile(
@@ -1566,7 +1498,10 @@ class _ReviewBottomActionsDelegate extends MultiChildLayoutDelegate {
     if (confirmSize != null) {
       positionChild(
         _ReviewBottomActionSlot.confirm,
-        Offset(size.width - confirmSize.width, size.height - confirmSize.height),
+        Offset(
+          size.width - confirmSize.width,
+          size.height - confirmSize.height,
+        ),
       );
     }
     if (navSize != null) {

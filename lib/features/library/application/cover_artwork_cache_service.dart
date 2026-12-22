@@ -433,11 +433,14 @@ class CoverArtworkCacheService {
   int get manualCoverPathValidityCacheSize =>
       _manualCoverPathValidityCache.length;
 
+  String? _remoteUrlForTrack(MusicTrack? track, String? trackPath) =>
+      PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '')
+      ? track?.remoteCoverUrl
+      : null;
+
   String? resolvedForTrack(MusicTrack? track, {String? trackPath}) {
-    if (PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '') &&
-        track?.remoteCoverUrl != null) {
-      return resolvedForRemoteCover(track!.remoteCoverUrl!);
-    }
+    final remote = _remoteUrlForTrack(track, trackPath);
+    if (remote != null) return resolvedForRemoteCover(remote);
     final preferEmbedded = _preferTrackEmbeddedCover(
       track,
       trackPath: trackPath,
@@ -493,37 +496,24 @@ class CoverArtworkCacheService {
   }
 
   String? resolvedForPlaybackTrack(MusicTrack? track, {String? trackPath}) {
-    if (PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '') &&
-        track?.remoteCoverUrl != null) {
-      return resolvedForRemoteCover(track!.remoteCoverUrl!);
-    }
+    final remote = _remoteUrlForTrack(track, trackPath);
+    if (remote != null) return resolvedForRemoteCover(remote);
     final preferEmbedded = _preferTrackEmbeddedCover(
       track,
       trackPath: trackPath,
     );
-    if (!preferEmbedded) {
+    String? folderCover() {
       final folderScope = _playbackFallbackFolderScopeForTrack(
         track,
         trackPath: trackPath,
       );
-      if (folderScope != null) {
-        final folderCoverPath = resolvedForFolder(folderScope);
-        if (folderCoverPath != null) return folderCoverPath;
-      }
+      return folderScope == null ? null : resolvedForFolder(folderScope);
     }
-    final trackCover = resolvedForTrack(track, trackPath: trackPath);
-    if (trackCover != null) return trackCover;
-    if (preferEmbedded) {
-      final folderScope = _playbackFallbackFolderScopeForTrack(
-        track,
-        trackPath: trackPath,
-      );
-      if (folderScope != null) {
-        final folderCoverPath = resolvedForFolder(folderScope);
-        if (folderCoverPath != null) return folderCoverPath;
-      }
-    }
-    return null;
+
+    String? trackCover() => resolvedForTrack(track, trackPath: trackPath);
+    return preferEmbedded
+        ? trackCover() ?? folderCover()
+        : folderCover() ?? trackCover();
   }
 
   String? resolvedForFolder(String folderPath) {
@@ -549,24 +539,19 @@ class CoverArtworkCacheService {
 
   String? resolvedEmbeddedCoverForPath(String filePath) {
     final track = _libraryService.trackByPath(filePath);
+    String? resolved(String key) =>
+        _artworkStore.resolvedPath('embedded:$key') ??
+        _artworkStore.resolvedPath('native:$key');
     if (track != null) {
-      final embeddedKey = 'embedded:${_trackSourceFingerprint(track)}';
-      final nativeKey = 'native:${_trackSourceFingerprint(track)}';
-      final embeddedPath =
-          _artworkStore.resolvedPath(embeddedKey) ??
-          _artworkStore.resolvedPath(nativeKey);
+      final embeddedPath = resolved(coverTrackFingerprint(track));
       if (embeddedPath != null) return embeddedPath;
     }
-    final normalized = PathMatcher.normalize(filePath);
-    return _artworkStore.resolvedPath('embedded:$normalized') ??
-        _artworkStore.resolvedPath('native:$normalized');
+    return resolved(PathMatcher.normalize(filePath));
   }
 
   Future<String?> futureForTrack(MusicTrack? track, {String? trackPath}) {
-    if (PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '') &&
-        track?.remoteCoverUrl != null) {
-      return futureForRemoteCover(track!.remoteCoverUrl!);
-    }
+    final remote = _remoteUrlForTrack(track, trackPath);
+    if (remote != null) return futureForRemoteCover(remote);
     return cachedFutureForTrack(track, trackPath: trackPath) ??
         _resolveCoverPathForTrack(track, trackPath: trackPath);
   }
@@ -577,10 +562,8 @@ class CoverArtworkCacheService {
     MusicTrack? track, {
     String? trackPath,
   }) {
-    if (PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '') &&
-        track?.remoteCoverUrl != null) {
-      return cachedFutureForRemoteCover(track!.remoteCoverUrl!);
-    }
+    final remote = _remoteUrlForTrack(track, trackPath);
+    if (remote != null) return cachedFutureForRemoteCover(remote);
     final key = coverSearchKeyForTrack(track, trackPath: trackPath);
     if (key == null || !_resolvedTrackCovers.containsKey(key)) return null;
     final warm = _readResolvedCover(_resolvedTrackCovers, key);
@@ -599,10 +582,8 @@ class CoverArtworkCacheService {
     MusicTrack? track, {
     String? trackPath,
   }) {
-    if (PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '') &&
-        track?.remoteCoverUrl != null) {
-      return cachedFutureForRemoteCover(track!.remoteCoverUrl!);
-    }
+    final remote = _remoteUrlForTrack(track, trackPath);
+    if (remote != null) return cachedFutureForRemoteCover(remote);
     final key = coverSearchKeyForTrack(track, trackPath: trackPath);
     return key == null ? null : _playbackTrackCoverFutures[key];
   }
@@ -612,10 +593,8 @@ class CoverArtworkCacheService {
     String? trackPath,
   }) {
     if (_disposed) return SynchronousFuture<String?>(null);
-    if (PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '') &&
-        track?.remoteCoverUrl != null) {
-      return futureForRemoteCover(track!.remoteCoverUrl!);
-    }
+    final remote = _remoteUrlForTrack(track, trackPath);
+    if (remote != null) return futureForRemoteCover(remote);
     final coverSearchKey = coverSearchKeyForTrack(track, trackPath: trackPath);
     if (coverSearchKey == null) return Future<String?>.value();
 
@@ -626,32 +605,34 @@ class CoverArtworkCacheService {
           track,
           trackPath: trackPath,
         );
-        unawaited(
-          future.then(
-            (coverPath) {
-              if (coverPath == null &&
-                  identical(
-                    _playbackTrackCoverFutures[coverSearchKey],
-                    future,
-                  )) {
-                _playbackTrackCoverFutures.remove(coverSearchKey);
-              }
-            },
-            onError: (Object _) {
-              if (identical(
-                _playbackTrackCoverFutures[coverSearchKey],
-                future,
-              )) {
-                _playbackTrackCoverFutures.remove(coverSearchKey);
-              }
-            },
-          ),
+        _retireLookup(
+          _playbackTrackCoverFutures,
+          coverSearchKey,
+          future,
+          keepSuccess: true,
         );
         return future;
       },
     );
     _trimPlaybackTrackCoverFutures();
     return playbackFuture;
+  }
+
+  void _retireLookup(
+    Map<String, Future<String?>> pending,
+    String key,
+    Future<String?> lookup, {
+    bool keepSuccess = false,
+  }) {
+    void remove() {
+      if (identical(pending[key], lookup)) unawaited(pending.remove(key));
+    }
+
+    unawaited(
+      lookup.then<void>((path) {
+        if (!keepSuccess || path == null) remove();
+      }, onError: (Object _) => remove()),
+    );
   }
 
   Future<String?> _resolvePlaybackCoverPathForTrack(
@@ -702,27 +683,19 @@ class CoverArtworkCacheService {
       return null;
     }
 
-    if (!preferEmbedded) {
-      final folderCover = await resolveFromFolder();
-      if (!isCurrent()) {
-        return futureForPlaybackTrack(track, trackPath: trackPath);
-      }
-      if (folderCover != null) return folderCover;
-      final trackCover = await futureForTrack(track, trackPath: trackPath);
-      return isCurrent()
-          ? trackCover
-          : futureForPlaybackTrack(track, trackPath: trackPath);
-    } else {
-      final trackCover = await futureForTrack(track, trackPath: trackPath);
-      if (!isCurrent()) {
-        return futureForPlaybackTrack(track, trackPath: trackPath);
-      }
-      if (trackCover != null) return trackCover;
-      final folderCover = await resolveFromFolder();
-      return isCurrent()
-          ? folderCover
-          : futureForPlaybackTrack(track, trackPath: trackPath);
+    Future<String?> resolveTrack() =>
+        futureForTrack(track, trackPath: trackPath);
+    final first = await (preferEmbedded ? resolveTrack() : resolveFromFolder());
+    if (!isCurrent()) {
+      return futureForPlaybackTrack(track, trackPath: trackPath);
     }
+    if (first != null) return first;
+    final fallback = await (preferEmbedded
+        ? resolveFromFolder()
+        : resolveTrack());
+    return isCurrent()
+        ? fallback
+        : futureForPlaybackTrack(track, trackPath: trackPath);
   }
 
   Future<String?> futureForFolder(String folderPath) {
@@ -1175,10 +1148,7 @@ class CoverArtworkCacheService {
     // Playback can resolve the previous cover while selection is being saved.
     // Commit a new generation and discard those lookups before publishing it.
     invalidateFolder(normalizedFolder);
-    _resolvedFolderCovers[normalizedFolder] = effectiveCoverPath;
-    _resolvedFolderCoverFutures[normalizedFolder] = SynchronousFuture<String?>(
-      effectiveCoverPath,
-    );
+    _rememberFolderCover(normalizedFolder, effectiveCoverPath);
     await _sourceResolver.bindPersistentCover(
       _folderStoreKey(normalizedFolder),
       effectiveCoverPath,
@@ -1428,16 +1398,16 @@ class CoverArtworkCacheService {
     Map<String, T> cache,
     int maxEntries, {
     Map<String, Future<String?>>? futures,
-  }) {
-    while (cache.length > maxEntries) {
-      final keyToRemove = cache.keys.firstWhere(
-        (key) => !(_isActiveCoverKey?.call(key) ?? false),
-        orElse: () => '',
-      );
-      if (keyToRemove.isEmpty) return;
-      cache.remove(keyToRemove);
-      futures?.remove(keyToRemove);
-    }
+  }) => trimCoverCache(cache, maxEntries, _isActiveCoverKey, futures: futures);
+
+  void _rememberTrackCover(String key, String? value) {
+    _resolvedTrackCovers[key] = value;
+    _resolvedTrackCoverFutures[key] = SynchronousFuture<String?>(value);
+  }
+
+  void _rememberFolderCover(String key, String? value) {
+    _resolvedFolderCovers[key] = value;
+    _resolvedFolderCoverFutures[key] = SynchronousFuture<String?>(value);
   }
 
   void _trimResolvedTrackCovers() {
@@ -1579,10 +1549,7 @@ class CoverArtworkCacheService {
         return resolvedForTrack(track, trackPath: trackPath);
       }
       if (folderCoverPath != null) {
-        _resolvedTrackCovers[coverSearchKey] = folderCoverPath;
-        _resolvedTrackCoverFutures[coverSearchKey] = SynchronousFuture<String?>(
-          folderCoverPath,
-        );
+        _rememberTrackCover(coverSearchKey, folderCoverPath);
         _trimResolvedTrackCovers();
         return folderCoverPath;
       }
@@ -1595,9 +1562,7 @@ class CoverArtworkCacheService {
       return resolvedForTrack(track, trackPath: trackPath);
     }
     if (storedTrackPath != null) {
-      _resolvedTrackCovers[coverSearchKey] = storedTrackPath;
-      final storedFuture = SynchronousFuture<String?>(storedTrackPath);
-      _resolvedTrackCoverFutures[coverSearchKey] = storedFuture;
+      _rememberTrackCover(coverSearchKey, storedTrackPath);
       _trimResolvedTrackCovers();
       return storedTrackPath;
     }
@@ -1619,10 +1584,7 @@ class CoverArtworkCacheService {
       return resolvedForTrack(track, trackPath: trackPath);
     }
     if (manualPath != null) {
-      _resolvedTrackCovers[coverSearchKey] = manualPath;
-      _resolvedTrackCoverFutures[coverSearchKey] = SynchronousFuture<String?>(
-        manualPath,
-      );
+      _rememberTrackCover(coverSearchKey, manualPath);
       _trimResolvedTrackCovers();
       return manualPath;
     }
@@ -1631,10 +1593,7 @@ class CoverArtworkCacheService {
       return resolvedForTrack(track, trackPath: trackPath);
     }
     if (coverCachePath != null) {
-      _resolvedTrackCovers[coverSearchKey] = coverCachePath;
-      _resolvedTrackCoverFutures[coverSearchKey] = SynchronousFuture<String?>(
-        coverCachePath,
-      );
+      _rememberTrackCover(coverSearchKey, coverCachePath);
       _trimResolvedTrackCovers();
       return coverCachePath;
     }
@@ -1664,10 +1623,7 @@ class CoverArtworkCacheService {
       return resolvedForTrack(track, trackPath: trackPath);
     }
     if (persistedCardCover != null) {
-      _resolvedTrackCovers[coverSearchKey] = persistedCardCover;
-      _resolvedTrackCoverFutures[coverSearchKey] = SynchronousFuture<String?>(
-        persistedCardCover,
-      );
+      _rememberTrackCover(coverSearchKey, persistedCardCover);
       await _sourceResolver.bindPersistentCover(
         _trackStoreKey(coverSearchKey, track),
         persistedCardCover,
@@ -1716,17 +1672,9 @@ class CoverArtworkCacheService {
     final previous = _resolvedTrackCovers[coverSearchKey];
     if (coverPath == null && coverSearchKey.startsWith('remote-cover:')) {
       _resolvedTrackCovers.remove(coverSearchKey);
-      final removedResolvedTrackFuture = _resolvedTrackCoverFutures.remove(
-        coverSearchKey,
-      );
-      if (removedResolvedTrackFuture != null) {
-        unawaited(removedResolvedTrackFuture);
-      }
+      unawaited(_resolvedTrackCoverFutures.remove(coverSearchKey));
     } else {
-      _resolvedTrackCovers[coverSearchKey] = coverPath;
-      _resolvedTrackCoverFutures[coverSearchKey] = SynchronousFuture<String?>(
-        coverPath,
-      );
+      _rememberTrackCover(coverSearchKey, coverPath);
       if (coverPath != null && isOwnTrackCover) {
         await _sourceResolver.bindPersistentCover(
           _trackStoreKey(coverSearchKey, track),
@@ -1816,9 +1764,7 @@ class CoverArtworkCacheService {
         }
       }
       if (selectedCoverPath != null) {
-        _resolvedFolderCovers[normalizedFolderScope] = selectedCoverPath;
-        _resolvedFolderCoverFutures[normalizedFolderScope] =
-            SynchronousFuture<String?>(selectedCoverPath);
+        _rememberFolderCover(normalizedFolderScope, selectedCoverPath);
         _trimResolvedFolderCovers();
         await _saveFolderCardCoverPath(
           normalizedFolderScope,
@@ -1832,76 +1778,54 @@ class CoverArtworkCacheService {
   }
 
   Future<String?> _resolveCoverPathForFolder(String folderPath) {
-    final normalizedFolderPath = PathMatcher.normalize(folderPath);
+    final key = PathMatcher.normalize(folderPath);
 
-    final inFlight = _folderCoverFutures[normalizedFolderPath];
+    final inFlight = _folderCoverFutures[key];
     if (inFlight != null) return inFlight;
     final requestGeneration = _cacheEpoch;
-    final requestRevision = _coverKeyRevision(normalizedFolderPath);
+    final requestRevision = _coverKeyRevision(key);
     late final Future<String?> lookup;
+    bool isCurrent() =>
+        _isCoverKeyCurrent(
+          key,
+          generation: requestGeneration,
+          revision: requestRevision,
+        ) &&
+        identical(_folderCoverFutures[key], lookup);
     lookup = () async {
       await _initializeArtworkStore();
-      if (!_isFolderLookupCurrent(
-        normalizedFolderPath,
-        requestGeneration,
-        requestRevision,
-        lookup,
-      )) {
-        return _resolvedFolderCovers[normalizedFolderPath];
-      }
+      if (!isCurrent()) return _resolvedFolderCovers[key];
       final storedFolderPath = await _artworkStore.validatedPath(
-        _folderStoreKey(normalizedFolderPath),
+        _folderStoreKey(key),
       );
-      if (!_isFolderLookupCurrent(
-        normalizedFolderPath,
-        requestGeneration,
-        requestRevision,
-        lookup,
-      )) {
-        return _resolvedFolderCovers[normalizedFolderPath];
-      }
+      if (!isCurrent()) return _resolvedFolderCovers[key];
       if (storedFolderPath != null) {
-        _resolvedFolderCovers[normalizedFolderPath] = storedFolderPath;
-        _resolvedFolderCoverFutures[normalizedFolderPath] =
-            SynchronousFuture<String?>(storedFolderPath);
+        _rememberFolderCover(key, storedFolderPath);
         _trimResolvedFolderCovers();
         return storedFolderPath;
       }
       await _ensureFolderCoverSelections();
-      if (!_isFolderLookupCurrent(
-        normalizedFolderPath,
-        requestGeneration,
-        requestRevision,
-        lookup,
-      )) {
-        return _resolvedFolderCovers[normalizedFolderPath];
-      }
-      final selectedCover = _folderCoverSelections[normalizedFolderPath];
+      if (!isCurrent()) return _resolvedFolderCovers[key];
+      final selectedCover = _folderCoverSelections[key];
       final selectedCoverPath = await _displayPathForStoredCover(
-        AudioDetailTarget.libraryRootFolder(normalizedFolderPath),
+        AudioDetailTarget.libraryRootFolder(key),
         selectedCover,
       );
       final persistedCover = selectedCoverPath == null
-          ? await _loadValidFolderCardCover(normalizedFolderPath)
+          ? await _loadValidFolderCardCover(key)
           : (path: null, selected: false);
-      if (!_isFolderLookupCurrent(
-        normalizedFolderPath,
-        requestGeneration,
-        requestRevision,
-        lookup,
-      )) {
-        return _resolvedFolderCovers[normalizedFolderPath];
-      }
+      if (!isCurrent()) return _resolvedFolderCovers[key];
       final indexedCoverPath = selectedCoverPath ?? persistedCover.path;
       if (indexedCoverPath != null) {
         var selectionChanged = false;
         if (selectedCover != null && selectedCoverPath == null) {
-          _folderCoverSelections.remove(normalizedFolderPath);
+          _folderCoverSelections.remove(key);
           selectionChanged = true;
         }
         if (persistedCover.selected) {
-          _folderCoverSelections[normalizedFolderPath] =
-              sourcePathForFolderImage(indexedCoverPath);
+          _folderCoverSelections[key] = sourcePathForFolderImage(
+            indexedCoverPath,
+          );
           selectionChanged = true;
         }
         if (selectionChanged) {
@@ -1910,59 +1834,29 @@ class CoverArtworkCacheService {
         // A cover already validated from the detail record is durable. Only
         // sync the detail when the explicit selection supplied the path.
         if (selectedCoverPath != null) {
-          await _saveFolderCardCoverPath(
-            normalizedFolderPath,
-            indexedCoverPath,
-          );
+          await _saveFolderCardCoverPath(key, indexedCoverPath);
         }
-        if (!_isFolderLookupCurrent(
-          normalizedFolderPath,
-          requestGeneration,
-          requestRevision,
-          lookup,
-        )) {
-          return _resolvedFolderCovers[normalizedFolderPath];
-        }
-        _resolvedFolderCovers[normalizedFolderPath] = indexedCoverPath;
-        _resolvedFolderCoverFutures[normalizedFolderPath] =
-            SynchronousFuture<String?>(indexedCoverPath);
+        if (!isCurrent()) return _resolvedFolderCovers[key];
+        _rememberFolderCover(key, indexedCoverPath);
         await _sourceResolver.bindPersistentCover(
-          _folderStoreKey(normalizedFolderPath),
+          _folderStoreKey(key),
           indexedCoverPath,
         );
         _trimResolvedFolderCovers();
         return indexedCoverPath;
       }
-      final coverPath = await _sourceResolver.resolvePreferredFolderCover(
-        normalizedFolderPath,
-      );
-      if (!_isFolderLookupCurrent(
-        normalizedFolderPath,
-        requestGeneration,
-        requestRevision,
-        lookup,
-      )) {
-        return _resolvedFolderCovers[normalizedFolderPath];
-      }
+      final coverPath = await _sourceResolver.resolvePreferredFolderCover(key);
+      if (!isCurrent()) return _resolvedFolderCovers[key];
       if (selectedCover != null && selectedCover != coverPath) {
-        _folderCoverSelections.remove(normalizedFolderPath);
+        _folderCoverSelections.remove(key);
         await _saveFolderCoverSelections();
       }
-      await _saveFolderCardCoverPath(normalizedFolderPath, coverPath);
-      if (!_isFolderLookupCurrent(
-        normalizedFolderPath,
-        requestGeneration,
-        requestRevision,
-        lookup,
-      )) {
-        return _resolvedFolderCovers[normalizedFolderPath];
-      }
-      _resolvedFolderCovers[normalizedFolderPath] = coverPath;
-      _resolvedFolderCoverFutures[normalizedFolderPath] =
-          SynchronousFuture<String?>(coverPath);
+      await _saveFolderCardCoverPath(key, coverPath);
+      if (!isCurrent()) return _resolvedFolderCovers[key];
+      _rememberFolderCover(key, coverPath);
       if (coverPath != null) {
         await _sourceResolver.bindPersistentCover(
-          _folderStoreKey(normalizedFolderPath),
+          _folderStoreKey(key),
           coverPath,
         );
       }
@@ -1970,36 +1864,9 @@ class CoverArtworkCacheService {
 
       return coverPath;
     }();
-    _folderCoverFutures[normalizedFolderPath] = lookup;
-    void removeLookup() {
-      if (identical(_folderCoverFutures[normalizedFolderPath], lookup)) {
-        _folderCoverFutures.remove(normalizedFolderPath);
-      }
-    }
-
-    unawaited(
-      lookup.then<void>(
-        (_) => removeLookup(),
-        onError: (Object _, StackTrace _) {
-          removeLookup();
-        },
-      ),
-    );
+    _folderCoverFutures[key] = lookup;
+    _retireLookup(_folderCoverFutures, key, lookup);
     return lookup;
-  }
-
-  bool _isFolderLookupCurrent(
-    String key,
-    int generation,
-    int revision,
-    Future<String?> lookup,
-  ) {
-    return _isCoverKeyCurrent(
-          key,
-          generation: generation,
-          revision: revision,
-        ) &&
-        identical(_folderCoverFutures[key], lookup);
   }
 
   AudioDetailTarget? _cardCoverTargetForTrack(MusicTrack? track) {
@@ -2227,10 +2094,6 @@ class CoverArtworkCacheService {
 
   Future<String?> resolveEmbeddedCoverForPath(String filePath) =>
       _sourceResolver.resolveEmbeddedCoverForPath(filePath);
-
-  String _trackSourceFingerprint(MusicTrack track) =>
-      '${PathMatcher.normalize(track.path)}|${track.fileSizeBytes ?? 0}|'
-      '${track.modifiedAt?.millisecondsSinceEpoch ?? 0}';
 
   String _trackStoreKey(String coverSearchKey, MusicTrack? track) =>
       'track:$coverSearchKey|${track?.fileSizeBytes ?? 0}|'

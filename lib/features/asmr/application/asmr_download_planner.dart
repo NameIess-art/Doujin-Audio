@@ -133,7 +133,9 @@ class AsmrDownloadPlanner {
 
   List<AsmrTrackFile> prepareDownloadTree(List<AsmrTrackFile> roots) =>
       japaneseAsmrContentRoots(roots).map((node) {
-        final relativePath = withoutJapaneseAsmrSiteFolder(node.relativePath);
+        final relativePath = PathDisplay.withoutJapaneseAsmrSiteFolder(
+          node.relativePath,
+        );
         final children = node.children.isEmpty
             ? node.children
             : prepareDownloadTree(node.children);

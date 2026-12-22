@@ -23,6 +23,20 @@ void main() {
     'value': value,
   };
 
+  void mockReply(Object? response) =>
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return response;
+      });
+
+  void mockSuccess(Object? value) => mockReply(success(value));
+
+  void mockSuccessWith(Object? Function(MethodCall call) valueFor) =>
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return success(valueFor(call));
+      });
+
   setUp(() {
     calls = <MethodCall>[];
     gateway = FileCachePlatformGateway(
@@ -40,10 +54,7 @@ void main() {
   test('SAF image staging requests one source on Android only', () async {
     const folder = 'content://provider/tree/root::work';
     const source = 'content://provider/tree/root/document/opaque';
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success('/cache/art.jpg');
-    });
+    mockSuccess('/cache/art.jpg');
     expect(await gateway.cacheWorkImage(folder, source), '/cache/art.jpg');
     final windows = FileCachePlatformGateway(
       channel: channel,
@@ -55,10 +66,7 @@ void main() {
   });
 
   test('typed document operations preserve the platform payload', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(true);
-    });
+    mockSuccess(true);
 
     expect(
       await gateway.copyFileToFolder(
@@ -82,10 +90,7 @@ void main() {
   test(
     'thumbnail request preserves source URI, destination and explicit bounds',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(true);
-      });
+      mockSuccess(true);
       expect(
         await gateway.createImageThumbnail(
           source: 'content://provider/document/opaque',
@@ -116,10 +121,7 @@ void main() {
   test(
     'ensureFolderPath returns the actual provider directory names',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success('作品.../音声 (1)');
-      });
+      mockSuccess('作品.../音声 (1)');
 
       expect(
         await gateway.ensureFolderPath(
@@ -169,14 +171,11 @@ void main() {
           isAndroid: () => !windows,
           isWindows: () => windows,
         );
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          calls.add(call);
-          return success(<String, Object?>{
+        mockSuccess(<String, Object?>{
             'totalBytes': 1000,
             'availableBytes': 400,
             if (!windows) 'storageRoots': <String>['/storage/emulated/0'],
           });
-        });
 
         final usage = await gateway.readStorageUsage();
 
@@ -195,14 +194,11 @@ void main() {
   test(
     'persisted URI reconciliation sends unique retained references',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(<String, Object?>{
+      mockSuccess(<String, Object?>{
           'retainedCount': 2,
           'releasedCount': 1,
           'failedUris': <String>['content://provider/tree/failed'],
         });
-      });
 
       final result = await gateway.reconcilePersistedUriPermissions(<String>[
         'content://provider/tree/library',
@@ -228,10 +224,7 @@ void main() {
   );
 
   test('JSON delete sends a revision-guarded structured request', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(<String, Object?>{'status': 'deleted'});
-    });
+    mockSuccess(<String, Object?>{'status': 'deleted'});
 
     final result = await gateway.deleteJsonDocument(
       location: const <String, Object?>{
@@ -271,10 +264,7 @@ void main() {
   test(
     'exportFile maps arguments and preserves success or cancellation',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(calls.length == 1 ? 'content://exported' : null);
-      });
+      mockSuccessWith((_) => calls.length == 1 ? 'content://exported' : null);
 
       expect(
         await gateway.exportFile(
@@ -306,10 +296,7 @@ void main() {
       channel: channel,
       isAndroid: () => false,
     );
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return 'unexpected';
-    });
+    mockReply('unexpected');
 
     expect(
       await nonAndroidGateway.exportFile(
@@ -323,9 +310,7 @@ void main() {
   });
 
   test('typed media helpers parse native values', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(switch (call.method) {
+    mockSuccessWith((call) => switch (call.method) {
         FileCacheMethod.discoverRootImages => <Object?>[
           <String, String>{
             'path': ' /cache/cover-a ',
@@ -343,7 +328,6 @@ void main() {
         FileCacheMethod.resolveMediaDuration => 123456,
         _ => null,
       });
-    });
 
     expect(
       await gateway.discoverRootImages(
@@ -373,10 +357,7 @@ void main() {
   });
 
   test('preferred image discovery preserves the full SAF scope', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(<Object?>[]);
-    });
+    mockSuccess(<Object?>[]);
     const scope = 'content://library/tree/root::work';
     await gateway.discoverRootImages(
       path: scope,
@@ -706,9 +687,7 @@ void main() {
   test(
     'structured JSON document and byte-write helpers preserve values',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(switch (call.method) {
+      mockSuccessWith((call) => switch (call.method) {
           FileCacheMethod.writeJsonDocument => <String, Object?>{
             'status': 'created',
             'revision': 'abc',
@@ -720,7 +699,6 @@ void main() {
           },
           _ => null,
         });
-      });
 
       expect(
         await gateway.writeJsonDocument(
@@ -764,10 +742,7 @@ void main() {
   test(
     'saveTrackSubtitle sends the audio identity and original source for moving',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success('content://folder/voice.lrc');
-      });
+      mockSuccess('content://folder/voice.lrc');
 
       final bytes = Uint8List.fromList(<int>[91, 48, 48, 58, 48, 49, 93]);
       expect(
@@ -794,10 +769,7 @@ void main() {
   );
 
   test('new SAF translations use a create-only filename suffix', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success('content://folder/new-translation');
-    });
+    mockSuccess('content://folder/new-translation');
     final bytes = Uint8List.fromList([65]);
     expect(
       await gateway.saveTrackSubtitle(
@@ -838,16 +810,13 @@ void main() {
   });
 
   test('SAF subtitle choices preserve opaque URIs and display names', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success([
+    mockSuccess([
         {'sourcePath': 'content://folder/123', 'name': 'voice.ja.srt'},
         {
           'sourcePath': 'content://folder/456',
           'name': 'voice.mp3.translated.en.srt',
         },
       ]);
-    });
     final files = await gateway.listTrackSubtitles(
       trackPath: 'content://folder/audio',
       groupKey: 'content://folder',
@@ -885,10 +854,7 @@ void main() {
     const source = 'content://folder/subtitle.srt';
     const saved = 'content://folder/document/committed';
     final revision = List.filled(64, 'a').join();
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(saved);
-    });
+    mockSuccess(saved);
     final bytes = Uint8List.fromList([65]);
     expect(
       await gateway.writeTrackSubtitle(
@@ -973,10 +939,7 @@ void main() {
             scanEvents,
             MockStreamHandler.inline(onListen: (_, _) {}),
           );
-          messenger.setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return success(true);
-          });
+          mockSuccess(true);
           final scan = collect
               ? gateway.scanFolder('/music')
               : gateway.scanFolderChunked('/music', (_) => true);
@@ -1038,10 +1001,7 @@ void main() {
       scanEvents,
       MockStreamHandler.inline(onListen: (_, _) {}),
     );
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(true);
-    });
+    mockSuccess(true);
     final entered = Completer<void>();
     final release = Completer<void>();
     var completed = false;
@@ -1180,10 +1140,7 @@ void main() {
       scanEvents,
       MockStreamHandler.inline(onListen: (_, _) {}),
     );
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(true);
-    });
+    mockSuccess(true);
     final scan = gateway.scanFolderChunked('/music', (_) => true);
     await _waitForMethodCall(calls, FileCacheMethod.startFolderScan, 1);
     await gateway.cancelActiveFolderScan();
@@ -1210,10 +1167,7 @@ void main() {
         scanEvents,
         MockStreamHandler.inline(onListen: (_, _) {}),
       );
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(true);
-      });
+      mockSuccess(true);
       final handled = <String>[];
       final progress = <int>[];
       final scan = gateway.scanFolderChunked(
@@ -1286,10 +1240,7 @@ void main() {
       scanEvents,
       MockStreamHandler.inline(onListen: (_, _) {}),
     );
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(true);
-    });
+    mockSuccess(true);
     var handled = false;
     final scan = gateway.scanFolderChunked('/music', (_) {
       handled = true;
@@ -1322,10 +1273,7 @@ void main() {
       scanEvents,
       MockStreamHandler.inline(onListen: (_, _) {}),
     );
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(true);
-    });
+    mockSuccess(true);
     final release = Completer<void>();
     var entered = false;
     final scan = gateway.scanFolderChunked('/music', (_) async {
@@ -1372,10 +1320,7 @@ void main() {
         scanEvents,
         MockStreamHandler.inline(onListen: (_, _) {}),
       );
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(true);
-      });
+      mockSuccess(true);
 
       final firstScan = gateway.scanFolderChunked('/music', (_) => true);
       await _waitForMethodCall(calls, FileCacheMethod.startFolderScan, 1);
@@ -1400,10 +1345,7 @@ void main() {
       scanEvents,
       MockStreamHandler.inline(onListen: (_, _) {}),
     );
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return success(true);
-    });
+    mockSuccess(true);
 
     final scan = gateway.scanFolder('/music');
     await _waitForMethodCall(calls, FileCacheMethod.startFolderScan, 1);
@@ -1423,10 +1365,7 @@ void main() {
         scanEvents,
         MockStreamHandler.inline(onListen: (_, _) {}),
       );
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return success(true);
-      });
+      mockSuccess(true);
 
       final scan = gateway.scanFolderChunked('/music', (_) => true);
       await tester.pump();

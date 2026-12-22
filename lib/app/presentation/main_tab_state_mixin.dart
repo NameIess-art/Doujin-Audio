@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,9 @@ class MainTabVisibility extends InheritedWidget {
   final bool covered;
 
   static bool isCovered(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MainTabVisibility>()?.covered ??
+      context
+          .dependOnInheritedWidgetOfExactType<MainTabVisibility>()
+          ?.covered ??
       false;
 
   @override
@@ -26,7 +29,13 @@ class MainTabVisibility extends InheritedWidget {
 
 mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
   final GlobalKey headerKey = GlobalKey();
-  late double headerHeight = defaultHeaderHeight;
+  double _headerHeight = 0;
+  Orientation? _lastOrientation;
+  double? _lastSafeTop;
+  double? _lastWidth;
+  double? _lastTextScale;
+  bool _measurementScheduled = false;
+  bool _forceMeasurement = false;
   final _scrollTransitionKey = GlobalKey<ScrollToTopTransitionState>();
 
   ValueListenable<int?> _scrollToTopListenable = ValueNotifier<int?>(null);
@@ -35,8 +44,16 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
   /// The tab index this state responds to for scroll-to-top events.
   int get tabIndex;
 
-  /// Override to provide the default header height before measurement.
-  double get defaultHeaderHeight => AppPageHeaderMetrics.toolbarHeight;
+  bool get canMeasureHeader => true;
+
+  double get _minimumHeaderHeight => AppPageHeaderMetrics.headerHeight(
+    context,
+    contentHeight: AppPageHeaderMetrics.expandedContentHeight,
+  );
+
+  double get expandedHeaderInset =>
+      (_headerHeight > 0 ? _headerHeight : _minimumHeaderHeight) +
+      AppPageHeaderMetrics.firstContentSpacing;
 
   /// The primary scroll controller for this tab, used for scroll-to-top.
   ScrollController get mainScrollController;
@@ -62,10 +79,6 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
       _stopScrollListenable = stopScroll;
       _stopScrollListenable.addListener(_handleStopScrollSignal);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      measureHeader();
-    });
   }
 
   /// Call this in `dispose`.
@@ -103,13 +116,51 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
-  void measureHeader() {
-    final box = headerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && mounted) {
-      final h = box.size.height;
-      if (h > 0 && h != headerHeight) {
-        setState(() => headerHeight = h);
-      }
+  /// Reset the list inset before layout when rotation or system bars change.
+  void updateExpandedHeader() {
+    final orientation = MediaQuery.maybeOrientationOf(context);
+    final safeTop = MediaQuery.paddingOf(context).top;
+    if (_lastOrientation != orientation || _lastSafeTop != safeTop) {
+      _lastOrientation = orientation;
+      _lastSafeTop = safeTop;
+      _headerHeight = _minimumHeaderHeight;
+      scheduleHeaderMeasurement();
+    } else {
+      _headerHeight = math.max(_headerHeight, _minimumHeaderHeight);
     }
+  }
+
+  /// Keep the previous inset until the active tab can measure its new layout.
+  void updateResponsiveHeader() {
+    final width = MediaQuery.sizeOf(context).width;
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final changed =
+        _lastWidth == null ||
+        (width - _lastWidth!).abs() > 0.5 ||
+        (safeTop - _lastSafeTop!).abs() > 0.5 ||
+        (textScale - _lastTextScale!).abs() > 0.01;
+    _lastWidth = width;
+    _lastSafeTop = safeTop;
+    _lastTextScale = textScale;
+    if (changed) scheduleHeaderMeasurement(force: true);
+  }
+
+  void scheduleHeaderMeasurement({bool force = false}) {
+    _forceMeasurement |= force;
+    if (_measurementScheduled || !canMeasureHeader) return;
+    _measurementScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measurementScheduled = false;
+      final forced = _forceMeasurement;
+      _forceMeasurement = false;
+      if (!mounted || !canMeasureHeader) return;
+      final box = headerKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      final height = math.max(box.size.height, _minimumHeaderHeight);
+      if (height > 0 && (forced || (height - _headerHeight).abs() > 0.5)) {
+        setState(() => _headerHeight = height);
+      }
+    });
   }
 }

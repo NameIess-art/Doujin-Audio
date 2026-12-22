@@ -405,9 +405,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     right: BorderSide(color: appOverlayBorderColor(cs, tokens)),
                   )
                 : null)
-          : Border.all(
-              color: appOverlayBorderColor(cs, AppDesignTokens.of(context)),
-            ),
+          : Border.all(color: appOverlayBorderColor(cs, tokens)),
     );
     if (overlaySessions.isEmpty) {
       _pendingReportPlaybackRect = null;
@@ -464,6 +462,99 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                         return false;
                       },
                       child: indicator,
+                    );
+                  }
+
+                  NavigationRailDestination buildDestination(int index) {
+                    final item = destinations[index];
+                    final isSelected = activeIndex == index;
+                    final label = i18n.tr(item.labelKey);
+                    final labelStyle = isSelected
+                        ? TextStyle(
+                            color: cs.primary,
+                            fontWeight: isWindows
+                                ? FontWeight.w600
+                                : FontWeight.w700,
+                          )
+                        : null;
+
+                    Widget iconTarget(bool selected) {
+                      final size = selected ? 22.0 : 21.0;
+                      final target = CompositedTransformTarget(
+                        key: menuIconKeys[item.type.index],
+                        link: menuIconLinks[item.type.index],
+                        child: SizedBox(
+                          width: isLandscapeLayout ? 48 : size,
+                          height: isLandscapeLayout ? slotHeight : size,
+                          child: isWindows && landscapeWidthListenable != null
+                              ? Builder(
+                                  builder: (context) {
+                                    if (!Focus.of(context).hasFocus) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return ValueListenableBuilder<double>(
+                                      valueListenable: landscapeWidthListenable,
+                                      builder: (context, width, _) {
+                                        final pillWidth =
+                                            width - railMinWidth + 48;
+                                        return OverflowBox(
+                                          alignment: Alignment.centerLeft,
+                                          minWidth: pillWidth,
+                                          maxWidth: pillWidth,
+                                          child: DecoratedBox(
+                                            decoration: ShapeDecoration(
+                                              shape: StadiumBorder(
+                                                side: BorderSide(
+                                                  color: cs.primary,
+                                                  width: 2,
+                                                ),
+                                              ),
+                                            ),
+                                            child: const SizedBox.expand(),
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  },
+                                )
+                              : null,
+                        ),
+                      );
+                      return isMenuCollapsed
+                          ? Tooltip(message: label, child: target)
+                          : target;
+                    }
+
+                    final states = _destinationStates[item.type]!;
+                    final text = AppButtonText(
+                      states: states,
+                      hoverOnAndroid: true,
+                      label: label,
+                      style: labelStyle,
+                      accentColor: cs.primary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    );
+                    return NavigationRailDestination(
+                      icon: iconTarget(false),
+                      selectedIcon: iconTarget(true),
+                      label: landscapeWidthListenable != null
+                          ? SizedBox(
+                              height: slotHeight,
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                widthFactor: 1,
+                                child: FadeTransition(
+                                  opacity: _landscapeLabelOpacity,
+                                  alwaysIncludeSemantics: true,
+                                  child: text,
+                                ),
+                              ),
+                            )
+                          : AppButtonPointerRegion(
+                              statesController: states,
+                              builder: (context, _) => text,
+                            ),
                     );
                   }
 
@@ -526,13 +617,80 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     );
                   }
 
+                  final railTheme = Theme.of(context);
+                  final toggle = Theme(
+                    data: railTheme.copyWith(colorScheme: cs),
+                    child: IconButton(
+                      key: _menuToggleKey,
+                      tooltip: toggleLabel,
+                      style: appIconButtonStyle(
+                        IconButton.styleFrom(
+                          shape: const CircleBorder(),
+                          fixedSize: isLandscapeLayout
+                              ? const Size.square(48)
+                              : null,
+                        ),
+                      ),
+                      icon: Icon(
+                        isMenuCollapsed
+                            ? Icons.menu_rounded
+                            : Icons.menu_open_rounded,
+                      ),
+                      onPressed: onToggleMenu,
+                    ),
+                  );
+                  final leading = Container(
+                    alignment: !isLandscapeLayout && isMenuCollapsed
+                        ? Alignment.center
+                        : Alignment.centerLeft,
+                    child: isLandscapeLayout
+                        ? SizedBox(
+                            width: railMinWidth,
+                            child: Center(child: toggle),
+                          )
+                        : Padding(
+                            padding: EdgeInsets.only(
+                              left: isMenuCollapsed ? 0 : 6,
+                            ),
+                            child: isMenuCollapsed
+                                ? toggle
+                                : Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: cs.primaryContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.medium,
+                                          ),
+                                        ),
+                                        child: const AppBrandIcon(size: 38),
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                      Expanded(
+                                        child: Text(
+                                          i18n.tr('app_title'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: railTheme.textTheme.titleMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                        ),
+                                      ),
+                                      toggle,
+                                    ],
+                                  ),
+                          ),
+                  );
                   return Theme(
-                    data: Theme.of(context).copyWith(
+                    data: railTheme.copyWith(
                       splashFactory: NoSplash.splashFactory,
                       highlightColor: Colors.transparent,
                       // NavigationRail derives its pointer ink from primary.
                       colorScheme: cs.copyWith(primary: Colors.transparent),
-                      navigationRailTheme: Theme.of(context).navigationRailTheme
+                      navigationRailTheme: railTheme.navigationRailTheme
                           .copyWith(
                             indicatorShape: const CircleBorder(),
                             indicatorColor: indicatorColor,
@@ -577,230 +735,11 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                             minExtendedWidth: railMinExtendedWidth,
                             useIndicator: !isLandscapeLayout,
                             groupAlignment: -1.0,
-                            leading: isLandscapeLayout
-                                ? Container(
-                                    alignment: Alignment.centerLeft,
-                                    child: SizedBox(
-                                      width: railMinWidth,
-                                      child: Center(
-                                        child: Theme(
-                                          data: Theme.of(
-                                            context,
-                                          ).copyWith(colorScheme: cs),
-                                          child: IconButton(
-                                            key: _menuToggleKey,
-                                            tooltip: toggleLabel,
-                                            style: appIconButtonStyle(
-                                              IconButton.styleFrom(
-                                                shape: const CircleBorder(),
-                                                fixedSize: const Size.square(
-                                                  48,
-                                                ),
-                                              ),
-                                            ),
-                                            icon: Icon(
-                                              isMenuCollapsed
-                                                  ? Icons.menu_rounded
-                                                  : Icons.menu_open_rounded,
-                                            ),
-                                            onPressed: onToggleMenu,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                : Container(
-                                    alignment: isMenuCollapsed
-                                        ? Alignment.center
-                                        : Alignment.centerLeft,
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        left: isMenuCollapsed ? 0 : 6,
-                                      ),
-                                      child: isMenuCollapsed
-                                          ? Theme(
-                                              data: Theme.of(
-                                                context,
-                                              ).copyWith(colorScheme: cs),
-                                              child: IconButton(
-                                                key: _menuToggleKey,
-                                                tooltip: toggleLabel,
-                                                style: appIconButtonStyle(
-                                                  IconButton.styleFrom(
-                                                    shape: const CircleBorder(),
-                                                  ),
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.menu_rounded,
-                                                ),
-                                                onPressed: onToggleMenu,
-                                              ),
-                                            )
-                                          : Row(
-                                              children: [
-                                                Container(
-                                                  width: 38,
-                                                  height: 38,
-                                                  decoration: BoxDecoration(
-                                                    color: cs.primaryContainer,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          AppRadius.medium,
-                                                        ),
-                                                  ),
-                                                  child: const AppBrandIcon(
-                                                    size: 38,
-                                                  ),
-                                                ),
-                                                const SizedBox(
-                                                  width: AppSpacing.sm,
-                                                ),
-                                                Expanded(
-                                                  child: Text(
-                                                    i18n.tr('app_title'),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .titleMedium
-                                                        ?.copyWith(
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                        ),
-                                                  ),
-                                                ),
-                                                Theme(
-                                                  data: Theme.of(
-                                                    context,
-                                                  ).copyWith(colorScheme: cs),
-                                                  child: IconButton(
-                                                    key: _menuToggleKey,
-                                                    tooltip: toggleLabel,
-                                                    style: appIconButtonStyle(
-                                                      IconButton.styleFrom(
-                                                        shape:
-                                                            const CircleBorder(),
-                                                      ),
-                                                    ),
-                                                    icon: const Icon(
-                                                      Icons.menu_open_rounded,
-                                                    ),
-                                                    onPressed: onToggleMenu,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                    ),
-                                  ),
-                            destinations: destinations.asMap().entries.map((
-                              entry,
-                            ) {
-                              final index = entry.key;
-                              final item = entry.value;
-                              final isSelected = activeIndex == index;
-                              final label = i18n.tr(item.labelKey);
-                              final labelStyle = isSelected
-                                  ? TextStyle(
-                                      color: cs.primary,
-                                      fontWeight: isWindows
-                                          ? FontWeight.w600
-                                          : FontWeight.w700,
-                                    )
-                                  : null;
-
-                              Widget iconTarget(bool selected) {
-                                final target = CompositedTransformTarget(
-                                  key: menuIconKeys[item.type.index],
-                                  link: menuIconLinks[item.type.index],
-                                  child: SizedBox(
-                                    width: isLandscapeLayout
-                                        ? 48
-                                        : (selected ? 22 : 21),
-                                    height: isLandscapeLayout
-                                        ? slotHeight
-                                        : (selected ? 22 : 21),
-                                    child:
-                                        isWindows &&
-                                            landscapeWidthListenable != null
-                                        ? Builder(
-                                            builder: (context) {
-                                              if (!Focus.of(context).hasFocus) {
-                                                return const SizedBox.shrink();
-                                              }
-                                              return ValueListenableBuilder<
-                                                double
-                                              >(
-                                                valueListenable:
-                                                    landscapeWidthListenable,
-                                                builder: (context, width, _) {
-                                                  final pillWidth =
-                                                      width - railMinWidth + 48;
-                                                  return OverflowBox(
-                                                    alignment:
-                                                        Alignment.centerLeft,
-                                                    minWidth: pillWidth,
-                                                    maxWidth: pillWidth,
-                                                    child: DecoratedBox(
-                                                      decoration:
-                                                          ShapeDecoration(
-                                                            shape: StadiumBorder(
-                                                              side: BorderSide(
-                                                                color:
-                                                                    cs.primary,
-                                                                width: 2,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                      child:
-                                                          const SizedBox.expand(),
-                                                    ),
-                                                  );
-                                                },
-                                              );
-                                            },
-                                          )
-                                        : null,
-                                  ),
-                                );
-                                return isMenuCollapsed
-                                    ? Tooltip(message: label, child: target)
-                                    : target;
-                              }
-
-                              final states = _destinationStates[item.type]!;
-                              final text = AppButtonText(
-                                states: states,
-                                hoverOnAndroid: true,
-                                label: label,
-                                style: labelStyle,
-                                accentColor: cs.primary,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              );
-                              return NavigationRailDestination(
-                                icon: iconTarget(false),
-                                selectedIcon: iconTarget(true),
-                                label: landscapeWidthListenable != null
-                                    ? SizedBox(
-                                        height: slotHeight,
-                                        child: Align(
-                                          alignment:
-                                              AlignmentDirectional.centerStart,
-                                          widthFactor: 1,
-                                          child: FadeTransition(
-                                            opacity: _landscapeLabelOpacity,
-                                            alwaysIncludeSemantics: true,
-                                            child: text,
-                                          ),
-                                        ),
-                                      )
-                                    : AppButtonPointerRegion(
-                                        statesController: states,
-                                        builder: (context, _) => text,
-                                      ),
-                              );
-                            }).toList(),
+                            leading: leading,
+                            destinations: List.generate(
+                              destinations.length,
+                              buildDestination,
+                            ),
                           ),
                         ),
                         Positioned.fill(
@@ -810,16 +749,14 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                               child: ExcludeSemantics(
                                 child: Stack(
                                   children: [
-                                    for (final index in [
-                                      for (
-                                        var i = 0;
-                                        i < destinations.length;
-                                        i++
-                                      )
-                                        if (i != activeIndex) i,
-                                      activeIndex,
-                                    ])
-                                      buildDestinationFollower(index),
+                                    for (
+                                      var i = 0;
+                                      i < destinations.length;
+                                      i++
+                                    )
+                                      if (i != activeIndex)
+                                        buildDestinationFollower(i),
+                                    buildDestinationFollower(activeIndex),
                                   ],
                                 ),
                               ),
@@ -832,28 +769,21 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                 },
               );
 
-              if (!isLandscapeLayout) {
-                final portraitRailWidth = isMenuCollapsed
-                    ? railMinWidth
-                    : railMinExtendedWidth;
-                return ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.topLeft,
-                    minWidth: portraitRailWidth,
-                    maxWidth: portraitRailWidth,
-                    child: buildRail(null),
-                  ),
-                );
-              }
+              // Landscape keeps the full rail width so the icon column stays fixed during motion.
+              final railWidth = isLandscapeLayout || !isMenuCollapsed
+                  ? railMinExtendedWidth
+                  : railMinWidth;
               return ClipRect(
-                key: const ValueKey('landscape_navigation_viewport'),
-                // Keep the rail laid out at full width so its icon
-                // column never moves as the shell width animates.
+                key: isLandscapeLayout
+                    ? const ValueKey('landscape_navigation_viewport')
+                    : null,
                 child: OverflowBox(
                   alignment: Alignment.topLeft,
-                  minWidth: railMinExtendedWidth,
-                  maxWidth: railMinExtendedWidth,
-                  child: buildRail(_landscapeWidthAnimation),
+                  minWidth: railWidth,
+                  maxWidth: railWidth,
+                  child: buildRail(
+                    isLandscapeLayout ? _landscapeWidthAnimation : null,
+                  ),
                 ),
               );
             },

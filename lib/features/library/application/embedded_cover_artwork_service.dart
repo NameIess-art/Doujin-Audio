@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -11,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_matcher.dart';
+import 'cover_artwork_store.dart';
 
 typedef EmbeddedCoverPartialDelete = Future<void> Function();
 
@@ -76,21 +76,14 @@ class EmbeddedCoverArtworkService {
       path.join(cacheRoot.path, 'embedded_covers'),
     );
     await cacheDirectory.create(recursive: true);
-    final contentKey = extracted.contentKey;
+    final (:contentKey, :picture) = extracted;
     final output = File(path.join(cacheDirectory.path, '$contentKey.image'));
     final writeKey = '${cacheDirectory.path}|$contentKey';
-    final existingWrite = _cacheWriteFutures[writeKey];
-    if (existingWrite != null) return await existingWrite;
-
-    final writeFuture = _writeCachedPicture(output, extracted.picture);
-    _cacheWriteFutures[writeKey] = writeFuture;
-    try {
-      return await writeFuture;
-    } finally {
-      if (identical(_cacheWriteFutures[writeKey], writeFuture)) {
-        unawaited(_cacheWriteFutures.remove(writeKey));
-      }
-    }
+    return shareCoverRequest(
+      _cacheWriteFutures,
+      writeKey,
+      () => _writeCachedPicture(output, picture),
+    );
   }
 
   static Future<({Uint8List picture, String contentKey})?>
@@ -139,10 +132,7 @@ class EmbeddedCoverArtworkService {
           await _readOggPicture(trackFile);
     }
     if (picture == null || picture.isEmpty) return null;
-    return (
-      picture: picture,
-      contentKey: sha256.convert(picture).toString(),
-    );
+    return (picture: picture, contentKey: sha256.convert(picture).toString());
   }
 
   static Future<String?> _writeCachedPicture(
@@ -172,11 +162,14 @@ class EmbeddedCoverArtworkService {
     }
   }
 
-  static Future<Uint8List?> _readId3v2Picture(File file) async {
+  static Future<Uint8List?> _readPicture(
+    File file,
+    Future<Uint8List?> Function(RandomAccessFile) read,
+  ) async {
     RandomAccessFile? raf;
     try {
       raf = await file.open();
-      return await _readId3v2PictureFromRaf(raf);
+      return await read(raf);
     } catch (_) {
       return null;
     } finally {
@@ -184,49 +177,45 @@ class EmbeddedCoverArtworkService {
     }
   }
 
-  static Future<Uint8List?> _readWavPicture(File file) async {
-    RandomAccessFile? raf;
-    try {
-      raf = await file.open();
-      final header = await raf.read(12);
-      if (header.length != 12 ||
-          ascii.decode(header.sublist(0, 4), allowInvalid: true) != 'RIFF' ||
-          ascii.decode(header.sublist(8, 12), allowInvalid: true) != 'WAVE') {
-        return null;
-      }
-      final fileLength = await file.length();
-      var offset = 12;
-      while (offset + 8 <= fileLength) {
-        await raf.setPosition(offset);
-        final chunkHeader = await raf.read(8);
-        if (chunkHeader.length < 8) break;
-        final chunkId = ascii.decode(
-          chunkHeader.sublist(0, 4),
-          allowInvalid: true,
-        );
-        final chunkSize = ByteData.sublistView(
-          chunkHeader,
-          4,
-          8,
-        ).getUint32(0, Endian.little);
-        if (chunkId.toLowerCase() == 'id3 ') {
-          return await _readId3v2PictureFromRaf(
-            raf,
-            startOffset: offset + 8,
-            maxTagBytes: chunkSize,
-          );
+  static Future<Uint8List?> _readId3v2Picture(File file) =>
+      _readPicture(file, _readId3v2PictureFromRaf);
+
+  static Future<Uint8List?> _readWavPicture(File file) =>
+      _readPicture(file, (raf) async {
+        final header = await raf.read(12);
+        if (header.length != 12 ||
+            ascii.decode(header.sublist(0, 4), allowInvalid: true) != 'RIFF' ||
+            ascii.decode(header.sublist(8, 12), allowInvalid: true) != 'WAVE') {
+          return null;
         }
-        offset += 8 + chunkSize;
-        if (chunkSize.isOdd) offset += 1;
-        if (chunkSize <= 0) break;
-      }
-      return null;
-    } catch (_) {
-      return null;
-    } finally {
-      await raf?.close();
-    }
-  }
+        final fileLength = await file.length();
+        var offset = 12;
+        while (offset + 8 <= fileLength) {
+          await raf.setPosition(offset);
+          final chunkHeader = await raf.read(8);
+          if (chunkHeader.length < 8) break;
+          final chunkId = ascii.decode(
+            chunkHeader.sublist(0, 4),
+            allowInvalid: true,
+          );
+          final chunkSize = ByteData.sublistView(
+            chunkHeader,
+            4,
+            8,
+          ).getUint32(0, Endian.little);
+          if (chunkId.toLowerCase() == 'id3 ') {
+            return await _readId3v2PictureFromRaf(
+              raf,
+              startOffset: offset + 8,
+              maxTagBytes: chunkSize,
+            );
+          }
+          offset += 8 + chunkSize;
+          if (chunkSize.isOdd) offset += 1;
+          if (chunkSize <= 0) break;
+        }
+        return null;
+      });
 
   static Future<Uint8List?> _readId3v2PictureFromRaf(
     RandomAccessFile raf, {
@@ -382,132 +371,115 @@ class EmbeddedCoverArtworkService {
     }
   }
 
-  static Future<Uint8List?> _readMp4Picture(File file) async {
-    RandomAccessFile? raf;
-    try {
-      raf = await file.open();
-      final length = await file.length();
+  static Future<Uint8List?> _readMp4Picture(File file) => _readPicture(file, (
+    raf,
+  ) async {
+    final length = await file.length();
 
-      Future<Map<String, dynamic>?> readAtom(
-        int start,
-        int limit,
-        String targetPath,
-        int depth,
-      ) async {
-        if (start >= limit) return null;
-        final targetTypes = targetPath.split('.');
-        int current = start;
-        while (current < limit) {
-          await raf!.setPosition(current);
-          final header = await raf.read(8);
-          if (header.length < 8) return null;
-          int size = ByteData.sublistView(header, 0, 4).getUint32(0);
-          final type = ascii.decode(
-            Uint8List.sublistView(header, 4, 8),
-            allowInvalid: true,
-          );
+    Future<Map<String, dynamic>?> readAtom(
+      int start,
+      int limit,
+      String targetPath,
+      int depth,
+    ) async {
+      if (start >= limit) return null;
+      final targetTypes = targetPath.split('.');
+      int current = start;
+      while (current < limit) {
+        await raf.setPosition(current);
+        final header = await raf.read(8);
+        if (header.length < 8) return null;
+        int size = ByteData.sublistView(header, 0, 4).getUint32(0);
+        final type = ascii.decode(
+          Uint8List.sublistView(header, 4, 8),
+          allowInvalid: true,
+        );
 
-          int headerSize = 8;
-          if (size == 1) {
-            final size64 = await raf.read(8);
-            if (size64.length < 8) return null;
-            size = ByteData.sublistView(size64, 0, 8).getUint64(0).toInt();
-            headerSize = 16;
-          } else if (size == 0) {
-            size = limit - current;
-          }
-          final remaining = limit - current;
-          if (size < headerSize || size > remaining) return null;
-
-          if (type == targetTypes[depth]) {
-            if (depth == targetTypes.length - 1) {
-              return {
-                'offset': current,
-                'size': size,
-                'headerSize': headerSize,
-              };
-            } else {
-              int childrenStart = current + headerSize;
-              if (type == 'meta') childrenStart += 4;
-              if (childrenStart > current + size) return null;
-              return await readAtom(
-                childrenStart,
-                current + size,
-                targetPath,
-                depth + 1,
-              );
-            }
-          }
-          current += size;
+        int headerSize = 8;
+        if (size == 1) {
+          final size64 = await raf.read(8);
+          if (size64.length < 8) return null;
+          size = ByteData.sublistView(size64, 0, 8).getUint64(0).toInt();
+          headerSize = 16;
+        } else if (size == 0) {
+          size = limit - current;
         }
+        final remaining = limit - current;
+        if (size < headerSize || size > remaining) return null;
+
+        if (type == targetTypes[depth]) {
+          if (depth == targetTypes.length - 1) {
+            return {'offset': current, 'size': size, 'headerSize': headerSize};
+          } else {
+            int childrenStart = current + headerSize;
+            if (type == 'meta') childrenStart += 4;
+            if (childrenStart > current + size) return null;
+            return await readAtom(
+              childrenStart,
+              current + size,
+              targetPath,
+              depth + 1,
+            );
+          }
+        }
+        current += size;
+      }
+      return null;
+    }
+
+    final covrAtom = await readAtom(
+      0,
+      length,
+      'moov.udta.meta.ilst.covr.data',
+      0,
+    );
+    if (covrAtom != null) {
+      int dataOffset = covrAtom['offset'] as int;
+      int dataSize = covrAtom['size'] as int;
+      int headerSize = covrAtom['headerSize'] as int;
+      final payloadSize = dataSize - (headerSize + 8);
+      final payloadOffset = dataOffset + headerSize + 8;
+      if (payloadSize <= 0 ||
+          payloadSize > _maxEmbeddedPictureBytes ||
+          payloadOffset < 0 ||
+          payloadOffset > length ||
+          payloadSize > length - payloadOffset) {
         return null;
       }
+      await raf.setPosition(payloadOffset);
+      return await raf.read(payloadSize);
+    }
+    return null;
+  });
 
-      final covrAtom = await readAtom(
-        0,
-        length,
-        'moov.udta.meta.ilst.covr.data',
-        0,
-      );
-      if (covrAtom != null) {
-        int dataOffset = covrAtom['offset'] as int;
-        int dataSize = covrAtom['size'] as int;
-        int headerSize = covrAtom['headerSize'] as int;
-        final payloadSize = dataSize - (headerSize + 8);
-        final payloadOffset = dataOffset + headerSize + 8;
-        if (payloadSize <= 0 ||
-            payloadSize > _maxEmbeddedPictureBytes ||
-            payloadOffset < 0 ||
-            payloadOffset > length ||
-            payloadSize > length - payloadOffset) {
+  static Future<Uint8List?> _readFlacPicture(File file) =>
+      _readPicture(file, (raf) async {
+        await _skipLeadingId3v2Tag(raf);
+        final signature = await raf.read(4);
+        if (signature.length != 4 || ascii.decode(signature) != 'fLaC') {
           return null;
         }
-        await raf.setPosition(payloadOffset);
-        return await raf.read(payloadSize);
-      }
-      return null;
-    } catch (_) {
-      return null;
-    } finally {
-      await raf?.close();
-    }
-  }
 
-  static Future<Uint8List?> _readFlacPicture(File file) async {
-    RandomAccessFile? raf;
-    try {
-      raf = await file.open();
-      await _skipLeadingId3v2Tag(raf);
-      final signature = await raf.read(4);
-      if (signature.length != 4 || ascii.decode(signature) != 'fLaC') {
+        var lastBlock = false;
+        while (!lastBlock) {
+          final header = await raf.read(4);
+          if (header.length != 4) return null;
+          final firstByte = header[0];
+          lastBlock = (firstByte & 0x80) != 0;
+          final blockType = firstByte & 0x7f;
+          final blockLength = (header[1] << 16) | (header[2] << 8) | header[3];
+          if (blockLength <= 0) continue;
+          final block = await raf.read(blockLength);
+          if (blockType == 6) {
+            return _pictureDataFromFlacBlock(block);
+          }
+          if (blockType == 4) {
+            final picture = _pictureDataFromVorbisCommentBlock(block);
+            if (picture != null) return picture;
+          }
+        }
         return null;
-      }
-
-      var lastBlock = false;
-      while (!lastBlock) {
-        final header = await raf.read(4);
-        if (header.length != 4) return null;
-        final firstByte = header[0];
-        lastBlock = (firstByte & 0x80) != 0;
-        final blockType = firstByte & 0x7f;
-        final blockLength = (header[1] << 16) | (header[2] << 8) | header[3];
-        if (blockLength <= 0) continue;
-        final block = await raf.read(blockLength);
-        if (blockType == 6) {
-          return _pictureDataFromFlacBlock(block);
-        }
-        if (blockType == 4) {
-          final picture = _pictureDataFromVorbisCommentBlock(block);
-          if (picture != null) return picture;
-        }
-      }
-      return null;
-    } catch (_) {
-      return null;
-    } finally {
-      await raf?.close();
-    }
-  }
+      });
 
   static Future<void> _skipLeadingId3v2Tag(RandomAccessFile raf) async {
     final start = await raf.position();
@@ -586,46 +558,40 @@ class EmbeddedCoverArtworkService {
     return null;
   }
 
-  static Future<Uint8List?> _readOggPicture(File file) async {
-    RandomAccessFile? raf;
-    try {
-      raf = await file.open();
-      final length = await file.length();
-      final readLength = length < 1024 * 1024 ? length : 1024 * 1024;
-      final buffer = await raf.read(readLength);
-      if (buffer.length < 4 ||
-          buffer[0] != 0x4f ||
-          buffer[1] != 0x67 ||
-          buffer[2] != 0x67 ||
-          buffer[3] != 0x53) {
-        return null;
-      }
-
-      // Search for Vorbis comment marker '\x03vorbis'
-      final vorbisMarker = <int>[0x03, 0x76, 0x6f, 0x72, 0x62, 0x69, 0x73];
-      final vorbisIndex = _indexOfSublist(buffer, vorbisMarker);
-      if (vorbisIndex >= 0 && vorbisIndex + 7 < buffer.length) {
-        final commentBlock = Uint8List.sublistView(buffer, vorbisIndex + 7);
-        final picture = _pictureDataFromVorbisCommentBlock(commentBlock);
-        if (picture != null) return picture;
-      }
-
-      // Search for OpusTags marker 'OpusTags'
-      final opusMarker = <int>[0x4f, 0x70, 0x75, 0x73, 0x54, 0x61, 0x67, 0x73];
-      final opusIndex = _indexOfSublist(buffer, opusMarker);
-      if (opusIndex >= 0 && opusIndex + 8 < buffer.length) {
-        final commentBlock = Uint8List.sublistView(buffer, opusIndex + 8);
-        final picture = _pictureDataFromVorbisCommentBlock(commentBlock);
-        if (picture != null) return picture;
-      }
-
+  static Future<Uint8List?> _readOggPicture(File file) => _readPicture(file, (
+    raf,
+  ) async {
+    final length = await file.length();
+    final readLength = length < 1024 * 1024 ? length : 1024 * 1024;
+    final buffer = await raf.read(readLength);
+    if (buffer.length < 4 ||
+        buffer[0] != 0x4f ||
+        buffer[1] != 0x67 ||
+        buffer[2] != 0x67 ||
+        buffer[3] != 0x53) {
       return null;
-    } catch (_) {
-      return null;
-    } finally {
-      await raf?.close();
     }
-  }
+
+    // Search for Vorbis comment marker '\x03vorbis'
+    final vorbisMarker = <int>[0x03, 0x76, 0x6f, 0x72, 0x62, 0x69, 0x73];
+    final vorbisIndex = _indexOfSublist(buffer, vorbisMarker);
+    if (vorbisIndex >= 0 && vorbisIndex + 7 < buffer.length) {
+      final commentBlock = Uint8List.sublistView(buffer, vorbisIndex + 7);
+      final picture = _pictureDataFromVorbisCommentBlock(commentBlock);
+      if (picture != null) return picture;
+    }
+
+    // Search for OpusTags marker 'OpusTags'
+    final opusMarker = <int>[0x4f, 0x70, 0x75, 0x73, 0x54, 0x61, 0x67, 0x73];
+    final opusIndex = _indexOfSublist(buffer, opusMarker);
+    if (opusIndex >= 0 && opusIndex + 8 < buffer.length) {
+      final commentBlock = Uint8List.sublistView(buffer, opusIndex + 8);
+      final picture = _pictureDataFromVorbisCommentBlock(commentBlock);
+      if (picture != null) return picture;
+    }
+
+    return null;
+  });
 
   static int _indexOfSublist(Uint8List source, List<int> pattern) {
     if (pattern.isEmpty || source.length < pattern.length) return -1;

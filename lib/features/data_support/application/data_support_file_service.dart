@@ -11,23 +11,23 @@ import 'cross_platform_sync_service.dart';
 import 'diagnostic_report_service.dart';
 import 'data_backup_service.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
-import '../../settings/application/app_update_service.dart';
+import '../../../core/platform/update_platform_service.dart';
 
 class DataSupportFileService {
   DataSupportFileService({
     DiagnosticReportService? diagnosticService,
     FileCachePlatformGateway? fileCacheGateway,
-    AppUpdateService? appUpdateService,
+    Future<AppVersionInfo> Function()? appVersionProvider,
     DataBackupService? backupService,
     bool Function()? isAndroid,
   }) : _diagnosticService =
            diagnosticService ??
-           DiagnosticReportService(appUpdateService: appUpdateService),
+           DiagnosticReportService(appVersionProvider: appVersionProvider),
        _fileCacheGateway =
            fileCacheGateway ?? FileCachePlatformGateway.instance,
        _backupService =
            backupService ??
-           DataBackupService(appUpdateService: appUpdateService),
+           DataBackupService(appVersionProvider: appVersionProvider),
        _isAndroid = isAndroid ?? (() => AppPlatform.isAndroid);
 
   final DiagnosticReportService _diagnosticService;

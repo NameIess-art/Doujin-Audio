@@ -493,14 +493,7 @@ void main() {
       expect(created.playbackQueue!.name, 'New mix');
       await tester.tap(find.text(lang.tr('edit_queue_color')));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Material &&
-              widget.shape is CircleBorder &&
-              widget.color == const Color(0xFF2563EB),
-        ),
-      );
+      await tester.tap(find.byTooltip('#2563EB'));
       await tester.pumpAndSettle();
       expect(created.playbackQueue!.colorValue, 0xFF2563EB);
       await tester.tap(find.byKey(const ValueKey('playback_queue_color_back')));

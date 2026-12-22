@@ -36,6 +36,19 @@ void main() {
   String? headphoneOutput;
   Future<String> Function(Player)? playlistGetter;
   void Function(_Player)? configureNextPlayer;
+  (Completer<void>, Completer<void>) blockNextOpen() {
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    configureNextPlayer = (player) {
+      player.openGate = gate;
+      player.openStarted = started;
+    };
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    return (gate, started);
+  }
+
   setUp(() {
     players = [];
     headphoneOutput = null;
@@ -64,8 +77,7 @@ void main() {
 
   group('persisted Windows playback usage', () {
     const channel = MethodChannel('plugins.flutter.io/path_provider');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     late Directory workspace;
     late Directory storage;
     late File usageFile;
@@ -89,10 +101,7 @@ void main() {
 
     test('retries a temporary load failure on the same bridge', () async {
       final obstruction = await File(storage.path).create();
-      await expectLater(
-        persistentBridge.readUsage(),
-        throwsA(isA<FileSystemException>()),
-      );
+      await expectLater(persistentBridge.readUsage(), throwsA(isA<FileSystemException>()));
       await obstruction.delete();
       await storage.create();
       await usageFile.writeAsString(
@@ -103,26 +112,47 @@ void main() {
 
     test('replaces a malformed usage ledger when reading', () async {
       await storage.create();
-      await usageFile.writeAsString(
-        '{"epoch":"saved","sequence":1,"batches":[{}]}',
-      );
+      await usageFile.writeAsString('{"epoch":"saved","sequence":1,"batches":[{}]}');
       expect(await persistentBridge.readUsage(), isEmpty);
-      expect(
-        (jsonDecode(await usageFile.readAsString()) as Map)['batches'],
-        isEmpty,
-      );
+      expect((jsonDecode(await usageFile.readAsString()) as Map)['batches'], isEmpty);
     });
 
     test('can reset unreadable JSON before the first usage read', () async {
       await storage.create();
       await usageFile.writeAsString('{');
       await persistentBridge.resetUsage();
-      expect(
-        (jsonDecode(await usageFile.readAsString()) as Map)['batches'],
-        isEmpty,
-      );
+      expect((jsonDecode(await usageFile.readAsString()) as Map)['batches'], isEmpty);
     });
   });
+
+  Future<NativeResult<NativePlaybackSnapshot>> queueNext() => bridge.updateQueue(
+    'one',
+    queue: [
+      {'uri': 'https://example.com/one.wav', 'title': 'one'},
+      {'uri': 'https://example.com/next.wav', 'title': 'next'},
+    ],
+    queueRevision: 1,
+  );
+
+  Future<NativeResult<NativePlaybackSnapshot>> prepareOne(
+    String url,
+    String title, {
+    String? path,
+    List<Map<String, Object?>>? queue,
+    int? queueStartIndex,
+    Duration startPosition = Duration.zero,
+    double speed = 1,
+  }) => bridge.prepareSession(
+    sessionId: 'one',
+    uri: Uri.parse(url),
+    title: title,
+    path: path,
+    queue: queue,
+    queueStartIndex: queueStartIndex,
+    startPosition: startPosition,
+    speed: speed,
+    autoPlay: true,
+  );
 
   Future<void> prepare(
     String id, {
@@ -140,141 +170,131 @@ void main() {
     expect(result.isOk, true, reason: result.errorOrNull);
   }
 
-  test(
-    'chapter playback uses bounded media, relative seek and restored position',
-    () async {
-      const stream = 'https://v.weeab0o.xyz/RJ1.m3u8';
-      final queue = [
-        for (var i = 0; i < 2; i++)
-          <String, Object?>{
-            'uri': stream,
-            'path':
-                '$stream#eara-chapter=${10000 + i * 20000},${30000 + i * 20000}',
-            'title': 'chapter $i',
-            'clipStartMs': 10000 + i * 20000,
-            'clipEndMs': 30000 + i * 20000,
-          },
-      ];
-      final prepared = await bridge.prepareSession(
-        sessionId: 'chapters',
-        uri: Uri.parse(stream),
-        title: 'chapter 0',
-        queue: queue,
-        autoPlay: true,
-        startPosition: const Duration(seconds: 4),
-      );
-      expect(prepared.isOk, true, reason: prepared.errorOrNull);
-      final player = players.single;
-      expect(player.state.playlist.medias.map((media) => media.start), [
-        const Duration(seconds: 10),
-        const Duration(seconds: 30),
-      ]);
-      expect(player.state.playlist.medias.map((media) => media.end), [
-        const Duration(seconds: 30),
-        const Duration(seconds: 50),
-      ]);
-      player.loaded();
-      await Future<void>.delayed(Duration.zero);
-      expect(player.seeks.last, const Duration(seconds: 14));
-      await bridge.seek('chapters', const Duration(seconds: 7));
-      expect(player.seeks.last, const Duration(seconds: 17));
-      var snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.position, const Duration(seconds: 7));
-      expect(snapshot.duration, const Duration(seconds: 20));
-      await bridge.seek('chapters', const Duration(minutes: 1));
-      expect(player.seeks.last, const Duration(seconds: 30));
-      player.completeBeforePlayingEvent();
-      await Future<void>.delayed(Duration.zero);
-      snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.playWhenReady, true);
-      expect(snapshot.processingState, isNot('completed'));
-      expect(player.disposed, false);
-      player.advance(1);
-      await Future<void>.delayed(Duration.zero);
-      snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.queueIndex, 1);
-      expect(snapshot.position, Duration.zero);
-      await bridge.seek('chapters', const Duration(seconds: 2));
-      expect(player.seeks.last, const Duration(seconds: 32));
-      expect(
-        (await bridge.updateQueue(
-          'chapters',
-          queue: [
-            queue[1],
-            {
-              'uri': stream,
-              'path': '$stream#eara-chapter=50000,70000',
-              'title': 'chapter 2',
-              'clipStartMs': 50000,
-              'clipEndMs': 70000,
-            },
-          ],
-          queueRevision: 1,
-        )).isOk,
-        true,
-      );
-      expect(player.opens, 1);
-      expect(player.state.playlist.medias.map((media) => media.start), [
-        const Duration(seconds: 30),
-        const Duration(seconds: 50),
-      ]);
-      expect(player.state.playlist.medias.map((media) => media.end), [
-        const Duration(seconds: 50),
-        const Duration(seconds: 70),
-      ]);
-      snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.position, const Duration(seconds: 2));
-      expect(snapshot.queueIndex, 0);
-    },
-  );
-
-  test(
-    'chapter retries keep clipping and headers on the candidate stream',
-    () async {
-      const stream = 'https://example.com/chapters.m3u8';
-      const mirror = '$stream?mirror=2';
-      final result = await bridge.prepareSession(
-        sessionId: 'chapter',
-        uri: Uri.parse(stream),
-        title: 'Chapter',
-        autoPlay: true,
+  test('chapter playback uses bounded media, relative seek and restored position', () async {
+    const stream = 'https://v.weeab0o.xyz/RJ1.m3u8';
+    final queue = [
+      for (var i = 0; i < 2; i++)
+        <String, Object?>{
+          'uri': stream,
+          'path':
+              '$stream#eara-chapter=${10000 + i * 20000},${30000 + i * 20000}',
+          'title': 'chapter $i',
+          'clipStartMs': 10000 + i * 20000,
+          'clipEndMs': 30000 + i * 20000,
+        },
+    ];
+    final prepared = await bridge.prepareSession(
+      sessionId: 'chapters',
+      uri: Uri.parse(stream),
+      title: 'chapter 0',
+      queue: queue,
+      autoPlay: true,
+      startPosition: const Duration(seconds: 4),
+    );
+    expect(prepared.isOk, true, reason: prepared.errorOrNull);
+    final player = players.single;
+    expect(player.state.playlist.medias.map((media) => media.start), [
+      const Duration(seconds: 10),
+      const Duration(seconds: 30),
+    ]);
+    expect(player.state.playlist.medias.map((media) => media.end), [
+      const Duration(seconds: 30),
+      const Duration(seconds: 50),
+    ]);
+    player.loaded();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.seeks.last, const Duration(seconds: 14));
+    await bridge.seek('chapters', const Duration(seconds: 7));
+    expect(player.seeks.last, const Duration(seconds: 17));
+    var snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.position, const Duration(seconds: 7));
+    expect(snapshot.duration, const Duration(seconds: 20));
+    await bridge.seek('chapters', const Duration(minutes: 1));
+    expect(player.seeks.last, const Duration(seconds: 30));
+    player.completeBeforePlayingEvent();
+    await Future<void>.delayed(Duration.zero);
+    snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.playWhenReady, true);
+    expect(snapshot.processingState, isNot('completed'));
+    expect(player.disposed, false);
+    player.advance(1);
+    await Future<void>.delayed(Duration.zero);
+    snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.queueIndex, 1);
+    expect(snapshot.position, Duration.zero);
+    await bridge.seek('chapters', const Duration(seconds: 2));
+    expect(player.seeks.last, const Duration(seconds: 32));
+    expect(
+      (await bridge.updateQueue(
+        'chapters',
         queue: [
+          queue[1],
           {
             'uri': stream,
-            'path': '$stream#eara-chapter=10000,20000',
-            'title': 'Chapter',
-            'clipStartMs': 10000,
-            'clipEndMs': 20000,
-            'candidateUris': [stream, mirror],
-            'httpHeaders': {'Referer': 'https://japaneseasmr.com/'},
+            'path': '$stream#eara-chapter=50000,70000',
+            'title': 'chapter 2',
+            'clipStartMs': 50000,
+            'clipEndMs': 70000,
           },
         ],
-      );
-      expect(result.isOk, true);
-      final player = players.single;
-      player.loaded();
-      await bridge.seek('chapter', const Duration(seconds: 2));
-      player.emitError('connection reset');
-      await Future<void>.delayed(const Duration(milliseconds: 550));
-      await bridge.snapshot();
-      final media = player.state.playlist.medias.single;
-      expect(media.uri, mirror);
-      expect(media.start, const Duration(seconds: 10));
-      expect(media.end, const Duration(seconds: 20));
-      expect(media.httpHeaders, {'Referer': 'https://japaneseasmr.com/'});
-      player.loaded();
-      await Future<void>.delayed(Duration.zero);
-      expect(player.seeks.last, const Duration(seconds: 12));
-    },
-  );
+        queueRevision: 1,
+      )).isOk,
+      true,
+    );
+    expect(player.opens, 1);
+    expect(player.state.playlist.medias.map((media) => media.start), [
+      const Duration(seconds: 30),
+      const Duration(seconds: 50),
+    ]);
+    expect(player.state.playlist.medias.map((media) => media.end), [
+      const Duration(seconds: 50),
+      const Duration(seconds: 70),
+    ]);
+    snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.position, const Duration(seconds: 2));
+    expect(snapshot.queueIndex, 0);
+  });
+
+  test('chapter retries keep clipping and headers on the candidate stream', () async {
+    const stream = 'https://example.com/chapters.m3u8';
+    const mirror = '$stream?mirror=2';
+    final result = await bridge.prepareSession(
+      sessionId: 'chapter',
+      uri: Uri.parse(stream),
+      title: 'Chapter',
+      autoPlay: true,
+      queue: [
+        {
+          'uri': stream,
+          'path': '$stream#eara-chapter=10000,20000',
+          'title': 'Chapter',
+          'clipStartMs': 10000,
+          'clipEndMs': 20000,
+          'candidateUris': [stream, mirror],
+          'httpHeaders': {'Referer': 'https://japaneseasmr.com/'},
+        },
+      ],
+    );
+    expect(result.isOk, true);
+    final player = players.single;
+    player.loaded();
+    await bridge.seek('chapter', const Duration(seconds: 2));
+    player.emitError('connection reset');
+    await Future<void>.delayed(const Duration(milliseconds: 550));
+    await bridge.snapshot();
+    final media = player.state.playlist.medias.single;
+    expect(media.uri, mirror);
+    expect(media.start, const Duration(seconds: 10));
+    expect(media.end, const Duration(seconds: 20));
+    expect(media.httpHeaders, {'Referer': 'https://japaneseasmr.com/'});
+    player.loaded();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.seeks.last, const Duration(seconds: 12));
+  });
 
   test('chapter retry uses the replacement URI range for progress', () async {
-    final first = Uri.parse(
-      'https://example.com/one.m3u8#eara-chapter=10000,20000',
-    );
-    final mirror = Uri.parse(
-      'https://example.com/two.m3u8#eara-chapter=30000,45000',
-    );
+    final first = Uri.parse('https://example.com/one.m3u8#eara-chapter=10000,20000');
+    final mirror = Uri.parse('https://example.com/two.m3u8#eara-chapter=30000,45000');
     final prepared = await bridge.prepareSession(
       sessionId: 'chapter-retry',
       title: 'Chapter',
@@ -291,10 +311,7 @@ void main() {
     player.emitError('connection reset');
     await Future<void>.delayed(const Duration(milliseconds: 550));
     await bridge.setVolume('chapter-retry', 1);
-    expect(
-      player.state.playlist.medias.single.uri,
-      'https://example.com/two.m3u8',
-    );
+    expect(player.state.playlist.medias.single.uri, 'https://example.com/two.m3u8');
     player.loaded();
     await Future<void>.delayed(Duration.zero);
     await bridge.setVolume('chapter-retry', 1);
@@ -327,10 +344,7 @@ void main() {
       elapsed += const Duration(seconds: 2);
       await bridge.pause('RJ123456-a');
       final batches = await bridge.readUsage();
-      expect(
-        batches.expand((b) => b.days).fold<int>(0, (sum, d) => sum + d.totalMs),
-        3000,
-      );
+      expect(batches.expand((b) => b.days).fold<int>(0, (sum, d) => sum + d.totalMs), 3000);
       expect(
         batches
             .expand((b) => b.days)
@@ -356,77 +370,74 @@ void main() {
   });
 
   for (final overdue in [true, false]) {
-    test(
-      'cold timer restore prepares muted sessions (overdue=$overdue)',
-      () async {
-        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-        addTearDown(() => debugDefaultTargetPlatformOverride = null);
-        final target = DateTime.now().add(
-          overdue ? const Duration(minutes: -1) : const Duration(minutes: 5),
+    test('cold timer restore prepares muted sessions (overdue=$overdue)', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final target = DateTime.now().add(
+        overdue ? const Duration(minutes: -1) : const Duration(minutes: 5),
+      );
+      final tracks = [
+        for (final name in ['saved-a', 'saved-b'])
+          testMusicTrack(
+            name: name,
+            path: 'https://example.com/$name.wav',
+            groupKey: 'saved',
+            groupTitle: 'saved',
+          ),
+      ];
+      SharedPreferences.setMockInitialValues({
+        'timer_runtime_v1': jsonEncode({
+          'timerMode': null,
+          'timerDurationMs': null,
+          'timerWaitingForPlayback': false,
+          'autoResumeEnabled': true,
+          'autoResumeHour': target.hour,
+          'autoResumeMinute': target.minute,
+          'autoResumeAtMs': target.millisecondsSinceEpoch,
+          'pausedSessionIds': tracks
+              .map((track) => track.displayName)
+              .toList(),
+          'generation': 3,
+        }),
+      });
+      final graph = createTestRuntimeGraph(
+        persistenceRepository: _RestoredSessionRepository(tracks),
+        nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+        powerPlatformService: PowerPlatformService(isAndroidOverride: false),
+      );
+      addTearDown(graph.runtime.dispose);
+      graph.library.addTracks(tracks, persist: false);
+      await graph.playback.loadPersistedState();
+      expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
+      await graph.timer.loadRuntimeFromSystem();
+      if (!overdue) {
+        expect(players, isEmpty);
+        expect(graph.timer.hasArmedRuntime, isTrue);
+        // Arm a near deadline only after restoration, so a slow runner
+        // cannot turn the future-runtime case into an overdue restore.
+        graph.timer.scheduleAutoResumeTimer(
+          DateTime.now().add(const Duration(milliseconds: 100)),
         );
-        final tracks = [
-          for (final name in ['saved-a', 'saved-b'])
-            testMusicTrack(
-              name: name,
-              path: 'https://example.com/$name.wav',
-              groupKey: 'saved',
-              groupTitle: 'saved',
-            ),
-        ];
-        SharedPreferences.setMockInitialValues({
-          'timer_runtime_v1': jsonEncode({
-            'timerMode': null,
-            'timerDurationMs': null,
-            'timerWaitingForPlayback': false,
-            'autoResumeEnabled': true,
-            'autoResumeHour': target.hour,
-            'autoResumeMinute': target.minute,
-            'autoResumeAtMs': target.millisecondsSinceEpoch,
-            'pausedSessionIds': tracks
-                .map((track) => track.displayName)
-                .toList(),
-            'generation': 3,
-          }),
-        });
-        final graph = createTestRuntimeGraph(
-          persistenceRepository: _RestoredSessionRepository(tracks),
-          nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
-          powerPlatformService: PowerPlatformService(isAndroidOverride: false),
+        await Future<void>.delayed(const Duration(milliseconds: 550));
+      }
+      expect((await bridge.snapshot()).valueOrNull!.sessions, hasLength(2));
+      expect(graph.timer.hasArmedRuntime, isFalse);
+      for (final player in players) {
+        player.loaded();
+      }
+      await Future<void>.delayed(Duration.zero);
+      await bridge.snapshot();
+      expect(players, hasLength(2));
+      for (final player in players) {
+        expect(player.actions, contains('mute'));
+        expect(
+          player.actions.indexOf('play'),
+          greaterThan(player.actions.indexOf('mute')),
+          reason: 'Mute must be applied before the first native play.',
         );
-        addTearDown(graph.runtime.dispose);
-        graph.library.addTracks(tracks, persist: false);
-        await graph.playback.loadPersistedState();
-        expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
-        await graph.timer.loadRuntimeFromSystem();
-        if (!overdue) {
-          expect(players, isEmpty);
-          expect(graph.timer.hasArmedRuntime, isTrue);
-          // Arm a near deadline only after restoration, so a slow runner
-          // cannot turn the future-runtime case into an overdue restore.
-          graph.timer.scheduleAutoResumeTimer(
-            DateTime.now().add(const Duration(milliseconds: 100)),
-          );
-          await Future<void>.delayed(const Duration(milliseconds: 550));
-        }
-        expect((await bridge.snapshot()).valueOrNull!.sessions, hasLength(2));
-        expect(graph.timer.hasArmedRuntime, isFalse);
-        for (final player in players) {
-          player.loaded();
-        }
-        await Future<void>.delayed(Duration.zero);
-        await bridge.snapshot();
-        expect(players, hasLength(2));
-        for (final player in players) {
-          expect(player.actions, contains('mute'));
-          expect(
-            player.actions.indexOf('play'),
-            greaterThan(player.actions.indexOf('mute')),
-            reason: 'Mute must be applied before the first native play.',
-          );
-          expect(player.seeks, contains(const Duration(seconds: 1)));
-        }
-      },
-    );
+        expect(player.seeks, contains(const Duration(seconds: 1)));
+      }
+    });
   }
 
   test('edited queue restores its scope after loop mode round trip', () async {
@@ -446,14 +457,11 @@ void main() {
         ),
     ];
     graph.library.addTracks(tracks, persist: false);
-    final session = graph.playback.createTrackSession(
-      tracks.first,
-      customQueueTracks: tracks,
-    );
+    final session = graph.playback.createTrackSession(tracks.first, customQueueTracks: tracks);
     session.customQueueTracks = List<MusicTrack>.from(tracks);
     await graph.playback.toggleSessionPlayPause(session.id);
     expect(
-      (await bridge.snapshot()).valueOrNull!.sessions.single.retainedUris,
+      _singleSession(await bridge.snapshot()).retainedUris,
       tracks.take(2).map((track) => track.path),
     );
     for (final mode in [
@@ -464,59 +472,49 @@ void main() {
       session.loopMode = mode;
       await graph.playbackCommands.synchronizeLoopMode(session, mode);
       expect(
-        (await bridge.snapshot()).valueOrNull!.sessions.single.retainedUris,
-        (mode.isCrossFolder ? tracks : tracks.take(2)).map(
-          (track) => track.path,
-        ),
+        _singleSession(await bridge.snapshot()).retainedUris,
+        (mode.isCrossFolder ? tracks : tracks.take(2)).map((track) => track.path),
       );
     }
   });
 
-  test(
-    'unchanged loop mode avoids native writes but every open applies it',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      expect(player.playlistModeWrites, 1);
-      expect((await bridge.setRepeatOne('one', false)).isOk, true);
-      expect(
-        (await bridge.updateQueue(
-          'one',
-          queue: [
-            {'uri': 'https://example.com/one.wav', 'title': 'updated'},
-          ],
-        )).isOk,
-        true,
-      );
-      expect(player.playlistModeWrites, 1);
-      expect((await bridge.setRepeatOne('one', true)).isOk, true);
-      expect(player.state.playlistMode, PlaylistMode.single);
-      expect(player.playlistModeWrites, 2);
-      expect((await bridge.setRepeatOne('one', true)).isOk, true);
-      expect(player.playlistModeWrites, 2);
-      await prepare('one');
-      expect(players, hasLength(1));
-      expect(player.playlistModeWrites, 3);
-      expect(player.state.playlistMode, PlaylistMode.none);
-      await prepare('one');
-      expect(player.playlistModeWrites, 4);
-    },
-  );
+  test('unchanged loop mode avoids native writes but every open applies it', () async {
+    await prepare('one');
+    final player = players.single;
+    expect(player.playlistModeWrites, 1);
+    expect((await bridge.setRepeatOne('one', false)).isOk, true);
+    expect(
+      (await bridge.updateQueue(
+        'one',
+        queue: [{'uri': 'https://example.com/one.wav', 'title': 'updated'}],
+      )).isOk,
+      true,
+    );
+    expect(player.playlistModeWrites, 1);
+    expect((await bridge.setRepeatOne('one', true)).isOk, true);
+    expect(player.state.playlistMode, PlaylistMode.single);
+    expect(player.playlistModeWrites, 2);
+    expect((await bridge.setRepeatOne('one', true)).isOk, true);
+    expect(player.playlistModeWrites, 2);
+    await prepare('one');
+    expect(players, hasLength(1));
+    expect(player.playlistModeWrites, 3);
+    expect(player.state.playlistMode, PlaylistMode.none);
+    await prepare('one');
+    expect(player.playlistModeWrites, 4);
+  });
 
-  test(
-    'failed loop change reasserts the previous mode even when state matches',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      player.playlistModeError = StateError('second loop property failed');
-      expect((await bridge.setRepeatOne('one', true)).isFailure, true);
-      expect(player.state.playlistMode, PlaylistMode.none);
-      expect(player.playlistModeWrites, 2);
-      expect((await bridge.setRepeatOne('one', false)).isOk, true);
-      expect(player.playlistModeWrites, 3);
-      expect(player.state.playlistMode, PlaylistMode.none);
-    },
-  );
+  test('failed loop change reasserts the previous mode even when state matches', () async {
+    await prepare('one');
+    final player = players.single;
+    player.playlistModeError = StateError('second loop property failed');
+    expect((await bridge.setRepeatOne('one', true)).isFailure, true);
+    expect(player.state.playlistMode, PlaylistMode.none);
+    expect(player.playlistModeWrites, 2);
+    expect((await bridge.setRepeatOne('one', false)).isOk, true);
+    expect(player.playlistModeWrites, 3);
+    expect(player.state.playlistMode, PlaylistMode.none);
+  });
 
   for (final raw in [
     'not JSON',
@@ -529,12 +527,7 @@ void main() {
   ]) {
     test('invalid playlist $raw fails without starting playback', () async {
       playlistGetter = (_) async => raw;
-      final result = await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/one.wav'),
-        title: 'one',
-        autoPlay: true,
-      );
+      final result = await prepareOne('https://example.com/one.wav', 'one');
       expect(result.errorCodeOrNull, NativeErrorCode.playerError);
       expect(playlistReads, 1);
       expect(players.single.plays, 0);
@@ -542,96 +535,71 @@ void main() {
   }
 
   for (final action in ['replace', 'remove']) {
-    test(
-      '$action during native playlist read discards its old mapping',
-      () async {
-        final gate = Completer<String>();
-        final started = Completer<void>();
-        playlistGetter = (player) async {
-          if (!started.isCompleted) {
-            started.complete();
-            return gate.future;
-          }
-          return _playlistJson(player);
-        };
-        final old = bridge.prepareSession(
-          sessionId: 'one',
-          uri: Uri.parse('https://example.com/old.wav'),
-          title: 'old',
-          autoPlay: true,
-        );
-        await started.future;
-        final ids = _playlistJson(bridge.playerForSession('one')!);
-        final next = action == 'replace'
-            ? bridge.prepareSession(
-                sessionId: 'one',
-                uri: Uri.parse('https://example.com/new.wav'),
-                title: 'new',
-                autoPlay: true,
-              )
-            : bridge.removeSession('one');
-        gate.complete(ids);
-        expect((await old).isFailure, true);
-        expect((await next).isOk, true);
-        if (action == 'replace') {
-          expect(players.single.opens, 2);
-          expect(players.single.plays, 1);
-          expect(
-            (await bridge.snapshot()).valueOrNull!.sessions.single.title,
-            'new',
-          );
-        } else {
-          expect(bridge.playerForSession('one'), isNull);
-          expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
+    test('$action during native playlist read discards its old mapping', () async {
+      final gate = Completer<String>();
+      final started = Completer<void>();
+      playlistGetter = (player) async {
+        if (!started.isCompleted) {
+          started.complete();
+          return gate.future;
         }
-      },
-    );
+        return _playlistJson(player);
+      };
+      final old = prepareOne('https://example.com/old.wav', 'old');
+      await started.future;
+      final ids = _playlistJson(bridge.playerForSession('one')!);
+      final next = action == 'replace'
+          ? prepareOne(
+              'https://example.com/new.wav',
+              'new',
+            )
+          : bridge.removeSession('one');
+      gate.complete(ids);
+      expect((await old).isFailure, true);
+      expect((await next).isOk, true);
+      if (action == 'replace') {
+        expect(players.single.opens, 2);
+        expect(players.single.plays, 1);
+        expect(_singleSession(await bridge.snapshot()).title, 'new');
+      } else {
+        expect(bridge.playerForSession('one'), isNull);
+        expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
+      }
+    });
   }
 
-  test(
-    'failed live seek preserves position, playback intent and source error',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      player.loaded();
-      await bridge.seek('one', const Duration(seconds: 7));
-      player.seekError = StateError('seek failed');
-      final result = await bridge.seek('one', const Duration(seconds: 20));
-      expect(result.errorCodeOrNull, NativeErrorCode.playerError);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.position, const Duration(seconds: 7));
-      expect(snapshot.playing, true);
-      expect(snapshot.playWhenReady, true);
-      expect(snapshot.error, isNull);
-      expect(player.disposed, false);
-      player.seekError = null;
-      expect(
-        (await bridge.seek('one', const Duration(seconds: 30))).isOk,
-        true,
-      );
-    },
-  );
+  test('failed live seek preserves position, playback intent and source error', () async {
+    await prepare('one');
+    final player = players.single;
+    player.loaded();
+    await bridge.seek('one', const Duration(seconds: 7));
+    player.seekError = StateError('seek failed');
+    final result = await bridge.seek('one', const Duration(seconds: 20));
+    expect(result.errorCodeOrNull, NativeErrorCode.playerError);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.position, const Duration(seconds: 7));
+    expect(snapshot.playing, true);
+    expect(snapshot.playWhenReady, true);
+    expect(snapshot.error, isNull);
+    expect(player.disposed, false);
+    player.seekError = null;
+    expect((await bridge.seek('one', const Duration(seconds: 30))).isOk, true);
+  });
 
-  test(
-    'a live seek publishes its target only after the player succeeds',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      player.loaded();
-      await bridge.seek('one', const Duration(seconds: 7));
-      player
-        ..seekGate = Completer()
-        ..seekStarted = Completer();
-      final seek = bridge.seek('one', const Duration(seconds: 20));
-      await player.seekStarted!.future;
-      expect(
-        (await bridge.snapshot()).valueOrNull!.sessions.single.position,
-        const Duration(seconds: 7),
-      );
-      player.seekGate!.complete();
-      expect((await seek).valueOrNull!.position, const Duration(seconds: 20));
-    },
-  );
+  test('a live seek publishes its target only after the player succeeds', () async {
+    await prepare('one');
+    final player = players.single;
+    player.loaded();
+    await bridge.seek('one', const Duration(seconds: 7));
+    player
+      ..seekGate = Completer()
+      ..seekStarted = Completer();
+    final seek = bridge.seek('one', const Duration(seconds: 20));
+    await player.seekStarted!.future;
+    expect(_singleSession(await bridge.snapshot()).position, const Duration(seconds: 7));
+    player.seekGate!.complete();
+    expect((await seek).valueOrNull!.position, const Duration(seconds: 20));
+  });
 
   test('deferred sessions create a player only while playing', () async {
     await prepare('one', deferred: true);
@@ -644,7 +612,7 @@ void main() {
     expect(bridge.playerForSession('one'), isNot(same(first)));
     expect(players.first.disposed, true);
     expect(players, hasLength(2));
-    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final snapshot = _singleSession(await bridge.snapshot());
     expect(snapshot.transportCommandId, 12);
     expect(snapshot.playing, true);
   });
@@ -673,52 +641,40 @@ void main() {
     expect(players.last.state.volume, 100);
   });
 
-  test(
-    'track stop limits native queue without reloading the current decoder',
-    () async {
-      final queue = [
-        for (final name in ['a', 'b', 'c'])
-          <String, Object?>{
-            'uri': 'https://example.com/$name.wav',
-            'path': name,
-          },
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse(queue[1]['uri']! as String),
-        title: 'b',
-        queue: queue,
-        queueStartIndex: 1,
-        repeatAll: true,
-        autoPlay: true,
-      );
-      await bridge.seek('one', const Duration(seconds: 12));
-      final result = await bridge.setStopAfterCurrentTrack('one', true);
-      expect(result.isOk, true);
-      expect(players.single.opens, 1);
-      expect(players.single.state.playlist.medias, hasLength(1));
-      expect(players.single.state.position, const Duration(seconds: 12));
-      expect(players.single.state.playlistMode, PlaylistMode.none);
-      expect(
-        (await bridge.snapshot()).valueOrNull!.sessions.single.retainedUris,
-        hasLength(3),
-      );
-      await bridge.setStopAfterCurrentTrack('one', false);
-      expect(players.single.state.playlist.medias, hasLength(3));
-      expect(players.single.state.playlist.index, 1);
-      expect(players.single.opens, 1);
-      expect(players.single.state.position, const Duration(seconds: 12));
-      expect(players.single.state.playlistMode, PlaylistMode.loop);
-    },
-  );
+  test('track stop limits native queue without reloading the current decoder', () async {
+    final queue = [
+      for (final name in ['a', 'b', 'c'])
+        <String, Object?>{'uri': 'https://example.com/$name.wav', 'path': name},
+    ];
+    await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse(queue[1]['uri']! as String),
+      title: 'b',
+      queue: queue,
+      queueStartIndex: 1,
+      repeatAll: true,
+      autoPlay: true,
+    );
+    await bridge.seek('one', const Duration(seconds: 12));
+    final result = await bridge.setStopAfterCurrentTrack('one', true);
+    expect(result.isOk, true);
+    expect(players.single.opens, 1);
+    expect(players.single.state.playlist.medias, hasLength(1));
+    expect(players.single.state.position, const Duration(seconds: 12));
+    expect(players.single.state.playlistMode, PlaylistMode.none);
+    expect(_singleSession(await bridge.snapshot()).retainedUris, hasLength(3));
+    await bridge.setStopAfterCurrentTrack('one', false);
+    expect(players.single.state.playlist.medias, hasLength(3));
+    expect(players.single.state.playlist.index, 1);
+    expect(players.single.opens, 1);
+    expect(players.single.state.position, const Duration(seconds: 12));
+    expect(players.single.state.playlistMode, PlaylistMode.loop);
+  });
 
   test('track stop synchronizes a long queue before a queued seek', () async {
     final queue = [
       for (var i = 0; i < 2000; i++)
-        <String, Object?>{
-          'uri': 'https://example.com/$i.wav',
-          'path': '$i.wav',
-        },
+        <String, Object?>{'uri': 'https://example.com/$i.wav', 'path': '$i.wav'},
     ];
     await bridge.prepareSession(
       sessionId: 'one',
@@ -742,7 +698,7 @@ void main() {
     expect(player.opens, 1);
     expect(player.state.playlist.medias.single, same(current));
     expect(player.state.position, const Duration(seconds: 15));
-    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final snapshot = _singleSession(await bridge.snapshot());
     expect(snapshot.queueIndex, 1234);
     expect(snapshot.retainedUris, hasLength(2000));
     expect(snapshot.playWhenReady, isTrue);
@@ -752,40 +708,34 @@ void main() {
     expect(player.moves, 1);
     expect(player.opens, 1);
     final playlist = player.state.playlist;
-    expect(
-      playlist.medias.map((media) => media.uri),
-      queue.map((item) => item['uri']),
-    );
+    expect(playlist.medias.map((media) => media.uri), queue.map((item) => item['uri']));
     expect(playlist.medias[1234], same(current));
     expect(player.state.position, const Duration(seconds: 15));
   });
 
-  test(
-    'track stop native failure releases the decoder but retains the queue',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/a.wav'),
-        title: 'a',
-        queue: [
-          {'uri': 'https://example.com/a.wav', 'path': 'a.wav'},
-          {'uri': 'https://example.com/b.wav', 'path': 'b.wav'},
-        ],
-        autoPlay: true,
-      );
-      final player = players.single;
-      player.removeError = StateError('playlist-remove failed');
-      final result = await bridge.setStopAfterCurrentTrack('one', true);
-      expect(result.errorCodeOrNull, NativeErrorCode.playerError);
-      expect(player.disposed, isTrue);
-      expect(bridge.playerForSession('one'), isNull);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.stopAfterCurrentTrack, isFalse);
-      expect(snapshot.playWhenReady, isFalse);
-      expect(snapshot.retainedUris, hasLength(2));
-      expect(snapshot.error, contains('playlist-remove failed'));
-    },
-  );
+  test('track stop native failure releases the decoder but retains the queue', () async {
+    await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('https://example.com/a.wav'),
+      title: 'a',
+      queue: [
+        {'uri': 'https://example.com/a.wav', 'path': 'a.wav'},
+        {'uri': 'https://example.com/b.wav', 'path': 'b.wav'},
+      ],
+      autoPlay: true,
+    );
+    final player = players.single;
+    player.removeError = StateError('playlist-remove failed');
+    final result = await bridge.setStopAfterCurrentTrack('one', true);
+    expect(result.errorCodeOrNull, NativeErrorCode.playerError);
+    expect(player.disposed, isTrue);
+    expect(bridge.playerForSession('one'), isNull);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.stopAfterCurrentTrack, isFalse);
+    expect(snapshot.playWhenReady, isFalse);
+    expect(snapshot.retainedUris, hasLength(2));
+    expect(snapshot.error, contains('playlist-remove failed'));
+  });
 
   for (final disconnect in [false, true]) {
     test(
@@ -793,10 +743,7 @@ void main() {
       () async {
         final queue = [
           for (final name in ['a', 'b'])
-            <String, Object?>{
-              'uri': 'https://example.com/$name.mp4',
-              'path': '$name.mp4',
-            },
+            <String, Object?>{'uri': 'https://example.com/$name.mp4', 'path': '$name.mp4'},
         ];
         expect(
           (await bridge.prepareSession(
@@ -821,7 +768,7 @@ void main() {
         } else {
           expect((await bridge.pauseAll()).isOk, true);
         }
-        final paused = (await bridge.snapshot()).valueOrNull!.sessions.single;
+        final paused = _singleSession(await bridge.snapshot());
         expect(paused.playWhenReady, false);
         expect(paused.stopAfterCurrentTrack, false);
         expect(bridge.playerForSession('one'), same(decoder));
@@ -831,10 +778,7 @@ void main() {
         expect(player.state.playlistMode, PlaylistMode.loop);
 
         // Timer reconciliation repeats cancellation after receiving the pause.
-        expect(
-          (await bridge.setStopAfterCurrentTrack('one', false)).isOk,
-          true,
-        );
+        expect((await bridge.setStopAfterCurrentTrack('one', false)).isOk, true);
         expect((await bridge.play('one')).isOk, true);
         expect(
           (await bridge.setRepeatOne(
@@ -849,7 +793,7 @@ void main() {
         expect(player.state.playlistMode, PlaylistMode.loop);
         player.advance(1);
         await Future<void>.delayed(Duration.zero);
-        final next = (await bridge.snapshot()).valueOrNull!.sessions.single;
+        final next = _singleSession(await bridge.snapshot());
         expect(next.path, 'b.mp4');
         expect(next.queueIndex, 1);
         expect(next.playWhenReady, true);
@@ -858,19 +802,16 @@ void main() {
     );
   }
 
-  test(
-    'sessions play concurrently and exclusive play pauses only others',
-    () async {
-      await prepare('one');
-      await prepare('two');
-      await bridge.play('one');
-      await bridge.play('two');
-      expect(players.every((p) => p.state.playing), true);
-      await bridge.play('one', exclusive: true);
-      expect(players[0].state.playing, true);
-      expect(players[1].state.playing, false);
-    },
-  );
+  test('sessions play concurrently and exclusive play pauses only others', () async {
+    await prepare('one');
+    await prepare('two');
+    await bridge.play('one');
+    await bridge.play('two');
+    expect(players.every((p) => p.state.playing), true);
+    await bridge.play('one', exclusive: true);
+    expect(players[0].state.playing, true);
+    expect(players[1].state.playing, false);
+  });
 
   test(
     'shuffle reordering preserves duplicate logical entries across track-stop cancellation',
@@ -878,10 +819,7 @@ void main() {
       configureNextPlayer = (player) => player.reorderOnShuffle = true;
       final queue = [
         for (final name in ['a', 'b', 'c'])
-          <String, Object?>{
-            'uri': 'https://example.com/same.wav',
-            'path': name,
-          },
+          <String, Object?>{'uri': 'https://example.com/same.wav', 'path': name},
       ];
       await bridge.prepareSession(
         sessionId: 'shuffle',
@@ -896,16 +834,10 @@ void main() {
       await bridge.seek('shuffle', const Duration(seconds: 12));
       final decoder = bridge.playerForSession('shuffle');
       for (var cycle = 0; cycle < 2; cycle++) {
-        expect(
-          (await bridge.setStopAfterCurrentTrack('shuffle', true)).isOk,
-          true,
-        );
-        expect(
-          (await bridge.setStopAfterCurrentTrack('shuffle', false)).isOk,
-          true,
-        );
+        expect((await bridge.setStopAfterCurrentTrack('shuffle', true)).isOk, true);
+        expect((await bridge.setStopAfterCurrentTrack('shuffle', false)).isOk, true);
         await Future<void>.delayed(Duration.zero);
-        final restored = (await bridge.snapshot()).valueOrNull!.sessions.single;
+        final restored = _singleSession(await bridge.snapshot());
         expect(restored.queueIndex, 1);
         expect(restored.path, 'b');
         expect(restored.position, const Duration(seconds: 12));
@@ -914,146 +846,119 @@ void main() {
       await bridge.setStopAfterCurrentTrack('shuffle', true);
       players.single.completeBeforePlayingEvent();
       await Future<void>.delayed(Duration.zero);
-      final stopped = (await bridge.snapshot()).valueOrNull!.sessions.single;
+      final stopped = _singleSession(await bridge.snapshot());
       expect(stopped.queueIndex, 1);
       expect(stopped.path, 'b');
     },
   );
 
-  test(
-    'queue edits reconcile shuffled duplicate entries without replacing the decoder',
-    () async {
-      configureNextPlayer = (player) => player.reorderOnShuffle = true;
-      final queue = [
-        for (final name in ['a', 'b', 'c', 'd'])
-          <String, Object?>{
-            'uri': 'https://example.com/same.wav',
-            'path': name,
-          },
-      ];
-      await bridge.prepareSession(
+  test('queue edits reconcile shuffled duplicate entries without replacing the decoder', () async {
+    configureNextPlayer = (player) => player.reorderOnShuffle = true;
+    final queue = [
+      for (final name in ['a', 'b', 'c', 'd'])
+        <String, Object?>{'uri': 'https://example.com/same.wav', 'path': name},
+    ];
+    await bridge.prepareSession(
+      sessionId: 'shuffle',
+      uri: Uri.parse(queue[1]['uri'] as String),
+      title: 'b',
+      queue: queue.take(3).toList(),
+      queueStartIndex: 1,
+      autoPlay: true,
+      shuffle: true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    await bridge.seek('shuffle', const Duration(seconds: 12));
+    final player = players.single;
+    final before = player.state.playlist;
+    final decoder = before.medias[before.index];
+    final third = before.medias.first;
+    expect(
+      (await bridge.updateQueue(
+        'shuffle',
+        queue: [queue[2], queue[1], queue[3]],
+        queueRevision: 1,
+        shuffle: true,
+      )).isOk,
+      true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(player.state.playlist.medias.first, same(third));
+    expect(player.state.playlist.medias[1], same(decoder));
+    final updated = _singleSession(await bridge.snapshot());
+    expect(updated.path, 'b');
+    expect(updated.queueIndex, 1);
+    expect(updated.position, const Duration(seconds: 12));
+    player.advance(0);
+    await Future<void>.delayed(Duration.zero);
+    final advanced = _singleSession(await bridge.snapshot());
+    expect(advanced.path, 'c');
+    expect(advanced.queueIndex, 0);
+    expect(player.opens, 1);
+  });
+
+  test('a shuffled queue edit preserves physical order until shuffle is disabled', () async {
+    configureNextPlayer = (player) => player.reorderOnShuffle = true;
+    final queue = [
+      for (var index = 0; index < 1000; index++)
+        <String, Object?>{'uri': 'https://example.com/shared.wav', 'path': 'track/$index'},
+    ];
+    expect(
+      (await bridge.prepareSession(
         sessionId: 'shuffle',
-        uri: Uri.parse(queue[1]['uri'] as String),
-        title: 'b',
-        queue: queue.take(3).toList(),
-        queueStartIndex: 1,
+        uri: Uri.parse(queue.first['uri']! as String),
+        title: 'current',
+        queue: queue,
         autoPlay: true,
         shuffle: true,
-      );
-      await Future<void>.delayed(Duration.zero);
-      await bridge.seek('shuffle', const Duration(seconds: 12));
-      final player = players.single;
-      final before = player.state.playlist;
-      final decoder = before.medias[before.index];
-      final third = before.medias.first;
-      expect(
-        (await bridge.updateQueue(
-          'shuffle',
-          queue: [queue[2], queue[1], queue[3]],
-          queueRevision: 1,
-          shuffle: true,
-        )).isOk,
-        true,
-      );
-      await Future<void>.delayed(Duration.zero);
-      expect(player.state.playlist.medias.first, same(third));
-      expect(player.state.playlist.medias[1], same(decoder));
-      final updated = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(updated.path, 'b');
-      expect(updated.queueIndex, 1);
-      expect(updated.position, const Duration(seconds: 12));
-      player.advance(0);
-      await Future<void>.delayed(Duration.zero);
-      final advanced = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(advanced.path, 'c');
-      expect(advanced.queueIndex, 0);
-      expect(player.opens, 1);
-    },
-  );
+      )).isOk,
+      isTrue,
+    );
+    final player = players.single;
+    final before = player.state.playlist;
+    final current = before.medias[before.index];
+    final removed = before.medias[500];
+    final edited = [
+      queue.first,
+      ...queue.skip(1).take(498),
+      ...queue.skip(500).toList().reversed,
+    ];
+    expect((await bridge.updateQueue( 'shuffle', queue: edited, shuffle: true, )).isOk, isTrue);
+    expect(player.removes, 1);
+    expect(player.moves, 0);
+    expect(
+      player.state.playlist.medias,
+      orderedEquals(before.medias.where((media) => !identical(media, removed))),
+    );
+    expect(player.state.playlist.medias[player.state.playlist.index], same(current));
 
-  test(
-    'a shuffled queue edit preserves physical order until shuffle is disabled',
-    () async {
-      configureNextPlayer = (player) => player.reorderOnShuffle = true;
-      final queue = [
-        for (var index = 0; index < 1000; index++)
-          <String, Object?>{
-            'uri': 'https://example.com/shared.wav',
-            'path': 'track/$index',
-          },
-      ];
-      expect(
-        (await bridge.prepareSession(
-          sessionId: 'shuffle',
-          uri: Uri.parse(queue.first['uri']! as String),
-          title: 'current',
-          queue: queue,
-          autoPlay: true,
-          shuffle: true,
-        )).isOk,
-        isTrue,
-      );
-      final player = players.single;
-      final before = player.state.playlist;
-      final current = before.medias[before.index];
-      final removed = before.medias[500];
-      final edited = [
-        queue.first,
-        ...queue.skip(1).take(498),
-        ...queue.skip(500).toList().reversed,
-      ];
-      expect(
-        (await bridge.updateQueue(
-          'shuffle',
-          queue: edited,
-          shuffle: true,
-        )).isOk,
-        isTrue,
-      );
-      expect(player.removes, 1);
-      expect(player.moves, 0);
-      expect(
-        player.state.playlist.medias,
-        orderedEquals(
-          before.medias.where((media) => !identical(media, removed)),
-        ),
-      );
-      expect(
-        player.state.playlist.medias[player.state.playlist.index],
-        same(current),
-      );
+    expect((await bridge.setRepeatOne('shuffle', false)).isOk, isTrue);
+    expect(player.state.playlist.medias.first, same(current));
+    expect(player.state.playlist.medias[499], same(before.medias.first));
+    player.advance(499);
+    await Future<void>.delayed(Duration.zero);
+    final session = _singleSession(await bridge.snapshot());
+    expect(session.path, 'track/999');
+    expect(session.queueIndex, 499);
+    expect(player.opens, 1);
+  });
 
-      expect((await bridge.setRepeatOne('shuffle', false)).isOk, isTrue);
-      expect(player.state.playlist.medias.first, same(current));
-      expect(player.state.playlist.medias[499], same(before.medias.first));
-      player.advance(499);
-      await Future<void>.delayed(Duration.zero);
-      final session = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(session.path, 'track/999');
-      expect(session.queueIndex, 499);
-      expect(player.opens, 1);
-    },
-  );
-
-  test(
-    'gain fade and temporary speed preserve independent saved values',
-    () async {
-      await prepare('one');
-      await prepare('two');
-      await bridge.setVolume('one', 2.5);
-      await bridge.setFadeMultiplier('one', 0.2);
-      await bridge.setSpeed('one', 1.5);
-      await bridge.setTemporarySpeed('one', 2);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.first;
-      expect(snapshot.volume, 2.5);
-      expect(snapshot.speed, 1.5);
-      expect(players[0].state.volume, 50);
-      expect(players[0].state.rate, 2);
-      expect(players[1].state.volume, 100);
-      await bridge.setTemporarySpeed('one', null);
-      expect(players[0].state.rate, 1.5);
-    },
-  );
+  test('gain fade and temporary speed preserve independent saved values', () async {
+    await prepare('one');
+    await prepare('two');
+    await bridge.setVolume('one', 2.5);
+    await bridge.setFadeMultiplier('one', 0.2);
+    await bridge.setSpeed('one', 1.5);
+    await bridge.setTemporarySpeed('one', 2);
+    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.first;
+    expect(snapshot.volume, 2.5);
+    expect(snapshot.speed, 1.5);
+    expect(players[0].state.volume, 50);
+    expect(players[0].state.rate, 2);
+    expect(players[1].state.volume, 100);
+    await bridge.setTemporarySpeed('one', null);
+    expect(players[0].state.rate, 1.5);
+  });
 
   test(
     'pause clears temporary speed before cold resume without affecting another session',
@@ -1100,193 +1005,153 @@ void main() {
     final result = await bridge.play('missing', exclusive: true);
     expect(result.errorCodeOrNull, NativeErrorCode.invalidArgument);
     expect(players.single.state.playing, true);
-    expect(
-      (await bridge.snapshot()).valueOrNull!.sessions.single.playWhenReady,
-      true,
-    );
+    expect(_singleSession(await bridge.snapshot()).playWhenReady, true);
   });
 
-  test(
-    'exclusive play reports a failed pause before starting its player',
-    () async {
-      await prepare('one', deferred: true);
-      await prepare('two');
-      players.single.pauseError = StateError('pause failed');
-      final result = await bridge.play('one', exclusive: true);
-      expect(result.errorCodeOrNull, NativeErrorCode.playerError);
-      expect(result.errorOrNull, contains('pause failed'));
-      expect(bridge.playerForSession('one'), isNull);
-      expect(players.single.state.playing, true);
-    },
-  );
+  test('exclusive play reports a failed pause before starting its player', () async {
+    await prepare('one', deferred: true);
+    await prepare('two');
+    players.single.pauseError = StateError('pause failed');
+    final result = await bridge.play('one', exclusive: true);
+    expect(result.errorCodeOrNull, NativeErrorCode.playerError);
+    expect(result.errorOrNull, contains('pause failed'));
+    expect(bridge.playerForSession('one'), isNull);
+    expect(players.single.state.playing, true);
+  });
 
-  test(
-    'restore waits for loaded duration before seeking and playing',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/one.wav'),
-        title: 'one',
-        startPosition: const Duration(seconds: 45),
-        autoPlay: true,
-      );
-      expect(players.single.seeks, isEmpty);
-      expect(players.single.state.playing, false);
-      players.single.loaded();
-      await Future<void>.delayed(Duration.zero);
-      await bridge.snapshot();
-      expect(players.single.seeks, [const Duration(seconds: 45)]);
-      expect(players.single.state.playing, true);
-    },
-  );
+  test('restore waits for loaded duration before seeking and playing', () async {
+    await prepareOne(
+      'https://example.com/one.wav',
+      'one',
+      startPosition: const Duration(seconds: 45),
+    );
+    expect(players.single.seeks, isEmpty);
+    expect(players.single.state.playing, false);
+    players.single.loaded();
+    await Future<void>.delayed(Duration.zero);
+    await bridge.snapshot();
+    expect(players.single.seeks, [const Duration(seconds: 45)]);
+    expect(players.single.state.playing, true);
+  });
 
-  test(
-    'pause during load releases its player and restores pending seek on resume',
-    () async {
-      await prepare('one', position: const Duration(seconds: 22));
-      await bridge.play('one');
-      await bridge.pause('one');
-      expect(players.single.seeks, isEmpty);
-      expect(players.single.disposed, true);
-      expect(bridge.playerForSession('one'), isNull);
-      final paused = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(paused.position, const Duration(seconds: 22));
-      expect(paused.processingState, 'idle');
-      expect(paused.playWhenReady, false);
-      await bridge.play('one');
-      final resumed = players.last;
-      expect(resumed.state.playing, false);
-      resumed.loaded();
-      await Future<void>.delayed(Duration.zero);
-      await bridge.snapshot();
-      expect(resumed.seeks, [const Duration(seconds: 22)]);
-      expect(resumed.state.playing, true);
-    },
-  );
+  test('pause during load releases its player and restores pending seek on resume', () async {
+    await prepare('one', position: const Duration(seconds: 22));
+    await bridge.play('one');
+    await bridge.pause('one');
+    expect(players.single.seeks, isEmpty);
+    expect(players.single.disposed, true);
+    expect(bridge.playerForSession('one'), isNull);
+    final paused = _singleSession(await bridge.snapshot());
+    expect(paused.position, const Duration(seconds: 22));
+    expect(paused.processingState, 'idle');
+    expect(paused.playWhenReady, false);
+    await bridge.play('one');
+    final resumed = players.last;
+    expect(resumed.state.playing, false);
+    resumed.loaded();
+    await Future<void>.delayed(Duration.zero);
+    await bridge.snapshot();
+    expect(resumed.seeks, [const Duration(seconds: 22)]);
+    expect(resumed.state.playing, true);
+  });
 
-  test(
-    'resuming audio keeps the last duration and position until restore seek finishes',
-    () async {
-      const position = Duration(seconds: 45);
-      const duration = Duration(minutes: 5);
-      await prepare('one');
-      players.single.loaded();
-      await bridge.seek('one', position);
-      await bridge.pause('one');
+  test('resuming audio keeps the last duration and position until restore seek finishes', () async {
+    const position = Duration(seconds: 45);
+    const duration = Duration(minutes: 5);
+    await prepare('one');
+    players.single.loaded();
+    await bridge.seek('one', position);
+    await bridge.pause('one');
 
-      final snapshots = <NativePlaybackSnapshot>[];
-      final progress = <NativePlaybackProgressUpdate>[];
-      final snapshotSub = bridge.snapshots.listen(snapshots.add);
-      final progressSub = bridge.progressUpdates.listen(progress.add);
-      addTearDown(snapshotSub.cancel);
-      addTearDown(progressSub.cancel);
-      final resumed = (await bridge.play('one')).valueOrNull!;
+    final snapshots = <NativePlaybackSnapshot>[];
+    final progress = <NativePlaybackProgressUpdate>[];
+    final snapshotSub = bridge.snapshots.listen(snapshots.add);
+    final progressSub = bridge.progressUpdates.listen(progress.add);
+    addTearDown(snapshotSub.cancel);
+    addTearDown(progressSub.cancel);
+    final resumed = (await bridge.play('one')).valueOrNull!;
+    await Future<void>.delayed(Duration.zero);
+    final player = players.last;
+    final seekGate = player.seekGate = Completer<void>();
+    final seekStarted = player.seekStarted = Completer<void>();
+    player.loaded();
+    await seekStarted.future;
+    try {
+      player.emitPosition(Duration.zero);
       await Future<void>.delayed(Duration.zero);
-      final player = players.last;
-      final seekGate = player.seekGate = Completer<void>();
-      final seekStarted = player.seekStarted = Completer<void>();
-      player.loaded();
-      await seekStarted.future;
-      try {
-        player.emitPosition(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
-      } finally {
-        seekGate.complete();
-      }
-      await bridge.setVolume('one', 1);
-      final nextPosition = position + const Duration(seconds: 1);
-      player.emitPosition(nextPosition);
-      await Future<void>.delayed(Duration.zero);
-      expect(resumed.duration, duration);
-      expect(snapshots, isNotEmpty);
-      expect(
-        snapshots.map((sample) => sample.duration),
-        everyElement(duration),
-      );
-      expect(
-        progress.map((sample) => sample.position),
-        everyElement(greaterThanOrEqualTo(position)),
-      );
-      expect(progress.last.position, nextPosition);
-      expect(player.seeks, [position]);
-      expect(player.state.playing, isTrue);
-    },
-  );
+    } finally {
+      seekGate.complete();
+    }
+    await bridge.setVolume('one', 1);
+    final nextPosition = position + const Duration(seconds: 1);
+    player.emitPosition(nextPosition);
+    await Future<void>.delayed(Duration.zero);
+    expect(resumed.duration, duration);
+    expect(snapshots, isNotEmpty);
+    expect(snapshots.map((sample) => sample.duration), everyElement(duration));
+    expect(
+      progress.map((sample) => sample.position),
+      everyElement(greaterThanOrEqualTo(position)),
+    );
+    expect(progress.last.position, nextPosition);
+    expect(player.seeks, [position]);
+    expect(player.state.playing, isTrue);
+  });
 
-  test(
-    'a superseded restore seek cannot autoplay the previous source',
-    () async {
-      await prepare('one', position: const Duration(seconds: 22));
-      final player = players.single;
-      final gate = Completer<void>();
-      final started = Completer<void>();
-      player.seekGate = gate;
-      player.seekStarted = started;
-      addTearDown(() {
-        if (!gate.isCompleted) gate.complete();
-      });
-      player.loaded();
-      await started.future;
-      final replacement = bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/replacement.wav'),
-        title: 'replacement',
-        startPosition: const Duration(seconds: 30),
-        autoPlay: true,
-      );
-      gate.complete();
-      expect((await replacement).isOk, true);
-      expect(player.plays, 0);
-      player.loaded();
-      await Future<void>.delayed(Duration.zero);
-      await bridge.setVolume('one', 1);
-      expect(player.seeks, [
-        const Duration(seconds: 22),
-        const Duration(seconds: 30),
-      ]);
-      expect(player.plays, 1);
-    },
-  );
+  test('a superseded restore seek cannot autoplay the previous source', () async {
+    await prepare('one', position: const Duration(seconds: 22));
+    final player = players.single;
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    player.seekGate = gate;
+    player.seekStarted = started;
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    player.loaded();
+    await started.future;
+    final replacement = prepareOne(
+      'https://example.com/replacement.wav',
+      'replacement',
+      startPosition: const Duration(seconds: 30),
+    );
+    gate.complete();
+    expect((await replacement).isOk, true);
+    expect(player.plays, 0);
+    player.loaded();
+    await Future<void>.delayed(Duration.zero);
+    await bridge.setVolume('one', 1);
+    expect(player.seeks, [const Duration(seconds: 22), const Duration(seconds: 30)]);
+    expect(player.plays, 1);
+  });
 
-  test(
-    'queue removal retains current media and position before advancing',
-    () async {
-      await prepare('one');
-      await bridge.seek('one', const Duration(seconds: 12));
-      await bridge.setRepeatOne(
-        'one',
-        false,
-        repeatAll: true,
-        shuffle: true,
-        queue: [
-          {'uri': 'https://example.com/two.wav', 'title': 'two'},
-        ],
-      );
-      final player = players.single;
-      expect(
-        player.opens,
-        1,
-        reason: 'queue edits must not restart the current decoder',
-      );
-      expect(player.state.playlist.medias, hasLength(2));
-      expect(
-        player.state.playlist.medias.first.uri,
-        'https://example.com/one.wav',
-      );
-      expect(player.state.playlistMode, PlaylistMode.loop);
-      expect(player.state.shuffle, true);
-      player.loaded();
-      await Future<void>.delayed(Duration.zero);
-      await bridge.snapshot();
-      expect(player.seeks.last, const Duration(seconds: 12));
-      player.advance(1);
-      await Future<void>.delayed(Duration.zero);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.title, 'two');
-      expect(snapshot.queueIndex, 0);
-      expect(player.state.playlist.medias, hasLength(1));
-    },
-  );
+  test('queue removal retains current media and position before advancing', () async {
+    await prepare('one');
+    await bridge.seek('one', const Duration(seconds: 12));
+    await bridge.setRepeatOne(
+      'one',
+      false,
+      repeatAll: true,
+      shuffle: true,
+      queue: [{'uri': 'https://example.com/two.wav', 'title': 'two'}],
+    );
+    final player = players.single;
+    expect(player.opens, 1, reason: 'queue edits must not restart the current decoder');
+    expect(player.state.playlist.medias, hasLength(2));
+    expect(player.state.playlist.medias.first.uri, 'https://example.com/one.wav');
+    expect(player.state.playlistMode, PlaylistMode.loop);
+    expect(player.state.shuffle, true);
+    player.loaded();
+    await Future<void>.delayed(Duration.zero);
+    await bridge.snapshot();
+    expect(player.seeks.last, const Duration(seconds: 12));
+    player.advance(1);
+    await Future<void>.delayed(Duration.zero);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.title, 'two');
+    expect(snapshot.queueIndex, 0);
+    expect(player.state.playlist.medias, hasLength(1));
+  });
 
   test('duplicate media URIs keep their distinct queue positions', () async {
     final result = await bridge.prepareSession(
@@ -1303,59 +1168,45 @@ void main() {
 
     players.single.advance(1);
     await Future<void>.delayed(Duration.zero);
-    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final snapshot = _singleSession(await bridge.snapshot());
 
     expect(snapshot.queueIndex, 1);
     expect(snapshot.title, 'second');
   });
 
-  test(
-    'idle sessions retain data without players or periodic events',
-    () async {
-      final snapshots = <NativePlaybackSnapshot>[];
-      final progress = <NativePlaybackProgressUpdate>[];
-      final snapshotSub = bridge.snapshots.listen(snapshots.add);
-      final progressSub = bridge.progressUpdates.listen(progress.add);
-      addTearDown(snapshotSub.cancel);
-      addTearDown(progressSub.cancel);
-      for (var i = 0; i < 50; i++) {
-        final result = await bridge.prepareSession(
-          sessionId: 'idle-$i',
-          uri: Uri.parse('https://example.com/$i.wav'),
-          title: '$i',
-        );
-        expect(result.isOk, true);
-      }
-      await bridge.setVolume('idle-0', 1.5);
-      await bridge.setSpeed('idle-0', 1.25);
-      await Future<void>.delayed(Duration.zero);
-      final eventCount = snapshots.length;
-      await bridge.setVolume('idle-0', 1.5);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(players, isEmpty);
-      expect(progress, isEmpty);
-      expect(snapshots, hasLength(eventCount));
-      expect((await bridge.snapshot()).valueOrNull!.sessions, hasLength(50));
-    },
-  );
+  test('idle sessions retain data without players or periodic events', () async {
+    final snapshots = <NativePlaybackSnapshot>[];
+    final progress = <NativePlaybackProgressUpdate>[];
+    final snapshotSub = bridge.snapshots.listen(snapshots.add);
+    final progressSub = bridge.progressUpdates.listen(progress.add);
+    addTearDown(snapshotSub.cancel);
+    addTearDown(progressSub.cancel);
+    for (var i = 0; i < 50; i++) {
+      final result = await bridge.prepareSession(
+        sessionId: 'idle-$i',
+        uri: Uri.parse('https://example.com/$i.wav'),
+        title: '$i',
+      );
+      expect(result.isOk, true);
+    }
+    await bridge.setVolume('idle-0', 1.5);
+    await bridge.setSpeed('idle-0', 1.25);
+    await Future<void>.delayed(Duration.zero);
+    final eventCount = snapshots.length;
+    await bridge.setVolume('idle-0', 1.5);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(players, isEmpty);
+    expect(progress, isEmpty);
+    expect(snapshots, hasLength(eventCount));
+    expect((await bridge.snapshot()).valueOrNull!.sessions, hasLength(50));
+  });
 
   test('one blocked open does not delay another session transport', () async {
-    final gate = Completer<void>();
-    final started = Completer<void>();
-    configureNextPlayer = (player) {
-      player.openGate = gate;
-      player.openStarted = started;
-    };
-    addTearDown(() {
-      if (!gate.isCompleted) gate.complete();
-    });
+    final (gate, started) = blockNextOpen();
     final opening = prepare('one');
     await started.future;
     await prepare('two').timeout(const Duration(seconds: 1));
-    expect(
-      (await bridge.pause('two').timeout(const Duration(seconds: 1))).isOk,
-      true,
-    );
+    expect((await bridge.pause('two').timeout(const Duration(seconds: 1))).isOk, true);
     expect(
       (await bridge
               .seek('two', const Duration(seconds: 4))
@@ -1375,94 +1226,70 @@ void main() {
     await opening;
   });
 
-  test(
-    'superseded open and pause during open cannot start stale audio',
-    () async {
-      final gate = Completer<void>();
-      final started = Completer<void>();
-      configureNextPlayer = (player) {
-        player.openGate = gate;
-        player.openStarted = started;
-      };
-      addTearDown(() {
-        if (!gate.isCompleted) gate.complete();
-      });
-      final opening = bridge.prepareSession(
-        sessionId: 'one',
-        title: 'old',
-        uri: Uri.parse('https://example.com/old.wav'),
-        autoPlay: true,
-      );
-      await started.future;
-      final latest = bridge.prepareSession(
-        sessionId: 'one',
-        title: 'new',
-        uri: Uri.parse('https://example.com/new.wav'),
-        autoPlay: true,
-      );
-      final pausing = bridge.pause('one', transportCommandId: 7);
-      gate.complete();
-      expect((await opening).isFailure, true);
-      expect((await latest).isOk, true);
-      expect((await pausing).isOk, true);
-      expect(players.single.plays, 0);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.title, 'new');
-      expect(snapshot.playWhenReady, false);
-    },
-  );
+  test('superseded open and pause during open cannot start stale audio', () async {
+    final (gate, started) = blockNextOpen();
+    final opening = prepareOne('https://example.com/old.wav', 'old');
+    await started.future;
+    final latest = prepareOne('https://example.com/new.wav', 'new');
+    final pausing = bridge.pause('one', transportCommandId: 7);
+    gate.complete();
+    expect((await opening).isFailure, true);
+    expect((await latest).isOk, true);
+    expect((await pausing).isOk, true);
+    expect(players.single.plays, 0);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.title, 'new');
+    expect(snapshot.playWhenReady, false);
+  });
 
-  test(
-    'pauseAll and clearAll dispatch to all session lanes concurrently',
-    () async {
-      await prepare('one');
-      await prepare('two');
-      final pauseGate = Completer<void>();
-      final pauseStarted = Completer<void>();
-      players[0].pauseGate = pauseGate;
-      players[0].pauseStarted = pauseStarted;
-      addTearDown(() {
-        if (!pauseGate.isCompleted) pauseGate.complete();
-      });
-      final pausing = bridge.pauseAll();
-      await pauseStarted.future;
-      await bridge.setVolume('two', 1).timeout(const Duration(seconds: 1));
-      expect(players[1].state.playing, false);
-      expect(pauseGate.isCompleted, false);
-      pauseGate.complete();
-      expect((await pausing).isOk, true);
+  test('pauseAll and clearAll dispatch to all session lanes concurrently', () async {
+    await prepare('one');
+    await prepare('two');
+    final pauseGate = Completer<void>();
+    final pauseStarted = Completer<void>();
+    players[0].pauseGate = pauseGate;
+    players[0].pauseStarted = pauseStarted;
+    addTearDown(() {
+      if (!pauseGate.isCompleted) pauseGate.complete();
+    });
+    final pausing = bridge.pauseAll();
+    await pauseStarted.future;
+    await bridge.setVolume('two', 1).timeout(const Duration(seconds: 1));
+    expect(players[1].state.playing, false);
+    expect(pauseGate.isCompleted, false);
+    pauseGate.complete();
+    expect((await pausing).isOk, true);
 
-      await bridge.play('one');
-      await bridge.play('two');
-      final first = players.lastWhere(
-        (player) =>
-            player.state.playing &&
-            player.state.playlist.medias.first.uri.endsWith('one.wav'),
-      );
-      final second = players.lastWhere(
-        (player) =>
-            player.state.playing &&
-            player.state.playlist.medias.first.uri.endsWith('two.wav'),
-      );
-      final disposeGate = Completer<void>();
-      final firstStarted = Completer<void>();
-      final secondStarted = Completer<void>();
-      first.disposeGate = disposeGate;
-      first.disposeStarted = firstStarted;
-      second.disposeStarted = secondStarted;
-      addTearDown(() {
-        if (!disposeGate.isCompleted) disposeGate.complete();
-      });
-      final clearing = bridge.clearAll();
-      await firstStarted.future;
-      await secondStarted.future.timeout(const Duration(seconds: 1));
-      expect(second.disposed, true);
-      expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
-      expect(disposeGate.isCompleted, false);
-      disposeGate.complete();
-      expect((await clearing).isOk, true);
-    },
-  );
+    await bridge.play('one');
+    await bridge.play('two');
+    final first = players.lastWhere(
+      (player) =>
+          player.state.playing &&
+          player.state.playlist.medias.first.uri.endsWith('one.wav'),
+    );
+    final second = players.lastWhere(
+      (player) =>
+          player.state.playing &&
+          player.state.playlist.medias.first.uri.endsWith('two.wav'),
+    );
+    final disposeGate = Completer<void>();
+    final firstStarted = Completer<void>();
+    final secondStarted = Completer<void>();
+    first.disposeGate = disposeGate;
+    first.disposeStarted = firstStarted;
+    second.disposeStarted = secondStarted;
+    addTearDown(() {
+      if (!disposeGate.isCompleted) disposeGate.complete();
+    });
+    final clearing = bridge.clearAll();
+    await firstStarted.future;
+    await secondStarted.future.timeout(const Duration(seconds: 1));
+    expect(second.disposed, true);
+    expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
+    expect(disposeGate.isCompleted, false);
+    disposeGate.complete();
+    expect((await clearing).isOk, true);
+  });
 
   test('blocked queue edits and disposal stay within their session', () async {
     await prepare('one');
@@ -1475,19 +1302,9 @@ void main() {
     addTearDown(() {
       if (!addGate.isCompleted) addGate.complete();
     });
-    final editing = bridge.updateQueue(
-      'one',
-      queue: [
-        {'uri': 'https://example.com/one.wav', 'title': 'one'},
-        {'uri': 'https://example.com/next.wav', 'title': 'next'},
-      ],
-      queueRevision: 1,
-    );
+    final editing = queueNext();
     await addStarted.future;
-    expect(
-      (await bridge.pause('two').timeout(const Duration(seconds: 1))).isOk,
-      true,
-    );
+    expect((await bridge.pause('two').timeout(const Duration(seconds: 1))).isOk, true);
     expect(addGate.isCompleted, false);
     addGate.complete();
     expect((await editing).isOk, true);
@@ -1501,82 +1318,57 @@ void main() {
     });
     final removing = bridge.removeSession('one');
     await disposeStarted.future;
-    expect(
-      (await bridge.play('two').timeout(const Duration(seconds: 1))).isOk,
-      true,
-    );
+    expect((await bridge.play('two').timeout(const Duration(seconds: 1))).isOk, true);
     expect(bridge.playerForSession('one'), isNull);
     expect(disposeGate.isCompleted, false);
     disposeGate.complete();
     expect((await removing).isOk, true);
   });
 
-  test(
-    'removal invalidates an open result before autoplay and emission',
-    () async {
-      final gate = Completer<void>();
-      final started = Completer<void>();
-      configureNextPlayer = (player) {
-        player.openGate = gate;
-        player.openStarted = started;
-      };
-      addTearDown(() {
-        if (!gate.isCompleted) gate.complete();
-      });
-      final snapshots = <NativePlaybackSnapshot>[];
-      final sub = bridge.snapshots.listen(snapshots.add);
-      addTearDown(sub.cancel);
-      final opening = bridge.prepareSession(
-        sessionId: 'one',
-        title: 'one',
-        uri: Uri.parse('https://example.com/one.wav'),
-        autoPlay: true,
-      );
-      await started.future;
-      final removing = bridge.removeSession('one');
-      await prepare('two').timeout(const Duration(seconds: 1));
-      gate.complete();
-      expect((await opening).isFailure, true);
-      expect((await removing).isOk, true);
-      await Future<void>.delayed(Duration.zero);
-      expect(players[0].plays, 0);
-      expect(players[0].disposed, true);
-      expect(
-        snapshots.where((snapshot) => snapshot.sessionId == 'one'),
-        isEmpty,
-      );
-    },
-  );
+  test('removal invalidates an open result before autoplay and emission', () async {
+    final (gate, started) = blockNextOpen();
+    final snapshots = <NativePlaybackSnapshot>[];
+    final sub = bridge.snapshots.listen(snapshots.add);
+    addTearDown(sub.cancel);
+    final opening = prepareOne('https://example.com/one.wav', 'one');
+    await started.future;
+    final removing = bridge.removeSession('one');
+    await prepare('two').timeout(const Duration(seconds: 1));
+    gate.complete();
+    expect((await opening).isFailure, true);
+    expect((await removing).isOk, true);
+    await Future<void>.delayed(Duration.zero);
+    expect(players[0].plays, 0);
+    expect(players[0].disposed, true);
+    expect(snapshots.where((snapshot) => snapshot.sessionId == 'one'), isEmpty);
+  });
 
-  test(
-    'pause releases even the focused player and preserves its data for resume',
-    () async {
-      await prepare('one');
-      final first = bridge.playerForSession('one');
-      players.single.loaded();
-      await bridge.seek('one', const Duration(seconds: 45));
-      await bridge.setVolume('one', 1.4);
-      await bridge.setSpeed('one', 1.2);
-      await bridge.pause('one');
-      expect(bridge.playerForSession('one'), isNull);
-      expect(players.single.disposed, true);
-      final paused = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(paused.position, const Duration(seconds: 45));
-      expect(paused.duration, const Duration(minutes: 5));
-      expect(paused.volume, 1.4);
-      expect(paused.speed, 1.2);
-      expect(paused.queueIndex, 0);
-      await prepare('two');
-      await bridge.play('one');
-      expect(players, hasLength(3));
-      expect(bridge.playerForSession('one'), isNot(same(first)));
-      players.last.loaded();
-      await Future<void>.delayed(Duration.zero);
-      expect(players.last.seeks, [const Duration(seconds: 45)]);
-      expect(players.last.state.volume, 140);
-      expect(players.last.state.rate, 1.2);
-    },
-  );
+  test('pause releases even the focused player and preserves its data for resume', () async {
+    await prepare('one');
+    final first = bridge.playerForSession('one');
+    players.single.loaded();
+    await bridge.seek('one', const Duration(seconds: 45));
+    await bridge.setVolume('one', 1.4);
+    await bridge.setSpeed('one', 1.2);
+    await bridge.pause('one');
+    expect(bridge.playerForSession('one'), isNull);
+    expect(players.single.disposed, true);
+    final paused = _singleSession(await bridge.snapshot());
+    expect(paused.position, const Duration(seconds: 45));
+    expect(paused.duration, const Duration(minutes: 5));
+    expect(paused.volume, 1.4);
+    expect(paused.speed, 1.2);
+    expect(paused.queueIndex, 0);
+    await prepare('two');
+    await bridge.play('one');
+    expect(players, hasLength(3));
+    expect(bridge.playerForSession('one'), isNot(same(first)));
+    players.last.loaded();
+    await Future<void>.delayed(Duration.zero);
+    expect(players.last.seeks, [const Duration(seconds: 45)]);
+    expect(players.last.state.volume, 140);
+    expect(players.last.state.rate, 1.2);
+  });
 
   testWidgets(
     'a video player opened while hidden can shut down without another frame',
@@ -1602,9 +1394,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       try {
         await tester.runAsync(() async {
-          final opened = bridge.snapshots.firstWhere(
-            (snapshot) => snapshot.sessionId == sessionId,
-          );
+          final opened = bridge.snapshots.firstWhere((snapshot) => snapshot.sessionId == sessionId);
           final played = await bridge.play(sessionId);
           expect(played.isOk, isTrue);
           await opened.timeout(const Duration(seconds: 1));
@@ -1622,149 +1412,127 @@ void main() {
           }
         });
       } finally {
-        tester.binding.handleAppLifecycleStateChanged(
-          lifecycle ?? AppLifecycleState.resumed,
-        );
+        tester.binding.handleAppLifecycleStateChanged(lifecycle ?? AppLifecycleState.resumed);
       }
     },
     skip: !Platform.isWindows,
   );
 
   for (final useLocalPath in [false, true]) {
-    test(
-      'pause before video tracks load retains the source (local path: $useLocalPath)',
-      () async {
-        final result = await bridge.prepareSession(
-          sessionId: 'one',
-          uri: Uri.parse(
-            useLocalPath
-                ? 'https://example.com/stream'
-                : 'https://example.com/one.mp4',
-          ),
-          path: useLocalPath ? r'C:\媒体文件\Video Clip.mp4' : null,
-          title: 'one',
-          autoPlay: true,
-          startPosition: const Duration(seconds: 12),
-        );
-        expect(result.isOk, true);
-        final player = bridge.playerForSession('one');
-        final platform = players.single;
-        expect(
-          platform.state.tracks.video.where(
-            (track) => track.id != 'auto' && track.id != 'no',
-          ),
-          isEmpty,
-        );
-        expect(platform.state.videoParams.w, isNull);
-        final paused = await bridge.pause('one');
-        expect(paused.isOk, true);
-        expect(bridge.playerForSession('one'), same(player));
-        expect(platform.disposed, false);
-        platform.loaded();
-        await bridge.setVolume('one', 1);
-        expect(platform.seeks, [const Duration(seconds: 12)]);
-        expect(platform.state.playing, false);
-        final controller = bridge.videoControllerForSession('one');
-        expect(controller, isNotNull);
-        platform.videoControllerCompleter.complete();
-        await bridge.setVolume('one', 1);
-        expect(bridge.videoControllerForSession('one'), same(controller));
-        expect((await bridge.stop('one')).isOk, true);
-        expect(platform.disposed, true);
-      },
-    );
+    test('pause before video tracks load retains the source (local path: $useLocalPath)', () async {
+      final result = await bridge.prepareSession(
+        sessionId: 'one',
+        uri: Uri.parse(
+          useLocalPath
+              ? 'https://example.com/stream'
+              : 'https://example.com/one.mp4',
+        ),
+        path: useLocalPath ? r'C:\媒体文件\Video Clip.mp4' : null,
+        title: 'one',
+        autoPlay: true,
+        startPosition: const Duration(seconds: 12),
+      );
+      expect(result.isOk, true);
+      final player = bridge.playerForSession('one');
+      final platform = players.single;
+      expect(
+        platform.state.tracks.video.where((track) => track.id != 'auto' && track.id != 'no'),
+        isEmpty,
+      );
+      expect(platform.state.videoParams.w, isNull);
+      final paused = await bridge.pause('one');
+      expect(paused.isOk, true);
+      expect(bridge.playerForSession('one'), same(player));
+      expect(platform.disposed, false);
+      platform.loaded();
+      await bridge.setVolume('one', 1);
+      expect(platform.seeks, [const Duration(seconds: 12)]);
+      expect(platform.state.playing, false);
+      final controller = bridge.videoControllerForSession('one');
+      expect(controller, isNotNull);
+      platform.videoControllerCompleter.complete();
+      await bridge.setVolume('one', 1);
+      expect(bridge.videoControllerForSession('one'), same(controller));
+      expect((await bridge.stop('one')).isOk, true);
+      expect(platform.disposed, true);
+    });
   }
 
   for (final pause in ['single', 'global', 'device disconnect']) {
     for (final video in [false, true]) {
-      test(
-        '$pause keeps native source state through the runtime (video=$video)',
-        () async {
-          final database = await AppRuntimeTestFixture.installSharedDatabase();
-          final graph = createTestRuntimeGraph(
-            nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
-          );
-          addTearDown(() async {
-            await graph.runtime.dispose();
-            await AppRuntimeTestFixture.disposeSharedDatabase(database);
-          });
-          await graph.runtime.start();
-          final track = testMusicTrack(
-            name: 'Paused source',
-            path: 'https://example.com/source.${video ? 'mp4' : 'wav'}',
-            groupKey: 'paused-source',
-            groupTitle: 'Paused source',
-          ).copyWith(isVideo: video);
-          final tracks = [
-            testMusicTrack(
-              name: 'First',
-              path: 'https://example.com/first.wav',
-              groupKey: track.groupKey,
-              groupTitle: track.groupTitle,
-            ),
-            testMusicTrack(
-              name: 'Other',
-              path: 'https://example.com/other.wav',
-              groupKey: 'other-group',
-              groupTitle: 'Other group',
-            ),
-            track,
-          ];
-          graph.library.addTracks(tracks, persist: false);
-          final session = graph.playback.createTrackSession(
-            track,
-            customQueueTracks: tracks,
-          );
-          await graph.playback.toggleSessionPlayPause(session.id);
-          final platform = players.single;
-          platform.loaded();
-          await Future<void>.delayed(Duration.zero);
-          await graph.playback.seekSession(
-            session.id,
-            const Duration(seconds: 12),
-          );
-          expect(session.currentQueueIndex, 2);
-          expect(
-            (await bridge.snapshot()).valueOrNull!.sessions.single.queueIndex,
-            1,
-          );
+      test('$pause keeps native source state through the runtime (video=$video)', () async {
+        final database = await AppRuntimeTestFixture.installSharedDatabase();
+        final graph = createTestRuntimeGraph(
+          nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+        );
+        addTearDown(() async {
+          await graph.runtime.dispose();
+          await AppRuntimeTestFixture.disposeSharedDatabase(database);
+        });
+        await graph.runtime.start();
+        final track = testMusicTrack(
+          name: 'Paused source',
+          path: 'https://example.com/source.${video ? 'mp4' : 'wav'}',
+          groupKey: 'paused-source',
+          groupTitle: 'Paused source',
+        ).copyWith(isVideo: video);
+        final tracks = [
+          testMusicTrack(
+            name: 'First',
+            path: 'https://example.com/first.wav',
+            groupKey: track.groupKey,
+            groupTitle: track.groupTitle,
+          ),
+          testMusicTrack(
+            name: 'Other',
+            path: 'https://example.com/other.wav',
+            groupKey: 'other-group',
+            groupTitle: 'Other group',
+          ),
+          track,
+        ];
+        graph.library.addTracks(tracks, persist: false);
+        final session = graph.playback.createTrackSession(track, customQueueTracks: tracks);
+        await graph.playback.toggleSessionPlayPause(session.id);
+        final platform = players.single;
+        platform.loaded();
+        await Future<void>.delayed(Duration.zero);
+        await graph.playback.seekSession(session.id, const Duration(seconds: 12));
+        expect(session.currentQueueIndex, 2);
+        expect(_singleSession(await bridge.snapshot()).queueIndex, 1);
 
-          switch (pause) {
-            case 'single':
-              await graph.playback.toggleSessionPlayPause(session.id);
-            case 'global':
-              expect(await graph.playback.pauseAllSessions(), true);
-            case 'device disconnect':
-              await graph.playback.handleAudioDeviceDisconnected();
-          }
-          expect(graph.playback.canResumeLastPlayback, true);
-          expect(session.playbackRequested, false);
-          expect(session.effectivePlaying, false);
-          expect(session.position, const Duration(seconds: 12));
-          expect(session.currentQueueIndex, 2);
-          expect(session.loadedPath, video ? track.path : null);
-          expect(
-            session.state.processingState,
-            video
-                ? playback.ProcessingState.ready
-                : playback.ProcessingState.idle,
-          );
-          expect(platform.disposed, !video);
-          await graph.playback.seekSession(
-            session.id,
-            const Duration(seconds: 20),
-          );
-          expect(platform.seeks.last, Duration(seconds: video ? 20 : 12));
-          expect(platform.state.playing, false);
-          expect(await graph.playback.resumeLastPlayback(), true);
-          expect(players, hasLength(video ? 1 : 2));
-          players.last.loaded();
-          await Future<void>.delayed(Duration.zero);
-          await bridge.setVolume(session.id, 1);
-          expect(players.last.state.playing, true);
-          expect(players.last.seeks.last, const Duration(seconds: 20));
-        },
-      );
+        switch (pause) {
+          case 'single':
+            await graph.playback.toggleSessionPlayPause(session.id);
+          case 'global':
+            expect(await graph.playback.pauseAllSessions(), true);
+          case 'device disconnect':
+            await graph.playback.handleAudioDeviceDisconnected();
+        }
+        expect(graph.playback.canResumeLastPlayback, true);
+        expect(session.playbackRequested, false);
+        expect(session.effectivePlaying, false);
+        expect(session.position, const Duration(seconds: 12));
+        expect(session.currentQueueIndex, 2);
+        expect(session.loadedPath, video ? track.path : null);
+        expect(
+          session.state.processingState,
+          video
+              ? playback.ProcessingState.ready
+              : playback.ProcessingState.idle,
+        );
+        expect(platform.disposed, !video);
+        await graph.playback.seekSession(session.id, const Duration(seconds: 20));
+        expect(platform.seeks.last, Duration(seconds: video ? 20 : 12));
+        expect(platform.state.playing, false);
+        expect(await graph.playback.resumeLastPlayback(), true);
+        expect(players, hasLength(video ? 1 : 2));
+        players.last.loaded();
+        await Future<void>.delayed(Duration.zero);
+        await bridge.setVolume(session.id, 1);
+        expect(players.last.state.playing, true);
+        expect(players.last.seeks.last, const Duration(seconds: 20));
+      });
     }
   }
 
@@ -1807,10 +1575,7 @@ void main() {
     await disconnecting;
 
     expect(player.state.playing, false);
-    expect(
-      graph.playback.sessionSnapshotById(session.id)?.effectivePlaying,
-      false,
-    );
+    expect(graph.playback.sessionSnapshotById(session.id)?.effectivePlaying, false);
     expect(graph.playback.canResumeLastPlayback, true);
     expect(await graph.playback.resumeLastPlayback(), true);
     expect(player.state.playing, true);
@@ -1825,125 +1590,106 @@ void main() {
     expect(bridge.playerForSession('one'), isNull);
   });
 
-  test(
-    'pause retains the video player and controller across surfaces',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/one.mp4'),
-        title: 'one',
-        autoPlay: true,
-      );
-      final player = bridge.playerForSession('one');
-      final platform = players.single;
-      platform.loaded();
-      final controller = bridge.videoControllerForSession('one');
-      expect(controller, isNotNull);
-      platform.videoControllerCompleter.complete();
-      await bridge.setTemporarySpeed('one', 2);
-      await bridge.seek('one', const Duration(seconds: 18));
-      final paused = await bridge.pause('one');
-      expect(paused.isOk, true);
-      expect(paused.valueOrNull!.playing, false);
-      expect(paused.valueOrNull!.playWhenReady, false);
-      expect(bridge.playerForSession('one'), same(player));
-      expect(bridge.videoControllerForSession('one'), same(controller));
-      expect(platform.disposed, false);
-      expect(platform.state.rate, 1);
-      await bridge.seek('one', const Duration(seconds: 24));
-      expect(platform.seeks.last, const Duration(seconds: 24));
-      expect(platform.state.playing, false);
-      await bridge.play('one');
-      expect(players, hasLength(1));
-      expect(bridge.playerForSession('one'), same(player));
-      expect(bridge.videoControllerForSession('one'), same(controller));
-      expect((await bridge.stop('one')).isOk, true);
-      expect(bridge.playerForSession('one'), isNull);
-      expect(bridge.videoControllerForSession('one'), isNull);
-      expect(platform.disposed, true);
-      await bridge.removeSession('one');
-      expect(platform.disposed, true);
-    },
-  );
+  test('pause retains the video player and controller across surfaces', () async {
+    await prepareOne('https://example.com/one.mp4', 'one');
+    final player = bridge.playerForSession('one');
+    final platform = players.single;
+    platform.loaded();
+    final controller = bridge.videoControllerForSession('one');
+    expect(controller, isNotNull);
+    platform.videoControllerCompleter.complete();
+    await bridge.setTemporarySpeed('one', 2);
+    await bridge.seek('one', const Duration(seconds: 18));
+    final paused = await bridge.pause('one');
+    expect(paused.isOk, true);
+    expect(paused.valueOrNull!.playing, false);
+    expect(paused.valueOrNull!.playWhenReady, false);
+    expect(bridge.playerForSession('one'), same(player));
+    expect(bridge.videoControllerForSession('one'), same(controller));
+    expect(platform.disposed, false);
+    expect(platform.state.rate, 1);
+    await bridge.seek('one', const Duration(seconds: 24));
+    expect(platform.seeks.last, const Duration(seconds: 24));
+    expect(platform.state.playing, false);
+    await bridge.play('one');
+    expect(players, hasLength(1));
+    expect(bridge.playerForSession('one'), same(player));
+    expect(bridge.videoControllerForSession('one'), same(controller));
+    expect((await bridge.stop('one')).isOk, true);
+    expect(bridge.playerForSession('one'), isNull);
+    expect(bridge.videoControllerForSession('one'), isNull);
+    expect(platform.disposed, true);
+    await bridge.removeSession('one');
+    expect(platform.disposed, true);
+  });
 
-  test(
-    'an earlier video controller does not retain a paused audio track',
-    () async {
-      await prepare('one');
-      final platform = players.single;
-      platform.loaded();
-      expect(bridge.videoControllerForSession('one'), isNotNull);
-      platform.videoControllerCompleter.complete();
-      await bridge.pause('one');
-      expect(bridge.playerForSession('one'), isNull);
-      expect(platform.disposed, true);
-    },
-  );
+  test('an earlier video controller does not retain a paused audio track', () async {
+    await prepare('one');
+    final platform = players.single;
+    platform.loaded();
+    expect(bridge.videoControllerForSession('one'), isNotNull);
+    platform.videoControllerCompleter.complete();
+    await bridge.pause('one');
+    expect(bridge.playerForSession('one'), isNull);
+    expect(platform.disposed, true);
+  });
 
-  test(
-    'loaded video stays available when first attached after pause',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/two.mp4'),
-        title: 'two',
-        queue: [
-          {'uri': 'https://example.com/one.mp4', 'title': 'one'},
-          {'uri': 'https://example.com/two.mp4', 'title': 'two'},
-        ],
-        queueStartIndex: 1,
-        autoPlay: true,
-      );
-      final player = bridge.playerForSession('one');
-      final platform = players.single;
-      platform.loaded();
-      platform.state = platform.state.copyWith(
-        tracks: const Tracks(
-          video: [VideoTrack('1', null, null, w: 320, h: 180)],
-        ),
-      );
-      await bridge.seek('one', const Duration(seconds: 32));
-      await bridge.pause('one');
-      expect(bridge.playerForSession('one'), same(player));
-      expect(platform.disposed, false);
-      final controller = bridge.videoControllerForSession('one');
-      expect(controller, isNotNull);
-      platform.videoControllerCompleter.complete();
-      await bridge.setVolume('one', 1);
-      expect(players, hasLength(1));
-      expect(platform.opens, 1);
-      expect(platform.state.playlist.index, 1);
-      expect(platform.plays, 1);
-      expect(platform.seeks, [const Duration(seconds: 32)]);
-      expect(platform.state.playing, false);
-      expect(bridge.videoControllerForSession('one'), same(controller));
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.position, const Duration(seconds: 32));
-      expect(snapshot.playWhenReady, false);
-      expect(snapshot.queueIndex, 1);
-      await bridge.pause('one');
-      expect(platform.disposed, false);
-    },
-  );
+  test('loaded video stays available when first attached after pause', () async {
+    await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('https://example.com/two.mp4'),
+      title: 'two',
+      queue: [
+        {'uri': 'https://example.com/one.mp4', 'title': 'one'},
+        {'uri': 'https://example.com/two.mp4', 'title': 'two'},
+      ],
+      queueStartIndex: 1,
+      autoPlay: true,
+    );
+    final player = bridge.playerForSession('one');
+    final platform = players.single;
+    platform.loaded();
+    platform.state = platform.state.copyWith(
+      tracks: const Tracks(video: [VideoTrack('1', null, null, w: 320, h: 180)]),
+    );
+    await bridge.seek('one', const Duration(seconds: 32));
+    await bridge.pause('one');
+    expect(bridge.playerForSession('one'), same(player));
+    expect(platform.disposed, false);
+    final controller = bridge.videoControllerForSession('one');
+    expect(controller, isNotNull);
+    platform.videoControllerCompleter.complete();
+    await bridge.setVolume('one', 1);
+    expect(players, hasLength(1));
+    expect(platform.opens, 1);
+    expect(platform.state.playlist.index, 1);
+    expect(platform.plays, 1);
+    expect(platform.seeks, [const Duration(seconds: 32)]);
+    expect(platform.state.playing, false);
+    expect(bridge.videoControllerForSession('one'), same(controller));
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.position, const Duration(seconds: 32));
+    expect(snapshot.playWhenReady, false);
+    expect(snapshot.queueIndex, 1);
+    await bridge.pause('one');
+    expect(platform.disposed, false);
+  });
 
-  test(
-    'completed playback releases its decoder even before the playing event arrives',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      player.loaded();
-      await bridge.seek('one', const Duration(seconds: 45));
-      player.completeBeforePlayingEvent();
-      await Future<void>.delayed(Duration.zero);
-      await bridge.setVolume('one', 1);
-      expect(bridge.playerForSession('one'), isNull);
-      expect(player.disposed, true);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.playing, false);
-      expect(snapshot.playWhenReady, false);
-      expect(snapshot.position, const Duration(seconds: 45));
-    },
-  );
+  test('completed playback releases its decoder even before the playing event arrives', () async {
+    await prepare('one');
+    final player = players.single;
+    player.loaded();
+    await bridge.seek('one', const Duration(seconds: 45));
+    player.completeBeforePlayingEvent();
+    await Future<void>.delayed(Duration.zero);
+    await bridge.setVolume('one', 1);
+    expect(bridge.playerForSession('one'), isNull);
+    expect(player.disposed, true);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.playing, false);
+    expect(snapshot.playWhenReady, false);
+    expect(snapshot.position, const Duration(seconds: 45));
+  });
 
   for (final oneShot in [true, false]) {
     test(
@@ -1983,10 +1729,7 @@ void main() {
         final first = players.single;
         first.loaded();
         await Future<void>.delayed(Duration.zero);
-        await graph.playback.seekSession(
-          session.id,
-          const Duration(minutes: 5),
-        );
+        await graph.playback.seekSession(session.id, const Duration(minutes: 5));
         final advancedPlayback = Completer<void>();
         if (!oneShot) {
           configureNextPlayer = (player) {
@@ -2006,27 +1749,18 @@ void main() {
           expect(first.disposed, true);
           expect(bridge.playerForSession(session.id), isNull);
           expect(session.loadedPath, isNull);
-          expect(
-            session.state.processingState,
-            playback.ProcessingState.completed,
-          );
+          expect(session.state.processingState, playback.ProcessingState.completed);
           expect(session.position, const Duration(minutes: 5));
           expect(session.playbackRequested, false);
           await graph.playback.pauseAllSessions();
           await Future<void>.delayed(Duration.zero);
-          expect(
-            session.state.processingState,
-            playback.ProcessingState.completed,
-          );
+          expect(session.state.processingState, playback.ProcessingState.completed);
           await graph.playback.toggleSessionPlayPause(session.id);
           expect(players, hasLength(2));
           expect(players.last.state.playing, true);
           expect(players.last.seeks, isEmpty);
           expect(session.position, Duration.zero);
-          expect(
-            (await bridge.snapshot()).valueOrNull!.sessions.single.position,
-            Duration.zero,
-          );
+          expect(_singleSession(await bridge.snapshot()).position, Duration.zero);
         } else {
           await graph.playback
               .sessionStates(session.id)
@@ -2048,26 +1782,23 @@ void main() {
     );
   }
 
-  test(
-    'paused preparation releases an existing decoder without reopening it',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      final result = await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/replacement.wav'),
-        title: 'replacement',
-        startPosition: const Duration(seconds: 7),
-      );
-      expect(result.isOk, true);
-      expect(player.disposed, true);
-      expect(player.opens, 1);
-      expect(bridge.playerForSession('one'), isNull);
-      expect(result.valueOrNull!.title, 'replacement');
-      expect(result.valueOrNull!.position, const Duration(seconds: 7));
-      expect(result.valueOrNull!.processingState, 'idle');
-    },
-  );
+  test('paused preparation releases an existing decoder without reopening it', () async {
+    await prepare('one');
+    final player = players.single;
+    final result = await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('https://example.com/replacement.wav'),
+      title: 'replacement',
+      startPosition: const Duration(seconds: 7),
+    );
+    expect(result.isOk, true);
+    expect(player.disposed, true);
+    expect(player.opens, 1);
+    expect(bridge.playerForSession('one'), isNull);
+    expect(result.valueOrNull!.title, 'replacement');
+    expect(result.valueOrNull!.position, const Duration(seconds: 7));
+    expect(result.valueOrNull!.processingState, 'idle');
+  });
 
   test(
     'blocked pause disposal cannot block another session or invalidate new preparation',
@@ -2091,15 +1822,8 @@ void main() {
         title: 'new',
         startPosition: const Duration(seconds: 20),
       );
-      expect(
-        (await bridge.play('two').timeout(const Duration(seconds: 1))).isOk,
-        true,
-      );
-      expect(
-        (await bridge.setVolume('two', 0.7).timeout(const Duration(seconds: 1)))
-            .isOk,
-        true,
-      );
+      expect((await bridge.play('two').timeout(const Duration(seconds: 1))).isOk, true);
+      expect((await bridge.setVolume('two', 0.7).timeout(const Duration(seconds: 1))) .isOk, true);
       expect(gate.isCompleted, false);
       gate.complete();
       expect((await pausing).isOk, true);
@@ -2107,10 +1831,7 @@ void main() {
       expect(bridge.playerForSession('one'), isNull);
       await bridge.play('one');
       final resumed = players.last;
-      expect(
-        resumed.state.playlist.medias.single.uri,
-        'https://example.com/new.wav',
-      );
+      expect(resumed.state.playlist.medias.single.uri, 'https://example.com/new.wav');
       resumed.loaded();
       await Future<void>.delayed(Duration.zero);
       expect(resumed.seeks, [const Duration(seconds: 20)]);
@@ -2118,162 +1839,105 @@ void main() {
     },
   );
 
-  test(
-    'resume while pause is in flight keeps the latest playback intent',
-    () async {
-      await prepare('one');
-      final player = players.single;
-      final gate = Completer<void>();
-      final started = Completer<void>();
-      player.pauseGate = gate;
-      player.pauseStarted = started;
-      addTearDown(() {
-        if (!gate.isCompleted) gate.complete();
-      });
-      final pausing = bridge.pause('one', transportCommandId: 4);
-      await started.future;
-      final resuming = bridge.play('one', transportCommandId: 5);
-      gate.complete();
-      expect((await pausing).isOk, true);
-      expect((await resuming).isOk, true);
-      expect(player.disposed, false);
-      expect(player.state.playing, true);
-      expect(players, hasLength(1));
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.transportCommandId, 5);
-      expect(snapshot.playWhenReady, true);
-    },
-  );
+  test('resume while pause is in flight keeps the latest playback intent', () async {
+    await prepare('one');
+    final player = players.single;
+    final (gate, started) = _blockPause(player);
+    final pausing = bridge.pause('one', transportCommandId: 4);
+    await started.future;
+    final resuming = bridge.play('one', transportCommandId: 5);
+    gate.complete();
+    expect((await pausing).isOk, true);
+    expect((await resuming).isOk, true);
+    expect(player.disposed, false);
+    expect(player.state.playing, true);
+    expect(players, hasLength(1));
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.transportCommandId, 5);
+    expect(snapshot.playWhenReady, true);
+  });
 
-  test(
-    'structure events deduplicate and carry retained URIs only on edits',
-    () async {
-      final snapshots = <NativePlaybackSnapshot>[];
-      final sub = bridge.snapshots.listen(snapshots.add);
-      addTearDown(sub.cancel);
-      await prepare('one', deferred: true);
-      await Future<void>.delayed(Duration.zero);
-      expect(snapshots.single.hasRetainedUrisPayload, true);
-      final retained =
-          (await bridge.snapshot()).valueOrNull!.sessions.single.retainedUris;
+  test('structure events deduplicate and carry retained URIs only on edits', () async {
+    final snapshots = <NativePlaybackSnapshot>[];
+    final sub = bridge.snapshots.listen(snapshots.add);
+    addTearDown(sub.cancel);
+    await prepare('one', deferred: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshots.single.hasRetainedUrisPayload, true);
+    final retained = _singleSession(await bridge.snapshot()).retainedUris;
+    expect(_singleSession(await bridge.snapshot()).retainedUris, same(retained));
+    await bridge.setVolume('one', 2);
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshots.last.hasRetainedUrisPayload, false);
+    final count = snapshots.length;
+    await bridge.setVolume('one', 2);
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshots, hasLength(count));
+    await queueNext();
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshots.last.hasRetainedUrisPayload, true);
+    expect(snapshots.last.retainedUris, hasLength(2));
+  });
+
+  test('queue edits reuse unchanged entries and invalidate stale revisions', () async {
+    final original = [
+      {'uri': 'https://example.com/one.wav', 'title': 'one'},
+      {'uri': 'https://example.com/two.wav', 'title': 'two'},
+      {'uri': 'https://example.com/three.wav', 'title': 'three'},
+    ];
+    await prepareOne('https://example.com/one.wav', 'one', queue: original);
+    final player = players.single;
+    await bridge.updateQueue('one', queue: [original[0], original[2]], queueRevision: 2);
+    expect(player.opens, 1);
+    expect(player.removes, 1);
+    expect(player.adds, 0);
+    expect(player.moves, 0);
+    await bridge.updateQueue('one', queue: original, queueRevision: 1);
+    expect(player.state.playlist.medias, hasLength(2));
+    expect(player.adds, 0);
+  });
+
+  test('queue head and tail drags each move once while retaining the current decoder', () async {
+    final original = [
+      for (var i = 0; i < 1000; i++)
+        {'uri': 'https://example.com/$i.wav', 'path': '/$i', 'title': '$i'},
+    ];
+    await prepareOne(original.first['uri']!, '0', path: '/0', queue: original);
+    final player = players.single;
+    final decoder = player.state.playlist.medias.first;
+    player.loaded();
+    await bridge.seek('one', const Duration(seconds: 42));
+    final rotated = [...original.skip(1), original.first];
+    for (final (revision, queue, currentIndex) in [
+      (1, rotated, 999),
+      (2, original, 0),
+    ]) {
+      final result = await bridge.updateQueue('one', queue: queue, queueRevision: revision);
+      expect(result.isOk, true, reason: result.errorOrNull);
+      expect(player.moves, revision);
       expect(
-        (await bridge.snapshot()).valueOrNull!.sessions.single.retainedUris,
-        same(retained),
+        player.state.playlist.medias.map((media) => media.uri),
+        queue.map((item) => item['uri']),
       );
-      await bridge.setVolume('one', 2);
-      await Future<void>.delayed(Duration.zero);
-      expect(snapshots.last.hasRetainedUrisPayload, false);
-      final count = snapshots.length;
-      await bridge.setVolume('one', 2);
-      await Future<void>.delayed(Duration.zero);
-      expect(snapshots, hasLength(count));
-      await bridge.updateQueue(
-        'one',
-        queue: [
-          {'uri': 'https://example.com/one.wav', 'title': 'one'},
-          {'uri': 'https://example.com/next.wav', 'title': 'next'},
-        ],
-        queueRevision: 1,
-      );
-      await Future<void>.delayed(Duration.zero);
-      expect(snapshots.last.hasRetainedUrisPayload, true);
-      expect(snapshots.last.retainedUris, hasLength(2));
-    },
-  );
-
-  test(
-    'queue edits reuse unchanged entries and invalidate stale revisions',
-    () async {
-      final original = [
-        {'uri': 'https://example.com/one.wav', 'title': 'one'},
-        {'uri': 'https://example.com/two.wav', 'title': 'two'},
-        {'uri': 'https://example.com/three.wav', 'title': 'three'},
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        title: 'one',
-        uri: Uri.parse('https://example.com/one.wav'),
-        queue: original,
-        autoPlay: true,
-      );
-      final player = players.single;
-      await bridge.updateQueue(
-        'one',
-        queue: [original[0], original[2]],
-        queueRevision: 2,
-      );
-      expect(player.opens, 1);
-      expect(player.removes, 1);
-      expect(player.adds, 0);
-      expect(player.moves, 0);
-      await bridge.updateQueue('one', queue: original, queueRevision: 1);
-      expect(player.state.playlist.medias, hasLength(2));
-      expect(player.adds, 0);
-    },
-  );
-
-  test(
-    'queue head and tail drags each move once while retaining the current decoder',
-    () async {
-      final original = [
-        for (var i = 0; i < 1000; i++)
-          {'uri': 'https://example.com/$i.wav', 'path': '/$i', 'title': '$i'},
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse(original.first['uri']!),
-        path: '/0',
-        title: '0',
-        queue: original,
-        autoPlay: true,
-      );
-      final player = players.single;
-      final decoder = player.state.playlist.medias.first;
-      player.loaded();
-      await bridge.seek('one', const Duration(seconds: 42));
-      final rotated = [...original.skip(1), original.first];
-      for (final (revision, queue, currentIndex) in [
-        (1, rotated, 999),
-        (2, original, 0),
-      ]) {
-        final result = await bridge.updateQueue(
-          'one',
-          queue: queue,
-          queueRevision: revision,
-        );
-        expect(result.isOk, true, reason: result.errorOrNull);
-        expect(player.moves, revision);
-        expect(
-          player.state.playlist.medias.map((media) => media.uri),
-          queue.map((item) => item['uri']),
-        );
-        expect(player.state.playlist.medias[currentIndex], same(decoder));
-        expect(player.state.playlist.index, currentIndex);
-        final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-        expect(snapshot.queueIndex, currentIndex);
-        expect(snapshot.path, '/0');
-        expect(snapshot.position, const Duration(seconds: 42));
-        expect(snapshot.playing, true);
-      }
-      expect(player.opens, 1);
-      expect(player.adds, 0);
-      expect(player.removes, 0);
-    },
-  );
+      expect(player.state.playlist.medias[currentIndex], same(decoder));
+      expect(player.state.playlist.index, currentIndex);
+      final snapshot = _singleSession(await bridge.snapshot());
+      expect(snapshot.queueIndex, currentIndex);
+      expect(snapshot.path, '/0');
+      expect(snapshot.position, const Duration(seconds: 42));
+      expect(snapshot.playing, true);
+    }
+    expect(player.opens, 1);
+    expect(player.adds, 0);
+    expect(player.removes, 0);
+  });
 
   test('reverse queue uses one move per displaced entry', () async {
     const count = 1024;
     final original = [
       for (var i = 0; i < count; i++) {'uri': 'https://example.com/$i.wav'},
     ];
-    await bridge.prepareSession(
-      sessionId: 'one',
-      uri: Uri.parse(original[2]['uri']!),
-      title: '2',
-      queue: original,
-      queueStartIndex: 2,
-      autoPlay: true,
-    );
+    await prepareOne(original[2]['uri']!, '2', queue: original, queueStartIndex: 2);
     final player = players.single;
     final decoder = player.state.playlist.medias[2];
     final result = await bridge.updateQueue(
@@ -2291,80 +1955,63 @@ void main() {
     expect(player.opens, 1);
   });
 
-  test(
-    'mixed queue edits preserve the selected occurrence of duplicate media',
-    () async {
-      final original = [
-        for (final name in ['same', 'b', 'same', 'c', 'd'])
-          {'uri': 'https://example.com/shared.wav', 'path': '/$name'},
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse(original[2]['uri']!),
-        path: '/same',
-        title: 'same',
-        queue: original,
-        queueStartIndex: 2,
-        autoPlay: true,
-      );
-      final player = players.single;
-      final before = [...player.state.playlist.medias];
-      player.loaded();
-      await bridge.seek('one', const Duration(seconds: 12));
-      final added = {'uri': 'https://example.com/new.wav', 'path': '/new'};
-      final result = await bridge.updateQueue(
-        'one',
-        queue: [original[4], original[2], added, original[1], original[0]],
-        queueStartIndex: 1,
-        queueRevision: 1,
-      );
-      expect(result.isOk, true, reason: result.errorOrNull);
-      final after = player.state.playlist;
-      expect(after.medias[0], same(before[4]));
-      expect(after.medias[1], same(before[2]));
-      expect(after.medias[2].uri, added['uri']);
-      expect(after.medias[3], same(before[1]));
-      expect(after.medias[4], same(before[0]));
-      expect(after.index, 1);
-      expect(player.adds, 1);
-      expect(player.removes, 1);
-      expect(player.moves, 4);
-      expect(player.opens, 1);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.queueIndex, 1);
-      expect(snapshot.path, '/same');
-      expect(snapshot.position, const Duration(seconds: 12));
-      player.advance(3);
-      await Future<void>.delayed(Duration.zero);
-      expect((await bridge.snapshot()).valueOrNull!.sessions.single.path, '/b');
-    },
-  );
+  test('mixed queue edits preserve the selected occurrence of duplicate media', () async {
+    final original = [
+      for (final name in ['same', 'b', 'same', 'c', 'd'])
+        {'uri': 'https://example.com/shared.wav', 'path': '/$name'},
+    ];
+    await prepareOne(
+      original[2]['uri']!,
+      'same',
+      path: '/same',
+      queue: original,
+      queueStartIndex: 2,
+    );
+    final player = players.single;
+    final before = [...player.state.playlist.medias];
+    player.loaded();
+    await bridge.seek('one', const Duration(seconds: 12));
+    final added = {'uri': 'https://example.com/new.wav', 'path': '/new'};
+    final result = await bridge.updateQueue(
+      'one',
+      queue: [original[4], original[2], added, original[1], original[0]],
+      queueStartIndex: 1,
+      queueRevision: 1,
+    );
+    expect(result.isOk, true, reason: result.errorOrNull);
+    final after = player.state.playlist;
+    expect(after.medias[0], same(before[4]));
+    expect(after.medias[1], same(before[2]));
+    expect(after.medias[2].uri, added['uri']);
+    expect(after.medias[3], same(before[1]));
+    expect(after.medias[4], same(before[0]));
+    expect(after.index, 1);
+    expect(player.adds, 1);
+    expect(player.removes, 1);
+    expect(player.moves, 4);
+    expect(player.opens, 1);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.queueIndex, 1);
+    expect(snapshot.path, '/same');
+    expect(snapshot.position, const Duration(seconds: 12));
+    player.advance(3);
+    await Future<void>.delayed(Duration.zero);
+    expect(_singleSession(await bridge.snapshot()).path, '/b');
+  });
 
   test('queue move failure retains applied edits and can retry', () async {
     final original = [
       for (var i = 0; i < 4; i++)
         {'uri': 'https://example.com/$i.wav', 'path': '/$i'},
     ];
-    await bridge.prepareSession(
-      sessionId: 'one',
-      uri: Uri.parse(original[1]['uri']!),
-      path: '/1',
-      title: '1',
-      queue: original,
-      queueStartIndex: 1,
-      autoPlay: true,
-    );
+    await prepareOne(original[1]['uri']!, '1', path: '/1', queue: original, queueStartIndex: 1);
     final player = players.single;
     final decoder = player.state.playlist.medias[1];
     player.moveErrorAt = 2;
     final target = original.reversed.toList();
-    final failed = await bridge.updateQueue(
-      'one',
-      queue: target,
-      queueRevision: 1,
-    );
+    final failed = await bridge.updateQueue('one', queue: target, queueRevision: 1);
     expect(failed.errorCodeOrNull, NativeErrorCode.playerError);
-    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final snapshot = _singleSession(await bridge.snapshot());
     expect(
       snapshot.retainedUris,
       [
@@ -2378,16 +2025,12 @@ void main() {
     expect(player.state.playlist.medias.first, same(decoder));
     player.advance(1);
     await Future<void>.delayed(Duration.zero);
-    final advanced = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final advanced = _singleSession(await bridge.snapshot());
     expect(advanced.queueIndex, 1);
     expect(advanced.path, '/0');
     player.advance(0);
     await Future<void>.delayed(Duration.zero);
-    final retried = await bridge.updateQueue(
-      'one',
-      queue: target,
-      queueRevision: 1,
-    );
+    final retried = await bridge.updateQueue('one', queue: target, queueRevision: 1);
     expect(retried.isOk, true, reason: retried.errorOrNull);
     expect(
       player.state.playlist.medias.map((media) => media.uri),
@@ -2395,68 +2038,42 @@ void main() {
     );
     expect(player.state.playlist.medias[2], same(decoder));
     expect(player.opens, 1);
-    expect(
-      (await bridge.snapshot()).valueOrNull!.sessions.single.queueIndex,
-      2,
-    );
+    expect(_singleSession(await bridge.snapshot()).queueIndex, 2);
   });
 
-  test(
-    'a partial queue edit cleans the removed current entry after advancing',
-    () async {
-      final original = [
-        for (final name in ['a', 'b', 'c', 'd'])
-          {'uri': 'https://example.com/$name.wav', 'path': '/$name'},
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse(original[2]['uri']!),
-        path: '/c',
-        title: 'c',
-        queue: original,
-        queueStartIndex: 2,
-        autoPlay: true,
-      );
-      final player = players.single;
-      final added = {'uri': 'https://example.com/e.wav', 'path': '/e'};
-      player.moveErrorAt = 2;
-      final failed = await bridge.updateQueue(
-        'one',
-        queue: [original[1], added, original[3]],
-        queueRevision: 1,
-      );
-      expect(failed.errorCodeOrNull, NativeErrorCode.playerError);
-      final partial = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(partial.queueIndex, 1);
-      expect(partial.path, '/c');
-      player.advance(2);
-      await Future<void>.delayed(Duration.zero);
-      final advanced = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(advanced.path, '/e');
-      expect(advanced.queueIndex, 1);
-      expect(
-        advanced.retainedUris,
-        [original[1], added, original[3]].map((item) => item['uri']),
-      );
-      expect(
-        player.state.playlist.medias.map((media) => media.uri),
-        advanced.retainedUris,
-      );
-      expect(player.opens, 1);
-    },
-  );
+  test('a partial queue edit cleans the removed current entry after advancing', () async {
+    final original = [
+      for (final name in ['a', 'b', 'c', 'd'])
+        {'uri': 'https://example.com/$name.wav', 'path': '/$name'},
+    ];
+    await prepareOne(original[2]['uri']!, 'c', path: '/c', queue: original, queueStartIndex: 2);
+    final player = players.single;
+    final added = {'uri': 'https://example.com/e.wav', 'path': '/e'};
+    player.moveErrorAt = 2;
+    final failed = await bridge.updateQueue(
+      'one',
+      queue: [original[1], added, original[3]],
+      queueRevision: 1,
+    );
+    expect(failed.errorCodeOrNull, NativeErrorCode.playerError);
+    final partial = _singleSession(await bridge.snapshot());
+    expect(partial.queueIndex, 1);
+    expect(partial.path, '/c');
+    player.advance(2);
+    await Future<void>.delayed(Duration.zero);
+    final advanced = _singleSession(await bridge.snapshot());
+    expect(advanced.path, '/e');
+    expect(advanced.queueIndex, 1);
+    expect(advanced.retainedUris, [original[1], added, original[3]].map((item) => item['uri']));
+    expect(player.state.playlist.medias.map((media) => media.uri), advanced.retainedUris);
+    expect(player.opens, 1);
+  });
 
   test('removing a session interrupts a blocked queue move', () async {
     final original = [
       for (var i = 0; i < 4; i++) {'uri': 'https://example.com/$i.wav'},
     ];
-    await bridge.prepareSession(
-      sessionId: 'one',
-      uri: Uri.parse(original.first['uri']!),
-      title: '0',
-      queue: original,
-      autoPlay: true,
-    );
+    await prepareOne(original.first['uri']!, '0', queue: original);
     await prepare('two');
     final player = players.first;
     final gate = Completer<void>(), started = Completer<void>();
@@ -2465,11 +2082,7 @@ void main() {
     addTearDown(() {
       if (!gate.isCompleted) gate.complete();
     });
-    final updating = bridge.updateQueue(
-      'one',
-      queue: original.reversed.toList(),
-      queueRevision: 1,
-    );
+    final updating = bridge.updateQueue('one', queue: original.reversed.toList(), queueRevision: 1);
     await started.future;
     final removing = bridge.removeSession('one');
     expect((await bridge.pause('two')).isOk, true);
@@ -2479,183 +2092,127 @@ void main() {
     expect(player.moves, 1);
     expect(player.disposed, true);
     expect(bridge.playerForSession('one'), isNull);
-    expect(
-      (await bridge.snapshot()).valueOrNull!.sessions.single.sessionId,
-      'two',
-    );
+    expect(_singleSession(await bridge.snapshot()).sessionId, 'two');
   });
 
-  test(
-    'long queue tail edits retain the decoder and untouched prefix',
-    () async {
-      final original = [
-        for (var i = 0; i < 10000; i++)
-          {'uri': 'https://example.com/$i.wav', 'path': '/$i', 'title': '$i'},
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse(original[5000]['uri']!),
-        path: original[5000]['path'],
-        title: '5000',
-        queue: original,
-        queueStartIndex: 5000,
-        autoPlay: true,
-      );
-      final player = players.single;
-      expect(playlistReads, 1);
-      player.loaded();
-      await bridge.seek('one', const Duration(seconds: 17));
-      final added = {'uri': 'https://example.com/last.wav', 'path': '/last'};
-      expect(
-        (await bridge.updateQueue(
-          'one',
-          queue: [...original, added],
-          queueRevision: 1,
-        )).isOk,
-        true,
-      );
-      expect(player.adds, 1);
-      expect(player.moves, 0);
-      expect(player.removes, 0);
-      expect(playlistReads, 3);
-      expect(
-        (await bridge.updateQueue(
-          'one',
-          queue: original,
-          queueRevision: 2,
-        )).isOk,
-        true,
-      );
-      expect(player.opens, 1);
-      expect(player.removes, 1);
-      expect(player.moves, 0);
-      expect(playlistReads, 4);
-      expect(
-        player.state.playlist.medias.map((item) => item.uri),
-        original.map((item) => item['uri']),
-      );
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.queueIndex, 5000);
-      expect(snapshot.position, const Duration(seconds: 17));
-      expect(snapshot.path, '/5000');
-    },
-  );
-
-  test(
-    'many repeated queue entries preserve the selected occurrence',
-    () async {
-      final original = [
-        for (var i = 0; i < 3000; i++)
-          {
-            'uri': 'https://example.com/repeated.wav',
-            'path': '/same',
-            'title': '$i',
-          },
-      ];
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse(original.first['uri']!),
-        path: '/same',
-        title: '1500',
-        queue: original,
-        queueStartIndex: 1500,
-        autoPlay: true,
-      );
-      final result = await bridge.updateQueue(
+  test('long queue tail edits retain the decoder and untouched prefix', () async {
+    final original = [
+      for (var i = 0; i < 10000; i++)
+        {'uri': 'https://example.com/$i.wav', 'path': '/$i', 'title': '$i'},
+    ];
+    await prepareOne(
+      original[5000]['uri']!,
+      '5000',
+      path: original[5000]['path'],
+      queue: original,
+      queueStartIndex: 5000,
+    );
+    final player = players.single;
+    expect(playlistReads, 1);
+    player.loaded();
+    await bridge.seek('one', const Duration(seconds: 17));
+    final added = {'uri': 'https://example.com/last.wav', 'path': '/last'};
+    expect(
+      (await bridge.updateQueue(
         'one',
-        queue: [...original, original.first],
+        queue: [...original, added],
         queueRevision: 1,
-      );
-      expect(result.isOk, true, reason: result.errorOrNull);
-      final player = players.single;
-      expect(player.opens, 1);
-      expect(player.adds, 1);
-      expect(player.moves, 0);
-      expect(player.removes, 0);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.queueIndex, 1500);
-      expect(snapshot.title, '1500');
-      expect(snapshot.retainedUris, hasLength(3001));
-    },
-  );
+      )).isOk,
+      true,
+    );
+    expect(player.adds, 1);
+    expect(player.moves, 0);
+    expect(player.removes, 0);
+    expect(playlistReads, 3);
+    expect((await bridge.updateQueue( 'one', queue: original, queueRevision: 2, )).isOk, true);
+    expect(player.opens, 1);
+    expect(player.removes, 1);
+    expect(player.moves, 0);
+    expect(playlistReads, 4);
+    expect(
+      player.state.playlist.medias.map((item) => item.uri),
+      original.map((item) => item['uri']),
+    );
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.queueIndex, 5000);
+    expect(snapshot.position, const Duration(seconds: 17));
+    expect(snapshot.path, '/5000');
+  });
 
-  test(
-    'retained current media is removed after advancing to an equal URI',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/shared.wav'),
-        title: 'old',
-        path: '/old',
-        autoPlay: true,
-      );
-      await bridge.setRepeatOne(
-        'one',
-        false,
-        queue: [
-          {
-            'uri': 'https://example.com/shared.wav',
-            'path': '/new',
-            'title': 'new',
-          },
-        ],
-      );
+  test('many repeated queue entries preserve the selected occurrence', () async {
+    final original = [
+      for (var i = 0; i < 3000; i++)
+        {
+          'uri': 'https://example.com/repeated.wav',
+          'path': '/same',
+          'title': '$i',
+        },
+    ];
+    await prepareOne(
+      original.first['uri']!,
+      '1500',
+      path: '/same',
+      queue: original,
+      queueStartIndex: 1500,
+    );
+    final result = await bridge.updateQueue(
+      'one',
+      queue: [...original, original.first],
+      queueRevision: 1,
+    );
+    expect(result.isOk, true, reason: result.errorOrNull);
+    final player = players.single;
+    expect(player.opens, 1);
+    expect(player.adds, 1);
+    expect(player.moves, 0);
+    expect(player.removes, 0);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.queueIndex, 1500);
+    expect(snapshot.title, '1500');
+    expect(snapshot.retainedUris, hasLength(3001));
+  });
 
-      players.single.advance(1);
-      await Future<void>.delayed(Duration.zero);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+  test('retained current media is removed after advancing to an equal URI', () async {
+    await prepareOne('https://example.com/shared.wav', 'old', path: '/old');
+    await bridge.setRepeatOne(
+      'one',
+      false,
+      queue: [{ 'uri': 'https://example.com/shared.wav', 'path': '/new', 'title': 'new', }],
+    );
 
-      expect(snapshot.title, 'new');
-      expect(snapshot.queueIndex, 0);
-      expect(players.single.state.playlist.medias, hasLength(1));
-    },
-  );
+    players.single.advance(1);
+    await Future<void>.delayed(Duration.zero);
+    final snapshot = _singleSession(await bridge.snapshot());
 
-  test(
-    'late retained-item advancement cleans cold data without using a disposed player',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.parse('https://example.com/shared.wav'),
-        title: 'old',
-        path: '/old',
-        autoPlay: true,
-      );
-      await bridge.updateQueue(
-        'one',
-        queue: [
-          {
-            'uri': 'https://example.com/shared.wav',
-            'path': '/new',
-            'title': 'new',
-          },
-        ],
-        queueRevision: 1,
-      );
-      final player = players.single;
-      final gate = Completer<void>();
-      final started = Completer<void>();
-      player.pauseGate = gate;
-      player.pauseStarted = started;
-      addTearDown(() {
-        if (!gate.isCompleted) gate.complete();
-      });
-      final pausing = bridge.pause('one');
-      await started.future;
-      player.advance(1);
-      await Future<void>.delayed(Duration.zero);
-      gate.complete();
-      expect((await pausing).isOk, true);
-      await bridge.setVolume('one', 1);
-      expect(player.disposed, true);
-      expect(player.removes, 0);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
-      expect(snapshot.title, 'new');
-      expect(snapshot.queueIndex, 0);
-      expect(snapshot.retainedUris, ['https://example.com/shared.wav']);
-      expect(snapshot.processingState, 'idle');
-    },
-  );
+    expect(snapshot.title, 'new');
+    expect(snapshot.queueIndex, 0);
+    expect(players.single.state.playlist.medias, hasLength(1));
+  });
+
+  test('late retained-item advancement cleans cold data without using a disposed player', () async {
+    await prepareOne('https://example.com/shared.wav', 'old', path: '/old');
+    await bridge.updateQueue(
+      'one',
+      queue: [{ 'uri': 'https://example.com/shared.wav', 'path': '/new', 'title': 'new', }],
+      queueRevision: 1,
+    );
+    final player = players.single;
+    final (gate, started) = _blockPause(player);
+    final pausing = bridge.pause('one');
+    await started.future;
+    player.advance(1);
+    await Future<void>.delayed(Duration.zero);
+    gate.complete();
+    expect((await pausing).isOk, true);
+    await bridge.setVolume('one', 1);
+    expect(player.disposed, true);
+    expect(player.removes, 0);
+    final snapshot = _singleSession(await bridge.snapshot());
+    expect(snapshot.title, 'new');
+    expect(snapshot.queueIndex, 0);
+    expect(snapshot.retainedUris, ['https://example.com/shared.wav']);
+    expect(snapshot.processingState, 'idle');
+  });
 
   test('queue edits can retry after a native add fails midway', () async {
     final current = {
@@ -2675,26 +2232,15 @@ void main() {
     );
     final player = players.single;
     player.addError = StateError('add failed');
-    final replacement = [
-      current,
-      {'uri': 'https://example.com/next.wav', 'title': 'next'},
-    ];
-    final failed = await bridge.updateQueue(
-      'one',
-      queue: replacement,
-      queueRevision: 1,
-    );
+    final replacement = [current, {'uri': 'https://example.com/next.wav', 'title': 'next'}];
+    final failed = await bridge.updateQueue('one', queue: replacement, queueRevision: 1);
     expect(failed.errorCodeOrNull, NativeErrorCode.playerError);
-    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final snapshot = _singleSession(await bridge.snapshot());
     expect(snapshot.retainedUris, [current['uri']]);
     expect(snapshot.queueIndex, 0);
     expect(player.state.playlist.medias, hasLength(1));
 
-    final retried = await bridge.updateQueue(
-      'one',
-      queue: replacement,
-      queueRevision: 1,
-    );
+    final retried = await bridge.updateQueue('one', queue: replacement, queueRevision: 1);
     expect(retried.isOk, true, reason: retried.errorOrNull);
     expect(player.state.playlist.medias.map((media) => media.uri), [
       current['uri'],
@@ -2704,25 +2250,22 @@ void main() {
     expect(bridge.playerForSession('one')!.platform, same(player));
   });
 
-  test(
-    'repeat modes map to one native queue without a second player',
-    () async {
-      await prepare('one');
-      for (final repeatOne in [false, true]) {
-        for (final repeatAll in [false, true]) {
-          await bridge.setRepeatOne('one', repeatOne, repeatAll: repeatAll);
-          expect(
-            players.single.state.playlistMode,
-            repeatOne
-                ? PlaylistMode.single
-                : repeatAll
-                ? PlaylistMode.loop
-                : PlaylistMode.none,
-          );
-        }
+  test('repeat modes map to one native queue without a second player', () async {
+    await prepare('one');
+    for (final repeatOne in [false, true]) {
+      for (final repeatAll in [false, true]) {
+        await bridge.setRepeatOne('one', repeatOne, repeatAll: repeatAll);
+        expect(
+          players.single.state.playlistMode,
+          repeatOne
+              ? PlaylistMode.single
+              : repeatAll
+              ? PlaylistMode.loop
+              : PlaylistMode.none,
+        );
       }
-    },
-  );
+    }
+  });
 
   test('errors retry next candidate and preserve source position', () async {
     await bridge.prepareSession(
@@ -2740,10 +2283,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 550));
     await bridge.snapshot();
     expect(players.single.opens, 2);
-    expect(
-      players.single.state.playlist.medias.single.uri,
-      'https://example.com/good.wav',
-    );
+    expect(players.single.state.playlist.medias.single.uri, 'https://example.com/good.wav');
     players.single.loaded();
     await Future<void>.delayed(Duration.zero);
     await bridge.snapshot();
@@ -2782,17 +2322,14 @@ void main() {
     final player = players.single;
     player.emitError('connection reset');
     await Future<void>.delayed(Duration.zero);
-    expect(
-      (await bridge.snapshot()).valueOrNull!.sessions.single.error,
-      'connection reset',
-    );
+    expect(_singleSession(await bridge.snapshot()).error, 'connection reset');
 
     player.advance(1);
     await Future<void>.delayed(Duration.zero);
     player.emitPosition(const Duration(seconds: 3));
     await Future<void>.delayed(const Duration(milliseconds: 550));
 
-    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions.single;
+    final snapshot = _singleSession(await bridge.snapshot());
     expect(player.opens, 1);
     expect(snapshot.uri, next);
     expect(snapshot.position, const Duration(seconds: 3));
@@ -2826,10 +2363,7 @@ void main() {
     expect(snapshot.error, 'connection reset');
     expect(bridge.playerForSession('one'), isNull);
     expect(bridge.playerForSession('two'), same(otherPlayer));
-    expect(
-      events.lastWhere((event) => event.sessionId == 'one').playWhenReady,
-      isFalse,
-    );
+    expect(events.lastWhere((event) => event.sessionId == 'one').playWhenReady, isFalse);
     await Future<void>.delayed(const Duration(milliseconds: 550));
     expect(failed.opens, 2);
 
@@ -2842,47 +2376,34 @@ void main() {
     expect(restarted.opens, 2);
   });
 
-  test(
-    'unrecoverable local error clears playback intent and decoder',
-    () async {
-      await bridge.prepareSession(
-        sessionId: 'one',
-        uri: Uri.file('C:/audio/one.wav'),
-        title: 'one',
-        autoPlay: true,
-      );
-      await prepare('two');
-      final otherPlayer = bridge.playerForSession('two');
-      players.first.emitError('file unavailable');
-      await Future<void>.delayed(Duration.zero);
-      final snapshot = (await bridge.snapshot()).valueOrNull!.sessions
-          .singleWhere((session) => session.sessionId == 'one');
-      expect(snapshot.playWhenReady, isFalse);
-      expect(snapshot.error, 'file unavailable');
-      expect(bridge.playerForSession('one'), isNull);
-      expect(bridge.playerForSession('two'), same(otherPlayer));
-    },
-  );
+  test('unrecoverable local error clears playback intent and decoder', () async {
+    await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.file('C:/audio/one.wav'),
+      title: 'one',
+      autoPlay: true,
+    );
+    await prepare('two');
+    final otherPlayer = bridge.playerForSession('two');
+    players.first.emitError('file unavailable');
+    await Future<void>.delayed(Duration.zero);
+    final snapshot = (await bridge.snapshot()).valueOrNull!.sessions
+        .singleWhere((session) => session.sessionId == 'one');
+    expect(snapshot.playWhenReady, isFalse);
+    expect(snapshot.error, 'file unavailable');
+    expect(bridge.playerForSession('one'), isNull);
+    expect(bridge.playerForSession('two'), same(otherPlayer));
+  });
 
-  test(
-    'queue replacement rebinds network recovery to the updated queue',
-    () async {
-      await prepare('one');
-      players.single.emitError('connection reset');
-      await Future<void>.delayed(Duration.zero);
-      await bridge.updateQueue(
-        'one',
-        queue: [
-          {'uri': 'https://example.com/one.wav', 'title': 'one'},
-          {'uri': 'https://example.com/next.wav', 'title': 'next'},
-        ],
-        queueRevision: 1,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
-      expect(players.single.opens, 2);
-      expect(players.single.state.playlist.medias, hasLength(2));
-    },
-  );
+  test('queue replacement rebinds network recovery to the updated queue', () async {
+    await prepare('one');
+    players.single.emitError('connection reset');
+    await Future<void>.delayed(Duration.zero);
+    await queueNext();
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    expect(players.single.opens, 2);
+    expect(players.single.state.playlist.medias, hasLength(2));
+  });
 
   test('loop queue edit retries candidates from the updated scope', () async {
     await prepare('one');
@@ -2895,72 +2416,49 @@ void main() {
         {
           'uri': 'https://example.com/one.wav',
           'title': 'one',
-          'candidateUris': [
-            'https://example.com/one.wav',
-            'https://new.example.com/one.wav',
-          ],
+          'candidateUris': ['https://example.com/one.wav', 'https://new.example.com/one.wav'],
         },
       ],
     );
     expect(result.isOk, isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     expect(players.single.opens, 2);
-    expect(
-      players.single.state.playlist.medias.single.uri,
-      'https://new.example.com/one.wav',
-    );
+    expect(players.single.state.playlist.medias.single.uri, 'https://new.example.com/one.wav');
     expect(players.single.state.playlistMode, PlaylistMode.single);
   });
 
-  test(
-    'queued edits bind recovery only to the final candidate scope',
-    () async {
-      await prepare('one');
-      players.single.emitError('connection reset');
-      await Future<void>.delayed(Duration.zero);
-      final started = Completer<void>();
-      final release = Completer<void>();
-      var reads = 0;
-      playlistGetter = (player) async {
-        if (reads++ == 0) {
-          started.complete();
-          await release.future;
-        }
-        return _playlistJson(player);
-      };
-      List<Map<String, Object?>> scope(String host) => [
-        {
-          'uri': 'https://example.com/one.wav',
-          'title': 'one',
-          'candidateUris': [
-            'https://example.com/one.wav',
-            'https://$host/one.wav',
-          ],
-        },
-      ];
-      final first = bridge.updateQueue(
-        'one',
-        queue: scope('first.example.com'),
-        queueRevision: 1,
-      );
-      await started.future;
-      final second = bridge.updateQueue(
-        'one',
-        queue: scope('final.example.com'),
-        queueRevision: 2,
-      );
-      release.complete();
-      for (final result in await Future.wait([first, second])) {
-        expect(result.isOk, isTrue);
+  test('queued edits bind recovery only to the final candidate scope', () async {
+    await prepare('one');
+    players.single.emitError('connection reset');
+    await Future<void>.delayed(Duration.zero);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    var reads = 0;
+    playlistGetter = (player) async {
+      if (reads++ == 0) {
+        started.complete();
+        await release.future;
       }
-      await Future<void>.delayed(const Duration(milliseconds: 1600));
-      expect(players.single.opens, 2);
-      expect(
-        players.single.state.playlist.medias.single.uri,
-        'https://final.example.com/one.wav',
-      );
-    },
-  );
+      return _playlistJson(player);
+    };
+    List<Map<String, Object?>> scope(String host) => [
+      {
+        'uri': 'https://example.com/one.wav',
+        'title': 'one',
+        'candidateUris': ['https://example.com/one.wav', 'https://$host/one.wav'],
+      },
+    ];
+    final first = bridge.updateQueue('one', queue: scope('first.example.com'), queueRevision: 1);
+    await started.future;
+    final second = bridge.updateQueue('one', queue: scope('final.example.com'), queueRevision: 2);
+    release.complete();
+    for (final result in await Future.wait([first, second])) {
+      expect(result.isOk, isTrue);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    expect(players.single.opens, 2);
+    expect(players.single.state.playlist.medias.single.uri, 'https://final.example.com/one.wav');
+  });
 
   test('invalid queue edit preserves pending network recovery', () async {
     await prepare('one');
@@ -2969,10 +2467,7 @@ void main() {
     expect((await bridge.updateQueue('one', queue: [])).isFailure, isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     expect(players.single.opens, 2);
-    expect(
-      players.single.state.playlist.medias.single.uri,
-      'https://example.com/one.wav',
-    );
+    expect(players.single.state.playlist.medias.single.uri, 'https://example.com/one.wav');
   });
 
   Future<NativeResult<void>> headphonesOnly(bool enabled) =>
@@ -2990,7 +2485,7 @@ void main() {
     expect((await headphonesOnly(true)).isOk, isTrue);
     expect((await bridge.play('one')).errorOrNull, headphonesRequired);
     expect(players.single.plays, 0);
-    expect((await bridge.snapshot()).valueOrNull!.sessions.single.playWhenReady, isFalse);
+    expect(_singleSession(await bridge.snapshot()).playWhenReady, isFalse);
     headphoneOutput = 'wasapi/headphones';
     expect((await bridge.play('one')).isOk, isTrue);
     expect(players.last.state.playing, isTrue);
@@ -3052,61 +2547,49 @@ void main() {
     expect(players, isEmpty);
   });
 
-  test(
-    'removing session closes player and empties retained URI snapshot',
-    () async {
-      await prepare('one');
-      await bridge.removeSession('one');
-      expect(players.single.disposed, true);
-      expect(bridge.playerForSession('one'), isNull);
-      expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
-    },
-  );
+  test('removing session closes player and empties retained URI snapshot', () async {
+    await prepare('one');
+    await bridge.removeSession('one');
+    expect(players.single.disposed, true);
+    expect(bridge.playerForSession('one'), isNull);
+    expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
+  });
 
-  test(
-    'audio filters compose EQ normalization denoise and channel balance',
-    () {
-      expect(windowsEqCapabilities.minGainDb, -18);
-      expect(windowsEqCapabilities.maxGainDb, 18);
-      final filter = windowsAudioFilter(
+  test('audio filters compose EQ normalization denoise and channel balance', () {
+    expect(windowsEqCapabilities.minGainDb, -18);
+    expect(windowsEqCapabilities.maxGainDb, 18);
+    final filter = windowsAudioFilter(
+      NativeAudioEffects(
+        channelSwapEnabled: true,
+        state: AudioEffectsState(
+          eqEnabled: true,
+          eqBandLevels: {1000: 3},
+          noiseReductionEnabled: true,
+          volumeNormalizationEnabled: true,
+          panning: 0.5,
+        ),
+      ),
+    );
+    expect(filter, contains('afftdn=nf=-25'));
+    expect(filter, contains('equalizer=f=1000:t=o:w=1:g=3.0'));
+    expect(
+      windowsAudioFilter(
         NativeAudioEffects(
-          channelSwapEnabled: true,
-          state: AudioEffectsState(
-            eqEnabled: true,
-            eqBandLevels: {1000: 3},
-            noiseReductionEnabled: true,
-            volumeNormalizationEnabled: true,
-            panning: 0.5,
-          ),
+          channelSwapEnabled: false,
+          state: AudioEffectsState(eqEnabled: true, eqBandLevels: {1000: 18, 3000: -18}),
         ),
-      );
-      expect(filter, contains('afftdn=nf=-25'));
-      expect(filter, contains('equalizer=f=1000:t=o:w=1:g=3.0'));
-      expect(
-        windowsAudioFilter(
-          NativeAudioEffects(
-            channelSwapEnabled: false,
-            state: AudioEffectsState(
-              eqEnabled: true,
-              eqBandLevels: {1000: 18, 3000: -18},
-            ),
-          ),
-        ),
-        allOf(contains('g=18.0'), contains('g=-18.0')),
-      );
-      expect(filter, contains('dynaudnorm'));
-      expect(filter, contains('pan=args=stereo|c0=0.5*c1|c1=1.0*c0'));
-      expect(
-        windowsAudioFilter(
-          NativeAudioEffects(
-            state: AudioEffectsState.flat,
-            channelSwapEnabled: false,
-          ),
-        ),
-        '',
-      );
-    },
-  );
+      ),
+      allOf(contains('g=18.0'), contains('g=-18.0')),
+    );
+    expect(filter, contains('dynaudnorm'));
+    expect(filter, contains('pan=args=stereo|c0=0.5*c1|c1=1.0*c0'));
+    expect(
+      windowsAudioFilter(
+        NativeAudioEffects(state: AudioEffectsState.flat, channelSwapEnabled: false),
+      ),
+      '',
+    );
+  });
 
   test(
     'paused seek emits updated snapshot and restoreNativeQueue preserves retainedCurrentIndex',
@@ -3122,10 +2605,7 @@ void main() {
 
       await bridge.seek('one', const Duration(seconds: 15));
       await Future<void>.delayed(Duration.zero);
-      expect(
-        emitted.any((s) => s.position == const Duration(seconds: 15)),
-        isTrue,
-      );
+      expect(emitted.any((s) => s.position == const Duration(seconds: 15)), isTrue);
 
       await bridge.prepareSession(
         sessionId: 'two',
@@ -3140,9 +2620,7 @@ void main() {
       players.last.loaded();
       await bridge.updateQueue(
         'two',
-        queue: [
-          {'uri': 'https://example.com/b.mp4', 'title': 'b'},
-        ],
+        queue: [{'uri': 'https://example.com/b.mp4', 'title': 'b'}],
         queueRevision: 1,
       );
       expect(
@@ -3162,58 +2640,52 @@ void main() {
   );
 
   group('Windows same-queue jump fast path and delayed audio idle release', () {
-    test(
-      'switching tracks within the same queue uses jump without reopening libmpv',
-      () async {
-        final database = await AppRuntimeTestFixture.installSharedDatabase();
-        final graph = createTestRuntimeGraph(
-          nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
-        );
-        addTearDown(() async {
-          await graph.runtime.dispose();
-          await AppRuntimeTestFixture.disposeSharedDatabase(database);
-        });
-        await graph.runtime.start();
-        final tracks = [
-          for (var i = 0; i < 4; i++)
-            testMusicTrack(
-              name: 'Track $i',
-              path: 'https://example.com/track-$i.wav',
-              groupKey: 'jump-album',
-              groupTitle: 'Jump album',
-            ),
-        ];
-        graph.library.addTracks(tracks, persist: false);
-        final session = graph.playback.createTrackSession(
-          tracks.first,
-          customQueueTracks: tracks,
-        );
+    test('switching tracks within the same queue uses jump without reopening libmpv', () async {
+      final database = await AppRuntimeTestFixture.installSharedDatabase();
+      final graph = createTestRuntimeGraph(
+        nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+      );
+      addTearDown(() async {
+        await graph.runtime.dispose();
+        await AppRuntimeTestFixture.disposeSharedDatabase(database);
+      });
+      await graph.runtime.start();
+      final tracks = [
+        for (var i = 0; i < 4; i++)
+          testMusicTrack(
+            name: 'Track $i',
+            path: 'https://example.com/track-$i.wav',
+            groupKey: 'jump-album',
+            groupTitle: 'Jump album',
+          ),
+      ];
+      graph.library.addTracks(tracks, persist: false);
+      final session = graph.playback.createTrackSession(tracks.first, customQueueTracks: tracks);
 
-        await graph.playback.toggleSessionPlayPause(session.id);
-        final player = players.single;
-        expect(player.opens, 1);
-        expect(player.jumps, 0);
-        expect(playlistReads, 1);
-        expect(player.state.playlist.index, 0);
+      await graph.playback.toggleSessionPlayPause(session.id);
+      final player = players.single;
+      expect(player.opens, 1);
+      expect(player.jumps, 0);
+      expect(playlistReads, 1);
+      expect(player.state.playlist.index, 0);
 
-        await graph.playback.seekSessionToNext(session.id);
-        expect(players, hasLength(1));
-        expect(player.disposed, isFalse);
-        expect(player.opens, 1);
-        expect(player.jumps, 1);
-        expect(playlistReads, 1);
-        expect(player.state.playlist.index, 1);
-        expect(player.state.playing, isTrue);
+      await graph.playback.seekSessionToNext(session.id);
+      expect(players, hasLength(1));
+      expect(player.disposed, isFalse);
+      expect(player.opens, 1);
+      expect(player.jumps, 1);
+      expect(playlistReads, 1);
+      expect(player.state.playlist.index, 1);
+      expect(player.state.playing, isTrue);
 
-        await graph.playback.switchSessionQueueTrack(session.id, 3);
-        expect(players, hasLength(1));
-        expect(player.opens, 1);
-        expect(player.jumps, 2);
-        expect(playlistReads, 1);
-        expect(player.state.playlist.index, 3);
-        expect(player.state.playing, isTrue);
-      },
-    );
+      await graph.playback.switchSessionQueueTrack(session.id, 3);
+      expect(players, hasLength(1));
+      expect(player.opens, 1);
+      expect(player.jumps, 2);
+      expect(playlistReads, 1);
+      expect(player.state.playlist.index, 3);
+      expect(player.state.playing, isTrue);
+    });
 
     test(
       'shuffled same-queue switch jumps to the shuffled physical entry without reopening',
@@ -3221,11 +2693,7 @@ void main() {
         configureNextPlayer = (player) => player.reorderOnShuffle = true;
         final queue = [
           for (final name in ['a', 'b', 'c'])
-            <String, Object?>{
-              'uri': 'https://example.com/$name.wav',
-              'path': name,
-              'title': name,
-            },
+            <String, Object?>{'uri': 'https://example.com/$name.wav', 'path': name, 'title': name},
         ];
         expect(
           (await bridge.prepareSession(
@@ -3258,20 +2726,14 @@ void main() {
         expect(players, hasLength(1));
         expect(player.opens, 1);
         expect(player.jumps, 1);
-        expect(
-          player.state.playlist.medias[player.state.playlist.index].uri,
-          queue[2]['uri'],
-        );
+        expect(player.state.playlist.medias[player.state.playlist.index].uri, queue[2]['uri']);
       },
     );
 
     test(
       'paused audio retains libmpv during idle window, resumes instantly, and releases on timeout',
       () async {
-        expect(
-          WindowsPlaybackBridge.defaultIdleReleaseDelay,
-          const Duration(seconds: 45),
-        );
+        expect(WindowsPlaybackBridge.defaultIdleReleaseDelay, const Duration(seconds: 45));
         final delayedPlayers = <_Player>[];
         final delayedBridge = WindowsPlaybackBridge(
           idleReleaseDelay: const Duration(milliseconds: 90),
@@ -3320,8 +2782,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 140));
         expect(first.disposed, isTrue);
         expect(delayedBridge.playerForSession('audio'), isNull);
-        final idleSnapshot =
-            (await delayedBridge.snapshot()).valueOrNull!.sessions.single;
+        final idleSnapshot = (await delayedBridge.snapshot()).valueOrNull!.sessions.single;
         expect(idleSnapshot.processingState, 'idle');
         expect(idleSnapshot.position, const Duration(seconds: 18));
         expect(idleSnapshot.duration, const Duration(minutes: 5));
@@ -3353,9 +2814,7 @@ void main() {
         )..startListening();
         final database = await AppRuntimeTestFixture.installSharedDatabase();
         final graph = createTestRuntimeGraph(
-          nativePlaybackRepository: NativePlaybackRepository(
-            bridge: delayedBridge,
-          ),
+          nativePlaybackRepository: NativePlaybackRepository(bridge: delayedBridge),
         );
         addTearDown(() async {
           await graph.runtime.dispose();
@@ -3377,10 +2836,7 @@ void main() {
           ),
         ];
         graph.library.addTracks(tracks, persist: false);
-        final session = graph.playback.createTrackSession(
-          tracks.first,
-          customQueueTracks: tracks,
-        );
+        final session = graph.playback.createTrackSession(tracks.first, customQueueTracks: tracks);
 
         await graph.playback.toggleSessionPlayPause(session.id);
         final player = delayedPlayers.single;
@@ -3426,3 +2882,18 @@ String _playlistJson(Player player) => jsonEncode([
   for (final media in player.state.playlist.medias)
     {'id': mockMediaId(media), 'filename': media.uri},
 ]);
+
+NativePlaybackSnapshot _singleSession(
+  NativeResult<NativePlaybackBundleSnapshot> result,
+) => result.valueOrNull!.sessions.single;
+
+(Completer<void>, Completer<void>) _blockPause(_Player player) {
+  final gate = Completer<void>();
+  final started = Completer<void>();
+  player.pauseGate = gate;
+  player.pauseStarted = started;
+  addTearDown(() {
+    if (!gate.isCompleted) gate.complete();
+  });
+  return (gate, started);
+}

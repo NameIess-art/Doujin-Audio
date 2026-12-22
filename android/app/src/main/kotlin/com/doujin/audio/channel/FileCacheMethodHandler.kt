@@ -179,41 +179,31 @@ internal class FileCacheMethodHandler(
             action()
             return
         }
-        mainHandler.post {
-            try {
-                action()
-            } catch (exception: IllegalArgumentException) {
-                result.error(
-                    ChannelErrorCodes.INVALID_ARGUMENT,
-                    exception.message ?: "Invalid channel arguments",
-                    mapOf("method" to method)
-                )
-            } catch (exception: Exception) {
-                result.error(
-                    ChannelErrorCodes.PLATFORM_ERROR,
-                    exception.message ?: "File operation failed",
-                    mapOf("method" to method)
-                )
-            }
+        mainHandler.post { withChannelErrors(result, method, action) }
+    }
+
+    private inline fun withChannelErrors(result: MethodChannel.Result, method: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (exception: IllegalArgumentException) {
+            result.error(
+                ChannelErrorCodes.INVALID_ARGUMENT,
+                exception.message ?: "Invalid channel arguments",
+                mapOf("method" to method)
+            )
+        } catch (exception: Exception) {
+            result.error(
+                ChannelErrorCodes.PLATFORM_ERROR,
+                exception.message ?: "File operation failed",
+                mapOf("method" to method)
+            )
         }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val envelopeResult = ChannelEnvelopeResult(result)
-        try {
+        withChannelErrors(envelopeResult, call.method) {
             handleMethodCall(call, call.argumentReader(), envelopeResult)
-        } catch (exception: IllegalArgumentException) {
-            envelopeResult.error(
-                ChannelErrorCodes.INVALID_ARGUMENT,
-                exception.message ?: "Invalid channel arguments",
-                mapOf("method" to call.method)
-            )
-        } catch (exception: Exception) {
-            envelopeResult.error(
-                ChannelErrorCodes.PLATFORM_ERROR,
-                exception.message ?: "File operation failed",
-                mapOf("method" to call.method)
-            )
         }
     }
 
@@ -229,7 +219,7 @@ internal class FileCacheMethodHandler(
                 val index = arguments.requiredInt("index")
                 runAsync(
                     result = result,
-                    transfer = true,
+                    queue = Queue.TRANSFER,
                     errorCode = { e ->
                         if (e is IllegalStateException) "open_failed" else "cache_failed"
                     }
@@ -245,8 +235,9 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.SCAN_FOLDER -> {
                 val folder = arguments.requiredString("folder")
-                runScanAsync(
+                runAsync(
                     result = result,
+                    queue = Queue.SCAN,
                     errorCode = { e ->
                         when (e) {
                             is SecurityException -> "scan_permission_denied"
@@ -361,7 +352,7 @@ internal class FileCacheMethodHandler(
                 val name = arguments.requiredString("name")
                 val bytes = arguments.requiredByteArray("bytes")
                 val mimeType = arguments.optionalString("mimeType")
-                runAsync(result, errorCode = { "folder_file_write_failed" }, transfer = true) {
+                runAsync(result, errorCode = { "folder_file_write_failed" }, queue = Queue.TRANSFER) {
                     operations.writeFileBytesToFolder(folder, name, bytes, mimeType)
                 }
             }
@@ -398,7 +389,7 @@ internal class FileCacheMethodHandler(
                 val folder = arguments.requiredString("folder")
                 val relativePath = arguments.requiredString("relativePath")
                 val overwrite = arguments.requiredBoolean("overwrite")
-                runAsync(result, errorCode = { "copy_file_failed" }, transfer = true) {
+                runAsync(result, errorCode = { "copy_file_failed" }, queue = Queue.TRANSFER) {
                     operations.documentStorage.copyFileToFolder(sourcePath, folder, relativePath, overwrite)
                 }
             }
@@ -412,14 +403,14 @@ internal class FileCacheMethodHandler(
                 val trackPath = arguments.requiredString("path")
                 val groupKey = arguments.optionalString("groupKey")
                 val rootFolder = arguments.optionalString("rootFolder")
-                runAsync(result, errorCode = { "cover_resolve_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "cover_resolve_failed" }, queue = Queue.METADATA) {
                     operations.covers.resolve(trackPath, groupKey, rootFolder)
                 }
             }
             FileCacheMethods.RESOLVE_VIDEO_FRAME -> {
                 val trackPath = arguments.requiredString("path")
                 val modifiedAtMs = arguments.optionalLong("modifiedAtMs")
-                runAsync(result, errorCode = { "video_frame_resolve_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "video_frame_resolve_failed" }, queue = Queue.METADATA) {
                     operations.mediaMetadata.resolveVideoFrame(trackPath, modifiedAtMs)
                 }
             }
@@ -427,7 +418,7 @@ internal class FileCacheMethodHandler(
                 val folder = arguments.requiredString("folder")
                 val source = arguments.requiredString("path")
                 require(folder.startsWith("content://") && source.startsWith("content://"))
-                runAsync(result, errorCode = { "work_image_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "work_image_failed" }, queue = Queue.METADATA) {
                     operations.covers.cacheWorkImage(folder, source)
                 }
             }
@@ -437,13 +428,13 @@ internal class FileCacheMethodHandler(
                 val maxEdge = arguments.requiredInt("maxEdge")
                 val quality = arguments.requiredInt("quality")
                 require(maxEdge in 1..4096 && quality in 1..100) { "Invalid thumbnail size or quality" }
-                runAsync(result, errorCode = { "thumbnail_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "thumbnail_failed" }, queue = Queue.METADATA) {
                     operations.createImageThumbnail(source, destination, maxEdge, quality)
                 }
             }
             FileCacheMethods.DISCOVER_WORK_SOURCE_PATHS -> {
                 val folder = arguments.requiredString("folder")
-                runAsync(result, errorCode = { "work_paths_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "work_paths_failed" }, queue = Queue.METADATA) {
                     operations.discoverWorkSourcePaths(folder)
                 }
             }
@@ -451,7 +442,7 @@ internal class FileCacheMethodHandler(
                 val trackPath = arguments.requiredString("path")
                 val background = arguments.optionalBoolean("background", false)
                 runAsync(result, errorCode = { "media_duration_resolve_failed" },
-                    metadata = true, durationBackfill = background) {
+                    queue = if (background) Queue.DURATION_BACKFILL else Queue.METADATA) {
                     operations.mediaMetadata.resolveDurationMs(trackPath)
                 }
             }
@@ -459,7 +450,7 @@ internal class FileCacheMethodHandler(
                 val paths = arguments.requiredStringList("paths")
                 val background = arguments.optionalBoolean("background", false)
                 runAsync(result, errorCode = { "media_duration_resolve_failed" },
-                    metadata = true, durationBackfill = background) {
+                    queue = if (background) Queue.DURATION_BACKFILL else Queue.METADATA) {
                     val resolved = HashMap<String, Long>(paths.size)
                     for (trackPath in paths) {
                         val durationMs = operations.mediaMetadata.resolveDurationMs(trackPath)
@@ -476,7 +467,7 @@ internal class FileCacheMethodHandler(
                 val rootFolder = arguments.optionalString("rootFolder")
                 val recursive = arguments.optionalBoolean("recursive", true)
                 val preferredOnly = arguments.optionalBoolean("preferredOnly", false)
-                runAsync(result, errorCode = { "cover_discover_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "cover_discover_failed" }, queue = Queue.METADATA) {
                     operations.covers.discover(trackPath, groupKey, rootFolder, recursive, preferredOnly)
                 }
             }
@@ -523,7 +514,7 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.DISCOVER_WORK_TEXTS -> {
                 val folder = arguments.requiredString("folder")
-                runAsync(result, errorCode = { "discover_texts_failed" }, metadata = true) {
+                runAsync(result, errorCode = { "discover_texts_failed" }, queue = Queue.METADATA) {
                     operations.documentStorage.discoverWorkTexts(folder)
                 }
             }
@@ -592,12 +583,12 @@ internal class FileCacheMethodHandler(
         }
     }
 
+    private enum class Queue { INTERACTIVE, TRANSFER, METADATA, DURATION_BACKFILL, SCAN }
+
     private fun runAsync(
         result: MethodChannel.Result,
         errorCode: (Exception) -> String = { "operation_failed" },
-        transfer: Boolean = false,
-        metadata: Boolean = false,
-        durationBackfill: Boolean = false,
+        queue: Queue = Queue.INTERACTIVE,
         block: () -> Any?
     ) {
         if (closed.get()) {
@@ -607,28 +598,12 @@ internal class FileCacheMethodHandler(
         val completion: (FileCacheTaskResult<Any?>) -> Unit = { taskResult ->
             deliver(result, errorCode, taskResult)
         }
-        val accepted = when {
-            transfer -> taskExecutor.submitTransfer(block, completion)
-            durationBackfill -> taskExecutor.submitDurationBackfill(block, completion)
-            metadata -> taskExecutor.submitMetadata(block, completion)
-            else -> taskExecutor.submit(block, completion)
-        }
-        if (!accepted) {
-            result.error("operation_failed", "file operations are unavailable", null)
-        }
-    }
-
-    private fun runScanAsync(
-        result: MethodChannel.Result,
-        errorCode: (Exception) -> String,
-        block: () -> Any?
-    ) {
-        if (closed.get()) {
-            result.error("operation_failed", "file operations are unavailable", null)
-            return
-        }
-        val accepted = scanStreamHandler.submitLegacyTask(block) { taskResult ->
-            deliver(result, errorCode, taskResult)
+        val accepted = when (queue) {
+            Queue.TRANSFER -> taskExecutor.submitTransfer(block, completion)
+            Queue.DURATION_BACKFILL -> taskExecutor.submitDurationBackfill(block, completion)
+            Queue.METADATA -> taskExecutor.submitMetadata(block, completion)
+            Queue.SCAN -> scanStreamHandler.submitLegacyTask(block, completion)
+            Queue.INTERACTIVE -> taskExecutor.submit(block, completion)
         }
         if (!accepted) {
             result.error("operation_failed", "file operations are unavailable", null)

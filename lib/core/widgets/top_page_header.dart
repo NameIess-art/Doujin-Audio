@@ -307,25 +307,11 @@ class _TopPageHeaderState extends State<TopPageHeader> {
             child: trailing,
             builder: (context, _, child) {
               final collapseT = _computeCollapseProgress();
-              final hidden = collapseT > 0.8;
-              final trailingOpacity =
-                  1 - Curves.easeOutCubic.transform(collapseT);
-              final useGlassTrailing =
-                  AppDesignTokens.of(context).barGlassEnabled;
-              return IgnorePointer(
-                ignoring: hidden,
-                child: ExcludeFocus(
-                  excluding: hidden,
-                  child: ExcludeSemantics(
-                    excluding: hidden,
-                    child: useGlassTrailing
-                        ? _ModulateOpacity(
-                            opacity: trailingOpacity,
-                            child: child!,
-                          )
-                        : Opacity(opacity: trailingOpacity, child: child),
-                  ),
-                ),
+              return _buildCollapsibleLayer(
+                hidden: collapseT > 0.8,
+                opacity: 1 - Curves.easeOutCubic.transform(collapseT),
+                useGlass: AppDesignTokens.of(context).barGlassEnabled,
+                child: child!,
               );
             },
           )
@@ -465,29 +451,16 @@ class _TopPageHeaderState extends State<TopPageHeader> {
 
       Widget? topRowChild;
       if (topCapsuleLayer != null) {
-        final interactiveTopRow = IgnorePointer(
-          ignoring: collapseT > 0.8,
-          child: ExcludeFocus(
-            excluding: collapseT > 0.8,
-            child: ExcludeSemantics(
-              excluding: collapseT > 0.8,
-              child: topCapsuleLayer,
-            ),
-          ),
-        );
         topRowChild = widget.collapseController == null
             ? topCapsuleLayer
             : Transform.translate(
                 offset: Offset(0, topCapsuleTop),
-                child: useGlassHeader
-                    ? _ModulateOpacity(
-                        opacity: topCapsuleOpacity,
-                        child: interactiveTopRow,
-                      )
-                    : Opacity(
-                        opacity: topCapsuleOpacity,
-                        child: interactiveTopRow,
-                      ),
+                child: _buildCollapsibleLayer(
+                  hidden: collapseT > 0.8,
+                  opacity: topCapsuleOpacity,
+                  useGlass: useGlassHeader,
+                  child: topCapsuleLayer,
+                ),
               );
       }
 
@@ -895,6 +868,59 @@ class HeaderFloatingActionPill extends StatelessWidget {
   }
 }
 
+Widget _buildCollapsibleLayer({
+  required bool hidden,
+  required double opacity,
+  required bool useGlass,
+  required Widget child,
+}) {
+  final content = IgnorePointer(
+    ignoring: hidden,
+    child: ExcludeFocus(
+      excluding: hidden,
+      child: ExcludeSemantics(excluding: hidden, child: child),
+    ),
+  );
+  return useGlass
+      ? _ModulateOpacity(opacity: opacity, child: content)
+      : Opacity(opacity: opacity, child: content);
+}
+
+IconButtonThemeData _headerIconButtonTheme(
+  BuildContext context, {
+  required Size size,
+  bool fixedSize = false,
+  Color? foregroundColor,
+}) {
+  final theme = Theme.of(context);
+  final animationDuration =
+      !TickerMode.valuesOf(context).enabled ||
+          MediaQuery.disableAnimationsOf(context) ||
+          theme.platform == TargetPlatform.android
+      ? Duration.zero
+      : AppInteractionEffects.of(
+          context,
+        ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
+  return IconButtonThemeData(
+    style: appButtonPressInk(
+      appIconButtonStyle(
+        IconButton.styleFrom(
+          foregroundColor: foregroundColor,
+          fixedSize: fixedSize ? size : null,
+          minimumSize: size,
+          maximumSize: size,
+          padding: EdgeInsets.zero,
+          iconSize: 20,
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: HeaderFloatingButton.highlightShape,
+        ).copyWith(animationDuration: animationDuration),
+      ),
+      appPressedTint(theme.colorScheme),
+    ),
+  );
+}
+
 class HeaderFloatingButton extends StatelessWidget {
   const HeaderFloatingButton({
     super.key,
@@ -916,16 +942,7 @@ class HeaderFloatingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final animationDuration =
-        !TickerMode.valuesOf(context).enabled ||
-            MediaQuery.disableAnimationsOf(context) ||
-            theme.platform == TargetPlatform.android
-        ? Duration.zero
-        : AppInteractionEffects.of(
-            context,
-          ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
+    final cs = Theme.of(context).colorScheme;
     return HeaderFloatingSurface(
       width: size,
       height: size,
@@ -934,22 +951,10 @@ class HeaderFloatingButton extends StatelessWidget {
       followBarGlass: followBarGlass,
       clipper: const _HeaderSurfaceHitClipper(circle: true),
       child: IconButtonTheme(
-        data: IconButtonThemeData(
-          style: appButtonPressInk(
-            appIconButtonStyle(
-              IconButton.styleFrom(
-                foregroundColor: cs.onSurface,
-                minimumSize: Size(size, size),
-                maximumSize: Size(size, size),
-                padding: EdgeInsets.zero,
-                iconSize: 20,
-                visualDensity: VisualDensity.standard,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: highlightShape,
-              ).copyWith(animationDuration: animationDuration),
-            ),
-            appPressedTint(cs),
-          ),
+        data: _headerIconButtonTheme(
+          context,
+          size: Size.square(size),
+          foregroundColor: cs.onSurface,
         ),
         child: Center(
           child: IconTheme.merge(
@@ -1057,32 +1062,11 @@ class HeaderActionPill extends StatelessWidget {
             constraints.hasBoundedWidth &&
             (availableForButtons < children.length * buttonWidth - 0.01 ||
                 !allStandardButtons);
-        final theme = Theme.of(context);
-        final animationDuration =
-            !TickerMode.valuesOf(context).enabled ||
-                MediaQuery.disableAnimationsOf(context) ||
-                theme.platform == TargetPlatform.android
-            ? Duration.zero
-            : AppInteractionEffects.of(
-                context,
-              ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
         final buttons = IconButtonTheme(
-          data: IconButtonThemeData(
-            style: appButtonPressInk(
-              appIconButtonStyle(
-                IconButton.styleFrom(
-                  fixedSize: Size(buttonWidth, _buttonHeight),
-                  minimumSize: Size(buttonWidth, _buttonHeight),
-                  maximumSize: Size(buttonWidth, _buttonHeight),
-                  padding: EdgeInsets.zero,
-                  iconSize: 20,
-                  visualDensity: VisualDensity.standard,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: HeaderFloatingButton.highlightShape,
-                ).copyWith(animationDuration: animationDuration),
-              ),
-              appPressedTint(theme.colorScheme),
-            ),
+          data: _headerIconButtonTheme(
+            context,
+            size: Size(buttonWidth, _buttonHeight),
+            fixedSize: true,
           ),
           child: IconTheme.merge(
             data: const IconThemeData(size: 20),
@@ -1194,39 +1178,43 @@ class _InsetCircleBorder extends CircleBorder {
   ShapeBorder scale(double t) =>
       _InsetCircleBorder(inset: inset * t, side: side.scale(t));
 
-  @override
-  ShapeBorder? lerpFrom(ShapeBorder? a, double t) {
-    if (a is _InsetCircleBorder) {
-      return _InsetCircleBorder(
-        inset: dart_ui.lerpDouble(a.inset, inset, t)!,
-        side: BorderSide.lerp(a.side, side, t),
-      );
-    }
-    if (a is CircleBorder) {
-      return _InsetCircleBorder(
-        inset: dart_ui.lerpDouble(0, inset, t)!,
-        side: BorderSide.lerp(a.side, side, t),
-      );
-    }
-    return super.lerpFrom(a, t);
-  }
+  static _InsetCircleBorder? _lerpWithCircle(
+    ShapeBorder? other,
+    double fromInset,
+    double toInset,
+    BorderSide fromSide,
+    BorderSide toSide,
+    double t,
+  ) => other is CircleBorder
+      ? _InsetCircleBorder(
+          inset: dart_ui.lerpDouble(fromInset, toInset, t)!,
+          side: BorderSide.lerp(fromSide, toSide, t),
+        )
+      : null;
 
   @override
-  ShapeBorder? lerpTo(ShapeBorder? b, double t) {
-    if (b is _InsetCircleBorder) {
-      return _InsetCircleBorder(
-        inset: dart_ui.lerpDouble(inset, b.inset, t)!,
-        side: BorderSide.lerp(side, b.side, t),
-      );
-    }
-    if (b is CircleBorder) {
-      return _InsetCircleBorder(
-        inset: dart_ui.lerpDouble(inset, 0, t)!,
-        side: BorderSide.lerp(side, b.side, t),
-      );
-    }
-    return super.lerpTo(b, t);
-  }
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) =>
+      _lerpWithCircle(
+        a,
+        a is _InsetCircleBorder ? a.inset : 0,
+        inset,
+        a is CircleBorder ? a.side : side,
+        side,
+        t,
+      ) ??
+      super.lerpFrom(a, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) =>
+      _lerpWithCircle(
+        b,
+        inset,
+        b is _InsetCircleBorder ? b.inset : 0,
+        side,
+        b is CircleBorder ? b.side : side,
+        t,
+      ) ??
+      super.lerpTo(b, t);
 
   @override
   bool operator ==(Object other) =>

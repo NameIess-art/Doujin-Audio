@@ -126,8 +126,7 @@ class _SubmittedDownloads extends AsmrDownloadManager {
     bool saveMetadata = true,
     bool saveCover = true,
     int automaticFileRetryCount = kDefaultAsmrDownloadRetryCount,
-    Iterable<AsmrDownloadFolderNameField> folderNameFields =
-        kDefaultAsmrDownloadFolderNameFields,
+    Iterable<AsmrDownloadFolderNameField> folderNameFields = kDefaultAsmrDownloadFolderNameFields,
     String? customWorkFolderName,
   }) async {
     submitted.add(work.id);
@@ -163,10 +162,7 @@ class _SubmittedDetails extends AudioDetailRepository {
   @override
   Future<AudioDetailSaveResult> save(AudioDetail detail) async {
     submitted = detail;
-    return AudioDetailSaveResult(
-      detail: detail,
-      documentStatus: JsonDocumentWriteStatus.preserved,
-    );
+    return AudioDetailSaveResult(detail: detail, documentStatus: JsonDocumentWriteStatus.preserved);
   }
 }
 
@@ -177,9 +173,7 @@ Future<WorkDetailNavigation> _mountSubmissionNavigator(
   AsmrDownloadManager? downloads,
   LibraryFacade? library,
 }) async {
-  final navigation = WorkDetailNavigation(
-    rootNavigatorKey: GlobalKey<NavigatorState>(),
-  );
+  final navigation = WorkDetailNavigation(rootNavigatorKey: GlobalKey<NavigatorState>());
   addTearDown(navigation.dispose);
   await tester.pumpWidget(
     fixture.build(
@@ -201,9 +195,7 @@ Future<WorkDetailNavigation> _mountSubmissionNavigator(
   unawaited(
     navigation.open(
       'A',
-      (_) => MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(body: Text('Work A')),
-      ),
+      (_) => MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Work A'))),
     ),
   );
   await tester.pumpAndSettle();
@@ -253,9 +245,7 @@ Future<void> _drainAudioDetailFixture(
   // Keep pumping it until background reads/writes release the shared database;
   // awaiting them only inside the next test's runAsync would freeze that zone.
   for (var tick = 0; tick < 1000 && !completed; tick++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 5)),
-    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
     await tester.pump(const Duration(milliseconds: 5));
   }
   expect(completed, isTrue, reason: 'Audio detail database work did not drain');
@@ -323,6 +313,65 @@ class _DetailCoverCacheService extends CoverArtworkCacheService {
   }
 }
 
+AppRuntimeWidgetTestFixture _detailFixture({bool withMetadata = false}) {
+  final fixture = withMetadata
+      ? AppRuntimeWidgetTestFixture(
+          dlsiteMetadataService: _FakeDlsiteMetadataService(),
+          asmrMetadataService: _FakeAsmrMetadataService(),
+        )
+      : AppRuntimeWidgetTestFixture();
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+Future<void> _pumpFolderSelector(WidgetTester tester, AppRuntimeWidgetTestFixture fixture) =>
+    tester.pumpWidget(
+      fixture.build(
+        const Center(
+          child: SizedBox(width: 300, child: FolderCoverSelector(folderPath: '/library/Work')),
+        ),
+      ),
+    );
+
+AsmrDownloadTaskSnapshot _downloadSnapshot(String root, String folder) =>
+    AsmrDownloadTaskSnapshot(
+      work: _testWork(sourceId: 'RJ123456', title: 'Work Title'),
+      destinationRoot: root,
+      workFolderName: folder,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      saveCover: true,
+      automaticFileRetryCount: 3,
+      status: AsmrDownloadTaskStatus.idle,
+      totalFiles: 0,
+      completedFiles: 0,
+      skippedFiles: 0,
+      failedFiles: 0,
+      totalBytes: 0,
+      downloadedBytes: 0,
+      startedAt: DateTime.now(),
+    );
+
+Future<void> _scrollCover(WidgetTester tester) async {
+  await tester.sendEventToBinding(
+    PointerScrollEvent(
+      position: tester.getCenter(_byKey('audio_detail_cover_content')),
+      scrollDelta: const Offset(120, 0),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder target) async {
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+AudioDetail _emptyFileDetail(String path) => AudioDetail.empty(
+  AudioDetailTarget(targetType: AudioDetailTargetType.singleAudioFile, targetPath: path),
+);
+
+Finder _byKey(String key) => find.byKey(ValueKey<String>(key));
+
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   late Database testDatabase;
@@ -331,14 +380,11 @@ void main() {
   });
 
   testWidgets('metadata batch cannot start an empty queue', (tester) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
-    await tester.pumpWidget(
-      fixture.build(const DlsiteMetadataBatchPage(entries: [])),
-    );
+    final fixture = _detailFixture();
+    await tester.pumpWidget(fixture.build(const DlsiteMetadataBatchPage(entries: [])));
     await tester.pumpAndSettle();
     final start = find.descendant(
-      of: find.byKey(const ValueKey('batch_metadata_start')),
+      of: _byKey('batch_metadata_start'),
       matching: find.byType(InkWell),
     );
     expect(tester.widget<InkWell>(start).onTap, isNull);
@@ -347,8 +393,7 @@ void main() {
   testWidgets(
     'review shows the previous value and locks populated fields when filling gaps',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       final language = fixture.languageProvider;
       for (final missingOnly in [false, true]) {
         await tester.pumpWidget(
@@ -376,15 +421,11 @@ void main() {
           find.byWidgetPredicate(
             (widget) =>
                 widget is TextField &&
-                widget.decoration?.labelText ==
-                    language.tr('audio_detail_work_title'),
+                widget.decoration?.labelText == language.tr('audio_detail_work_title'),
           ),
         );
         expect(title.readOnly, missingOnly);
-        expect(
-          title.controller!.text,
-          missingOnly ? 'Local title' : 'Incoming',
-        );
+        expect(title.controller!.text, missingOnly ? 'Local title' : 'Incoming');
         expect(
           find.text(
             missingOnly
@@ -399,13 +440,10 @@ void main() {
       }
     },
   );
-  testWidgets('metadata invalid fields stay editable and cannot confirm', (
-    tester,
-  ) async {
+  testWidgets('metadata invalid fields stay editable and cannot confirm', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _detailFixture();
     DlsiteMetadataReviewResult? completed;
     await tester.pumpWidget(
       fixture.build(
@@ -413,9 +451,7 @@ void main() {
           builder: (context, setHostState) {
             if (completed != null) return const Text('Review confirmed');
             return DlsiteMetadataReviewPage(
-              detail: AudioDetail.empty(
-                AudioDetailTarget.singleAudioFile('/track.mp3'),
-              ),
+              detail: AudioDetail.empty(AudioDetailTarget.singleAudioFile('/track.mp3')),
               initialCandidates: [
                 DlsiteMetadata(
                   rjCode: 'RJ123456',
@@ -443,8 +479,7 @@ void main() {
     await tester.enterText(field('audio_detail_release_date'), '2026-13-01');
     await tester.enterText(field('card_info_duration'), '01:99:00');
     await tester.enterText(field('audio_detail_rating'), 'NaN');
-    await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, _byKey('dlsite_review_confirm'));
     expect(completed, isNull);
     for (final key in [
       'metadata_invalid_date',
@@ -456,13 +491,9 @@ void main() {
     await tester.enterText(field('audio_detail_release_date'), '2024-02-29');
     await tester.enterText(field('card_info_duration'), '01:02:03');
     await tester.enterText(field('audio_detail_rating'), '5');
-    await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, _byKey('dlsite_review_confirm'));
     expect(completed?.metadata?.releaseDate, DateTime(2024, 2, 29));
-    expect(
-      completed?.metadata?.duration,
-      const Duration(hours: 1, minutes: 2, seconds: 3),
-    );
+    expect(completed?.metadata?.duration, const Duration(hours: 1, minutes: 2, seconds: 3));
     expect(completed?.metadata?.rating, 5);
     expect(find.text('Review confirmed'), findsOneWidget);
   });
@@ -472,8 +503,7 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       await tester.pumpWidget(
         fixture.build(
           Builder(
@@ -481,9 +511,7 @@ void main() {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => DlsiteMetadataReviewPage(
-                    detail: AudioDetail.empty(
-                      AudioDetailTarget.singleAudioFile('/track.mp3'),
-                    ),
+                    detail: AudioDetail.empty(AudioDetailTarget.singleAudioFile('/track.mp3')),
                     initialCandidates: [
                       for (final title in ['First', 'Second'])
                         DlsiteMetadata(
@@ -502,38 +530,24 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Open review'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('Open review'));
       final title = find.byWidgetPredicate(
         (widget) =>
             widget is TextField &&
-            widget.decoration?.labelText ==
-                fixture.languageProvider.tr('audio_detail_work_title'),
+            widget.decoration?.labelText == fixture.languageProvider.tr('audio_detail_work_title'),
       );
       await tester.enterText(title, 'Draft');
-      await tester.tap(find.byType(AppHeaderBackButton));
-      await tester.pumpAndSettle();
-      expect(
-        find.text(fixture.languageProvider.tr('metadata_unsaved_title')),
-        findsOneWidget,
-      );
-      await tester.tap(find.text(fixture.languageProvider.tr('cancel')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byType(AppHeaderBackButton));
+      expect(find.text(fixture.languageProvider.tr('metadata_unsaved_title')), findsOneWidget);
+      await _tapAndSettle(tester, find.text(fixture.languageProvider.tr('cancel')));
       expect(tester.widget<TextField>(title).controller!.text, 'Draft');
-      await tester.tap(find.byTooltip(fixture.languageProvider.tr('next')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.text(fixture.languageProvider.tr('discard_changes')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byTooltip(fixture.languageProvider.tr('next')));
+      await _tapAndSettle(tester, find.text(fixture.languageProvider.tr('discard_changes')));
       expect(tester.widget<TextField>(title).controller!.text, 'Second');
       await tester.enterText(title, 'Another draft');
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.text(fixture.languageProvider.tr('discard_changes')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(fixture.languageProvider.tr('discard_changes')));
       expect(find.text('Open review'), findsOneWidget);
       expect(find.byType(DlsiteMetadataReviewPage), findsNothing);
     },
@@ -544,18 +558,13 @@ void main() {
       'work info editor delivers $exit after the exit animation',
       (tester) async {
         setTestViewport(tester, const Size(800, 1400));
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final target = AudioDetailTarget.singleAudioFile(
-          '/library/route-edit.mp3',
-        );
+        final fixture = _detailFixture();
+        final target = AudioDetailTarget.singleAudioFile('/library/route-edit.mp3');
         final repository = _SubmittedDetails(fixture)
           ..pendingLoad = Completer<AudioDetailLoadResult>()
           ..pendingLoad!.complete(
             AudioDetailLoadResult(
-              detail: AudioDetail.empty(
-                target,
-              ).copyWith(duration: Duration.zero),
+              detail: AudioDetail.empty(target).copyWith(duration: Duration.zero),
             ),
           );
         final library = LibraryFacade.create(
@@ -582,8 +591,7 @@ void main() {
             overrides: [libraryFacadeProvider.overrideWithValue(library)],
           ),
         );
-        await tester.tap(find.text('Open editor'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('Open editor'));
         final route = readAppRoute(
           tester.element(find.byType(DlsiteMetadataReviewPage)),
         )!;
@@ -591,9 +599,7 @@ void main() {
         if (exit != 'back') {
           await tester.enterText(
             find.descendant(
-              of: find.byKey(
-                const ValueKey('metadata_edit_audio_detail_work_title'),
-              ),
+              of: _byKey('metadata_edit_audio_detail_work_title'),
               matching: find.byType(TextField),
             ),
             'Edited title',
@@ -601,14 +607,12 @@ void main() {
           await tester.pump();
         }
         if (exit == 'save') {
-          await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
+          await tester.tap(_byKey('dlsite_review_confirm'));
         } else {
           await tester.tap(find.byType(AppHeaderBackButton));
           if (exit == 'discard') {
             await tester.pumpAndSettle();
-            await tester.tap(
-              find.text(fixture.languageProvider.tr('discard_changes')),
-            );
+            await tester.tap(find.text(fixture.languageProvider.tr('discard_changes')));
           }
         }
         await tester.pump();
@@ -618,10 +622,7 @@ void main() {
         expect(delivered, isFalse);
         await tester.pumpAndSettle();
         expect(delivered, isTrue);
-        expect(
-          result?.detail?.workTitle,
-          exit == 'save' ? 'Edited title' : null,
-        );
+        expect(result?.detail?.workTitle, exit == 'save' ? 'Edited title' : null);
         expect(find.byType(DlsiteMetadataReviewPage), findsNothing);
       },
       variant: kBothPlatforms,
@@ -629,8 +630,7 @@ void main() {
   }
 
   testWidgets('audio detail cleanup releases delayed SQLite work', (tester) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _detailFixture();
     var transactionStarted = false;
     var transactionFinished = false;
     final write = testDatabase.transaction((transaction) async {
@@ -644,9 +644,7 @@ void main() {
       transactionFinished = true;
     });
     for (var tick = 0; tick < 100 && !transactionStarted; tick++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
       await tester.pump();
     }
     expect(transactionStarted, isTrue);
@@ -664,9 +662,7 @@ void main() {
     expect(rows!.single['value'], 'finished');
   });
 
-  testWidgets('submitted download completion cannot close a replacement work', (
-    tester,
-  ) async {
+  testWidgets('submitted download completion cannot close a replacement work', (tester) async {
     final fixture = AppRuntimeWidgetTestFixture(
       providedNativePlaybackRepository: _SubmissionNativePlayback(),
     );
@@ -703,9 +699,8 @@ void main() {
     await tester.pumpAndSettle();
     final track = find.text('track.mp3');
     expect(track, findsOneWidget);
-    await tester.tap(track);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('asmr_download_start_button')));
+    await _tapAndSettle(tester, track);
+    await tester.tap(_byKey('asmr_download_start_button'));
     await tester.pump();
     expect(operations.started.isCompleted, isTrue);
     final oldPage = tester.state(find.byType(AsmrDownloadPage));
@@ -713,11 +708,8 @@ void main() {
     expect(downloads.submitted, [work.id]);
   });
 
-  testWidgets('submitted edit completion cannot close a replacement work', (
-    tester,
-  ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+  testWidgets('submitted edit completion cannot close a replacement work', (tester) async {
+    final fixture = _detailFixture();
     final operations = _PendingSubmissionOperations();
     final repository = _SubmittedDetails(fixture);
     final library = LibraryFacade.create(
@@ -747,12 +739,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
       find.descendant(
-        of: find.byKey(const ValueKey('metadata_edit_audio_detail_work_title')),
+        of: _byKey('metadata_edit_audio_detail_work_title'),
         matching: find.byType(TextField),
       ),
       'Submitted title',
     );
-    await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
+    await tester.tap(_byKey('dlsite_review_confirm'));
     await tester.pump();
     expect(operations.started.isCompleted, isTrue);
     await tester.pump();
@@ -764,8 +756,7 @@ void main() {
   testWidgets(
     'delayed local download lookup cannot open on a replacement work',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       final repository = _SubmittedDetails(fixture)
         ..pendingLoad = Completer<AudioDetailLoadResult>();
       final library = LibraryFacade.create(
@@ -808,17 +799,13 @@ void main() {
       unawaited(
         navigation.open(
           'B',
-          (_) => MaterialPageRoute<void>(
-            builder: (_) => const Scaffold(body: Text('Work B')),
-          ),
+          (_) => MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Work B'))),
         ),
       );
       await tester.pump();
       expect(oldContext.mounted, isTrue);
       repository.pendingLoad!.complete(
-        AudioDetailLoadResult(
-          detail: AudioDetail.empty(target).copyWith(rjCode: 'RJ123456'),
-        ),
+        AudioDetailLoadResult(detail: AudioDetail.empty(target).copyWith(rjCode: 'RJ123456')),
       );
       await tester.pumpAndSettle();
       expect(find.text('Work B'), findsOneWidget);
@@ -831,39 +818,27 @@ void main() {
     'metadata editing preserves input when a narrow pane resizes',
     (tester) async {
       setTestViewport(tester, const Size(320, 800));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       await tester.pumpWidget(
         fixture.build(
           DlsiteMetadataReviewPage.edit(
-            detail: AudioDetail.empty(
-              const AudioDetailTarget(
-                targetType: AudioDetailTargetType.singleAudioFile,
-                targetPath: '/library/Work/audio.mp3',
-              ),
-            ).copyWith(duration: const Duration(minutes: 1)),
+            detail: _emptyFileDetail('/library/Work/audio.mp3').copyWith(duration: const Duration(minutes: 1)),
           ),
         ),
       );
       await tester.pumpAndSettle();
       final field = find.descendant(
-        of: find.byKey(const ValueKey('metadata_edit_audio_detail_work_title')),
+        of: _byKey('metadata_edit_audio_detail_work_title'),
         matching: find.byType(TextField),
       );
       await tester.enterText(field, 'Unsaved title');
       final state = tester.state(find.byType(DlsiteMetadataReviewPage));
       await fixture.languageProvider.setLanguage(AppLanguage.zh);
       await tester.pumpAndSettle();
-      expect(
-        find.text(fixture.languageProvider.tr('audio_detail_work_title')),
-        findsWidgets,
-      );
+      expect(find.text(fixture.languageProvider.tr('audio_detail_work_title')), findsWidgets);
       await fixture.languageProvider.setLanguage(AppLanguage.en);
       await tester.pumpAndSettle();
-      expect(
-        find.text(fixture.languageProvider.tr('audio_detail_work_title')),
-        findsWidgets,
-      );
+      expect(find.text(fixture.languageProvider.tr('audio_detail_work_title')), findsWidgets);
       expect(tester.state(find.byType(DlsiteMetadataReviewPage)), same(state));
       expect(tester.widget<TextField>(field).controller!.text, 'Unsaved title');
       tester.view.physicalSize = const Size(510, 800);
@@ -879,8 +854,7 @@ void main() {
     'metadata review controls fit a narrow pane',
     (tester) async {
       setTestViewport(tester, const Size(320, 800));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       await fixture.languageProvider.setLanguage(AppLanguage.en);
       final metadata = DlsiteMetadata(
         rjCode: 'RJ123456',
@@ -893,16 +867,8 @@ void main() {
       await tester.pumpWidget(
         fixture.build(
           DlsiteMetadataReviewPage(
-            detail: AudioDetail.empty(
-              const AudioDetailTarget(
-                targetType: AudioDetailTargetType.singleAudioFile,
-                targetPath: '/library/Work/audio.mp3',
-              ),
-            ),
-            initialCandidates: [
-              metadata,
-              metadata.copyWith(rjCode: 'RJ654321'),
-            ],
+            detail: _emptyFileDetail('/library/Work/audio.mp3'),
+            initialCandidates: [metadata, metadata.copyWith(rjCode: 'RJ654321')],
             batchIndex: 2,
             batchTotal: 3,
             onBatchNavigate: (_) {},
@@ -911,14 +877,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final navigation = find.byKey(
-        const ValueKey('dlsite_review_work_navigation'),
-      );
-      final confirm = find.byKey(const ValueKey('dlsite_review_confirm'));
-      expect(
-        tester.getRect(navigation).bottom,
-        lessThan(tester.getRect(confirm).top),
-      );
+      final navigation = _byKey('dlsite_review_work_navigation');
+      final confirm = _byKey('dlsite_review_confirm');
+      expect(tester.getRect(navigation).bottom, lessThan(tester.getRect(confirm).top));
       await tester.tap(confirm);
       await tester.pump();
       expect(completion!.isConfirmed, isTrue);
@@ -931,38 +892,26 @@ void main() {
     'download header keeps its title readable in a narrow pane',
     (tester) async {
       setTestViewport(tester, const Size(320, 800));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       await fixture.languageProvider.setLanguage(AppLanguage.en);
       await tester.pumpWidget(
         fixture.build(
-          AsmrDownloadPage(
-            work: AsmrWork.fromJson(const {'id': 1, 'title': 'Work title'}),
-          ),
+          AsmrDownloadPage(work: AsmrWork.fromJson(const {'id': 1, 'title': 'Work title'})),
         ),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final title = find.text(
-        fixture.languageProvider.tr('asmr_download_title'),
-      );
+      final title = find.text(fixture.languageProvider.tr('asmr_download_title'));
       expect(tester.getSize(title).width, greaterThan(50));
       expect(
-        find.byTooltip(
-          fixture.languageProvider.tr('asmr_download_choose_path'),
-        ),
+        find.byTooltip(fixture.languageProvider.tr('asmr_download_choose_path')),
         findsOneWidget,
       );
       tester.view.physicalSize = const Size(510, 800);
       await tester.pumpAndSettle();
+      expect(find.text(fixture.languageProvider.tr('asmr_download_choose_path')), findsNothing);
       expect(
-        find.text(fixture.languageProvider.tr('asmr_download_choose_path')),
-        findsNothing,
-      );
-      expect(
-        find.byTooltip(
-          fixture.languageProvider.tr('asmr_download_choose_path'),
-        ),
+        find.byTooltip(fixture.languageProvider.tr('asmr_download_choose_path')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -973,8 +922,7 @@ void main() {
   testWidgets(
     'metadata review explains DLsite regional fallback only when restricted',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       await fixture.languageProvider.setLanguage(AppLanguage.zh);
       final metadata = DlsiteMetadata(
         rjCode: 'RJ01726046',
@@ -989,23 +937,13 @@ void main() {
           fixture.build(
             DlsiteMetadataReviewPage(
               key: ValueKey(restricted),
-              detail: AudioDetail.empty(
-                const AudioDetailTarget(
-                  targetType: AudioDetailTargetType.singleAudioFile,
-                  targetPath: '/library/work.mp3',
-                ),
-              ),
-              initialCandidates: [
-                metadata.copyWith(dlsiteRegionRestricted: restricted),
-              ],
+              detail: _emptyFileDetail('/library/work.mp3'),
+              initialCandidates: [metadata.copyWith(dlsiteRegionRestricted: restricted)],
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('dlsite_region_restricted')),
-          restricted ? findsOneWidget : findsNothing,
-        );
+        expect(_byKey('dlsite_region_restricted'), restricted ? findsOneWidget : findsNothing);
         expect(find.text('Umeki Chiharu，Tsubame Yuzuki'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
@@ -1014,14 +952,10 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('metadata review skeleton matches the cover and field layout', (
-    tester,
-  ) async {
+  testWidgets('metadata review skeleton matches the cover and field layout', (tester) async {
     setTestViewport(tester, const Size(390, 1000));
     final metadataService = _PendingDlsiteMetadataService();
-    final fixture = AppRuntimeWidgetTestFixture(
-      dlsiteMetadataService: metadataService,
-    );
+    final fixture = AppRuntimeWidgetTestFixture(dlsiteMetadataService: metadataService);
     addTearDown(fixture.dispose);
 
     await tester.pumpWidget(
@@ -1043,29 +977,15 @@ void main() {
     await tester.pump();
 
     expect(find.byType(Scrollable), findsNothing);
-    final loadingConfirm = find.byKey(
-      const ValueKey<String>('dlsite_review_confirm'),
-    );
-    final loadingConfirmIcon = find.byKey(
-      const ValueKey<String>('dlsite_review_confirm_icon'),
-    );
-    final skeletonPrevious = find.byKey(
-      const ValueKey<String>('dlsite_review_skeleton_previous_work'),
-    );
-    final skeletonNext = find.byKey(
-      const ValueKey<String>('dlsite_review_skeleton_next_work'),
-    );
+    final loadingConfirm = _byKey('dlsite_review_confirm');
+    final loadingConfirmIcon = _byKey('dlsite_review_confirm_icon');
+    final skeletonPrevious = _byKey('dlsite_review_skeleton_previous_work');
+    final skeletonNext = _byKey('dlsite_review_skeleton_next_work');
     expect(loadingConfirm, findsOneWidget);
     expect(loadingConfirmIcon, findsOneWidget);
+    expect(_byKey('dlsite_review_skeleton_confirm'), findsNothing);
     expect(
-      find.byKey(const ValueKey<String>('dlsite_review_skeleton_confirm')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: loadingConfirm,
-        matching: find.byType(ShimmerContainer),
-      ),
+      find.descendant(of: loadingConfirm, matching: find.byType(ShimmerContainer)),
       findsNothing,
     );
     expect(
@@ -1081,35 +1001,25 @@ void main() {
     final skeletonPreviousCenter = tester.getCenter(skeletonPrevious);
     final skeletonNextCenter = tester.getCenter(skeletonNext);
 
-    final skeletonCover = find.byKey(
-      const ValueKey<String>('dlsite_review_skeleton_cover'),
-    );
+    final skeletonCover = _byKey('dlsite_review_skeleton_cover');
     expect(skeletonCover, findsOneWidget);
     final coverRect = tester.getRect(skeletonCover);
     expect(coverRect.width / coverRect.height, closeTo(4 / 3, 0.01));
-    final firstField = find.byKey(
-      const ValueKey<String>('dlsite_review_skeleton_field_0'),
-    );
+    final firstField = _byKey('dlsite_review_skeleton_field_0');
     expect(tester.getRect(firstField).top, greaterThan(coverRect.bottom));
     expect(tester.getRect(firstField).width, coverRect.width);
     final skeletonFields = find.byWidgetPredicate(
       (widget) =>
           widget.key is ValueKey<String> &&
-          (widget.key! as ValueKey<String>).value.startsWith(
-            'dlsite_review_skeleton_field_',
-          ),
+          (widget.key! as ValueKey<String>).value.startsWith('dlsite_review_skeleton_field_'),
     );
     final behindConfirmElement = skeletonFields.evaluate().firstWhere((
       element,
     ) {
-      final field = find.byElementPredicate(
-        (candidate) => candidate == element,
-      );
+      final field = find.byElementPredicate((candidate) => candidate == element);
       return tester.getRect(field).overlaps(loadingConfirmRect);
     });
-    final behindConfirm = find.byElementPredicate(
-      (element) => element == behindConfirmElement,
-    );
+    final behindConfirm = find.byElementPredicate((element) => element == behindConfirmElement);
     final fieldRect = tester.getRect(behindConfirm);
     final exposedPoint = Offset(
       loadingConfirmRect.left - 20,
@@ -1119,10 +1029,8 @@ void main() {
           2,
     );
     expect(
-      tester
-          .hitTestOnBinding(exposedPoint)
-          .path
-          .any((entry) => entry.target == tester.renderObject(behindConfirm)),
+      tester.hitTestOnBinding(exposedPoint)
+          .path.any((entry) => entry.target == tester.renderObject(behindConfirm)),
       isTrue,
     );
 
@@ -1149,20 +1057,14 @@ void main() {
           const Duration(milliseconds: 1),
     );
     expect(skeletonCover, findsNothing);
-    final confirm = find.byKey(const ValueKey<String>('dlsite_review_confirm'));
-    final confirmIcon = find.byKey(
-      const ValueKey<String>('dlsite_review_confirm_icon'),
-    );
-    final previous = find.byKey(
-      const ValueKey<String>('dlsite_review_previous_work'),
-    );
-    final next = find.byKey(const ValueKey<String>('dlsite_review_next_work'));
+    final confirm = _byKey('dlsite_review_confirm');
+    final confirmIcon = _byKey('dlsite_review_confirm_icon');
+    final previous = _byKey('dlsite_review_previous_work');
+    final next = _byKey('dlsite_review_next_work');
     expect(tester.getRect(confirm), loadingConfirmRect);
     expect(tester.getCenter(confirmIcon), loadingConfirmIconCenter);
     expect(
-      tester.widget<InkWell>(
-        find.descendant(of: confirm, matching: find.byType(InkWell)),
-      ).onTap,
+      tester.widget<InkWell>(find.descendant(of: confirm, matching: find.byType(InkWell))).onTap,
       isNotNull,
     );
     expect(tester.getCenter(previous), skeletonPreviousCenter);
@@ -1178,8 +1080,7 @@ void main() {
   testWidgets(
     'batch metadata page defaults to missing works and shows counts',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final languageProvider = fixture.languageProvider;
 
@@ -1245,18 +1146,13 @@ void main() {
         final label = find.text(languageProvider.tr(key));
         expect(label, findsOneWidget);
         final row = find.ancestor(of: label, matching: find.byType(Row)).first;
-        expect(
-          find.descendant(of: row, matching: find.text(count)),
-          findsOneWidget,
-        );
+        expect(find.descendant(of: row, matching: find.text(count)), findsOneWidget);
       }
       expect(
         tester
             .widget<RadioGroup<Object?>>(
-              find.byKey(const ValueKey('batch_metadata_scope_group')),
-            )
-            .groupValue
-            .toString(),
+              _byKey('batch_metadata_scope_group'),
+            ).groupValue.toString(),
         contains('anyMissing'),
       );
     },
@@ -1267,11 +1163,7 @@ void main() {
     (WidgetTester tester) async {
       setTestViewport(tester, const Size(390, 800));
 
-      final fixture = AppRuntimeWidgetTestFixture(
-        dlsiteMetadataService: _FakeDlsiteMetadataService(),
-        asmrMetadataService: _FakeAsmrMetadataService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture(withMetadata: true);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -1288,10 +1180,7 @@ void main() {
 
       expect(
         tester
-            .widget<RadioGroup<Object?>>(
-              find.byKey(const ValueKey('batch_metadata_scope_group')),
-            )
-            .groupValue,
+            .widget<RadioGroup<Object?>>(_byKey('batch_metadata_scope_group')).groupValue,
         DlsiteMetadataBatchScope.all,
       );
     },
@@ -1302,11 +1191,7 @@ void main() {
     (WidgetTester tester) async {
       setTestViewport(tester, const Size(390, 800));
 
-      final fixture = AppRuntimeWidgetTestFixture(
-        dlsiteMetadataService: _FakeDlsiteMetadataService(),
-        asmrMetadataService: _FakeAsmrMetadataService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture(withMetadata: true);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -1317,20 +1202,11 @@ void main() {
       );
       await tester.pump();
 
-      expect(
-        find.byKey(const ValueKey('batch_metadata_scope_group')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('batch_metadata_start')),
-        findsOneWidget,
-      );
+      expect(_byKey('batch_metadata_scope_group'), findsOneWidget);
+      expect(_byKey('batch_metadata_start'), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 100));
-      expect(
-        find.byKey(const ValueKey('batch_metadata_scope_group')),
-        findsOneWidget,
-      );
+      expect(_byKey('batch_metadata_scope_group'), findsOneWidget);
     },
   );
 
@@ -1338,11 +1214,7 @@ void main() {
     WidgetTester tester,
   ) async {
     setTestViewport(tester, const Size(390, 800));
-    final fixture = AppRuntimeWidgetTestFixture(
-      dlsiteMetadataService: _FakeDlsiteMetadataService(),
-      asmrMetadataService: _FakeAsmrMetadataService(),
-    );
-    addTearDown(fixture.dispose);
+    final fixture = _detailFixture(withMetadata: true);
     final runtimeGraph = fixture.runtimeGraph;
     final languageProvider = fixture.languageProvider;
     DlsiteMetadataReviewResult? completion;
@@ -1375,45 +1247,24 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(languageProvider.tr('dlsite_review_title')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('dlsite_review_header')),
-      findsOneWidget,
-    );
-    final confirm = find.byKey(const ValueKey<String>('dlsite_review_confirm'));
+    expect(find.text(languageProvider.tr('dlsite_review_title')), findsOneWidget);
+    expect(_byKey('dlsite_review_header'), findsOneWidget);
+    final confirm = _byKey('dlsite_review_confirm');
     expect(confirm, findsOneWidget);
-    final skip = find.byKey(const ValueKey<String>('dlsite_review_skip'));
+    final skip = _byKey('dlsite_review_skip');
     expect(skip, findsNothing);
-    expect(
-      find.descendant(of: find.byType(ListView), matching: confirm),
-      findsNothing,
-    );
-    final previousWork = tester.widget<IconButton>(
-      find.byKey(const ValueKey<String>('dlsite_review_previous_work')),
-    );
-    final nextWork = tester.widget<IconButton>(
-      find.byKey(const ValueKey<String>('dlsite_review_next_work')),
-    );
+    expect(find.descendant(of: find.byType(ListView), matching: confirm), findsNothing);
+    final previousWork = tester.widget<IconButton>(_byKey('dlsite_review_previous_work'));
+    final nextWork = tester.widget<IconButton>(_byKey('dlsite_review_next_work'));
     expect(previousWork.onPressed, isNotNull);
     expect(nextWork.onPressed, isNotNull);
-    final workNavigation = find.byKey(
-      const ValueKey<String>('dlsite_review_work_navigation'),
-    );
+    final workNavigation = _byKey('dlsite_review_work_navigation');
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('dlsite_review_header')),
-        matching: workNavigation,
-      ),
+      find.descendant(of: _byKey('dlsite_review_header'), matching: workNavigation),
       findsNothing,
     );
     expect(workNavigation, findsOneWidget);
-    expect(
-      find.descendant(of: workNavigation, matching: find.text('2 / 3')),
-      findsOneWidget,
-    );
+    expect(find.descendant(of: workNavigation, matching: find.text('2 / 3')), findsOneWidget);
     expect(
       tester.getCenter(workNavigation).dx,
       lessThan(tester.getCenter(find.byType(DlsiteMetadataReviewPage)).dx),
@@ -1427,56 +1278,27 @@ void main() {
       lessThanOrEqualTo(tester.getTopRight(confirm).dy),
     );
     final targetName = tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('dlsite_review_target_name')),
-        matching: find.byType(Text),
-      ),
+      find.descendant(of: _byKey('dlsite_review_target_name'), matching: find.byType(Text)),
     );
     expect(targetName.maxLines, 3);
-    expect(
-      tester
-          .getSize(
-            find.byKey(const ValueKey<String>('dlsite_review_target_name')),
-          )
-          .height,
-      greaterThan(44),
-    );
+    expect(tester.getSize(_byKey('dlsite_review_target_name')).height, greaterThan(44));
     setTestViewport(tester, const Size(600, 800));
     await tester.pumpAndSettle();
-    expect(
-      tester.getBottomLeft(workNavigation).dy,
-      closeTo(tester.getBottomRight(confirm).dy, 1),
-    );
+    expect(tester.getBottomLeft(workNavigation).dy, closeTo(tester.getBottomRight(confirm).dy, 1));
     await tester.tap(confirm);
     await tester.pump();
     expect(completion?.isConfirmed, isTrue);
     expect(completion?.metadata?.workTitle, 'ASMR fetched title');
     expect(
-      tester
-              .getRect(
-                find.text(languageProvider.tr('audio_detail_work_title')),
-              )
+      tester.getRect(find.text(languageProvider.tr('audio_detail_work_title')))
               .top -
-          tester
-              .getRect(
-                find.byKey(const ValueKey<String>('dlsite_review_target_name')),
-              )
-              .bottom,
+          tester.getRect(_byKey('dlsite_review_target_name')).bottom,
       greaterThan(0),
     );
-    expect(
-      find.text(languageProvider.tr('audio_detail_release_date')),
-      findsOneWidget,
-    );
-    expect(
-      find.text(languageProvider.tr('audio_detail_sales_count')),
-      findsNothing,
-    );
-    final visibleTextFieldValues = tester
-        .widgetList<TextField>(find.byType(TextField))
-        .map((field) => field.controller?.text)
-        .whereType<String>()
-        .toSet();
+    expect(find.text(languageProvider.tr('audio_detail_release_date')), findsOneWidget);
+    expect(find.text(languageProvider.tr('audio_detail_sales_count')), findsNothing);
+    final visibleTextFieldValues = tester.widgetList<TextField>(find.byType(TextField))
+        .map((field) => field.controller?.text).whereType<String>().toSet();
     expect(visibleTextFieldValues, contains('ASMR fetched title'));
     expect(visibleTextFieldValues, contains('Circle'));
     expect(visibleTextFieldValues, contains('2024-05-06'));
@@ -1488,16 +1310,12 @@ void main() {
       find.byType(ListView),
       const Offset(0, -200),
     );
-    expect(
-      find.text(languageProvider.tr('audio_detail_rating')),
-      findsOneWidget,
-    );
+    expect(find.text(languageProvider.tr('audio_detail_rating')), findsOneWidget);
     final ratingField = tester.widget<TextField>(
       find.byWidgetPredicate(
         (widget) =>
             widget is TextField &&
-            widget.decoration?.labelText ==
-                languageProvider.tr('audio_detail_rating'),
+            widget.decoration?.labelText == languageProvider.tr('audio_detail_rating'),
       ),
     );
     expect(ratingField.controller?.text, '4.5');
@@ -1556,10 +1374,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Work One Title'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('dlsite_review_confirm')),
-        findsOneWidget,
-      );
+      expect(_byKey('dlsite_review_confirm'), findsOneWidget);
       expect(find.text('1 / 2'), findsOneWidget);
 
       // Simulate switching to Work 2
@@ -1576,10 +1391,7 @@ void main() {
       await tester.pump();
 
       // Immediately after the single pump (first frame of the switch):
-      expect(
-        find.byKey(const ValueKey<String>('dlsite_review_confirm')),
-        findsOneWidget,
-      );
+      expect(_byKey('dlsite_review_confirm'), findsOneWidget);
       expect(find.text('Work Two Title'), findsOneWidget);
       expect(find.text('2 / 2'), findsOneWidget);
       expect(find.text('FolderTwo'), findsOneWidget);
@@ -1592,9 +1404,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 500));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final covers = _DetailCoverCacheService(candidates: const []);
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: covers,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: covers);
       addTearDown(fixture.dispose);
       const target = AudioDetailTarget(
         targetType: AudioDetailTargetType.libraryRootFolder,
@@ -1630,17 +1440,11 @@ void main() {
         attempt < 10 && scroll.position.pixels > 0;
         attempt++
       ) {
-        await tester.dragFrom(
-          tester.getTopLeft(list) + const Offset(8, 400),
-          const Offset(0, 350),
-        );
+        await tester.dragFrom(tester.getTopLeft(list) + const Offset(8, 400), const Offset(0, 350));
         await tester.pumpAndSettle();
         await pumpUntilUiIdle(tester);
         await tester.pump();
-        expect(
-          find.byKey(const ValueKey('audio_detail_cover_placeholder')),
-          findsNothing,
-        );
+        expect(_byKey('audio_detail_cover_placeholder'), findsNothing);
       }
       expect(scroll.position.pixels, 0);
       expect(covers.candidateQueries, 1);
@@ -1657,10 +1461,7 @@ void main() {
       setTestViewport(tester, const Size(390, 1000));
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _DetailCoverCacheService(
-          candidates: const <String>[
-            '/covers/current.jpg',
-            '/covers/alternate.jpg',
-          ],
+          candidates: const <String>['/covers/current.jpg', '/covers/alternate.jpg'],
           currentCoverPath: '/covers/current.jpg',
         ),
       );
@@ -1671,56 +1472,29 @@ void main() {
       );
 
       await tester.pumpWidget(
-        fixture.build(
-          DlsiteMetadataReviewPage.edit(detail: AudioDetail.empty(target)),
-        ),
+        fixture.build(DlsiteMetadataReviewPage.edit(detail: AudioDetail.empty(target))),
       );
 
-      final capsule = find.byKey(
-        const ValueKey<String>('audio_detail_cover_navigation_capsule'),
-      );
+      final capsule = _byKey('audio_detail_cover_navigation_capsule');
       for (var i = 0; i < 40 && capsule.evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 20));
       }
 
       expect(capsule, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('audio_detail_cover_prev_button')),
-        findsOneWidget,
-      );
-      final nextButton = find.byKey(
-        const ValueKey<String>('audio_detail_cover_next_button'),
-      );
+      expect(_byKey('audio_detail_cover_prev_button'), findsOneWidget);
+      final nextButton = _byKey('audio_detail_cover_next_button');
       expect(nextButton, findsOneWidget);
       expect(find.text('1 / 2'), findsOneWidget);
-      expect(
-        find.text(fixture.languageProvider.tr('audio_detail_current_cover')),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          fixture.languageProvider.tr('audio_detail_cover_swipe_hint'),
-        ),
-        findsNothing,
-      );
-      final actionCapsule = find.byKey(
-        const ValueKey<String>('audio_detail_cover_action_capsule'),
-      );
+      expect(find.text(fixture.languageProvider.tr('audio_detail_current_cover')), findsOneWidget);
+      expect(find.text(fixture.languageProvider.tr('audio_detail_cover_swipe_hint')), findsNothing);
+      final actionCapsule = _byKey('audio_detail_cover_action_capsule');
       expect(actionCapsule, findsOneWidget);
       final currentCoverLabel = tester.widget<Text>(
         find.text(fixture.languageProvider.tr('audio_detail_current_cover')),
       );
-      expect(
-        currentCoverLabel.style?.color,
-        Colors.white.withValues(alpha: 0.65),
-      );
-      expect(
-        find.text('封面单独立即保存，不受此页确认或放弃影响。'),
-        findsNothing,
-      );
+      expect(currentCoverLabel.style?.color, Colors.white.withValues(alpha: 0.65));
+      expect(find.text('封面单独立即保存，不受此页确认或放弃影响。'), findsNothing);
       expect(
         tester.widget<InkWell>(
           find.descendant(of: actionCapsule, matching: find.byType(InkWell)),
@@ -1728,38 +1502,20 @@ void main() {
         isNull,
       );
       expect(
-        find.ancestor(
-          of: actionCapsule,
-          matching: find.byKey(
-            const ValueKey<String>('audio_detail_cover_content'),
-          ),
-        ),
+        find.ancestor(of: actionCapsule, matching: _byKey('audio_detail_cover_content')),
         findsOneWidget,
       );
-      expect(
-        tester.getCenter(actionCapsule).dx,
-        lessThan(tester.getCenter(capsule).dx),
-      );
-      expect(
-        tester.getCenter(actionCapsule).dy,
-        closeTo(tester.getCenter(capsule).dy, 1),
-      );
+      expect(tester.getCenter(actionCapsule).dx, lessThan(tester.getCenter(capsule).dx));
+      expect(tester.getCenter(actionCapsule).dy, closeTo(tester.getCenter(capsule).dy, 1));
 
       await tester.tap(nextButton);
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text(fixture.languageProvider.tr('audio_detail_set_cover')), findsOneWidget);
       expect(
-        find.text(fixture.languageProvider.tr('audio_detail_set_cover')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.text(fixture.languageProvider.tr('audio_detail_set_cover')),
-            )
-            .style
-            ?.color,
+        tester.widget<Text>(find.text(fixture.languageProvider.tr('audio_detail_set_cover')))
+            .style?.color,
         Colors.white,
       );
     },
@@ -1768,11 +1524,7 @@ void main() {
   test(
     'preferred title metadata preserves ASMR.ONE values and fills gaps from DLsite',
     () async {
-      final fixture = AppRuntimeWidgetTestFixture(
-        dlsiteMetadataService: _FakeDlsiteMetadataService(),
-        asmrMetadataService: _FakeAsmrMetadataService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture(withMetadata: true);
       final runtimeGraph = fixture.runtimeGraph;
 
       final metadata =
@@ -1785,10 +1537,7 @@ void main() {
       expect(metadata.circleName, 'Circle');
       expect(metadata.voiceActors, ['ASMR Voice']);
       expect(metadata.releaseDate, DateTime(2024, 5, 6));
-      expect(
-        metadata.duration,
-        const Duration(hours: 1, minutes: 2, seconds: 3),
-      );
+      expect(metadata.duration, const Duration(hours: 1, minutes: 2, seconds: 3));
       expect(metadata.salesCount, 1234);
       expect(metadata.rating, 4.5);
     },
@@ -1810,9 +1559,7 @@ void main() {
             fixture.build(
               Builder(
                 builder: (context) => MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(disableAnimations: reduceMotion),
+                  data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
                   child: const Center(
                     child: SizedBox(
                       width: 300,
@@ -1828,12 +1575,8 @@ void main() {
           );
           await tester.pump();
           await tester.pump();
-          final viewport = find.byKey(
-            const ValueKey('audio_detail_cover_content'),
-          );
-          final controller = tester
-              .widget<PageView>(find.byType(PageView))
-              .controller!;
+          final viewport = _byKey('audio_detail_cover_content');
+          final controller = tester.widget<PageView>(find.byType(PageView)).controller!;
           final initialPage = controller.page!.round();
           Future<void> next() async {
             if (platform == TargetPlatform.windows) {
@@ -1844,9 +1587,7 @@ void main() {
                 ),
               );
             } else {
-              await tester.tap(
-                find.byKey(const ValueKey('audio_detail_cover_next_button')),
-              );
+              await tester.tap(_byKey('audio_detail_cover_next_button'));
             }
           }
 
@@ -1895,16 +1636,7 @@ void main() {
           ),
         );
         addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const Center(
-              child: SizedBox(
-                width: 300,
-                child: FolderCoverSelector(folderPath: '/library/Work'),
-              ),
-            ),
-          ),
-        );
+        await _pumpFolderSelector(tester, fixture);
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(seconds: 2));
@@ -1927,16 +1659,7 @@ void main() {
       ),
     );
     addTearDown(fixture.dispose);
-    await tester.pumpWidget(
-      fixture.build(
-        const Center(
-          child: SizedBox(
-            width: 300,
-            child: FolderCoverSelector(folderPath: '/library/Work'),
-          ),
-        ),
-      ),
-    );
+    await _pumpFolderSelector(tester, fixture);
     await tester.pump();
     expect(
       tester.widget<RetryingFileImage>(find.byType(RetryingFileImage)).path,
@@ -1956,9 +1679,7 @@ void main() {
         currentCoverPath: '/covers/current.jpg',
         candidatesFuture: candidates.future,
       );
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: covers,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: covers);
       addTearDown(fixture.dispose);
       const target = AudioDetailTarget(
         targetType: AudioDetailTargetType.libraryRootFolder,
@@ -1966,30 +1687,23 @@ void main() {
       );
       await tester.runAsync(
         () => fixture.library.saveAudioDetail(
-          AudioDetail.empty(
-            target,
-          ).copyWith(duration: const Duration(minutes: 30)),
+          AudioDetail.empty(target).copyWith(duration: const Duration(minutes: 30)),
         ),
       );
       await tester.pumpWidget(
         fixture.build(
           Consumer(
             builder: (context, ref, _) => TextButton(
-              onPressed: () =>
-                  unawaited(showAudioDetailEditor(context, ref, target)),
+              onPressed: () => unawaited(showAudioDetailEditor(context, ref, target)),
               child: const Text('Open work info editor'),
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Open work info editor'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('Open work info editor'));
 
       final editor = find.byType(DlsiteMetadataReviewPage);
-      final preview = find.descendant(
-        of: editor,
-        matching: find.byType(PageView),
-      );
+      final preview = find.descendant(of: editor, matching: find.byType(PageView));
       final controller = tester.widget<PageView>(preview).controller;
       expect(covers.isCandidateDiscoveryCancelled?.call(), isFalse);
       final route = readAppRoute(tester.element(editor))!;
@@ -2014,49 +1728,28 @@ void main() {
     WidgetTester tester,
   ) async {
     final fixture = AppRuntimeWidgetTestFixture(
-      coverArtworkCacheService: _DetailCoverCacheService(
-        currentCoverPath: '/covers/current.jpg',
-      ),
+      coverArtworkCacheService: _DetailCoverCacheService(currentCoverPath: '/covers/current.jpg'),
     );
     addTearDown(fixture.dispose);
-    await tester.pumpWidget(
-      fixture.build(
-        const Center(
-          child: SizedBox(
-            width: 300,
-            child: FolderCoverSelector(folderPath: '/library/Work'),
-          ),
-        ),
-      ),
-    );
-    final placeholder = find.byKey(
-      const ValueKey('audio_detail_cover_placeholder'),
-    );
+    await _pumpFolderSelector(tester, fixture);
+    final placeholder = _byKey('audio_detail_cover_placeholder');
     expect(placeholder, findsOneWidget);
     expect(
-      find.descendant(
-        of: placeholder,
-        matching: find.byType(CoverFallbackArtwork),
-      ),
+      find.descendant(of: placeholder, matching: find.byType(CoverFallbackArtwork)),
       findsOneWidget,
     );
 
     await tester.pump();
     expect(placeholder, findsNothing);
-    expect(find.byKey(const ValueKey('audio_detail_cover_content')),
+    expect(_byKey('audio_detail_cover_content'),
         findsOneWidget);
     expect(
-      find.ancestor(
-        of: find.byType(RetryingFileImage),
-        matching: find.byType(AnimatedSwitcher),
-      ),
+      find.ancestor(of: find.byType(RetryingFileImage), matching: find.byType(AnimatedSwitcher)),
       findsNothing,
     );
   });
 
-  testWidgets('Windows editor cover wheel wraps after candidate discovery', (
-    tester,
-  ) async {
+  testWidgets('Windows editor cover wheel wraps after candidate discovery', (tester) async {
     setTestViewport(tester, const Size(960, 600));
     final candidates = Completer<List<String>>();
     final fixture = AppRuntimeWidgetTestFixture(
@@ -2073,9 +1766,7 @@ void main() {
           child: SizedBox(
             width: 400,
             child: DlsiteMetadataReviewPage.edit(
-              detail: AudioDetail.empty(
-                AudioDetailTarget.libraryRootFolder('/library/Work'),
-              ),
+              detail: AudioDetail.empty(AudioDetailTarget.libraryRootFolder('/library/Work')),
             ),
           ),
         ),
@@ -2084,7 +1775,7 @@ void main() {
     await tester.pumpAndSettle();
     await pumpUntilUiIdle(tester);
     await tester.pumpAndSettle();
-    final viewport = find.byKey(const ValueKey('audio_detail_cover_content'));
+    final viewport = _byKey('audio_detail_cover_content');
     expect(viewport, findsOneWidget);
     expect(find.text('1 / 1'), findsOneWidget);
     const paths = [
@@ -2098,18 +1789,12 @@ void main() {
     expect(find.text('1 / 4'), findsOneWidget);
     final page = tester.widget<PageView>(find.byType(PageView)).controller!;
     final scroll = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ).first,
+      find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
     );
     final scrollOffset = scroll.position.pixels;
     Future<void> wheel(double delta, int index) async {
       await tester.sendEventToBinding(
-        PointerScrollEvent(
-          position: tester.getCenter(viewport),
-          scrollDelta: Offset(delta, 0),
-        ),
+        PointerScrollEvent(position: tester.getCenter(viewport), scrollDelta: Offset(delta, 0)),
       );
       await tester.pumpAndSettle();
       expect(find.text('${index + 1} / 4'), findsOneWidget);
@@ -2126,47 +1811,27 @@ void main() {
     await wheel(120, 0);
     await wheel(120, 1);
     await wheel(-120, 0);
-    await tester.tap(
-      find.byKey(const ValueKey('audio_detail_cover_prev_button')),
-    );
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, _byKey('audio_detail_cover_prev_button'));
     expect(find.text('4 / 4'), findsOneWidget);
     expect(page.page!.round() % 4, 3);
-    await tester.tap(
-      find.byKey(const ValueKey('audio_detail_cover_next_button')),
-    );
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, _byKey('audio_detail_cover_next_button'));
     expect(find.text('1 / 4'), findsOneWidget);
     expect(page.page!.round() % 4, 0);
     expect(tester.takeException(), isNull);
     await _drainAudioDetailFixture(tester, fixture);
   }, variant: kWindowsPlatform);
 
-  testWidgets('Windows wheel advances folder cover candidates', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('Windows wheel advances folder cover candidates', (WidgetTester tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: _DetailCoverCacheService(
         currentCoverPath: '/covers/first.jpg',
-        candidates: const <String>[
-          '/covers/first.jpg',
-          '/covers/second.jpg',
-        ],
+        candidates: const <String>['/covers/first.jpg', '/covers/second.jpg'],
       ),
     );
     addTearDown(fixture.dispose);
-    await tester.pumpWidget(
-      fixture.build(
-        const Center(
-          child: SizedBox(
-            width: 300,
-            child: FolderCoverSelector(folderPath: '/library/Work'),
-          ),
-        ),
-      ),
-    );
+    await _pumpFolderSelector(tester, fixture);
     await tester.pump();
     await tester.pump();
 
@@ -2176,38 +1841,20 @@ void main() {
     // Plain vertical wheel must not hijack cover navigation.
     await tester.sendEventToBinding(
       PointerScrollEvent(
-        position: tester.getCenter(
-          find.byKey(const ValueKey('audio_detail_cover_content')),
-        ),
+        position: tester.getCenter(_byKey('audio_detail_cover_content')),
         scrollDelta: const Offset(0, 120),
       ),
     );
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('1 / 2'), findsOneWidget);
 
-    await tester.sendEventToBinding(
-      PointerScrollEvent(
-        position: tester.getCenter(
-          find.byKey(const ValueKey('audio_detail_cover_content')),
-        ),
-        scrollDelta: const Offset(120, 0),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 350));
+    await _scrollCover(tester);
     expect(find.text('2 / 2'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 350));
     expect(pageView.controller!.page, initialPage + 1);
 
     // Wheel down again cycles from last image back to first image
-    await tester.sendEventToBinding(
-      PointerScrollEvent(
-        position: tester.getCenter(
-          find.byKey(const ValueKey('audio_detail_cover_content')),
-        ),
-        scrollDelta: const Offset(120, 0),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 350));
+    await _scrollCover(tester);
     expect(find.text('1 / 2'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 350));
     expect(pageView.controller!.page, initialPage + 2);
@@ -2224,26 +1871,8 @@ void main() {
       expect(resolved.destinationRoot, 'D:\\Audio\\Works');
       expect(resolved.workFolderName, 'RJ123456');
 
-      final snapshot = AsmrDownloadTaskSnapshot(
-        work: _testWork(sourceId: 'RJ123456', title: 'Work Title'),
-        destinationRoot: resolved.destinationRoot,
-        workFolderName: resolved.workFolderName,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveCover: true,
-        automaticFileRetryCount: 3,
-        status: AsmrDownloadTaskStatus.idle,
-        totalFiles: 0,
-        completedFiles: 0,
-        skippedFiles: 0,
-        failedFiles: 0,
-        totalBytes: 0,
-        downloadedBytes: 0,
-        startedAt: DateTime.now(),
-      );
-      expect(
-        snapshot.workRootPath,
-        path.join('D:\\Audio\\Works', 'RJ123456'),
-      );
+      final snapshot = _downloadSnapshot(resolved.destinationRoot, resolved.workFolderName);
+      expect(snapshot.workRootPath, path.join('D:\\Audio\\Works', 'RJ123456'));
     });
 
     test('resolves local single audio file to its parent folder', () {
@@ -2269,22 +1898,7 @@ void main() {
       );
       expect(resolved.workFolderName, 'RJ123456');
 
-      final snapshot = AsmrDownloadTaskSnapshot(
-        work: _testWork(sourceId: 'RJ123456', title: 'Work Title'),
-        destinationRoot: resolved.destinationRoot,
-        workFolderName: resolved.workFolderName,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveCover: true,
-        automaticFileRetryCount: 3,
-        status: AsmrDownloadTaskStatus.idle,
-        totalFiles: 0,
-        completedFiles: 0,
-        skippedFiles: 0,
-        failedFiles: 0,
-        totalBytes: 0,
-        downloadedBytes: 0,
-        startedAt: DateTime.now(),
-      );
+      final snapshot = _downloadSnapshot(resolved.destinationRoot, resolved.workFolderName);
       expect(
         snapshot.workRootPath,
         'content://com.android.externalstorage.documents/tree/1234-5678%3A/document/1234-5678%3A::ASMR/RJ123456',
@@ -2304,22 +1918,7 @@ void main() {
       );
       expect(resolved.workFolderName, 'RJ123456');
 
-      final snapshot = AsmrDownloadTaskSnapshot(
-        work: _testWork(sourceId: 'RJ123456', title: 'Work Title'),
-        destinationRoot: resolved.destinationRoot,
-        workFolderName: resolved.workFolderName,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveCover: true,
-        automaticFileRetryCount: 3,
-        status: AsmrDownloadTaskStatus.idle,
-        totalFiles: 0,
-        completedFiles: 0,
-        skippedFiles: 0,
-        failedFiles: 0,
-        totalBytes: 0,
-        downloadedBytes: 0,
-        startedAt: DateTime.now(),
-      );
+      final snapshot = _downloadSnapshot(resolved.destinationRoot, resolved.workFolderName);
       expect(
         snapshot.workRootPath,
         'content://com.android.externalstorage.documents/tree/1234-5678%3A/document/1234-5678%3A::RJ123456',
@@ -2332,11 +1931,7 @@ void main() {
     (WidgetTester tester) async {
       setTestViewport(tester, const Size(390, 800));
 
-      final fixture = AppRuntimeWidgetTestFixture(
-        dlsiteMetadataService: _FakeDlsiteMetadataService(),
-        asmrMetadataService: _FakeAsmrMetadataService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture(withMetadata: true);
 
       const target = AudioDetailTarget(
         targetType: AudioDetailTargetType.libraryRootFolder,
@@ -2345,9 +1940,7 @@ void main() {
 
       // 1. Edit mode: trailing is the circular fetch-info button aligned with target name surface on right
       await tester.pumpWidget(
-        fixture.build(
-          DlsiteMetadataReviewPage.edit(detail: AudioDetail.empty(target)),
-        ),
+        fixture.build(DlsiteMetadataReviewPage.edit(detail: AudioDetail.empty(target))),
       );
       await tester.pump();
 
@@ -2356,19 +1949,14 @@ void main() {
         matching: find.byType(HeaderFloatingSurface),
       );
       final editFetchCircle = find.ancestor(
-        of: find.byKey(const ValueKey<String>('audio_detail_edit_fetch_info')),
+        of: _byKey('audio_detail_edit_fetch_info'),
         matching: find.byType(HeaderFloatingButton),
       );
-      final editTargetSurface = find.byKey(
-        const ValueKey<String>('dlsite_review_target_name'),
-      );
+      final editTargetSurface = _byKey('dlsite_review_target_name');
       expect(editTitleSurface, findsOneWidget);
       expect(editFetchCircle, findsOneWidget);
       expect(editTargetSurface, findsOneWidget);
-      expect(
-        tester.getRect(editFetchCircle).right,
-        tester.getRect(editTargetSurface).right,
-      );
+      expect(tester.getRect(editFetchCircle).right, tester.getRect(editTargetSurface).right);
       expect(
         tester.getRect(editFetchCircle).left -
             tester.getRect(editTitleSurface).right,
@@ -2378,10 +1966,7 @@ void main() {
       // 2. Fetch mode: without extra candidates, trailing is absent and must also align
       await tester.pumpWidget(
         fixture.build(
-          DlsiteMetadataReviewPage(
-            detail: AudioDetail.empty(target),
-            rjCode: 'RJ123456',
-          ),
+          DlsiteMetadataReviewPage(detail: AudioDetail.empty(target), rjCode: 'RJ123456'),
         ),
       );
       await tester.pump();
@@ -2391,36 +1976,26 @@ void main() {
         of: find.text(fixture.languageProvider.tr('dlsite_review_title')),
         matching: find.byType(HeaderFloatingSurface),
       );
-      final fetchTargetSurface = find.byKey(
-        const ValueKey<String>('dlsite_review_target_name'),
-      );
+      final fetchTargetSurface = _byKey('dlsite_review_target_name');
       expect(fetchTitleSurface, findsOneWidget);
       expect(fetchTargetSurface, findsOneWidget);
-      expect(
-        tester.getRect(fetchTitleSurface).right,
-        tester.getRect(fetchTargetSurface).right,
-      );
+      expect(tester.getRect(fetchTitleSurface).right, tester.getRect(fetchTargetSurface).right);
     },
   );
 
   testWidgets(
     'single audio file edit uses file name label and validates empty name',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       const target = AudioDetailTarget(
         targetType: AudioDetailTargetType.singleAudioFile,
         targetPath: '/library/track_01.mp3',
       );
       await tester.runAsync(
-        () => fixture.runtimeGraph.library.saveAudioDetail(
-          AudioDetail.empty(target),
-        ),
+        () => fixture.runtimeGraph.library.saveAudioDetail(AudioDetail.empty(target)),
       );
       await tester.pumpWidget(
-        fixture.build(
-          DlsiteMetadataReviewPage.edit(detail: AudioDetail.empty(target)),
-        ),
+        fixture.build(DlsiteMetadataReviewPage.edit(detail: AudioDetail.empty(target))),
       );
       await tester.pumpAndSettle();
 
@@ -2428,13 +2003,9 @@ void main() {
       expect(find.text(i18n.tr('audio_detail_file_name')), findsOneWidget);
       expect(find.text(i18n.tr('audio_detail_folder_name')), findsNothing);
 
-      final nameField = find.byKey(
-        const ValueKey<String>('metadata_edit_audio_detail_folder_name'),
-      );
+      final nameField = _byKey('metadata_edit_audio_detail_folder_name');
       await tester.enterText(nameField, '   ');
-      await tester.tap(
-        find.byKey(const ValueKey<String>('dlsite_review_confirm')),
-      );
+      await tester.tap(_byKey('dlsite_review_confirm'));
       await tester.pump();
       expect(find.text(i18n.tr('metadata_invalid_name')), findsOneWidget);
       expect(tester.takeException(), isNull);

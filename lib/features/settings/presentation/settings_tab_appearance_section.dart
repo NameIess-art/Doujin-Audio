@@ -1,6 +1,6 @@
 part of 'settings_tab.dart';
 
-List<Widget> _buildSettingsAppearanceSection({
+List<_SettingsSectionCard> _buildSettingsAppearanceSection({
   required BuildContext context,
   required WidgetRef ref,
   required AppLanguageProvider i18n,
@@ -18,7 +18,7 @@ List<Widget> _buildSettingsAppearanceSection({
     CoverImageResolution.original: i18n.tr('cover_image_resolution_original'),
   };
 
-  return <Widget>[
+  return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_theme_layout'),
       children: [
@@ -32,37 +32,25 @@ List<Widget> _buildSettingsAppearanceSection({
               ThemeMode.light: i18n.tr('theme_light'),
               ThemeMode.dark: i18n.tr('theme_dark'),
             };
-            return ListTile(
+            return _settingsChoice<ThemeMode>(
               leading: _settingsIcon(Icons.dark_mode_rounded, cs.primary),
-              title: _settingsDropdownRow(
-                label: _settingsTitle(i18n.tr('dark_mode')),
-                dropdown: _settingsDropdown<ThemeMode>(
-                  value: themeMode,
-                  onChanged: (value) {
-                    if (value != null && value != themeMode) {
-                      unawaited(
-                        _applyThemeChange(
-                          context: tileContext,
-                          i18n: i18n,
-                          globalOrigin: _trailingSwitchOrigin(tileContext),
-                          change: () => ref
-                              .read(themeProviderInstanceProvider)
-                              .setThemeMode(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: ThemeMode.values
-                      .map(
-                        (mode) => DropdownMenuItem<ThemeMode>(
-                          value: mode,
-                          child: _settingsDropdownText(modeLabels[mode]!),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: i18n.tr('dark_mode'),
+              value: themeMode,
+              values: ThemeMode.values,
+              labelFor: (mode) => modeLabels[mode]!,
+              onChanged: (value) {
+                if (value == themeMode) return;
+                unawaited(
+                  _applyThemeChange(
+                    context: tileContext,
+                    i18n: i18n,
+                    globalOrigin: _trailingSwitchOrigin(tileContext),
+                    change: () => ref
+                        .read(themeProviderInstanceProvider)
+                        .setThemeMode(value),
+                  ),
+                );
+              },
             );
           },
         ),
@@ -180,7 +168,7 @@ List<Widget> _buildSettingsAppearanceSection({
         Consumer(
           builder: (tileContext, ref, _) {
             final displayMode = ref.watch(workLibraryDisplayModeProvider);
-            return ListTile(
+            return _settingsChoice<WorkLibraryDisplayMode>(
               key: const ValueKey<String>('work_library_display_mode_tile'),
               leading: _settingsIcon(
                 displayMode == WorkLibraryDisplayMode.grid
@@ -188,33 +176,21 @@ List<Widget> _buildSettingsAppearanceSection({
                     : Icons.view_agenda_rounded,
                 cs.primary,
               ),
-              title: _settingsDropdownRow(
-                label: _settingsTitle(i18n.tr('work_library_display_mode')),
-                dropdown: _settingsDropdown<WorkLibraryDisplayMode>(
-                  value: displayMode,
-                  onChanged: (value) {
-                    if (value != null && value != displayMode) {
-                      unawaited(
-                        saveSettingsWithFeedback(
-                          tileContext,
-                          () => settings.setWorkLibraryDisplayMode(value),
-                        ),
-                      );
-                    }
-                  },
-                  items: WorkLibraryDisplayMode.values
-                      .map(
-                        (mode) => DropdownMenuItem<WorkLibraryDisplayMode>(
-                          value: mode,
-                          child: _settingsDropdownText(
-                            i18n.tr('work_library_display_mode_${mode.name}'),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: i18n.tr('work_library_display_mode'),
+              value: displayMode,
+              values: WorkLibraryDisplayMode.values,
+              labelFor: (mode) =>
+                  i18n.tr('work_library_display_mode_${mode.name}'),
+              onChanged: (value) {
+                if (value != displayMode) {
+                  unawaited(
+                    saveSettingsWithFeedback(
+                      tileContext,
+                      () => settings.setWorkLibraryDisplayMode(value),
+                    ),
+                  );
+                }
+              },
             );
           },
         ),
@@ -223,46 +199,24 @@ List<Widget> _buildSettingsAppearanceSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_cover_background'),
       children: [
-        ListTile(
-          leading: _settingsIcon(
-            Icons.photo_size_select_large_rounded,
-            cs.primary,
-          ),
-          title: _settingsDropdownRow(
-            label: _settingsTitle(i18n.tr('cover_image_resolution')),
-            dropdown: Consumer(
-              builder: (context, ref, _) =>
-                  _settingsDropdown<CoverImageResolution>(
-                    value: ref.watch(coverImageResolutionProvider),
-                    onChanged: (value) {
-                      if (value != null) {
-                        unawaited(
-                          saveSettingsWithFeedback(
-                            context,
-                            () => settingsController.setCoverImageResolution(
-                              value,
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    items: CoverImageResolution.values
-                        .map(
-                          (value) => DropdownMenuItem<CoverImageResolution>(
-                            value: value,
-                            child: _settingsDropdownText(
-                              coverResolutionLabels[value]!,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
+        Consumer(
+          builder: (context, ref, _) => _settingsChoice<CoverImageResolution>(
+            leading: _settingsIcon(
+              Icons.photo_size_select_large_rounded,
+              cs.primary,
+            ),
+            title: i18n.tr('cover_image_resolution'),
+            value: ref.watch(coverImageResolutionProvider),
+            values: CoverImageResolution.values,
+            labelFor: (value) => coverResolutionLabels[value]!,
+            onChanged: _saveChoice(
+              context,
+              settingsController.setCoverImageResolution,
             ),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         ),
-        _settingsSwitchTile(
-          key: const ValueKey<String>('prefer_embedded_cover_switch'),
+        _SettingsSwitchTile(
+          tileKey: const ValueKey<String>('prefer_embedded_cover_switch'),
           title: i18n.tr('prefer_embedded_cover'),
           icon: Icons.audio_file_rounded,
           iconColor: cs.primary,
@@ -274,8 +228,8 @@ List<Widget> _buildSettingsAppearanceSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_playback_detail'),
       children: [
-        _settingsSwitchTile(
-          key: const ValueKey<String>('audio_waveform_switch'),
+        _SettingsSwitchTile(
+          tileKey: const ValueKey<String>('audio_waveform_switch'),
           title: i18n.tr('audio_waveform_progress'),
           icon: Icons.graphic_eq_rounded,
           iconColor: cs.primary,

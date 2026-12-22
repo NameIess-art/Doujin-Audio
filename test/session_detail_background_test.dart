@@ -49,8 +49,7 @@ class _ResolvedCoverCache extends CoverArtworkCacheService {
   String? path;
 
   @override
-  String? resolvedForPlaybackTrack(MusicTrack? track, {String? trackPath}) =>
-      path;
+  String? resolvedForPlaybackTrack(MusicTrack? track, {String? trackPath}) => path;
 
   @override
   Future<String?> futureForPlaybackTrack(
@@ -82,9 +81,7 @@ class _SubtitlePresenceService extends PlaybackSubtitleService {
 
 Future<void> _waitForBackgroundCover(WidgetTester tester) async {
   for (var frame = 0; frame < 50; frame++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump(const Duration(milliseconds: 20));
     if (find.byType(SessionDetailBlurredCoverSurface).evaluate().isNotEmpty) {
       return;
@@ -105,6 +102,71 @@ class _ReturnPagePaintProbe extends CustomPainter {
   bool shouldRepaint(_ReturnPagePaintProbe oldDelegate) => false;
 }
 
+void _syncSession(
+  AppRuntimeWidgetTestFixture fixture,
+  PlaybackSession session, {
+  int coverGeneration = 0,
+}) {
+  fixture.playbackService.syncSlice(
+    activeSessions: [session],
+    playingSessionCount: 0,
+    focusedSessionId: session.id,
+    coverGeneration: coverGeneration,
+    isInitialized: true,
+  );
+}
+
+PlaybackNotificationService _notifications() => PlaybackNotificationService(
+  notificationsPlatformService: NotificationsPlatformService(isWindowsOverride: false),
+);
+
+void _setDetailViewport(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+      ? const Size(450, 900)
+      : const Size(1280, 800);
+  addTearDown(tester.view.reset);
+}
+
+Future<void> _unmountDetail(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 6));
+}
+
+PlaybackSession _startSession(AppRuntimeWidgetTestFixture fixture, MusicTrack track) {
+  final session = fixture.playback.createTrackSession(track);
+  addTearDown(session.shutdown);
+  _syncSession(fixture, session);
+  return session;
+}
+
+Future<File> _writeCover(Directory directory, Color color, int width, int height) async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(color, ui.BlendMode.src);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return File('${directory.path}/cover.png')..writeAsBytesSync(bytes!.buffer.asUint8List());
+}
+
+AppRuntimeWidgetTestFixture _originalCoverFixture(CoverArtworkCacheService cache) {
+  final fixture = AppRuntimeWidgetTestFixture(
+    // Cover-flight rendering does not need native taskbar image decoding.
+    providedNotificationService: _notifications(),
+    coverArtworkCacheService: cache,
+    configureSettingsRepository: (settings) {
+      settings.coverImageResolution = CoverImageResolution.original;
+      settings.syncSlice();
+    },
+  );
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+Finder _byKey(String key) => find.byKey(ValueKey<String>(key));
+
 void main() {
   testWidgets(
     'detail defers cold credits and paints the return page before fading out',
@@ -115,13 +177,7 @@ void main() {
       UiInteractionCoordinator.instance.resetForTest();
       addTearDown(UiInteractionCoordinator.instance.resetForTest);
 
-      final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
-      );
+      final fixture = AppRuntimeWidgetTestFixture(providedNotificationService: _notifications());
       addTearDown(fixture.dispose);
       final track = testMusicTrack(
         name: 'Cold credits',
@@ -211,12 +267,10 @@ void main() {
       tester
           .renderObject<RenderCustomPaint>(
             find.byWidgetPredicate(
-              (widget) =>
-                  widget is CustomPaint && widget.painter is _ReturnPagePaintProbe,
+              (widget) => widget is CustomPaint && widget.painter is _ReturnPagePaintProbe,
               skipOffstage: false,
             ),
-          )
-          .markNeedsPaint();
+          ).markNeedsPaint();
       final closing = route.requestClose();
       await Future<void>.value();
       expect(route.animation!.status, AnimationStatus.completed);
@@ -229,17 +283,10 @@ void main() {
       await closing;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      final detailContent = find.byKey(
-        const ValueKey('session_detail_content_cache'),
-      );
+      final detailContent = _byKey('session_detail_content_cache');
       expect(tester.getTopLeft(detailContent).dy, closeTo(0, 0.1));
       final exitFade = tester.widget<FadeTransition>(
-        find
-            .ancestor(
-              of: detailContent,
-              matching: find.byType(AppPreparedFadeTransition),
-            )
-            .first,
+        find.ancestor(of: detailContent, matching: find.byType(AppPreparedFadeTransition)).first,
       );
       expect(exitFade.opacity.value, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
@@ -251,11 +298,7 @@ void main() {
   testWidgets(
     'an undecoded source cover uses the sheet entrance and defers cover decoding',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
-          ? const Size(450, 900)
-          : const Size(1280, 800);
-      addTearDown(tester.view.reset);
+      _setDetailViewport(tester);
       final interaction = UiInteractionCoordinator.instance;
       interaction.resetForTest();
       addTearDown(interaction.resetForTest);
@@ -268,11 +311,7 @@ void main() {
       final imageProvider = FileImage(cover);
       await imageProvider.evict();
       final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
+        providedNotificationService: _notifications(),
         coverArtworkCacheService: _ResolvedCoverCache(cover.path),
         configureSettingsRepository: (settings) {
           settings.coverImageResolution = CoverImageResolution.original;
@@ -287,15 +326,7 @@ void main() {
         groupTitle: 'Cold',
       );
       fixture.library.addTracks([track], persist: false);
-      final session = fixture.playback.createTrackSession(track);
-      addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      final session = _startSession(fixture, track);
       const homeKey = ValueKey('detail_source_placeholder_home');
       final anchorKey = GlobalKey<SessionCoverAnchorState>();
       await tester.pumpWidget(
@@ -307,10 +338,7 @@ void main() {
                 key: anchorKey,
                 sessionId: session.id,
                 radius: 8,
-                child: const SizedBox.square(
-                  dimension: 64,
-                  child: ColoredBox(color: Colors.grey),
-                ),
+                child: const SizedBox.square(dimension: 64, child: ColoredBox(color: Colors.grey)),
               ),
             ),
           ),
@@ -320,10 +348,7 @@ void main() {
       expect(anchorKey.currentState!.bounds(), isNotNull);
       expect(anchorKey.currentState!.decodedImage, isNull);
       final origin = tester.element(find.byKey(homeKey));
-      final route = buildSessionDetailRoute(
-        sessionId: session.id,
-        coverOrigin: origin,
-      );
+      final route = buildSessionDetailRoute(sessionId: session.id, coverOrigin: origin);
       final imageCache = PaintingBinding.instance.imageCache;
       expect(imageCache.statusForKey(imageProvider).tracked, isFalse);
       unawaited(Navigator.of(origin).push(route));
@@ -332,31 +357,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(route.animation!.status, AnimationStatus.forward);
-      expect(
-        find.byKey(const ValueKey('session_detail_cover_flight')),
-        findsNothing,
-      );
+      expect(_byKey('session_detail_cover_flight'), findsNothing);
       final slide = find.ancestor(
         of: find.byType(SessionDetailPage),
         matching: find.byType(AppSlideTransition),
       );
-      expect(
-        tester.widget<AppSlideTransition>(slide.first).position.value.dy,
-        greaterThan(0),
-      );
+      expect(tester.widget<AppSlideTransition>(slide.first).position.value.dy, greaterThan(0));
       expect(imageCache.statusForKey(imageProvider).tracked, isFalse);
       await tester.pumpAndSettle();
       await pumpUntilFound(
         tester,
         find.descendant(
           of: find.byKey(ValueKey('session_detail_cover_${session.id}')),
-          matching: find.byWidgetPredicate(
-            (widget) => widget is RawImage && widget.image != null,
-          ),
+          matching: find.byWidgetPredicate((widget) => widget is RawImage && widget.image != null),
         ),
       );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -365,11 +381,7 @@ void main() {
     'video detail keeps credits inside the cover and switches to the selected folder image',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
-          ? const Size(450, 900)
-          : const Size(1280, 800);
-      addTearDown(tester.view.reset);
+      _setDetailViewport(tester);
 
       late final AppRuntimeWidgetTestFixture fixture;
       final cache = CoverArtworkCacheService(
@@ -378,18 +390,11 @@ void main() {
       );
       fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: cache,
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
-        configureSettingsRepository: (settings) =>
-            settings.preferEmbeddedCover = true,
+        providedNotificationService: _notifications(),
+        configureSettingsRepository: (settings) => settings.preferEmbeddedCover = true,
       );
       addTearDown(fixture.dispose);
-      final ownCover = File(
-        'android/app/src/main/res/mipmap-hdpi/ic_launcher.png',
-      ).absolute.path;
+      final ownCover = File('android/app/src/main/res/mipmap-hdpi/ic_launcher.png').absolute.path;
       final folderImage = File('assets/icons/app_mark_light.png').absolute;
       final folderCover = folderImage.path;
       final track = testMusicTrack(
@@ -401,22 +406,13 @@ void main() {
       ).copyWith(isVideo: true, coverCachePath: ownCover);
       fixture.library.addTracks([track], persist: false);
       await tester.runAsync(() async {
-        await fixture.library.setFolderManualCover(
-          folderImage.parent.path,
-          folderCover,
-        );
+        await fixture.library.setFolderManualCover(folderImage.parent.path, folderCover);
         expect(await cache.futureForPlaybackTrack(track), ownCover);
       });
       final session = fixture.playback.createTrackSession(track)
         ..loadedPath = track.path;
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: cache.generation,
-        isInitialized: true,
-      );
+      _syncSession(fixture, session, coverGeneration: cache.generation);
       final target = fixture.library.audioDetailTargetForTrack(track);
       await tester.pumpWidget(
         fixture.build(
@@ -440,16 +436,12 @@ void main() {
       );
       Finder decodedImageAt(String path) => find.descendant(
         of: imageAt(path),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is RawImage && widget.image != null,
-        ),
+        matching: find.byWidgetPredicate((widget) => widget is RawImage && widget.image != null),
       );
       await pumpUntilFound(tester, decodedImageAt(ownCover));
-      expect(find.byKey(const ValueKey('session_video_surface')), findsOneWidget);
+      expect(_byKey('session_video_surface'), findsOneWidget);
       final coverRect = tester.getRect(cover);
-      final filename = tester.getRect(
-        find.byKey(ValueKey('title_marquee_${session.id}')),
-      );
+      final filename = tester.getRect(find.byKey(ValueKey('title_marquee_${session.id}')));
       if (defaultTargetPlatform == TargetPlatform.android) {
         expect(filename.top, greaterThan(coverRect.center.dy));
         expect(coverRect.contains(filename.topLeft), isTrue);
@@ -489,13 +481,7 @@ void main() {
           : const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
-      );
+      final fixture = AppRuntimeWidgetTestFixture(providedNotificationService: _notifications());
       addTearDown(fixture.dispose);
       final track = testMusicTrack(
         name: 'Video',
@@ -507,21 +493,12 @@ void main() {
       final session = fixture.playback.createTrackSession(track)
         ..loadedPath = track.path;
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSession(fixture, session);
       const homeKey = ValueKey('video_detail_home');
       await tester.pumpWidget(fixture.build(const Scaffold(key: homeKey)));
       final route = SessionDetailRoute(sessionId: session.id);
       unawaited(Navigator.of(tester.element(find.byKey(homeKey))).push(route));
-      final surface = find.byKey(
-        const ValueKey('session_video_surface'),
-        skipOffstage: false,
-      );
+      final surface = find.byKey(const ValueKey('session_video_surface'), skipOffstage: false);
       await tester.pump();
       expect(surface, findsNothing);
       await tester.pump();
@@ -565,33 +542,11 @@ void main() {
         addTearDown(tester.view.reset);
         final cover = (await tester.runAsync(() async {
           final directory = await createTempTestDir('cover-flight-');
-          final recorder = ui.PictureRecorder();
-          ui.Canvas(recorder).drawColor(Colors.red, ui.BlendMode.src);
-          final picture = recorder.endRecording();
-          final image = await picture.toImage(192, 192);
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          image.dispose();
-          picture.dispose();
-          return File('${directory.path}/cover.png')
-            ..writeAsBytesSync(bytes!.buffer.asUint8List());
+          return _writeCover(directory, Colors.red, 192, 192);
         }))!;
         final cache = _ResolvedCoverCache(cover.path);
-        final coldDetail =
-            entry == 'list' && defaultTargetPlatform == TargetPlatform.android;
-        final fixture = AppRuntimeWidgetTestFixture(
-          // Cover-flight rendering does not need native taskbar image decoding.
-          providedNotificationService: PlaybackNotificationService(
-            notificationsPlatformService: NotificationsPlatformService(
-              isWindowsOverride: false,
-            ),
-          ),
-          coverArtworkCacheService: cache,
-          configureSettingsRepository: (settings) {
-            settings.coverImageResolution = CoverImageResolution.original;
-            settings.syncSlice();
-          },
-        );
-        addTearDown(fixture.dispose);
+        final coldDetail = entry == 'list' && defaultTargetPlatform == TargetPlatform.android;
+        final fixture = _originalCoverFixture(cache);
         final tracks = [
           for (final name in ['First', 'Current'])
             testMusicTrack(
@@ -641,8 +596,7 @@ void main() {
                 const Expanded(child: PlaylistTab()),
                 ValueListenableBuilder<bool>(
                   valueListenable: showDock,
-                  builder: (_, visible, child) =>
-                      visible ? child! : const SizedBox.shrink(),
+                  builder: (_, visible, child) => visible ? child! : const SizedBox.shrink(),
                   child: SizedBox(
                     width: 300,
                     child: ActiveSessionCarousel(
@@ -663,10 +617,7 @@ void main() {
         await tester.runAsync(() async {
           final context = tester.element(find.byType(PlaylistTab));
           await precacheImage(FileImage(cover), context);
-          await precacheImage(
-            resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64),
-            context,
-          );
+          await precacheImage(resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64), context);
         });
         await pumpAndSettleWithAsync(tester);
         final source = find.byWidgetPredicate(
@@ -690,9 +641,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
-        final flightFinder = find.byKey(
-          const ValueKey('session_detail_cover_flight'),
-        );
+        final flightFinder = _byKey('session_detail_cover_flight');
         final blurredBackground = find.byType(SessionDetailBlurredCoverSurface);
         expect(blurredBackground, findsOneWidget);
         final route = ModalRoute.of(tester.element(blurredBackground))!;
@@ -705,9 +654,7 @@ void main() {
                 of: find.byKey(ValueKey('session_detail_${name}_fade')),
                 matching: find.bySubtype<FadeTransition>(),
               ).first,
-            )
-            .opacity
-            .value;
+            ).opacity.value;
         for (final name in ['close', 'title', 'cover_vignette']) {
           expect(overlayOpacity(name), 0, reason: name);
         }
@@ -729,15 +676,10 @@ void main() {
         expect(enter.to, tester.getRect(detailImage));
         if (coldDetail) {
           final blurredPreview = tester.widget<RawImage>(
-            find.descendant(
-              of: blurredBackground,
-              matching: find.byType(RawImage),
-            ),
+            find.descendant(of: blurredBackground, matching: find.byType(RawImage)),
           );
           expect(blurredPreview.image!.isCloneOf(enter.image), isTrue);
-          final preview = tester.widget<RawImage>(
-            find.byKey(const ValueKey('session_detail_cover_preview')).first,
-          );
+          final preview = tester.widget<RawImage>(_byKey('session_detail_cover_preview').first);
           expect(preview.image!.isCloneOf(enter.image), isTrue);
         }
         if (entry == 'routed dock') {
@@ -758,12 +700,8 @@ void main() {
         await tester.pump();
         expect(flightFinder, findsNothing);
         final verifyPrewarmedDock = entry == 'dock' && exitToDock;
-        final previewFinder = find.byKey(
-          const ValueKey('session_detail_cover_preview'),
-        );
-        final upgradeFinder = find.byKey(
-          const ValueKey('session_detail_cover_upgrade'),
-        );
+        final previewFinder = _byKey('session_detail_cover_preview');
+        final upgradeFinder = _byKey('session_detail_cover_upgrade');
         if (verifyPrewarmedDock) {
           expect(enter.image.width, 192);
           expect(previewFinder, findsNothing);
@@ -794,18 +732,14 @@ void main() {
           expect(tester.getRect(detailImage), enter.to);
         }
         if (coldDetail) {
-          expect(
-            find.byKey(const ValueKey('session_detail_cover_preview')),
-            findsOneWidget,
-          );
+          expect(_byKey('session_detail_cover_preview'), findsOneWidget);
           cache.path = cover.path;
           if (exitToDock) {
             cache.invalidateFolder(tracks.last.path);
             await tester.pump();
             await tester.pump();
             expect(previewFinder, findsOneWidget);
-            double upgradeOpacity() =>
-                tester.widget<FadeTransition>(upgradeFinder).opacity.value;
+            double upgradeOpacity() => tester.widget<FadeTransition>(upgradeFinder).opacity.value;
             expect(upgradeOpacity(), 0);
             for (var frame = 0; frame < 6 && upgradeOpacity() == 0; frame++) {
               await tester.pump(const Duration(milliseconds: 16));
@@ -824,9 +758,7 @@ void main() {
         if (defaultTargetPlatform == TargetPlatform.android) {
           await tester.binding.handlePopRoute();
         } else {
-          await tester.tap(
-            find.byKey(const ValueKey('session_detail_close_button')),
-          );
+          await tester.tap(_byKey('session_detail_close_button'));
         }
         await tester.pump();
         await tester.pump();
@@ -848,17 +780,10 @@ void main() {
         expect(exit.to, tester.getRect(target));
         expect(exit.reverse, isTrue);
         expect(exit.progress.value, inExclusiveRange(0, 1));
-        final detailContent = find.byKey(
-          const ValueKey('session_detail_content_cache'),
-        );
+        final detailContent = _byKey('session_detail_content_cache');
         expect(tester.getTopLeft(detailContent).dy, closeTo(0, 0.1));
         final exitFade = tester.widget<FadeTransition>(
-          find
-              .ancestor(
-                of: detailContent,
-                matching: find.byType(AppPreparedFadeTransition),
-              )
-              .first,
+          find.ancestor(of: detailContent, matching: find.byType(AppPreparedFadeTransition)).first,
         );
         expect(exitFade.opacity.value, inExclusiveRange(0, 1));
         for (final name in ['close', 'title', 'cover_vignette']) {
@@ -868,8 +793,7 @@ void main() {
         expect(flightFinder, findsNothing);
         expect(find.byType(SessionDetailPage), findsNothing);
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 6));
+        await _unmountDetail(tester);
       },
       variant: kBothPlatforms,
     );
@@ -898,30 +822,10 @@ void main() {
       });
       addTearDown(UiInteractionCoordinator.instance.resetForTest);
       final cover = (await tester.runAsync<File>(() async {
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder).drawColor(const Color(0xFF3366AA), ui.BlendMode.src);
-        final picture = recorder.endRecording();
-        final image = await picture.toImage(192, 144);
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        image.dispose();
-        picture.dispose();
-        return File('${directory.path}/cover.png')
-          ..writeAsBytesSync(bytes!.buffer.asUint8List());
+        return _writeCover(directory, const Color(0xFF3366AA), 192, 144);
       }))!;
       final cache = _ResolvedCoverCache(cover.path);
-      final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
-        coverArtworkCacheService: cache,
-        configureSettingsRepository: (settings) {
-          settings.coverImageResolution = CoverImageResolution.original;
-          settings.syncSlice();
-        },
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _originalCoverFixture(cache);
       final track = testMusicTrack(
         name: 'Prewarm',
         path: '/music/prewarm.mp3',
@@ -929,15 +833,7 @@ void main() {
         groupTitle: 'Prewarm',
       );
       fixture.library.addTracks([track], persist: false);
-      final session = fixture.playback.createTrackSession(track);
-      addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      final session = _startSession(fixture, track);
       await tester.pumpWidget(
         fixture.build(
           Align(
@@ -960,25 +856,17 @@ void main() {
       );
       await tester.runAsync(() async {
         final context = tester.element(find.byType(ActiveSessionCarousel));
-        await precacheImage(
-          resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64),
-          context,
-        );
+        await precacheImage(resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64), context);
       });
       await pumpAndSettleWithAsync(tester);
       for (var i = 0; i < 20; i++) {
         if (retainedCoverImageFor(detailProvider)?.isAdequate == true) {
           break;
         }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 20));
       }
-      expect(
-        retainedCoverImageFor(detailProvider)?.isAdequate,
-        isTrue,
-      );
+      expect(retainedCoverImageFor(detailProvider)?.isAdequate, isTrue);
 
       final source = find.byWidgetPredicate(
         (widget) =>
@@ -992,9 +880,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final flightFinder = find.byKey(
-        const ValueKey('session_detail_cover_flight'),
-      );
+      final flightFinder = _byKey('session_detail_cover_flight');
       expect(flightFinder, findsOneWidget);
       final enter =
           tester.widget<CustomPaint>(flightFinder).painter!
@@ -1011,17 +897,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 360));
       await tester.pump();
       expect(flightFinder, findsNothing);
-      expect(
-        find.byKey(const ValueKey('session_detail_cover_preview')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('session_detail_cover_upgrade')),
-        findsNothing,
-      );
+      expect(_byKey('session_detail_cover_preview'), findsNothing);
+      expect(_byKey('session_detail_cover_upgrade'), findsNothing);
       await tester.pumpAndSettle();
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -1049,30 +928,10 @@ void main() {
       });
       addTearDown(UiInteractionCoordinator.instance.resetForTest);
       final cover = (await tester.runAsync<File>(() async {
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder).drawColor(const Color(0xFFAA5533), ui.BlendMode.src);
-        final picture = recorder.endRecording();
-        final image = await picture.toImage(192, 144);
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        image.dispose();
-        picture.dispose();
-        return File('${directory.path}/cover.png')
-          ..writeAsBytesSync(bytes!.buffer.asUint8List());
+        return _writeCover(directory, const Color(0xFFAA5533), 192, 144);
       }))!;
       final cache = _ResolvedCoverCache(cover.path);
-      final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
-        coverArtworkCacheService: cache,
-        configureSettingsRepository: (settings) {
-          settings.coverImageResolution = CoverImageResolution.original;
-          settings.syncSlice();
-        },
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _originalCoverFixture(cache);
       final track = testMusicTrack(
         name: 'ColdEntry',
         path: '/music/cold_entry.mp3',
@@ -1080,21 +939,10 @@ void main() {
         groupTitle: 'ColdEntry',
       );
       fixture.library.addTracks([track], persist: false);
-      final session = fixture.playback.createTrackSession(track);
-      addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      final session = _startSession(fixture, track);
       // Render PlaylistTab without a dock so the detail cover is not prewarmed.
       await tester.pumpWidget(
-        fixture.build(
-          const PlaylistTab(),
-          navigatorObservers: [UiInteractionNavigatorObserver()],
-        ),
+        fixture.build(const PlaylistTab(), navigatorObservers: [UiInteractionNavigatorObserver()]),
       );
       // Precache only the small list thumbnail; keep the 192px detail cold.
       final detailProvider = detailCoverImageProvider(
@@ -1103,17 +951,11 @@ void main() {
       );
       await tester.runAsync(() async {
         final context = tester.element(find.byType(PlaylistTab));
-        await precacheImage(
-          resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64),
-          context,
-        );
+        await precacheImage(resizeFileImageIfNeeded(path: cover.path, cacheWidth: 64), context);
         await detailProvider.evict();
       });
       await pumpAndSettleWithAsync(tester);
-      expect(
-        retainedCoverImageFor(detailProvider)?.isAdequate,
-        isNot(isTrue),
-      );
+      expect(retainedCoverImageFor(detailProvider)?.isAdequate, isNot(isTrue));
 
       final source = find.byWidgetPredicate(
         (widget) =>
@@ -1131,9 +973,7 @@ void main() {
         useDefaultCacheWidth: false,
       );
       final imageCache = PaintingBinding.instance.imageCache;
-      final backgroundKey = await backgroundProvider.obtainKey(
-        ImageConfiguration.empty,
-      );
+      final backgroundKey = await backgroundProvider.obtainKey(ImageConfiguration.empty);
       expect(imageCache.statusForKey(backgroundKey).tracked, isFalse);
 
       await tester.tap(source);
@@ -1153,15 +993,11 @@ void main() {
       expect(preparedLayer.alpha, greaterThan(0));
       expect(imageCache.statusForKey(backgroundKey).tracked, isFalse);
 
-      final flightFinder = find.byKey(
-        const ValueKey('session_detail_cover_flight'),
-      );
+      final flightFinder = _byKey('session_detail_cover_flight');
       expect(flightFinder, findsOneWidget);
       // Allow background codec decode to complete mid-flight.
       for (var i = 0; i < 15; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 16));
         final current =
             tester.widget<CustomPaint>(flightFinder).painter!
@@ -1173,22 +1009,15 @@ void main() {
       final midFlight =
           tester.widget<CustomPaint>(flightFinder).painter!
               as SessionCoverFlight;
-      final highResWidth =
-          midFlight.upgradedImage?.width ?? midFlight.image.width;
+      final highResWidth = midFlight.upgradedImage?.width ?? midFlight.image.width;
       expect(highResWidth, 192);
       expect(imageCache.statusForKey(backgroundKey).tracked, isFalse);
 
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
       expect(flightFinder, findsNothing);
-      expect(
-        find.byKey(const ValueKey('session_detail_cover_preview')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('session_detail_cover_upgrade')),
-        findsNothing,
-      );
+      expect(_byKey('session_detail_cover_preview'), findsNothing);
+      expect(_byKey('session_detail_cover_upgrade'), findsNothing);
       await tester.pumpAndSettle();
       await pumpUntilFound(
         tester,
@@ -1197,8 +1026,7 @@ void main() {
           matching: find.byType(Image),
         ),
       );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -1209,9 +1037,7 @@ void main() {
       UiInteractionCoordinator.instance.resetForTest();
       addTearDown(UiInteractionCoordinator.instance.resetForTest);
       final cache = _ResolvedCoverCache(null);
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: cache,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: cache);
       addTearDown(fixture.dispose);
       final track = testMusicTrack(
         name: 'Current',
@@ -1222,51 +1048,28 @@ void main() {
       fixture.library.addTracks([track], persist: false);
       final session = fixture.playback.createTrackSession(track);
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: cache.generation,
-        isInitialized: true,
-      );
-      await tester.pumpWidget(
-        fixture.build(SessionDetailPage(sessionId: session.id)),
-      );
+      _syncSession(fixture, session, coverGeneration: cache.generation);
+      await tester.pumpWidget(fixture.build(SessionDetailPage(sessionId: session.id)));
       await tester.pumpAndSettle();
-      final original = tester.widget<SessionDetailTheme>(
-        find.byType(SessionDetailTheme),
-      );
+      final original = tester.widget<SessionDetailTheme>(find.byType(SessionDetailTheme));
       cache.invalidateFolder('/library/unrelated');
       await tester.pumpAndSettle();
-      final unchanged = tester.widget<SessionDetailTheme>(
-        find.byType(SessionDetailTheme),
-      );
+      final unchanged = tester.widget<SessionDetailTheme>(find.byType(SessionDetailTheme));
       expect(unchanged.coverPathFuture, same(original.coverPathFuture));
       expect(unchanged.coverRevision, original.coverRevision);
       cache.invalidateFolder(track.path);
       await tester.pumpAndSettle();
-      final changed = tester.widget<SessionDetailTheme>(
-        find.byType(SessionDetailTheme),
-      );
+      final changed = tester.widget<SessionDetailTheme>(find.byType(SessionDetailTheme));
       expect(changed.coverPathFuture, isNot(same(original.coverPathFuture)));
       expect(changed.coverRevision.scope, original.coverRevision.scope);
-      expect(
-        changed.coverRevision.revision,
-        greaterThan(original.coverRevision.revision),
-      );
+      expect(changed.coverRevision.revision, greaterThan(original.coverRevision.revision));
       cache.invalidateAll();
       await tester.pumpAndSettle();
-      final cleared = tester.widget<SessionDetailTheme>(
-        find.byType(SessionDetailTheme),
-      );
+      final cleared = tester.widget<SessionDetailTheme>(find.byType(SessionDetailTheme));
       expect(cleared.coverPathFuture, isNot(same(changed.coverPathFuture)));
-      expect(
-        cleared.coverRevision.epoch,
-        greaterThan(changed.coverRevision.epoch),
-      );
+      expect(cleared.coverRevision.epoch, greaterThan(changed.coverRevision.epoch));
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -1280,23 +1083,14 @@ void main() {
         setTestViewport(tester, const Size(1280, 800));
         final cover = (await tester.runAsync(() async {
           final directory = await createTempTestDir('detail-ui-');
-          final recorder = ui.PictureRecorder();
-          ui.Canvas(recorder).drawColor(Colors.red, ui.BlendMode.src);
-          final picture = recorder.endRecording();
-          final image = await picture.toImage(16, 16);
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          image.dispose();
-          picture.dispose();
-          return File('${directory.path}/cover.png')
-            ..writeAsBytesSync(bytes!.buffer.asUint8List());
+          return _writeCover(directory, Colors.red, 16, 16);
         }))!;
         final fixture = AppRuntimeWidgetTestFixture(
           coverArtworkCacheService: _ResolvedCoverCache(cover.path),
         );
         addTearDown(fixture.dispose);
         final track = MusicTrack(
-          path:
-              '/library/palette-${kind == 'fullscreen' ? 'video.mp4' : '$kind.mp3'}',
+          path: '/library/palette-${kind == 'fullscreen' ? 'video.mp4' : '$kind.mp3'}',
           displayName: 'Palette',
           groupKey: '__single_files__',
           groupTitle: 'Imported files',
@@ -1324,13 +1118,7 @@ void main() {
             ],
           );
         }
-        fixture.playbackService.syncSlice(
-          activeSessions: [session],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSession(fixture, session);
         if (kind == 'fullscreen') {
           final orientation = AppOrientationController(
             setPreferredOrientations: (_) async {},
@@ -1357,7 +1145,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         final detail = kind == 'fullscreen'
-            ? find.byKey(const ValueKey('fullscreen_video_play_pause'))
+            ? _byKey('fullscreen_video_play_pause')
             : find.byType(SessionDetailScaffold);
         final brightness = Theme.of(tester.element(detail)).brightness;
         final rawExpected = (await tester.runAsync(
@@ -1367,24 +1155,15 @@ void main() {
             dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
           ),
         ))!;
-        final ramp = applyAppSurfaceRamp(
-          rawExpected,
-          seedColor: rawExpected.primary,
-        );
-        final accent = appReadableAccentColor(
-          ramp.primary,
-          ramp.surface,
-          targetContrast: 3.5,
-        );
+        final ramp = applyAppSurfaceRamp(rawExpected, seedColor: rawExpected.primary);
+        final accent = appReadableAccentColor(ramp.primary, ramp.surface, targetContrast: 3.5);
         final expected = ramp.copyWith(
           primary: accent,
           onPrimary: appReadableOnColor(accent),
           surfaceTint: accent,
         );
         for (var attempt = 0; attempt < 100; attempt++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 50));
           if (Theme.of(tester.element(detail)).colorScheme == expected) break;
         }
@@ -1400,10 +1179,7 @@ void main() {
         if (kind != 'fullscreen') {
           expect(
             tester.widget<IconButton>(overlay).color,
-            sessionDetailForeground(
-              expected,
-              SessionDetailForegroundLevel.strong,
-            ),
+            sessionDetailForeground(expected, SessionDetailForegroundLevel.strong),
           );
         } else {
           final overlayButton = tester.widget<IconButton>(
@@ -1417,32 +1193,23 @@ void main() {
           );
         }
         final slider = kind == 'fullscreen'
-            ? find.byKey(const ValueKey('fullscreen_video_progress'))
+            ? _byKey('fullscreen_video_progress')
             : find.descendant(
                 of: find.byKey(ValueKey('progress_${session.id}')),
                 matching: find.byType(Slider),
               );
-        expect(
-          SliderTheme.of(tester.element(slider)).activeTrackColor,
-          expected.primary,
-        );
+        expect(SliderTheme.of(tester.element(slider)).activeTrackColor, expected.primary);
         final play = kind == 'fullscreen'
             ? detail
             : find
                   .ancestor(
                     of: find.byIcon(Icons.play_arrow_rounded).last,
                     matching: find.byType(IconButton),
-                  )
-                  .first;
+                  ).first;
         final decoration =
             tester
                     .widget<DecoratedBox>(
-                      find
-                          .ancestor(
-                            of: play,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
+                      find.ancestor(of: play, matching: find.byType(DecoratedBox)).first,
                     )
                     .decoration
                 as BoxDecoration;
@@ -1460,22 +1227,13 @@ void main() {
             find.descendant(of: detail, matching: find.byType(Material)).first,
           );
           expect(material.color, expected.surface);
-          await tester.tap(
-            find.byKey(const ValueKey('session_subtitle_menu_button')),
-          );
+          await tester.tap(_byKey('session_subtitle_menu_button'));
           await tester.pumpAndSettle();
-          expect(
-            Theme.of(
-              tester.element(find.byType(SubtitleMenuSheet)),
-            ).colorScheme,
-            expected,
-          );
+          expect(Theme.of(tester.element(find.byType(SubtitleMenuSheet))).colorScheme, expected);
           Navigator.of(tester.element(find.byType(SubtitleMenuSheet))).pop();
           await tester.pumpAndSettle();
           if (defaultTargetPlatform == TargetPlatform.android) {
-            await tester.tap(
-              find.byKey(const ValueKey('session_detail_close_button')),
-            );
+            await tester.tap(_byKey('session_detail_close_button'));
             await pumpUntilNotFound(tester, find.byType(SessionDetailContent));
             unawaited(
               Navigator.of(
@@ -1491,9 +1249,7 @@ void main() {
             for (var frame = 0; frame < 8; frame++) {
               await tester.pump(const Duration(milliseconds: 16));
               expect(
-                tester.widget<SessionDetailContent>(
-                  find.byType(SessionDetailContent),
-                ),
+                tester.widget<SessionDetailContent>(find.byType(SessionDetailContent)),
                 same(enteringContent),
               );
               expect(Theme.of(tester.element(detail)), same(enteringTheme));
@@ -1503,8 +1259,7 @@ void main() {
           }
         }
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 6));
+        await _unmountDetail(tester);
       },
       variant: kBothPlatforms,
     );
@@ -1543,9 +1298,7 @@ void main() {
           onClose: () {},
           segmentPanelExpandedNotifier: expanded,
         ),
-        overrides: [
-          playbackSubtitleServiceProvider.overrideWithValue(subtitles),
-        ],
+        overrides: [playbackSubtitleServiceProvider.overrideWithValue(subtitles)],
       );
       await tester.pumpWidget(buildDetail());
       await tester.pump();
@@ -1582,8 +1335,7 @@ void main() {
       subtitles.publish(track.path, notify: false);
       await tester.pumpWidget(buildDetail());
       expect(content().hasSubtitle, isTrue);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -1602,10 +1354,7 @@ void main() {
       return null;
     });
     addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      ),
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
     );
     final track = MusicTrack(
       path: '/library/drag.mp3',
@@ -1632,28 +1381,19 @@ void main() {
     );
     await tester.pump();
 
-    final closeRect = tester.getRect(
-      find.byKey(const ValueKey('session_detail_close_button')),
-    );
+    final closeRect = tester.getRect(_byKey('session_detail_close_button'));
     expect(closeRect.top, WindowsWindowTitleBar.height + 6.0);
     expect(closeRect.left, 24.0);
 
-    await tester.drag(
-      find.byKey(const ValueKey('session_detail_close_button')),
-      const Offset(40, 0),
-    );
+    await tester.drag(_byKey('session_detail_close_button'), const Offset(40, 0));
     expect(commands, isEmpty);
 
     final detail = tester.getRect(find.byType(SessionDetailScaffold));
-    await tester.dragFrom(
-      Offset(detail.center.dx, detail.top + 16),
-      const Offset(40, 0),
-    );
+    await tester.dragFrom(Offset(detail.center.dx, detail.top + 16), const Offset(40, 0));
     expect(commands, [
       {'command': 'drag'},
     ]);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 6));
+    await _unmountDetail(tester);
   }, variant: kWindowsPlatform);
 
   testWidgets(
@@ -1661,11 +1401,7 @@ void main() {
     (tester) async {
       const cover = 'assets/icons/app_mark_light.png';
       final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
+        providedNotificationService: _notifications(),
         coverArtworkCacheService: _ResolvedCoverCache(cover),
         configureSettingsRepository: (settings) {
           settings.coverImageResolution = CoverImageResolution.original;
@@ -1698,11 +1434,7 @@ void main() {
       final playlistContext = tester.element(find.byType(PlaylistTab));
       await tester.runAsync(
         () => precacheImage(
-          resizeFileImageIfNeeded(
-            path: cover,
-            cacheWidth: 200,
-            useDefaultCacheWidth: false,
-          ),
+          resizeFileImageIfNeeded(path: cover, cacheWidth: 200, useDefaultCacheWidth: false),
           playlistContext,
         ),
       );
@@ -1716,31 +1448,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byType(SessionDetailContent), findsOneWidget);
-      expect(
-        find.byKey(ValueKey<String>('artwork_${session.id}')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('session_detail_close_button')),
-        findsOneWidget,
-      );
+      expect(find.byKey(ValueKey<String>('artwork_${session.id}')), findsOneWidget);
+      expect(_byKey('session_detail_close_button'), findsOneWidget);
       final entryContentState = tester.state<SessionDetailContentState>(
         find.byType(SessionDetailContent),
       );
       await _waitForBackgroundCover(tester);
       await tester.pumpAndSettle();
       expect(
-        tester.state<SessionDetailContentState>(
-          find.byType(SessionDetailContent),
-        ),
+        tester.state<SessionDetailContentState>(find.byType(SessionDetailContent)),
         same(entryContentState),
       );
 
       final blurSurfaceFinder = find.byType(SessionDetailBlurredCoverSurface);
       expect(blurSurfaceFinder, findsOneWidget);
-      final blurSurface = tester.widget<SessionDetailBlurredCoverSurface>(
-        blurSurfaceFinder,
-      );
+      final blurSurface = tester.widget<SessionDetailBlurredCoverSurface>(blurSurfaceFinder);
       final isDark =
           Theme.of(tester.element(blurSurfaceFinder)).brightness ==
           Brightness.dark;
@@ -1755,20 +1477,14 @@ void main() {
         lessThanOrEqualTo(SessionDetailBlurredCoverSurface.maxTextureExtent),
       );
       final backgroundCover = tester.widget<RetryingFileImage>(
-        find.ancestor(
-          of: blurSurfaceFinder,
-          matching: find.byType(RetryingFileImage),
-        ),
+        find.ancestor(of: blurSurfaceFinder, matching: find.byType(RetryingFileImage)),
       );
       expect(backgroundCover.fit, BoxFit.cover);
       expect(backgroundCover.cacheWidth, 200);
       expect(find.byType(BackdropFilter), findsNothing);
       final artwork = find.byKey(ValueKey<String>('artwork_${session.id}'));
       final foregroundImage = tester.widget<AsyncLocalCoverImage>(
-        find.descendant(
-          of: artwork,
-          matching: find.byType(AsyncLocalCoverImage),
-        ),
+        find.descendant(of: artwork, matching: find.byType(AsyncLocalCoverImage)),
       );
       expect(foregroundImage.cacheWidth, isNull);
 
@@ -1798,25 +1514,17 @@ void main() {
         navigator.pop();
         await tester.pumpAndSettle();
         expect(
-          tester.state<SessionDetailContentState>(
-            find.byType(SessionDetailContent),
-          ),
+          tester.state<SessionDetailContentState>(find.byType(SessionDetailContent)),
           same(contentState),
         );
       }
       expect(
-        tester.state<SessionDetailContentState>(
-          find.byType(SessionDetailContent),
-        ),
+        tester.state<SessionDetailContentState>(find.byType(SessionDetailContent)),
         same(contentState),
       );
-      expect(
-        find.byKey(ValueKey<String>('artwork_${session.id}')),
-        findsOneWidget,
-      );
+      expect(find.byKey(ValueKey<String>('artwork_${session.id}')), findsOneWidget);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -1852,9 +1560,7 @@ void main() {
       // Light mode verification:
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-      await tester.pumpWidget(
-        fixture.build(SessionDetailPage(sessionId: session.id)),
-      );
+      await tester.pumpWidget(fixture.build(SessionDetailPage(sessionId: session.id)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 230));
       await _waitForBackgroundCover(tester);
@@ -1867,9 +1573,7 @@ void main() {
 
       // Dark mode verification:
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
-      await tester.pumpWidget(
-        fixture.build(SessionDetailPage(sessionId: session.id)),
-      );
+      await tester.pumpWidget(fixture.build(SessionDetailPage(sessionId: session.id)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 230));
 
@@ -1878,16 +1582,11 @@ void main() {
       );
       expect(darkSurface.sigma, 30.0);
       expect(darkSurface.scale, 1.12);
-      final blurBoundary = find.byKey(
-        const ValueKey('session_detail_blurred_cover_layer'),
-      );
+      final blurBoundary = _byKey('session_detail_blurred_cover_layer');
       expect(blurBoundary, findsOneWidget);
       expect(tester.widget(blurBoundary), isA<RepaintBoundary>());
       expect(
-        find.descendant(
-          of: blurBoundary,
-          matching: find.byType(SessionDetailBlurredCoverSurface),
-        ),
+        find.descendant(of: blurBoundary, matching: find.byType(SessionDetailBlurredCoverSurface)),
         findsOneWidget,
       );
       final blurRenderObject = tester
@@ -1898,8 +1597,7 @@ void main() {
         blurRenderObject.debugBlurredTextureSize?.longestSide,
         lessThanOrEqualTo(SessionDetailBlurredCoverSurface.maxTextureExtent),
       );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
   );
 
@@ -1924,9 +1622,7 @@ void main() {
           ValueListenableBuilder<Color>(
             valueListenable: primaryColor,
             builder: (context, color, _) => Theme(
-              data: ThemeData(
-                colorScheme: ColorScheme.fromSeed(seedColor: color),
-              ),
+              data: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: color)),
               child: SizedBox(
                 width: 320,
                 height: 300,
@@ -1971,13 +1667,7 @@ void main() {
       final session = fixture.playback.createTrackSession(track)
         ..loadedPath = track.path;
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSession(fixture, session);
       final orientation = AppOrientationController(
         setPreferredOrientations: (_) async {},
         setSystemUiMode: (_) async {},
@@ -2007,14 +1697,13 @@ void main() {
       expect(find.byType(SessionVolumeControls), findsOneWidget);
       final backdropImage = tester.widget<AsyncLocalCoverImage>(
         find.descendant(
-          of: find.byKey(const ValueKey('session_video_blurred_backdrop')),
+          of: _byKey('session_video_blurred_backdrop'),
           matching: find.byType(AsyncLocalCoverImage),
         ),
       );
       expect(backdropImage.cacheWidth, 200);
       expect(backdropImage.useDefaultCacheWidth, isFalse);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
   );
 
@@ -2022,9 +1711,7 @@ void main() {
     'PlaybackQueueCard bounds coverGeneration checks for large coverless queues',
     (tester) async {
       final cache = _CountingCoverCache();
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: cache,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: cache);
       addTearDown(fixture.dispose);
       final tracks = List.generate(
         200,
@@ -2051,13 +1738,7 @@ void main() {
           ],
         );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: cache.generation,
-        isInitialized: true,
-      );
+      _syncSession(fixture, session, coverGeneration: cache.generation);
 
       await tester.pumpWidget(
         fixture.build(
@@ -2080,13 +1761,7 @@ void main() {
 
       cache.revisionLookups = 0;
       cache.invalidateFolder('/unrelated/folder/audio.mp3');
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: cache.generation,
-        isInitialized: true,
-      );
+      _syncSession(fixture, session, coverGeneration: cache.generation);
       await tester.pump();
       // Only probed/selected entries (<= 8 tracks -> <= 17 scope lookups), not all 200 entries.
       expect(cache.revisionLookups, lessThan(20));
@@ -2107,13 +1782,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final themeProvider = ThemeProvider();
       await themeProvider.setBarGlassEnabled(true);
-      final fixture = AppRuntimeWidgetTestFixture(
-        providedNotificationService: PlaybackNotificationService(
-          notificationsPlatformService: NotificationsPlatformService(
-            isWindowsOverride: false,
-          ),
-        ),
-      );
+      final fixture = AppRuntimeWidgetTestFixture(providedNotificationService: _notifications());
       addTearDown(fixture.dispose);
       final track = testMusicTrack(
         name: 'Glass entry',
@@ -2122,15 +1791,7 @@ void main() {
         groupTitle: 'Glass',
       );
       fixture.library.addTracks([track], persist: false);
-      final session = fixture.playback.createTrackSession(track);
-      addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      final session = _startSession(fixture, track);
       const homeKey = ValueKey('glass_detail_home');
       await tester.pumpWidget(
         fixture.build(
@@ -2145,23 +1806,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(route.animation!.status, AnimationStatus.forward);
       expect(
-        find.descendant(
-          of: find.byType(SessionDetailPage),
-          matching: find.byType(BackdropFilter),
-        ),
+        find.descendant(of: find.byType(SessionDetailPage), matching: find.byType(BackdropFilter)),
         findsNothing,
       );
 
       await tester.pumpAndSettle();
       expect(
-        find.descendant(
-          of: find.byType(SessionDetailPage),
-          matching: find.byType(BackdropFilter),
-        ),
+        find.descendant(of: find.byType(SessionDetailPage), matching: find.byType(BackdropFilter)),
         findsOneWidget,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 6));
+      await _unmountDetail(tester);
     },
     variant: kBothPlatforms,
   );
@@ -2216,9 +1870,7 @@ void main() {
       );
       await _waitForBackgroundCover(tester);
       for (var i = 0; i < 20; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 20));
         final render = tester.renderObject<RenderSessionDetailBlurredCover>(
           find.byType(SessionDetailBlurredCoverSurface),
@@ -2228,9 +1880,15 @@ void main() {
 
       final surfaceFinder = find.byType(SessionDetailBlurredCoverSurface);
       expect(surfaceFinder, findsOneWidget);
-      final initialRender = tester
-          .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
+      final initialRender = tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
       expect(initialRender.debugBlurredTextureSize, isNotNull);
+
+      void expectSameRender() {
+        expect(
+          tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
+          same(initialRender),
+        );
+      }
 
       // 1. Switch to next track in the SAME work (async path resolution, same cover).
       final sameCoverCompleter = Completer<String?>();
@@ -2241,18 +1899,12 @@ void main() {
       });
       await tester.pump();
       expect(surfaceFinder, findsOneWidget);
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
       expect(initialRender.debugBlurredTextureSize, isNotNull);
 
       sameCoverCompleter.complete(coverA);
       await tester.pump();
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
 
       // 2. Switch to a track in a DIFFERENT work (cover B).
       final nextCoverCompleter = Completer<String?>();
@@ -2263,32 +1915,21 @@ void main() {
       });
       await tester.pump();
       expect(surfaceFinder, findsOneWidget);
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
       expect(initialRender.debugBlurredTextureSize, isNotNull);
 
       nextCoverCompleter.complete(coverB);
       await tester.pump();
       expect(surfaceFinder, findsOneWidget);
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
       expect(initialRender.debugBlurredTextureSize, isNotNull);
 
       Future<void> waitForCachedSourceKey(Object expectedKey) async {
         for (var i = 0; i < 40; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 20));
           if (surfaceFinder.evaluate().isNotEmpty &&
-              tester
-                      .renderObject<RenderSessionDetailBlurredCover>(
-                        surfaceFinder,
-                      )
+              tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder)
                       .debugCachedSourceKey ==
                   expectedKey) {
             return;
@@ -2299,16 +1940,11 @@ void main() {
 
       // Verify cover B actually commits on the same RenderSessionDetailBlurredCover.
       await waitForCachedSourceKey((coverB, coverPathRevision(coverB)));
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
 
       // 3. Rapid B -> A -> B reversal starts pending A, cancels it on return, and discards late A completion.
       Completer<ui.Image>? pendingABlur;
-      addTearDown(
-        () => RenderSessionDetailBlurredCover.debugToImageOverride = null,
-      );
+      addTearDown(() => RenderSessionDetailBlurredCover.debugToImageOverride = null);
       RenderSessionDetailBlurredCover.debugToImageOverride =
           (picture, width, height) {
             final completer = Completer<ui.Image>();
@@ -2353,14 +1989,8 @@ void main() {
       pendingABlur!.complete(staleImage!);
       await tester.pump();
       await tester.pump();
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
-      expect(
-        initialRender.debugCachedSourceKey,
-        (coverB, coverPathRevision(coverB)),
-      );
+      expectSameRender();
+      expect(initialRender.debugCachedSourceKey, (coverB, coverPathRevision(coverB)));
 
       // 4. Same-path artwork replacement refreshes pixels & texture size without unmounting.
       final previousTextureSize = initialRender.debugBlurredTextureSize;
@@ -2388,16 +2018,10 @@ void main() {
       await tester.pump();
       // Previous render object & blurred texture remain live while revised bytes decode.
       expect(surfaceFinder, findsOneWidget);
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
       expect(initialRender.debugBlurredTextureSize, previousTextureSize);
       await waitForCachedSourceKey((coverB, bumpedRevision));
-      expect(
-        tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder),
-        same(initialRender),
-      );
+      expectSameRender();
       expect(initialRender.debugBlurredTextureSize, const Size(64, 32));
 
       // 5. Switch to a coverless track -> cleanly unmounts blurred surface once resolved.
@@ -2422,9 +2046,7 @@ void main() {
         coverFuture = SynchronousFuture<String?>(delayedCover.path);
       });
       for (var i = 0; i < 20 && imageErrors == 0; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 15)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(imageErrors, 1);
@@ -2437,8 +2059,7 @@ void main() {
         delayedCover.path,
         coverPathRevision(delayedCover.path),
       ));
-      final recoveredRender = tester
-          .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
+      final recoveredRender = tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
 
       // Now switch tracks to cover B -> render object stays mounted (not destroyed by retryAttempt reset).
       update(() {
@@ -2528,19 +2149,15 @@ void main() {
       await _waitForBackgroundCover(tester);
       final surfaceFinder = find.byType(SessionDetailBlurredCoverSurface);
       for (var i = 0; i < 20; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 20));
-        if (tester
-                .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder)
+        if (tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder)
                 .debugBlurredTextureSize !=
             null) {
           break;
         }
       }
-      final previewRender = tester
-          .renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
+      final previewRender = tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
       expect(previewRender.debugBlurredTextureSize, const Size(32, 32));
 
       // Before the first decoded file frame arrives, overwrite cover.png with
@@ -2567,32 +2184,22 @@ void main() {
       });
       await tester.pump();
       // Still showing preview while deferred; preview must NOT claim the bumped file key.
-      expect(
-        previewRender.debugCachedSourceKey,
-        isNot((coverFile.path, bumpedRevision)),
-      );
+      expect(previewRender.debugCachedSourceKey, isNot((coverFile.path, bumpedRevision)));
 
       // End route flight so the revised file decodes and replaces the preview texture.
       interaction.endInteraction(flightToken);
       await tester.pump(const Duration(milliseconds: 200));
       for (var i = 0; i < 40; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 20));
         if (surfaceFinder.evaluate().isNotEmpty &&
-            tester
-                    .renderObject<RenderSessionDetailBlurredCover>(
-                      surfaceFinder,
-                    )
+            tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder)
                     .debugCachedSourceKey ==
                 (coverFile.path, bumpedRevision)) {
           break;
         }
       }
-      final finalRender = tester.renderObject<RenderSessionDetailBlurredCover>(
-        surfaceFinder,
-      );
+      final finalRender = tester.renderObject<RenderSessionDetailBlurredCover>(surfaceFinder);
       expect(finalRender.debugCachedSourceKey, (
         coverFile.path,
         bumpedRevision,
@@ -2614,8 +2221,7 @@ class _CountingCoverCache extends CoverArtworkCacheService {
   }
 
   @override
-  String? resolvedForPlaybackTrack(MusicTrack? track, {String? trackPath}) =>
-      null;
+  String? resolvedForPlaybackTrack(MusicTrack? track, {String? trackPath}) => null;
 
   @override
   Future<String?> futureForPlaybackTrack(

@@ -363,19 +363,8 @@ class AppUpdateService {
     );
   }
 
-  Future<AppVersionInfo> currentAppVersion() async {
-    final result = await _platform.getAppVersion();
-    _logNativeFailure('getAppVersion', result);
-    final version = result.valueOrNull;
-    return version == null
-        ? const AppVersionInfo(versionName: 'unknown', buildNumber: 0)
-        : AppVersionInfo(
-            versionName: version.versionName,
-            buildNumber: version.buildNumber,
-            androidAssetVariant: version.androidAssetVariant,
-            platform: version.platform,
-          );
-  }
+  Future<AppVersionInfo> currentAppVersion() =>
+      _platform.readCurrentAppVersion();
 
   Future<File> downloadUpdate(
     AppUpdateInfo info, {
@@ -721,17 +710,12 @@ class AppUpdateService {
         : await _platform.installApk(file.path);
     _logNativeFailure('installUpdate', result);
     final installResult = result.valueOrNull;
-    return installResult == null
-        ? UpdateInstallResult(
-            ok: false,
-            needsPermission: false,
-            message: result.errorOrNull,
-          )
-        : UpdateInstallResult(
-            ok: installResult.ok,
-            needsPermission: installResult.needsPermission,
-            message: installResult.message,
-          );
+    return installResult ??
+        UpdateInstallResult(
+          ok: false,
+          needsPermission: false,
+          message: result.errorOrNull,
+        );
   }
 
   static void _logNativeFailure<T>(String method, NativeResult<T> result) {

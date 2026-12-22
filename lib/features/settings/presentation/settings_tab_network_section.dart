@@ -3,7 +3,7 @@ part of 'settings_tab.dart';
 class _NetworkSettingsControls extends ConsumerStatefulWidget {
   const _NetworkSettingsControls({required this.buildSections});
 
-  final Widget Function(List<Widget>) buildSections;
+  final Widget Function(List<_SettingsSectionCard>) buildSections;
   @override
   ConsumerState<_NetworkSettingsControls> createState() =>
       _NetworkSettingsControlsState();
@@ -157,20 +157,15 @@ class _NetworkSettingsControlsState
       required bool Function() isInvalid,
       String? hint,
     }) {
-      Widget buildTextField(bool invalid) => TextField(
-        contextMenuBuilder: buildAppEditableTextMenu,
+      Widget buildTextField(bool invalid) => _settingsTextField(
         controller: controller,
         enabled: !_saving,
-        obscureText: secret && obscureText,
-        enableSuggestions: !secret,
-        autocorrect: false,
-        keyboardType: numeric ? TextInputType.number : TextInputType.text,
-        decoration: InputDecoration(
-          labelText: i18n.tr(label),
-          hintText: hint,
-          suffixIcon: suffixIcon,
-          errorText: invalid ? i18n.tr('network_invalid_value') : null,
-        ),
+        obscure: secret ? obscureText : null,
+        numeric: numeric,
+        label: i18n.tr(label),
+        hint: hint,
+        suffixIcon: suffixIcon,
+        error: invalid ? i18n.tr('network_invalid_value') : null,
       );
       if (!validate) return buildTextField(false);
       return ValueListenableBuilder<TextEditingValue>(
@@ -331,23 +326,15 @@ class _NetworkSettingsControlsState
                               'network_proxy_password',
                               secret: true,
                               obscureText: _obscurePassword,
-                              suffixIcon: IconButton(
-                                onPressed: _saving
+                              suffixIcon: _secretVisibilityButton(
+                                i18n,
+                                _obscurePassword,
+                                _saving
                                     ? null
                                     : () => setState(
                                         () => _obscurePassword =
                                             !_obscurePassword,
                                       ),
-                                tooltip: i18n.tr(
-                                  _obscurePassword
-                                      ? 'show_password'
-                                      : 'hide_password',
-                                ),
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                ),
                               ),
                               hint: route.proxyPasswordConfigured
                                   ? i18n.tr('network_password_keep')
@@ -563,7 +550,10 @@ class _NetworkSettingsControlsState
           ),
           if (testing) ...[
             const SizedBox(width: 6),
-            const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
           ],
           const SizedBox(width: 8),
           FilledButton.tonal(
@@ -642,12 +632,30 @@ class _LanServerSettingsCardState
     final server = ref.watch(lanMediaServerServiceProvider);
     final cfg = server.settings;
     final cs = Theme.of(context).colorScheme;
-    Future<void> switchSetting(Future<void> Function() save) {
-      unawaited(
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-      );
-      return _update(save);
-    }
+    Widget serverSwitch(
+      String label,
+      bool value,
+      Future<void> Function(bool) save, {
+      Key? key,
+      Widget? subtitle,
+    }) => SwitchListTile(
+      key: key,
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(i18n.tr(label)),
+      subtitle: subtitle,
+      value: value,
+      onChanged: _busy
+          ? null
+          : (next) {
+              unawaited(
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                ),
+              );
+              unawaited(_update(() => save(next)));
+            },
+    );
 
     final activePort = server.boundPort ?? cfg.port;
 
@@ -658,22 +666,15 @@ class _LanServerSettingsCardState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SwitchListTile(
+            serverSwitch(
+              'lan_server_enable',
+              cfg.enabled,
+              (v) => server.updateSettings(cfg.copyWith(enabled: v)),
               key: const ValueKey('lan-server-enable-switch'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(i18n.tr('lan_server_enable')),
               subtitle: Text(
                 i18n.tr('lan_server_subtitle'),
                 style: TextStyle(color: cs.onSurfaceVariant),
               ),
-              value: cfg.enabled,
-              onChanged: _busy
-                  ? null
-                  : (enabled) => switchSetting(
-                      () =>
-                          server.updateSettings(cfg.copyWith(enabled: enabled)),
-                    ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -710,18 +711,10 @@ class _LanServerSettingsCardState
                     },
               child: Text(i18n.tr('confirm')),
             ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(i18n.tr('lan_server_require_pin')),
-              value: cfg.requireAccessCode,
-              onChanged: _busy
-                  ? null
-                  : (v) => switchSetting(
-                      () => server.updateSettings(
-                        cfg.copyWith(requireAccessCode: v),
-                      ),
-                    ),
+            serverSwitch(
+              'lan_server_require_pin',
+              cfg.requireAccessCode,
+              (v) => server.updateSettings(cfg.copyWith(requireAccessCode: v)),
             ),
             if (server.accessCode.isNotEmpty)
               Padding(
@@ -786,46 +779,26 @@ class _LanServerSettingsCardState
                   ],
                 ),
               ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(i18n.tr('lan_server_allow_sync')),
-              value: cfg.allowSync,
-              onChanged: _busy
-                  ? null
-                  : (v) => switchSetting(
-                      () => server.updateSettings(cfg.copyWith(allowSync: v)),
-                    ),
+            serverSwitch(
+              'lan_server_allow_sync',
+              cfg.allowSync,
+              (v) => server.updateSettings(cfg.copyWith(allowSync: v)),
             ),
             if (Theme.of(context).platform == TargetPlatform.windows)
-              SwitchListTile(
+              serverSwitch(
+                'lan_server_allow_edit',
+                cfg.allowRemoteEdit,
+                (v) => server.updateSettings(cfg.copyWith(allowRemoteEdit: v)),
                 key: const ValueKey('lan-server-allow-edit-switch'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(i18n.tr('lan_server_allow_edit')),
-                value: cfg.allowRemoteEdit,
-                onChanged: _busy
-                    ? null
-                    : (v) => switchSetting(
-                        () => server.updateSettings(
-                          cfg.copyWith(allowRemoteEdit: v),
-                        ),
-                      ),
               )
             else if (Theme.of(context).platform == TargetPlatform.android)
-              SwitchListTile(
+              serverSwitch(
+                'lan_server_allow_metadata_edit',
+                cfg.allowRemoteMetadataEdit,
+                (v) => server.updateSettings(
+                  cfg.copyWith(allowRemoteMetadataEdit: v),
+                ),
                 key: const ValueKey('lan-server-allow-metadata-edit-switch'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(i18n.tr('lan_server_allow_metadata_edit')),
-                value: cfg.allowRemoteMetadataEdit,
-                onChanged: _busy
-                    ? null
-                    : (v) => switchSetting(
-                        () => server.updateSettings(
-                          cfg.copyWith(allowRemoteMetadataEdit: v),
-                        ),
-                      ),
               ),
             if (server.isRunning && server.localAddresses.isNotEmpty) ...[
               const Divider(height: 20),

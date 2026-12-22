@@ -43,9 +43,7 @@ void main() {
 
   test('v27 backups gain all collection tables without losing data', () async {
     final directory = await createTempTestDir('collections_v27_backup_');
-    final file = await appDatabase.createPortableSnapshot(
-      '${directory.path}/candidate.db',
-    );
+    final file = await appDatabase.createPortableSnapshot('${directory.path}/candidate.db');
     final legacy = await SqliteDatabase.open(file.path);
     for (final name in ['groups', 'items', 'bindings']) {
       await legacy.execute('DROP TABLE work_collection_$name');
@@ -64,9 +62,7 @@ void main() {
     final legacy = await SqliteDatabase.open('${directory.path}/candidate.db');
     await AppDatabase.createSchemaForTest(legacy);
     await legacy.execute('DROP INDEX idx_asmr_outbox_account_order');
-    await legacy.execute(
-      'ALTER TABLE asmr_sync_operations DROP COLUMN account_key',
-    );
+    await legacy.execute('ALTER TABLE asmr_sync_operations DROP COLUMN account_key');
     await legacy.insert('asmr_sync_operations', {
       'work_id': 10,
       'type': 'favoriteAdd',
@@ -75,18 +71,12 @@ void main() {
     await legacy.setVersion(24);
     await legacy.close();
 
-    expect(
-      await appDatabase.validateAndMigrateRestoreCandidate(legacy.path),
-      24,
-    );
+    expect(await appDatabase.validateAndMigrateRestoreCandidate(legacy.path), 24);
     final upgraded = await SqliteDatabase.open(legacy.path);
     addTearDown(upgraded.close);
     final restored = SqliteAsmrRepository(database: AppDatabase.test(upgraded));
     expect(await upgraded.getVersion(), AppDatabase.schemaVersion);
-    expect(
-      (await restored.loadSyncOperations(accountKey: '')).single.workId,
-      10,
-    );
+    expect((await restored.loadSyncOperations(accountKey: '')).single.workId, 10);
     expect(await restored.loadSyncOperations(accountKey: 'alice'), isEmpty);
     expect(await restored.loadAccountHistory('alice'), isEmpty);
 
@@ -102,10 +92,7 @@ void main() {
       ),
       accountKey: 'alice',
     );
-    expect(
-      (await restored.loadSyncOperations(accountKey: 'alice')).single.workId,
-      20,
-    );
+    expect((await restored.loadSyncOperations(accountKey: 'alice')).single.workId, 20);
     expect(await restored.loadAccountHistory('alice'), [20]);
     expect(await restored.loadAccountHistory('bob'), isEmpty);
     await restored.saveSyncOperations([], accountKey: 'alice');
@@ -118,13 +105,7 @@ void main() {
     final asmrRepo = SqliteAsmrRepository(database: appDatabase);
     await asmrRepo.saveVisibleCategoryNames(const <String>['release']);
     await asmrRepo.saveWorkList('favorites', <AsmrWork>[
-      _asmrWork(
-        1,
-        'Work 1',
-        isFavorite: true,
-        voiceActors: const ['VA'],
-        tags: const ['Tag'],
-      ),
+      _asmrWork(1, 'Work 1', isFavorite: true, voiceActors: const ['VA'], tags: const ['Tag']),
     ]);
     await asmrRepo.saveSyncOperations(<AsmrSyncOperation>[
       AsmrSyncOperation(
@@ -185,19 +166,11 @@ void main() {
       'work-root',
     });
     expect(
-      await appDatabase.findQueuesReferencingPath(
-        'content://provider/tree/primary%3A',
-      ),
+      await appDatabase.findQueuesReferencingPath('content://provider/tree/primary%3A'),
       {'saf'},
     );
-    expect(
-      await appDatabase.findQueuesReferencingPath('content://provider/opaque'),
-      {'opaque'},
-    );
-    expect(
-      await appDatabase.findQueuesReferencingPath('https://example.com/album'),
-      isEmpty,
-    );
+    expect(await appDatabase.findQueuesReferencingPath('content://provider/opaque'), {'opaque'});
+    expect(await appDatabase.findQueuesReferencingPath('https://example.com/album'), isEmpty);
     expect(await appDatabase.findQueuesReferencingPath(tracks['remote']!), {
       'remote',
     });
@@ -206,10 +179,7 @@ void main() {
       'WHERE path_match_key >= ? AND path_match_key < ?',
       ['windows:c:/music/work/', 'windows:c:/music/work0'],
     );
-    expect(
-      plan.single['detail'],
-      contains('USING INDEX idx_queue_track_path_match'),
-    );
+    expect(plan.single['detail'], contains('USING INDEX idx_queue_track_path_match'));
     expect(
       (await db.query(
         'playback_queue_entry_tracks',
@@ -219,131 +189,108 @@ void main() {
     );
   });
 
-  test(
-    'findQueuesReferencingPath uses index SEARCH instead of SCAN for both tables',
-    () async {
-      for (final target in [
-        r'C:\Music\Work',
-        'content://provider/tree/primary%3A',
-        'https://example.com/album/01.mp3',
-      ]) {
-        final (sql, args) = appDatabase.queuePathReferenceQueryForTest(target);
-        final plan = await db.rawQuery('EXPLAIN QUERY PLAN $sql', args);
-        final details = [for (final row in plan) row['detail']! as String];
-        expect(
-          details.where((d) => d.contains('SCAN')),
-          isEmpty,
-          reason: 'Unexpected SCAN for $target: $details',
-        );
-        expect(
-          details.any(
-            (d) =>
-                d.contains('SEARCH playback_queue_entry_tracks') &&
-                d.contains('idx_queue_track_path_match'),
-          ),
-          isTrue,
-          reason: 'Expected track index SEARCH for $target: $details',
-        );
-        expect(
-          details.any(
-            (d) =>
-                d.contains('SEARCH playback_queue_entries') &&
-                d.contains('idx_queue_work_path_match'),
-          ),
-          isTrue,
-          reason: 'Expected work index SEARCH for $target: $details',
-        );
-      }
-    },
-  );
+  test('findQueuesReferencingPath uses index SEARCH instead of SCAN for both tables', () async {
+    for (final target in [
+      r'C:\Music\Work',
+      'content://provider/tree/primary%3A',
+      'https://example.com/album/01.mp3',
+    ]) {
+      final (sql, args) = appDatabase.queuePathReferenceQueryForTest(target);
+      final plan = await db.rawQuery('EXPLAIN QUERY PLAN $sql', args);
+      final details = [for (final row in plan) row['detail']! as String];
+      expect(
+        details.where((d) => d.contains('SCAN')),
+        isEmpty,
+        reason: 'Unexpected SCAN for $target: $details',
+      );
+      expect(
+        details.any(
+          (d) =>
+              d.contains('SEARCH playback_queue_entry_tracks') &&
+              d.contains('idx_queue_track_path_match'),
+        ),
+        isTrue,
+        reason: 'Expected track index SEARCH for $target: $details',
+      );
+      expect(
+        details.any(
+          (d) =>
+              d.contains('SEARCH playback_queue_entries') &&
+              d.contains('idx_queue_work_path_match'),
+        ),
+        isTrue,
+        reason: 'Expected work index SEARCH for $target: $details',
+      );
+    }
+  });
 
-  test(
-    'configured PRAGMAs match SQLite result-row behavior for execute vs rawQuery',
-    () async {
-      // Non-returning PRAGMAs must produce 0 rows (safe for db.execute).
-      for (final pragma in [
-        'PRAGMA synchronous = NORMAL',
-        'PRAGMA cache_size = -8192',
-        'PRAGMA temp_store = MEMORY',
-      ]) {
-        expect(await db.rawQuery(pragma), isEmpty, reason: pragma);
-      }
-      // Result-returning PRAGMAs return a row and therefore require rawQuery.
-      expect(await db.rawQuery('PRAGMA busy_timeout = 5000'), isNotEmpty);
-      expect(await db.rawQuery('PRAGMA secure_delete = ON'), isNotEmpty);
-      expect(await db.rawQuery('PRAGMA journal_mode = MEMORY'), isNotEmpty);
-    },
-  );
+  test('configured PRAGMAs match SQLite result-row behavior for execute vs rawQuery', () async {
+    // Non-returning PRAGMAs must produce 0 rows (safe for db.execute).
+    for (final pragma in [
+      'PRAGMA synchronous = NORMAL',
+      'PRAGMA cache_size = -8192',
+      'PRAGMA temp_store = MEMORY',
+    ]) {
+      expect(await db.rawQuery(pragma), isEmpty, reason: pragma);
+    }
+    // Result-returning PRAGMAs return a row and therefore require rawQuery.
+    expect(await db.rawQuery('PRAGMA busy_timeout = 5000'), isNotEmpty);
+    expect(await db.rawQuery('PRAGMA secure_delete = ON'), isNotEmpty);
+    expect(await db.rawQuery('PRAGMA journal_mode = MEMORY'), isNotEmpty);
+  });
 
-  test(
-    'deleteAudioDetailRecords deletes chunked targets across multiple types',
-    () async {
-      final details = <AudioDetailRecord>[
-        for (var i = 0; i < 950; i++)
-          AudioDetailRecord(
-            targetType: i.isEven ? 'folder' : 'single',
-            targetPath: '/music/work_$i',
-            rjCode: 'RJ$i',
-            workTitle: 'Work $i',
-            circleName: 'Circle',
-            voiceActors: const ['VA'],
-            tags: const ['Tag'],
-            cardCoverSelected: false,
-          ),
-      ];
-      await appDatabase.upsertAudioDetailRecords(details);
-      await appDatabase.deleteAudioDetailRecords([
-        for (var i = 0; i < 940; i++)
-          (i.isEven ? 'folder' : 'single', '/music/work_$i'),
-      ]);
-      final remaining = await db.query('audio_details');
-      expect(remaining, hasLength(10));
-      expect(await db.query('audio_detail_tags'), hasLength(10));
-      expect(await db.query('audio_detail_voice_actors'), hasLength(10));
-    },
-  );
+  test('deleteAudioDetailRecords deletes chunked targets across multiple types', () async {
+    final details = <AudioDetailRecord>[
+      for (var i = 0; i < 950; i++)
+        AudioDetailRecord(
+          targetType: i.isEven ? 'folder' : 'single',
+          targetPath: '/music/work_$i',
+          rjCode: 'RJ$i',
+          workTitle: 'Work $i',
+          circleName: 'Circle',
+          voiceActors: const ['VA'],
+          tags: const ['Tag'],
+          cardCoverSelected: false,
+        ),
+    ];
+    await appDatabase.upsertAudioDetailRecords(details);
+    await appDatabase.deleteAudioDetailRecords([
+      for (var i = 0; i < 940; i++)
+        (i.isEven ? 'folder' : 'single', '/music/work_$i'),
+    ]);
+    final remaining = await db.query('audio_details');
+    expect(remaining, hasLength(10));
+    expect(await db.query('audio_detail_tags'), hasLength(10));
+    expect(await db.query('audio_detail_voice_actors'), hasLength(10));
+  });
 
   test(
     'importListeningBatch and seedListeningHistory batch existing and duplicate keys accurately',
     () async {
-      MusicTrack sampleTrack(String name) => MusicTrack(
-        path: '/music/$name.mp3',
-        displayName: name,
-        groupKey: '/music',
-        groupTitle: 'Album',
-        groupSubtitle: '',
-        isSingle: false,
+      MusicTrack sampleTrack(String name) => _track(
+        '/music/$name.mp3', name,
+        group: '/music', title: 'Album',
+      );
+
+      ListeningWorkRecord record(
+        String key,
+        String name, {
+        required int played,
+        required int at,
+      }) => ListeningWorkRecord(
+        workKey: key,
+        track: sampleTrack(name),
+        milliseconds: played,
+        lastPlayedAtMs: at,
       );
 
       await appDatabase.seedListeningHistory([
-        ListeningWorkRecord(
-          workKey: 'work-a',
-          track: sampleTrack('seed-a-old'),
-          milliseconds: 0,
-          lastPlayedAtMs: 100,
-        ),
-        ListeningWorkRecord(
-          workKey: 'work-b',
-          track: sampleTrack('seed-b'),
-          milliseconds: 0,
-          lastPlayedAtMs: 500,
-        ),
-        ListeningWorkRecord(
-          workKey: 'work-a',
-          track: sampleTrack('seed-a-newer'),
-          milliseconds: 0,
-          lastPlayedAtMs: 200,
-        ),
+        record('work-a', 'seed-a-old', played: 0, at: 100),
+        record('work-b', 'seed-b', played: 0, at: 500),
+        record('work-a', 'seed-a-newer', played: 0, at: 200),
       ]);
       // Duplicate seed is ignored.
-      await appDatabase.seedListeningHistory([
-        ListeningWorkRecord(
-          workKey: 'work-c',
-          track: sampleTrack('ignored'),
-          milliseconds: 0,
-          lastPlayedAtMs: 999,
-        ),
-      ]);
+      await appDatabase.seedListeningHistory([record('work-c', 'ignored', played: 0, at: 999)]);
 
       final seededA = await appDatabase.findListeningTrack('work-a');
       expect(seededA?['legacy_order'], 0);
@@ -356,31 +303,14 @@ void main() {
           date: '2026-10-20',
           totalMs: 1000,
           works: [
-            ListeningWorkRecord(
-              workKey: 'work-a',
-              track: sampleTrack('batch-a-older'),
-              milliseconds: 400,
-              lastPlayedAtMs: 150,
-            ),
-            ListeningWorkRecord(
-              workKey: 'work-b',
-              track: sampleTrack('batch-b-newer'),
-              milliseconds: 600,
-              lastPlayedAtMs: 600,
-            ),
+            record('work-a', 'batch-a-older', played: 400, at: 150),
+            record('work-b', 'batch-b-newer', played: 600, at: 600),
           ],
         ),
         ListeningDayRecord(
           date: '2026-10-20',
           totalMs: 500,
-          works: [
-            ListeningWorkRecord(
-              workKey: 'work-a',
-              track: sampleTrack('batch-a-newest'),
-              milliseconds: 500,
-              lastPlayedAtMs: 300,
-            ),
-          ],
+          works: [record('work-a', 'batch-a-newest', played: 500, at: 300)],
         ),
       ]);
       expect(firstImported, isTrue);
@@ -397,14 +327,7 @@ void main() {
           ListeningDayRecord(
             date: '2026-10-20',
             totalMs: 250,
-            works: [
-              ListeningWorkRecord(
-                workKey: 'work-b',
-                track: sampleTrack('batch-b-stale'),
-                milliseconds: 250,
-                lastPlayedAtMs: 400,
-              ),
-            ],
+            works: [record('work-b', 'batch-b-stale', played: 250, at: 400)],
           ),
         ]),
         isTrue,
@@ -412,10 +335,7 @@ void main() {
 
       final days = await appDatabase.loadListeningDays();
       expect(days.single['milliseconds'], 1750);
-      final workDays = await db.query(
-        'listening_work_days',
-        orderBy: 'work_key',
-      );
+      final workDays = await db.query('listening_work_days', orderBy: 'work_key');
       expect(workDays, [
         {'date': '2026-10-20', 'work_key': 'work-a', 'milliseconds': 900},
         {'date': '2026-10-20', 'work_key': 'work-b', 'milliseconds': 850},
@@ -433,110 +353,90 @@ void main() {
   test('empty input fast paths short-circuit cleanly', () async {
     await appDatabase.saveAppSettings(const <String, String>{});
     expect(await appDatabase.loadTrackDetails(const <String>[]), isEmpty);
+    expect(await appDatabase.loadAudioDetailRecords(const <(String, String)>[]), isEmpty);
+    expect(await appDatabase.findQueuesReferencingPath(r'C:\Music\NonExistent'), isEmpty);
+  });
+
+  test('v18 and fresh installs use the same history and library index plans', () async {
+    await _expectV18Indexes(db);
+    await _restoreV17Indexes(db);
+    for (final (workKey, order) in [('b', 1), ('a', 2), ('c', 1)]) {
+      await db.insert('listening_history', {
+        'work_key': workKey,
+        'track_path': '/library/$workKey.mp3',
+        'display_name': workKey,
+        'group_key': '/library',
+        'group_title': 'Library',
+        'group_subtitle': '',
+        'last_played_at_ms': 500,
+        'legacy_order': order,
+      });
+    }
+    await db.insert('library_entries', {
+      'library_path': '/library',
+      'path': '/library/track.mp3',
+      'kind': 'track',
+      'state': 'excluded',
+    });
+    final historyBefore = await db.query('listening_history', orderBy: 'work_key');
+    final libraryBefore = await db.query('library_entries');
+    await AppDatabase.upgradeSchemaForTest(db, 17, AppDatabase.schemaVersion);
+    await _expectV18Indexes(db);
+    expect(await db.query('listening_history', orderBy: 'work_key'), historyBefore);
+    expect(await db.query('library_entries'), libraryBefore);
     expect(
-      await appDatabase.loadAudioDetailRecords(const <(String, String)>[]),
-      isEmpty,
-    );
-    expect(
-      await appDatabase.findQueuesReferencingPath(r'C:\Music\NonExistent'),
-      isEmpty,
+      (await db.query(
+        'listening_history',
+        orderBy: 'last_played_at_ms DESC, legacy_order, work_key',
+        limit: 2,
+      )).map((row) => row['work_key']),
+      ['b', 'c'],
     );
   });
 
-  test(
-    'v18 and fresh installs use the same history and library index plans',
-    () async {
-      await _expectV18Indexes(db);
-      await _restoreV17Indexes(db);
-      for (final (workKey, order) in [('b', 1), ('a', 2), ('c', 1)]) {
-        await db.insert('listening_history', {
-          'work_key': workKey,
-          'track_path': '/library/$workKey.mp3',
-          'display_name': workKey,
-          'group_key': '/library',
-          'group_title': 'Library',
-          'group_subtitle': '',
-          'last_played_at_ms': 500,
-          'legacy_order': order,
-        });
-      }
-      await db.insert('library_entries', {
-        'library_path': '/library',
-        'path': '/library/track.mp3',
-        'kind': 'track',
-        'state': 'excluded',
-      });
-      final historyBefore = await db.query(
-        'listening_history',
-        orderBy: 'work_key',
-      );
-      final libraryBefore = await db.query('library_entries');
-      await AppDatabase.upgradeSchemaForTest(db, 17, AppDatabase.schemaVersion);
-      await _expectV18Indexes(db);
-      expect(
-        await db.query('listening_history', orderBy: 'work_key'),
-        historyBefore,
-      );
-      expect(await db.query('library_entries'), libraryBefore);
-      expect(
-        (await db.query(
-          'listening_history',
-          orderBy: 'last_played_at_ms DESC, legacy_order, work_key',
-          limit: 2,
-        )).map((row) => row['work_key']),
-        ['b', 'c'],
-      );
-    },
-  );
+  test('v16 backfills queue summaries and keeps the detached occurrence', () async {
+    final original = _playbackSession('a');
+    final detached = _playbackTrack('detached');
+    final queue = original.playbackQueue!;
+    final sqlite = SqlitePlaybackRepository(database: appDatabase);
+    await sqlite.upsertSession(original.withQueue(queue, [detached, ...queue.expandedTracks]));
+    final sentinel = (await db.query(
+      'playback_queue_entry_tracks',
+      where: 'entry_id = ?',
+      whereArgs: ['__custom_queue__'],
+    )).single;
+    await db.insert('playback_queue_entry_tracks', {
+      ...sentinel,
+      'sort_order': 1,
+      'track_path': original.trackPath,
+    });
+    await db.execute('ALTER TABLE playback_queues DROP COLUMN entry_count');
+    await db.execute('ALTER TABLE playback_queues DROP COLUMN track_count');
 
-  test(
-    'v16 backfills queue summaries and keeps the detached occurrence',
-    () async {
-      final original = _playbackSession('a');
-      final detached = _playbackTrack('detached');
-      final queue = original.playbackQueue!;
-      final sqlite = SqlitePlaybackRepository(database: appDatabase);
-      await sqlite.upsertSession(
-        original.withQueue(queue, [detached, ...queue.expandedTracks]),
-      );
-      final sentinel = (await db.query(
+    await AppDatabase.upgradeSchemaForTest(db, 15, 16);
+
+    final summary = (await sqlite.loadSessionSummaries()).single;
+    expect(summary.session.playbackQueue!.entryCount, 1);
+    expect(summary.session.playbackQueue!.trackCount, 2);
+    expect(summary.session.playbackQueue!.entries, isEmpty);
+    expect(summary.requiresQueueLoad, isTrue);
+    final stored = (await sqlite.loadSessionQueue('a'))!;
+    expect(stored.positionMs, original.positionMs);
+    expect(stored.currentQueueIndex, original.currentQueueIndex);
+    expect(stored.customQueueTracks!.map((track) => track.path), [
+      detached.path,
+      original.trackPath,
+      original.trackPath,
+    ]);
+    expect(
+      await db.query(
         'playback_queue_entry_tracks',
         where: 'entry_id = ?',
         whereArgs: ['__custom_queue__'],
-      )).single;
-      await db.insert('playback_queue_entry_tracks', {
-        ...sentinel,
-        'sort_order': 1,
-        'track_path': original.trackPath,
-      });
-      await db.execute('ALTER TABLE playback_queues DROP COLUMN entry_count');
-      await db.execute('ALTER TABLE playback_queues DROP COLUMN track_count');
-
-      await AppDatabase.upgradeSchemaForTest(db, 15, 16);
-
-      final summary = (await sqlite.loadSessionSummaries()).single;
-      expect(summary.session.playbackQueue!.entryCount, 1);
-      expect(summary.session.playbackQueue!.trackCount, 2);
-      expect(summary.session.playbackQueue!.entries, isEmpty);
-      expect(summary.requiresQueueLoad, isTrue);
-      final stored = (await sqlite.loadSessionQueue('a'))!;
-      expect(stored.positionMs, original.positionMs);
-      expect(stored.currentQueueIndex, original.currentQueueIndex);
-      expect(stored.customQueueTracks!.map((track) => track.path), [
-        detached.path,
-        original.trackPath,
-        original.trackPath,
-      ]);
-      expect(
-        await db.query(
-          'playback_queue_entry_tracks',
-          where: 'entry_id = ?',
-          whereArgs: ['__custom_queue__'],
-        ),
-        hasLength(1),
-      );
-    },
-  );
+      ),
+      hasLength(1),
+    );
+  });
 
   test('summary edits and previews preserve an unloaded queue', () async {
     SharedPreferences.setMockInitialValues({});
@@ -570,11 +470,7 @@ void main() {
     expect(session.currentQueueIndex, 1);
     expect(session.trackForPath(original.trackPath)?.displayName, 'a');
     expect(session.playbackQueue!.entries, isEmpty);
-    final previews = await playback.loadQueueEntryPreviews(
-      'a',
-      start: 0,
-      limit: 1,
-    );
+    final previews = await playback.loadQueueEntryPreviews('a', start: 0, limit: 1);
     expect(previews.single.trackCount, 2);
     expect(previews.single.firstTrack!.path, original.trackPath);
 
@@ -585,20 +481,14 @@ void main() {
     expect(session.queueLoadingRequired, isTrue);
     expect(recoveryWrites, 0);
     final after = await _sessionTableRows(db, 'a');
-    expect(
-      after['playback_queue_entry_tracks'],
-      before['playback_queue_entry_tracks'],
-    );
+    expect(after['playback_queue_entry_tracks'], before['playback_queue_entry_tracks']);
     expect(after['playback_queue_entries'], before['playback_queue_entries']);
     expect(after['sessions'], before['sessions']);
     expect(after['session_playback_state'], before['session_playback_state']);
     final first = playback.ensureSessionQueueLoaded('a');
     expect(identical(first, playback.ensureSessionQueueLoaded('a')), isTrue);
     expect(await first, isTrue);
-    expect(
-      session.playbackQueue,
-      queue.copyWith(name: 'Renamed', colorValue: 123),
-    );
+    expect(session.playbackQueue, queue.copyWith(name: 'Renamed', colorValue: 123));
     expect(session.currentQueueIndex, 1);
   });
 
@@ -646,17 +536,12 @@ void main() {
       expect(stored, work);
       expect(stored.workRootPath, '/playback/作品');
       expect(
-        stored.tracks.map(
-          (track) => track.remoteMetadata?['trackRelativePath'],
-        ),
+        stored.tracks.map((track) => track.remoteMetadata?['trackRelativePath']),
         ['first.mp3', 'second.mp3'],
       );
       expect(await playback.loadQueueEntry('b', 'work'), isNull);
       expect((await playback.loadQueueEntry('a', 'empty'))!.tracks, isEmpty);
-      expect(
-        await playback.resolveQueueEntryTracksForEdit('a', stored, [2]),
-        isNull,
-      );
+      expect(await playback.resolveQueueEntryTracksForEdit('a', stored, [2]), isNull);
       expect(session.queueLoadingRequired, isTrue);
       expect(session.playbackQueue!.entries, isEmpty);
       expect(session.playbackQueue, same(summary));
@@ -676,15 +561,9 @@ void main() {
         tracks: stored.tracks.reversed.toList(),
         workRootPath: stored.workRootPath,
       );
-      expect(
-        await playback.resolveQueueEntryTracksForEdit('a', stale, [1]),
-        isNull,
-      );
+      expect(await playback.resolveQueueEntryTracksForEdit('a', stale, [1]), isNull);
       await playback.removePlaybackQueueEntry('a', work.id, tracks: selected);
-      expect(
-        session.playbackQueue!.entries.first.tracks.single,
-        same(hydrated.tracks[0]),
-      );
+      expect(session.playbackQueue!.entries.first.tracks.single, same(hydrated.tracks[0]));
     },
   );
 
@@ -696,15 +575,7 @@ void main() {
       final queue = original.playbackQueue!;
       final next = original.withQueue(
         queue.copyWith(
-          entries: [
-            ...queue.entries,
-            PlaybackQueueEntry(
-              id: 'new_entry',
-              kind: PlaybackQueueEntryKind.track,
-              title: 'new',
-              tracks: [_playbackTrack('new')],
-            ),
-          ],
+          entries: [...queue.entries, _trackEntry('new_entry', 'new', [_playbackTrack('new')])],
         ),
         null,
       );
@@ -790,16 +661,7 @@ void main() {
     String name = 'Track',
     DateTime? scannedAt,
     int? fileSizeBytes,
-  }) => MusicTrack(
-    path: trackPath,
-    displayName: name,
-    groupKey: '/library',
-    groupTitle: 'Library',
-    groupSubtitle: '',
-    isSingle: false,
-    scannedAt: scannedAt,
-    fileSizeBytes: fileSizeBytes,
-  );
+  }) => _track(trackPath, name, scannedAt: scannedAt, fileSizeBytes: fileSizeBytes);
 
   const originalJson = ' { "workId" : 7, "tree" : [2, 1] } ';
   Future<MusicTrack> seedDeferredTrack(String trackPath) async {
@@ -836,10 +698,7 @@ void main() {
         whereArgs: [trackPath],
         orderBy: 'sort_order',
       ),
-      [
-        {'tag': 'second', 'sort_order': 0},
-        {'tag': 'first', 'sort_order': 1},
-      ],
+      [{'tag': 'second', 'sort_order': 0}, {'tag': 'first', 'sort_order': 1}],
     );
     expect(
       (await db.query(
@@ -864,9 +723,7 @@ void main() {
         ''');
         }
       }
-      await repository.updateTrackDurations({
-        trackPath: const Duration(seconds: 40),
-      });
+      await repository.updateTrackDurations({trackPath: const Duration(seconds: 40)});
       await repository.upsertCatalogTracks([
         catalogTrack(
           trackPath,
@@ -875,9 +732,7 @@ void main() {
           fileSizeBytes: 123,
         ),
       ]);
-      await repository.updateTrackManualCoverPaths({
-        trackPath: '/covers/portable.jpg',
-      });
+      await repository.updateTrackManualCoverPaths({trackPath: '/covers/portable.jpg'});
       await repository.updateTrackPlaybackHistory([
         startup.copyWith(
           lastPlayedPosition: const Duration(seconds: 30),
@@ -892,9 +747,7 @@ void main() {
       await appDatabase.markTracksScanned([
         catalogTrack(trackPath),
       ], generation: 18);
-      await repository.updateTrackDurations({
-        trackPath: const Duration(seconds: 99),
-      });
+      await repository.updateTrackDurations({trackPath: const Duration(seconds: 99)});
       await expectDeferredDetails(trackPath);
       final complete = (await repository.loadAllTracks()).single;
       expect(complete.duration, const Duration(seconds: 40));
@@ -906,30 +759,23 @@ void main() {
     },
   );
 
-  test(
-    'authoritative full replacement can explicitly clear deferred details',
-    () async {
-      const trackPath = '/library/full.mp3';
-      await seedDeferredTrack(trackPath);
-      await appDatabase.upsertTracks([catalogTrack(trackPath)]);
-      final complete = (await appDatabase.loadAllTracks()).single;
-      expect(complete.tags, isEmpty);
-      expect(complete.remoteMetadata, isNull);
-      expect(complete.remoteMetadataKind, isNull);
-      expect(await db.query('track_remote_metadata'), isEmpty);
-    },
-  );
+  test('authoritative full replacement can explicitly clear deferred details', () async {
+    const trackPath = '/library/full.mp3';
+    await seedDeferredTrack(trackPath);
+    await appDatabase.upsertTracks([catalogTrack(trackPath)]);
+    final complete = (await appDatabase.loadAllTracks()).single;
+    expect(complete.tags, isEmpty);
+    expect(complete.remoteMetadata, isNull);
+    expect(complete.remoteMetadataKind, isNull);
+    expect(await db.query('track_remote_metadata'), isEmpty);
+  });
 
   test('late partial updates cannot resurrect a deleted track', () async {
     const trackPath = '/library/deleted.mp3';
     final startup = await seedDeferredTrack(trackPath);
     await repository.deleteTracks([trackPath]);
-    await repository.updateTrackDurations({
-      trackPath: const Duration(seconds: 40),
-    });
-    await repository.updateTrackManualCoverPaths({
-      trackPath: '/covers/late.jpg',
-    });
+    await repository.updateTrackDurations({trackPath: const Duration(seconds: 40)});
+    await repository.updateTrackManualCoverPaths({trackPath: '/covers/late.jpg'});
     await repository.updateTrackPlaybackHistory([startup]);
     for (final table in [
       'tracks',
@@ -941,39 +787,32 @@ void main() {
     }
   });
 
-  test(
-    'lightweight rename moves raw deferred rows and durable duration',
-    () async {
-      const oldPath = '/library/old.mp3';
-      const newPath = '/library/new.mp3';
-      await seedDeferredTrack(oldPath);
-      await repository.upsertLibraryEntries([
-        LibraryEntry.track(
-          libraryPath: '/library',
-          track: catalogTrack(oldPath, name: 'Old'),
-          state: LibraryEntryState.excluded,
-        ),
-      ]);
-      await repository.updateTrackDurations({
-        oldPath: const Duration(seconds: 40),
-      });
-      await repository.replaceTrackPaths({
-        oldPath: catalogTrack(newPath, name: 'New'),
-      });
-      await expectDeferredDetails(newPath);
-      final renamed = (await repository.loadAllTracks()).single;
-      expect(renamed.path, newPath);
-      expect(renamed.displayName, 'New');
-      expect(renamed.duration, const Duration(seconds: 40));
-      expect(renamed.isFavorite, isTrue);
-      expect(renamed.lastPlayedPosition, const Duration(seconds: 12));
-      expect((await db.query('tracks')).single['scan_generation'], 17);
-      final entry = (await repository.loadLibraryEntries('/library')).single;
-      expect(entry.path, PathMatcher.normalize(newPath));
-      expect(entry.displayName, 'New');
-      expect(entry.state, LibraryEntryState.excluded);
-    },
-  );
+  test('lightweight rename moves raw deferred rows and durable duration', () async {
+    const oldPath = '/library/old.mp3';
+    const newPath = '/library/new.mp3';
+    await seedDeferredTrack(oldPath);
+    await repository.upsertLibraryEntries([
+      LibraryEntry.track(
+        libraryPath: '/library',
+        track: catalogTrack(oldPath, name: 'Old'),
+        state: LibraryEntryState.excluded,
+      ),
+    ]);
+    await repository.updateTrackDurations({oldPath: const Duration(seconds: 40)});
+    await repository.replaceTrackPaths({oldPath: catalogTrack(newPath, name: 'New')});
+    await expectDeferredDetails(newPath);
+    final renamed = (await repository.loadAllTracks()).single;
+    expect(renamed.path, newPath);
+    expect(renamed.displayName, 'New');
+    expect(renamed.duration, const Duration(seconds: 40));
+    expect(renamed.isFavorite, isTrue);
+    expect(renamed.lastPlayedPosition, const Duration(seconds: 12));
+    expect((await db.query('tracks')).single['scan_generation'], 17);
+    final entry = (await repository.loadLibraryEntries('/library')).single;
+    expect(entry.path, PathMatcher.normalize(newPath));
+    expect(entry.displayName, 'New');
+    expect(entry.state, LibraryEntryState.excluded);
+  });
 
   test('rename failure rolls back sources and every deferred table', () async {
     const firstPath = '/library/first.mp3';
@@ -1033,10 +872,7 @@ void main() {
         state: LibraryEntryState.excluded,
       ),
     ]);
-    await repository.replaceTrackPaths({
-      first: catalogTrack(second),
-      second: catalogTrack(first),
-    });
+    await repository.replaceTrackPaths({first: catalogTrack(second), second: catalogTrack(first)});
     final entries = await repository.loadLibraryEntries('/library');
     expect(
       entries
@@ -1052,29 +888,24 @@ void main() {
     );
   });
 
-  test(
-    'rename rejects missing sources and existing destination rows',
-    () async {
-      const firstPath = '/library/first.mp3';
-      const secondPath = '/library/second.mp3';
-      await seedDeferredTrack(firstPath);
-      await seedDeferredTrack(secondPath);
-      await expectLater(
-        repository.replaceTrackPaths({firstPath: catalogTrack(secondPath)}),
-        throwsStateError,
-      );
-      await expectLater(
-        repository.replaceTrackPaths({
-          '/library/missing.mp3': catalogTrack('/library/new.mp3'),
-        }),
-        throwsStateError,
-      );
-      expect((await repository.loadAllTracks()).map((track) => track.path), [
-        firstPath,
-        secondPath,
-      ]);
-    },
-  );
+  test('rename rejects missing sources and existing destination rows', () async {
+    const firstPath = '/library/first.mp3';
+    const secondPath = '/library/second.mp3';
+    await seedDeferredTrack(firstPath);
+    await seedDeferredTrack(secondPath);
+    await expectLater(
+      repository.replaceTrackPaths({firstPath: catalogTrack(secondPath)}),
+      throwsStateError,
+    );
+    await expectLater(
+      repository.replaceTrackPaths({'/library/missing.mp3': catalogTrack('/library/new.mp3')}),
+      throwsStateError,
+    );
+    expect((await repository.loadAllTracks()).map((track) => track.path), [
+      firstPath,
+      secondPath,
+    ]);
+  });
 
   test('rename rejects equivalent Windows destinations', () async {
     await expectLater(
@@ -1090,13 +921,9 @@ void main() {
   test(
     'catalog settings failure rolls back tracks, entries and removals',
     () async {
-      MusicTrack track(String name) => MusicTrack(
-        path: '/audio/$name.mp3',
-        displayName: name,
-        groupKey: '/audio',
-        groupTitle: 'Audio',
-        groupSubtitle: '',
-        isSingle: false,
+      MusicTrack track(String name) => _track(
+        '/audio/$name.mp3', name,
+        group: '/audio', title: 'Audio',
       );
       final original = track('original');
       final added = track('added');
@@ -1131,17 +958,12 @@ void main() {
         ),
         throwsA(isA<DatabaseException>()),
       );
-      expect((await repository.loadAllTracks()).map((track) => track.path), [
-        original.path,
-      ]);
+      expect((await repository.loadAllTracks()).map((track) => track.path), [original.path]);
       expect(
         (await repository.loadAllLibraryEntries()).map((entry) => entry.path),
         [PathMatcher.normalize(originalEntry.path)],
       );
-      expect(
-        await repository.loadAppSetting('watched_folders_v1'),
-        '["/audio"]',
-      );
+      expect(await repository.loadAppSetting('watched_folders_v1'), '["/audio"]');
     },
   );
 
@@ -1153,14 +975,7 @@ void main() {
     ''');
     final tracks = List<MusicTrack>.generate(
       241,
-      (index) => MusicTrack(
-        path: '/audio/$index.mp3',
-        displayName: '$index',
-        groupKey: '/audio',
-        groupTitle: 'Audio',
-        groupSubtitle: '',
-        isSingle: false,
-      ),
+      (index) => _track('/audio/$index.mp3', '$index', group: '/audio', title: 'Audio'),
     );
     final entries = List<LibraryEntry>.generate(
       241,
@@ -1188,15 +1003,7 @@ void main() {
   test('startup and detail reads span multiple path chunks', () async {
     final tracks = List.generate(
       905,
-      (i) => MusicTrack(
-        path: '/audio/$i.mp3',
-        displayName: '$i',
-        groupKey: '/audio',
-        groupTitle: 'Audio',
-        groupSubtitle: '',
-        isSingle: false,
-        tags: ['tag $i'],
-      ),
+      (i) => _track('/audio/$i.mp3', '$i', group: '/audio', title: 'Audio', tags: ['tag $i']),
     );
     await appDatabase.upsertTracks(tracks);
     final paths = tracks.map((track) => track.path).toSet();
@@ -1218,19 +1025,9 @@ void main() {
     ''');
     final tracks = List<MusicTrack>.generate(
       241,
-      (index) => MusicTrack(
-        path: '/audio/$index.mp3',
-        displayName: '$index',
-        groupKey: '/audio',
-        groupTitle: 'Audio',
-        groupSubtitle: '',
-        isSingle: false,
-      ),
+      (index) => _track('/audio/$index.mp3', '$index', group: '/audio', title: 'Audio'),
     );
-    await expectLater(
-      repository.upsertTracks(tracks),
-      throwsA(isA<DatabaseException>()),
-    );
+    await expectLater(repository.upsertTracks(tracks), throwsA(isA<DatabaseException>()));
     expect(await db.query('tracks'), isEmpty);
     expect(await db.query('track_playback_state'), isEmpty);
   });
@@ -1249,222 +1046,170 @@ void main() {
         state: LibraryEntryState.active,
       ),
     );
-    await expectLater(
-      repository.upsertLibraryEntries(entries),
-      throwsA(isA<DatabaseException>()),
-    );
+    await expectLater(repository.upsertLibraryEntries(entries), throwsA(isA<DatabaseException>()));
     expect(await db.query('library_entries'), isEmpty);
   });
 
   for (final previousVersion in [9, 10]) {
-    test(
-      'version $previousVersion migration removes only rebuildable browser caches',
-      () async {
-        await db.execute('CREATE TABLE browse_snapshots (payload TEXT)');
-        await db.insert('browse_snapshots', {'payload': '{"cached":true}'});
-        await appDatabase.saveAppSetting(
-          'browse_page_state_v1',
-          '{"offset":120}',
-        );
-        await appDatabase.saveAppSetting('user_setting', 'keep');
-        await repository.seedSessions([_playbackSession('kept')]);
-        await db.insert('asmr_works', {
-          'work_key': 'source:asmrOne:72',
-          'id': 72,
-          'title': 'Favorite work',
-        });
-        final trackId = await db.insert('tracks', {
-          'path': '/audio/one.mp3',
-          'display_name': 'One',
-          'group_key': '/audio',
-          'group_title': 'Audio',
-          'group_subtitle': '',
-          'manual_cover_path': '/audio/selected.jpg',
-          'cover_cache_path': '/support/durable.jpg',
-        });
-        await db.insert('track_playback_state', {
-          'track_id': trackId,
-          'last_played_at_ms': 42,
-          'is_favorite': 1,
-        });
-        await AppDatabase.upgradeSchemaForTest(db, previousVersion, 11);
-        expect(
-          await db.rawQuery(
-            "SELECT name FROM sqlite_master WHERE name = 'browse_snapshots'",
-          ),
-          isEmpty,
-        );
-        expect(
-          await appDatabase.loadAppSetting('browse_page_state_v1'),
-          isNull,
-        );
-        expect(await appDatabase.loadAppSetting('user_setting'), 'keep');
-        expect(await db.query('sessions'), hasLength(1));
-        expect(await db.query('asmr_works'), hasLength(1));
-        expect(
-          (await db.query('tracks')).single['manual_cover_path'],
-          '/audio/selected.jpg',
-        );
-        expect(
-          (await db.query('tracks')).single['cover_cache_path'],
-          '/support/durable.jpg',
-        );
-        expect(
-          (await db.query('track_playback_state')).single['is_favorite'],
-          1,
-        );
-      },
-    );
-  }
-
-  test(
-    'version 9 drops only redundant indexes and preserves all table data',
-    () async {
-      await repository.seedSessions([_playbackSession('existing')]);
-      final trackId = await db.insert('tracks', {
-        'path': '/audio/one.mp3',
-        'display_name': 'One',
-        'group_key': '/audio',
-        'group_title': 'Audio',
-        'group_subtitle': '',
-        'scan_generation': 12,
-      });
-      await db.insert('track_playback_state', {
-        'track_id': trackId,
-        'last_played_at_ms': 42,
-        'is_favorite': 1,
-      });
-      await db.insert('audio_details', {
-        'target_type': 'track',
-        'target_path': '/audio/one.mp3',
-        'work_title': 'Kept',
-      });
-      await db.insert('asmr_works', {
-        'work_key': 'source:asmrOne:123',
-        'id': 123,
-        'title': 'Remote work',
-      });
-      const redundant = {
-        'idx_track_scan_generation': 'tracks(scan_generation)',
-        'idx_track_playback_last_played':
-            'track_playback_state(last_played_at_ms)',
-        'idx_track_playback_favorite': 'track_playback_state(is_favorite)',
-      };
-      for (final entry in redundant.entries) {
-        await db.execute('CREATE INDEX ${entry.key} ON ${entry.value}');
-      }
-      final schemaBefore = await db.rawQuery(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name",
-      );
-      final before = <String, List<Map<String, Object?>>>{};
-      for (final table in schemaBefore) {
-        final name = table['name']! as String;
-        if (name.startsWith('library_search_fts')) continue;
-        before[name] = await db.query(name);
-      }
-      final indexesBefore = (await db.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'index'",
-      )).map((row) => row['name']).toSet();
-
-      await AppDatabase.upgradeSchemaForTest(db, 8, 9);
-
-      expect(
-        await db.rawQuery(
-          "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name",
-        ),
-        schemaBefore,
-      );
-      for (final table in before.entries) {
-        expect(await db.query(table.key), table.value, reason: table.key);
-      }
-      final indexesAfter = (await db.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'index'",
-      )).map((row) => row['name']).toSet();
-      expect(indexesAfter, indexesBefore.difference(redundant.keys.toSet()));
-      for (final query in {
-        'SELECT path FROM tracks WHERE scan_generation = 12':
-            'idx_tracks_scan_generation',
-      }.entries) {
-        final plan = await db.rawQuery('EXPLAIN QUERY PLAN ${query.key}');
-        expect(plan.map((row) => row['detail']).join(), contains(query.value));
-      }
-    },
-  );
-
-  test(
-    'restore candidate rejects a newer SQLite schema without changing it',
-    () async {
-      final directory = await createTempTestDir('future_database_');
-      final candidate = await appDatabase.createPortableSnapshot(
-        '${directory.path}/candidate.db',
-      );
-      final newer = await SqliteDatabase.open(candidate.path);
-      await newer.setVersion(AppDatabase.schemaVersion + 1);
-      await newer.close();
-      final before = await candidate.readAsBytes();
-      await expectLater(
-        appDatabase.validateAndMigrateRestoreCandidate(candidate.path),
-        throwsFormatException,
-      );
-      expect(await candidate.readAsBytes(), before);
-    },
-  );
-
-  test(
-    'portable backups preserve user settings and playback without browser tables',
-    () async {
-      const durationSyncKey = 'audio_detail_duration_document_v1';
-      final directory = await createTempTestDir('player_backup_');
+    test('version $previousVersion migration removes only rebuildable browser caches', () async {
+      await db.execute('CREATE TABLE browse_snapshots (payload TEXT)');
+      await db.insert('browse_snapshots', {'payload': '{"cached":true}'});
+      await appDatabase.saveAppSetting('browse_page_state_v1', '{"offset":120}');
       await appDatabase.saveAppSetting('user_setting', 'keep');
-      await appDatabase.saveAppSetting(durationSyncKey, '{"work":1234}');
       await repository.seedSessions([_playbackSession('kept')]);
       await db.insert('asmr_works', {
         'work_key': 'source:asmrOne:72',
         'id': 72,
         'title': 'Favorite work',
       });
-      final candidate = await appDatabase.createPortableSnapshot(
-        '${directory.path}/candidate.db',
-      );
-      final portable = await SqliteDatabase.open(candidate.path);
-      final portableAppDatabase = AppDatabase.test(portable);
-      expect(await portableAppDatabase.loadAppSetting(durationSyncKey), isNull);
-      await portableAppDatabase.saveAppSetting(
-        durationSyncKey,
-        '{"work":1234}',
-      );
-      await portable.close();
-      await appDatabase.validateAndMigrateRestoreCandidate(candidate.path);
-      final restored = await SqliteDatabase.open(candidate.path);
+      final trackId = await db.insert('tracks', {
+        'path': '/audio/one.mp3',
+        'display_name': 'One',
+        'group_key': '/audio',
+        'group_title': 'Audio',
+        'group_subtitle': '',
+        'manual_cover_path': '/audio/selected.jpg',
+        'cover_cache_path': '/support/durable.jpg',
+      });
+      await db.insert('track_playback_state', {
+        'track_id': trackId,
+        'last_played_at_ms': 42,
+        'is_favorite': 1,
+      });
+      await AppDatabase.upgradeSchemaForTest(db, previousVersion, 11);
       expect(
-        await AppDatabase.test(restored).loadAppSetting(durationSyncKey),
-        isNull,
-      );
-      expect(
-        await restored.rawQuery(
-          "SELECT name FROM sqlite_master WHERE name = 'browse_snapshots'",
-        ),
+        await db.rawQuery("SELECT name FROM sqlite_master WHERE name = 'browse_snapshots'"),
         isEmpty,
       );
-      expect(
-        await restored.query(
-          'app_kv_settings',
-          where: 'key = ?',
-          whereArgs: ['user_setting'],
-        ),
-        [
-          {'key': 'user_setting', 'value': 'keep'},
-        ],
-      );
-      expect(await restored.query('sessions'), hasLength(1));
-      expect(
-        (await restored.query('session_audio_effects')).single,
-        containsPair('front_back', -0.6),
-      );
-      expect(await restored.query('asmr_works'), hasLength(1));
-      await restored.close();
-    },
-  );
+      expect(await appDatabase.loadAppSetting('browse_page_state_v1'), isNull);
+      expect(await appDatabase.loadAppSetting('user_setting'), 'keep');
+      expect(await db.query('sessions'), hasLength(1));
+      expect(await db.query('asmr_works'), hasLength(1));
+      expect((await db.query('tracks')).single['manual_cover_path'], '/audio/selected.jpg');
+      expect((await db.query('tracks')).single['cover_cache_path'], '/support/durable.jpg');
+      expect((await db.query('track_playback_state')).single['is_favorite'], 1);
+    });
+  }
+
+  test('version 9 drops only redundant indexes and preserves all table data', () async {
+    await repository.seedSessions([_playbackSession('existing')]);
+    final trackId = await db.insert('tracks', {
+      'path': '/audio/one.mp3',
+      'display_name': 'One',
+      'group_key': '/audio',
+      'group_title': 'Audio',
+      'group_subtitle': '',
+      'scan_generation': 12,
+    });
+    await db.insert('track_playback_state', {
+      'track_id': trackId,
+      'last_played_at_ms': 42,
+      'is_favorite': 1,
+    });
+    await db.insert('audio_details', {
+      'target_type': 'track',
+      'target_path': '/audio/one.mp3',
+      'work_title': 'Kept',
+    });
+    await db.insert('asmr_works', {
+      'work_key': 'source:asmrOne:123',
+      'id': 123,
+      'title': 'Remote work',
+    });
+    const redundant = {
+      'idx_track_scan_generation': 'tracks(scan_generation)',
+      'idx_track_playback_last_played':
+          'track_playback_state(last_played_at_ms)',
+      'idx_track_playback_favorite': 'track_playback_state(is_favorite)',
+    };
+    for (final entry in redundant.entries) {
+      await db.execute('CREATE INDEX ${entry.key} ON ${entry.value}');
+    }
+    final schemaBefore = await db.rawQuery(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name",
+    );
+    final before = <String, List<Map<String, Object?>>>{};
+    for (final table in schemaBefore) {
+      final name = table['name']! as String;
+      if (name.startsWith('library_search_fts')) continue;
+      before[name] = await db.query(name);
+    }
+    final indexesBefore = (await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'index'",
+    )).map((row) => row['name']).toSet();
+
+    await AppDatabase.upgradeSchemaForTest(db, 8, 9);
+
+    expect(
+      await db.rawQuery("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name"),
+      schemaBefore,
+    );
+    for (final table in before.entries) {
+      expect(await db.query(table.key), table.value, reason: table.key);
+    }
+    final indexesAfter = (await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'index'",
+    )).map((row) => row['name']).toSet();
+    expect(indexesAfter, indexesBefore.difference(redundant.keys.toSet()));
+    for (final query in {
+      'SELECT path FROM tracks WHERE scan_generation = 12':
+          'idx_tracks_scan_generation',
+    }.entries) {
+      final plan = await db.rawQuery('EXPLAIN QUERY PLAN ${query.key}');
+      expect(plan.map((row) => row['detail']).join(), contains(query.value));
+    }
+  });
+
+  test('restore candidate rejects a newer SQLite schema without changing it', () async {
+    final directory = await createTempTestDir('future_database_');
+    final candidate = await appDatabase.createPortableSnapshot('${directory.path}/candidate.db');
+    final newer = await SqliteDatabase.open(candidate.path);
+    await newer.setVersion(AppDatabase.schemaVersion + 1);
+    await newer.close();
+    final before = await candidate.readAsBytes();
+    await expectLater(
+      appDatabase.validateAndMigrateRestoreCandidate(candidate.path),
+      throwsFormatException,
+    );
+    expect(await candidate.readAsBytes(), before);
+  });
+
+  test('portable backups preserve user settings and playback without browser tables', () async {
+    const durationSyncKey = 'audio_detail_duration_document_v1';
+    final directory = await createTempTestDir('player_backup_');
+    await appDatabase.saveAppSetting('user_setting', 'keep');
+    await appDatabase.saveAppSetting(durationSyncKey, '{"work":1234}');
+    await repository.seedSessions([_playbackSession('kept')]);
+    await db.insert('asmr_works', {
+      'work_key': 'source:asmrOne:72',
+      'id': 72,
+      'title': 'Favorite work',
+    });
+    final candidate = await appDatabase.createPortableSnapshot('${directory.path}/candidate.db');
+    final portable = await SqliteDatabase.open(candidate.path);
+    final portableAppDatabase = AppDatabase.test(portable);
+    expect(await portableAppDatabase.loadAppSetting(durationSyncKey), isNull);
+    await portableAppDatabase.saveAppSetting(durationSyncKey, '{"work":1234}');
+    await portable.close();
+    await appDatabase.validateAndMigrateRestoreCandidate(candidate.path);
+    final restored = await SqliteDatabase.open(candidate.path);
+    expect(await AppDatabase.test(restored).loadAppSetting(durationSyncKey), isNull);
+    expect(
+      await restored.rawQuery("SELECT name FROM sqlite_master WHERE name = 'browse_snapshots'"),
+      isEmpty,
+    );
+    expect(
+      await restored.query('app_kv_settings', where: 'key = ?', whereArgs: ['user_setting']),
+      [{'key': 'user_setting', 'value': 'keep'}],
+    );
+    expect(await restored.query('sessions'), hasLength(1));
+    expect(
+      (await restored.query('session_audio_effects')).single,
+      containsPair('front_back', -0.6),
+    );
+    expect(await restored.query('asmr_works'), hasLength(1));
+    await restored.close();
+  });
 
   for (final version in [
     1,
@@ -1480,49 +1225,37 @@ void main() {
     20,
     AppDatabase.schemaVersion,
   ]) {
-    test(
-      'schema $version restore preserves durable data while migrating',
-      () async {
-        final directory = await createTempTestDir('legacy_restore_');
-        await repository.seedSessions([_playbackSession('kept')]);
-        await appDatabase.saveAppSetting('user_setting', 'keep');
-        final candidate = await appDatabase.createPortableSnapshot(
-          '${directory.path}/candidate.db',
-        );
-        final legacy = await SqliteDatabase.open(candidate.path);
-        await _setRestoreSchemaVersion(legacy, version);
-        await legacy.close();
+    test('schema $version restore preserves durable data while migrating', () async {
+      final directory = await createTempTestDir('legacy_restore_');
+      await repository.seedSessions([_playbackSession('kept')]);
+      await appDatabase.saveAppSetting('user_setting', 'keep');
+      final candidate = await appDatabase.createPortableSnapshot(
+        '${directory.path}/candidate.db',
+      );
+      final legacy = await SqliteDatabase.open(candidate.path);
+      await _setRestoreSchemaVersion(legacy, version);
+      await legacy.close();
 
-        expect(
-          await appDatabase.validateAndMigrateRestoreCandidate(candidate.path),
-          version,
-        );
-        final migrated = await SqliteDatabase.open(candidate.path);
-        try {
-          expect(await migrated.getVersion(), AppDatabase.schemaVersion);
-          if (version == 17) await _expectV18Indexes(migrated);
-          expect(await migrated.query('sessions'), hasLength(1));
-          final session = (await SqlitePlaybackRepository(
-            database: AppDatabase.test(migrated),
-          ).loadSessionSummaries()).single.session;
-          expect(session.audioEffects.panning, 0.3);
-          expect(session.audioEffects.frontBack, version < 17 ? 0.0 : -0.6);
-          expect(await migrated.query('session_eq_bands'), [
-            {'session_id': 'kept', 'frequency_hz': 1000, 'gain_db': 2.5},
-          ]);
-          expect(
-            await migrated.query('playback_queue_entry_tracks'),
-            hasLength(2),
-          );
-          expect(
-            await AppDatabase.test(migrated).loadAppSetting('user_setting'),
-            'keep',
-          );
-        } finally {
-          await migrated.close();
-        }
-      },
-    );
+      expect(await appDatabase.validateAndMigrateRestoreCandidate(candidate.path), version);
+      final migrated = await SqliteDatabase.open(candidate.path);
+      try {
+        expect(await migrated.getVersion(), AppDatabase.schemaVersion);
+        if (version == 17) await _expectV18Indexes(migrated);
+        expect(await migrated.query('sessions'), hasLength(1));
+        final session = (await SqlitePlaybackRepository(
+          database: AppDatabase.test(migrated),
+        ).loadSessionSummaries()).single.session;
+        expect(session.audioEffects.panning, 0.3);
+        expect(session.audioEffects.frontBack, version < 17 ? 0.0 : -0.6);
+        expect(await migrated.query('session_eq_bands'), [
+          {'session_id': 'kept', 'frequency_hz': 1000, 'gain_db': 2.5},
+        ]);
+        expect(await migrated.query('playback_queue_entry_tracks'), hasLength(2));
+        expect(await AppDatabase.test(migrated).loadAppSetting('user_setting'), 'keep');
+      } finally {
+        await migrated.close();
+      }
+    });
   }
 
   for (final version in [5, 8, 11, 12, AppDatabase.schemaVersion]) {
@@ -1618,9 +1351,7 @@ void main() {
 
     final columns = await db.rawQuery('PRAGMA table_info(audio_details)');
     expect(columns.map((row) => row['name']), contains('card_cover_selected'));
-    final selectedColumn = columns.singleWhere(
-      (row) => row['name'] == 'card_cover_selected',
-    );
+    final selectedColumn = columns.singleWhere((row) => row['name'] == 'card_cover_selected');
     expect(selectedColumn['dflt_value'], '0');
   });
 
@@ -1668,28 +1399,14 @@ void main() {
     await AppDatabase.upgradeSchemaForTest(db, 5, 6);
 
     final columns = await db.rawQuery('PRAGMA table_info(audio_details)');
-    expect(
-      columns.map((row) => row['name']),
-      isNot(contains('voice_actors_json')),
-    );
+    expect(columns.map((row) => row['name']), isNot(contains('voice_actors_json')));
     expect(columns.map((row) => row['name']), isNot(contains('tags_json')));
-    final actors = await db.query(
-      'audio_detail_voice_actors',
-      orderBy: 'sort_order',
-    );
-    expect(
-      actors.map((row) => row['voice_actor']),
-      orderedEquals(<String>['A', 'B']),
-    );
+    final actors = await db.query('audio_detail_voice_actors', orderBy: 'sort_order');
+    expect(actors.map((row) => row['voice_actor']), orderedEquals(<String>['A', 'B']));
     expect(await db.query('audio_detail_tags'), isEmpty);
     expect((await db.query('audio_details')).single['work_title'], 'Kept');
-    final tables = await db.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type = 'table'",
-    );
-    expect(
-      tables.map((row) => row['name']),
-      isNot(contains('audio_detail_backup_sync')),
-    );
+    final tables = await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'");
+    expect(tables.map((row) => row['name']), isNot(contains('audio_detail_backup_sync')));
   });
 
   test('version 7 migration preserves existing sessions', () async {
@@ -1719,16 +1436,8 @@ void main() {
   });
 
   test('version 8 removes card retention and preserves session data', () async {
-    await repository.seedSessions([
-      _playbackSession('a'),
-      _playbackSession('b'),
-    ]);
-    await db.update(
-      'sessions',
-      {'is_temporary': 1},
-      where: 'id = ?',
-      whereArgs: ['b'],
-    );
+    await repository.seedSessions([_playbackSession('a'), _playbackSession('b')]);
+    await db.update('sessions', {'is_temporary': 1}, where: 'id = ?', whereArgs: ['b']);
     final beforeA = await _sessionTableRows(db, 'a');
     final beforeB = await _sessionTableRows(db, 'b');
     await db.execute(
@@ -1739,41 +1448,30 @@ void main() {
     await AppDatabase.upgradeSchemaForTest(db, 7, 8);
 
     final columns = await db.rawQuery('PRAGMA table_info(sessions)');
-    expect(
-      columns.map((row) => row['name']),
-      isNot(contains('retain_in_now_playing')),
-    );
+    expect(columns.map((row) => row['name']), isNot(contains('retain_in_now_playing')));
     expect(await _sessionTableRows(db, 'a'), beforeA);
     expect(await _sessionTableRows(db, 'b'), beforeB);
     final loaded = await repository.loadAllSessions();
     expect(loaded.map((session) => session.isTemporary), [false, true]);
     final indexes = await db.rawQuery('PRAGMA index_list(sessions)');
-    expect(
-      indexes.map((row) => row['name']),
-      contains('idx_sessions_sort_order'),
-    );
+    expect(indexes.map((row) => row['name']), contains('idx_sessions_sort_order'));
   });
 
-  test(
-    'upgrade ensures all required tables and indexes exist from older versions',
-    () async {
-      await db.execute('DROP TABLE IF EXISTS library_entries');
-      await db.execute('DROP TABLE IF EXISTS playback_queues');
-      await db.execute('DROP TABLE IF EXISTS time_segment_labels');
+  test('upgrade ensures all required tables and indexes exist from older versions', () async {
+    await db.execute('DROP TABLE IF EXISTS library_entries');
+    await db.execute('DROP TABLE IF EXISTS playback_queues');
+    await db.execute('DROP TABLE IF EXISTS time_segment_labels');
 
-      await AppDatabase.upgradeSchemaForTest(db, 1, AppDatabase.schemaVersion);
+    await AppDatabase.upgradeSchemaForTest(db, 1, AppDatabase.schemaVersion);
 
-      final tables = await db.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table'",
-      );
-      final tableNames = tables.map((row) => row['name'] as String).toSet();
-      expect(tableNames, contains('library_entries'));
-      expect(tableNames, contains('playback_queues'));
-      expect(tableNames, contains('time_segment_labels'));
-      expect(tableNames, contains('library_search_fts'));
-      expect(tableNames, contains('tracks'));
-    },
-  );
+    final tables = await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'");
+    final tableNames = tables.map((row) => row['name'] as String).toSet();
+    expect(tableNames, contains('library_entries'));
+    expect(tableNames, contains('playback_queues'));
+    expect(tableNames, contains('time_segment_labels'));
+    expect(tableNames, contains('library_search_fts'));
+    expect(tableNames, contains('tracks'));
+  });
 
   test(
     'ASMR work list and outbox roll back together on write failure',
@@ -1814,15 +1512,10 @@ void main() {
         throwsA(isA<DatabaseException>()),
       );
 
-      expect(
-        (await repository.loadWorkList('favorites')).single.title,
-        originalWork.title,
-      );
+      expect((await repository.loadWorkList('favorites')).single.title, originalWork.title);
       expect(await repository.loadWorkList('history'), isEmpty);
       expect(
-        (await repository.loadSyncOperations()).map(
-          (operation) => operation.workId,
-        ),
+        (await repository.loadSyncOperations()).map((operation) => operation.workId),
         <int>[originalOperation.workId],
       );
     },
@@ -1860,10 +1553,7 @@ void main() {
       throwsA(isA<DatabaseException>()),
     );
 
-    expect(
-      (await repository.loadWorkList('favorites')).single.title,
-      'Original',
-    );
+    expect((await repository.loadWorkList('favorites')).single.title, 'Original');
     expect((await repository.loadWorkList('history')).single.title, 'Original');
     expect(await repository.loadSyncOperations(), hasLength(1));
   });
@@ -1895,35 +1585,20 @@ void main() {
     () async {
       final favorites = [
         for (var id = 1; id <= 1000; id++)
-          _asmrWork(
-            id,
-            'Favorite $id',
-            voiceActors: ['Actor $id'],
-            tags: ['Tag $id'],
-          ),
+          _asmrWork(id, 'Favorite $id', voiceActors: ['Actor $id'], tags: ['Tag $id']),
       ];
       final initialHistory = [
         for (var id = 1001; id < 1060; id++) _asmrWork(id, 'History $id'),
         favorites.first,
       ];
-      AsmrSyncOperation operation(
-        int id,
-        AsmrSyncOperationType type,
-        int time,
-      ) => AsmrSyncOperation(
-        type: type,
-        workId: id,
-        sourceId: 'RJ$id',
-        createdAt: DateTime.fromMillisecondsSinceEpoch(time),
-      );
       const listening = AsmrSyncOperationType.historyListening;
       await repository.saveAccountSyncState(
         favoriteWorks: favorites,
         historyWorks: initialHistory,
         operations: [
-          operation(2000, listening, 1),
-          operation(1, AsmrSyncOperationType.favoriteAdd, 2),
-          operation(1001, listening, 3),
+          _operation(2000, listening, 1),
+          _operation(1, AsmrSyncOperationType.favoriteAdd, 2),
+          _operation(1001, listening, 3),
         ],
       );
       final untouchedOutbox = await db.query(
@@ -1959,16 +1634,13 @@ void main() {
         ''');
         }
       }
-      final historyIds = [
-        2000,
-        ...initialHistory.take(59).map((work) => work.id),
-      ];
+      final historyIds = [2000, ...initialHistory.take(59).map((work) => work.id)];
       await repository.saveHistoryState(
         work: _asmrWork(2000, 'New history'),
         historyWorkKeys: historyIds
             .map((id) => _asmrWork(id, '').workKey)
             .toList(),
-        operation: operation(2000, listening, 4),
+        operation: _operation(2000, listening, 4),
       );
       expect(await repository.loadWorkList('favorites'), hasLength(1000));
       expect(await db.query('asmr_works', where: 'id = 1'), hasLength(1));
@@ -1978,7 +1650,7 @@ void main() {
           2,
           ...historyIds.take(59),
         ].map((id) => _asmrWork(id, '').workKey).toList(),
-        operation: operation(2, listening, 5),
+        operation: _operation(2, listening, 5),
       );
       final history = await repository.loadWorkList('history');
       expect(history, hasLength(60));
@@ -2046,23 +1718,8 @@ void main() {
     () async {
       final favorites = [
         for (var id = 1; id <= 1000; id++)
-          _asmrWork(
-            id,
-            'Favorite $id',
-            tags: ['Tag $id'],
-            voiceActors: ['Actor $id'],
-          ),
+          _asmrWork(id, 'Favorite $id', tags: ['Tag $id'], voiceActors: ['Actor $id']),
       ];
-      AsmrSyncOperation operation(
-        int id,
-        AsmrSyncOperationType type,
-        int time,
-      ) => AsmrSyncOperation(
-        type: type,
-        workId: id,
-        sourceId: 'RJ$id',
-        createdAt: DateTime.fromMillisecondsSinceEpoch(time),
-      );
       const add = AsmrSyncOperationType.favoriteAdd;
       const remove = AsmrSyncOperationType.favoriteRemove;
       const listening = AsmrSyncOperationType.historyListening;
@@ -2070,10 +1727,10 @@ void main() {
         favoriteWorks: favorites,
         historyWorks: [favorites.first, _asmrWork(1001, 'History only')],
         operations: [
-          operation(1, add, 1),
-          operation(1, listening, 2),
-          operation(1001, listening, 3),
-          operation(9000, add, 4),
+          _operation(1, add, 1),
+          _operation(1, listening, 2),
+          _operation(1001, listening, 3),
+          _operation(9000, add, 4),
         ],
       );
       final untouchedOutbox = await db.query(
@@ -2109,7 +1766,7 @@ void main() {
       await repository.saveFavoriteState(
         works: favorites.take(2).toList(),
         favorite: false,
-        operations: [operation(1, remove, 5), operation(2, remove, 6)],
+        operations: [_operation(1, remove, 5), _operation(2, remove, 6)],
       );
       expect(await repository.loadWorkList('favorites'), hasLength(998));
       final history = await repository.loadWorkList('history');
@@ -2118,14 +1775,11 @@ void main() {
       expect(history.first.isFavorite, isFalse);
       expect(history.last.title, 'History only');
       expect(await db.query('asmr_works', where: 'id = 2'), isEmpty);
-      expect(
-        await db.query('asmr_work_tags', where: "work_id = 'code:RJ000002'"),
-        isEmpty,
-      );
+      expect(await db.query('asmr_work_tags', where: "work_id = 'code:RJ000002'"), isEmpty);
       await repository.saveFavoriteState(
         works: [_asmrWork(2000, 'First'), _asmrWork(2001, 'Second')],
         favorite: true,
-        operations: [operation(2000, add, 7), operation(2001, add, 8)],
+        operations: [_operation(2000, add, 7), _operation(2001, add, 8)],
       );
       expect(
         (await repository.loadWorkList(
@@ -2142,9 +1796,7 @@ void main() {
         untouchedOutbox,
       );
       expect(
-        (await repository.loadSyncOperations()).map(
-          (item) => '${item.workId}:${item.type.name}',
-        ),
+        (await repository.loadSyncOperations()).map((item) => '${item.workId}:${item.type.name}'),
         [
           '1:historyListening',
           '1001:historyListening',
@@ -2162,10 +1814,7 @@ void main() {
     test(
       'ASMR ${favorite ? 'adding' : 'removing'} favorite batch rolls back every row on late outbox failure',
       () async {
-        final originals = [
-          _asmrWork(1, 'First', tags: ['Kept']),
-          _asmrWork(2, 'Second'),
-        ];
+        final originals = [_asmrWork(1, 'First', tags: ['Kept']), _asmrWork(2, 'Second')];
         await repository.saveAccountSyncState(
           favoriteWorks: originals,
           historyWorks: [originals.first],
@@ -2208,11 +1857,7 @@ void main() {
       BEGIN SELECT RAISE(ABORT, 'late favorite outbox failure'); END
     ''');
         await expectLater(
-          repository.saveFavoriteState(
-            works: changed,
-            favorite: favorite,
-            operations: operations,
-          ),
+          repository.saveFavoriteState(works: changed, favorite: favorite, operations: operations),
           throwsA(isA<DatabaseException>()),
         );
         expect({
@@ -2228,44 +1873,38 @@ void main() {
           (await repository.loadWorkList('favorites')).map((work) => work.id),
           favorite ? [4, 3, 1, 2] : <int>[],
         );
-        expect(
-          (await repository.loadWorkList('history')).single.isFavorite,
-          favorite,
-        );
+        expect((await repository.loadWorkList('history')).single.isFavorite, favorite);
       },
     );
   }
 
-  test(
-    'ASMR favorite removal handles a batch above the SQLite variable limit',
-    () async {
-      final works = [
-        for (var id = 1; id <= 2000; id++) _asmrWork(id, 'Work $id'),
-      ];
-      await repository.saveAccountSyncState(
-        favoriteWorks: works,
-        historyWorks: [works.first],
-        operations: [],
-      );
-      await repository.saveFavoriteState(
-        works: works,
-        favorite: false,
-        operations: [
-          for (final work in works)
-            AsmrSyncOperation(
-              type: AsmrSyncOperationType.favoriteRemove,
-              workId: work.id,
-              sourceId: work.sourceId,
-              createdAt: DateTime.fromMillisecondsSinceEpoch(work.id),
-            ),
-        ],
-      );
-      expect(await repository.loadWorkList('favorites'), isEmpty);
-      expect(await db.query('asmr_works'), hasLength(1));
-      expect((await repository.loadWorkList('history')).single.id, 1);
-      expect(await repository.loadSyncOperations(), hasLength(2000));
-    },
-  );
+  test('ASMR favorite removal handles a batch above the SQLite variable limit', () async {
+    final works = [
+      for (var id = 1; id <= 2000; id++) _asmrWork(id, 'Work $id'),
+    ];
+    await repository.saveAccountSyncState(
+      favoriteWorks: works,
+      historyWorks: [works.first],
+      operations: [],
+    );
+    await repository.saveFavoriteState(
+      works: works,
+      favorite: false,
+      operations: [
+        for (final work in works)
+          AsmrSyncOperation(
+            type: AsmrSyncOperationType.favoriteRemove,
+            workId: work.id,
+            sourceId: work.sourceId,
+            createdAt: DateTime.fromMillisecondsSinceEpoch(work.id),
+          ),
+      ],
+    );
+    expect(await repository.loadWorkList('favorites'), isEmpty);
+    expect(await db.query('asmr_works'), hasLength(1));
+    expect((await repository.loadWorkList('history')).single.id, 1);
+    expect(await repository.loadSyncOperations(), hasLength(2000));
+  });
 
   test('ASMR account state removes only unreferenced work metadata', () async {
     final initialHistory = List<AsmrWork>.generate(
@@ -2284,10 +1923,7 @@ void main() {
       operations: const <AsmrSyncOperation>[],
     );
 
-    final retainedHistory = <AsmrWork>[
-      ...initialHistory.skip(2),
-      _asmrWork(62, 'Work 62'),
-    ];
+    final retainedHistory = <AsmrWork>[...initialHistory.skip(2), _asmrWork(62, 'Work 62')];
     await repository.saveAccountSyncState(
       favoriteWorks: <AsmrWork>[favorite],
       historyWorks: retainedHistory,
@@ -2295,29 +1931,10 @@ void main() {
     );
 
     expect(await db.query('asmr_works', where: 'id = 1'), isEmpty);
-    expect(
-      await db.query(
-        'asmr_work_voice_actors',
-        where: "work_id = 'code:RJ000001'",
-      ),
-      isEmpty,
-    );
-    expect(
-      await db.query('asmr_work_tags', where: "work_id = 'code:RJ000001'"),
-      isEmpty,
-    );
+    expect(await db.query('asmr_work_voice_actors', where: "work_id = 'code:RJ000001'"), isEmpty);
+    expect(await db.query('asmr_work_tags', where: "work_id = 'code:RJ000001'"), isEmpty);
     expect(await db.query('asmr_works', where: 'id = 2'), hasLength(1));
-    expect(
-      await db.query(
-        'asmr_work_voice_actors',
-        where: "work_id = 'code:RJ000002'",
-      ),
-      hasLength(1),
-    );
-    expect(
-      await db.query('asmr_work_tags', where: "work_id = 'code:RJ000002'"),
-      hasLength(1),
-    );
+    await _expectWorkRelations(db);
     expect(await repository.loadWorkList('history'), hasLength(60));
   });
 
@@ -2383,73 +2000,52 @@ void main() {
         throwsA(isA<DatabaseException>()),
       );
 
-      expect(
-        (await repository.loadWorkList('favorites')).single.title,
-        'Original',
-      );
+      expect((await repository.loadWorkList('favorites')).single.title, 'Original');
       expect((await repository.loadWorkList('history')).single.title, 'Stale');
-      expect(
-        await db.query(
-          'asmr_work_voice_actors',
-          where: "work_id = 'code:RJ000002'",
-        ),
-        hasLength(1),
-      );
-      expect(
-        await db.query('asmr_work_tags', where: "work_id = 'code:RJ000002'"),
-        hasLength(1),
-      );
+      await _expectWorkRelations(db);
       expect(await repository.loadSyncOperations(), hasLength(1));
     },
   );
 
-  test(
-    'saveAllTracks and loadAllTracks round-trip the music library',
-    () async {
-      final tracks = <MusicTrack>[
-        MusicTrack(
-          path: '/library/a.mp3',
-          displayName: 'A',
-          groupKey: '/library',
-          groupTitle: 'Library',
-          groupSubtitle: '2 tracks',
-          isSingle: false,
-          scannedAt: DateTime.fromMillisecondsSinceEpoch(1000),
-          fileSizeBytes: 1024,
-          modifiedAt: DateTime.fromMillisecondsSinceEpoch(2000),
-          lastPlayedPosition: const Duration(seconds: 12),
-          lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(3000),
-          isFavorite: true,
-          tags: <String>['asmr', 'sleep'],
-          coverCachePath: '/cache/cover.jpg',
-          lyricsPath: '/lyrics/a.lrc',
-          remoteCoverUrl: 'https://example.com/a-cover.jpg',
-          remoteMetadataKind: 'asmr.one',
-          remoteMetadata: const <String, Object?>{
-            'trackRelativePath': 'disc1/a.mp3',
-            'playbackUrls': <String>['https://example.com/a.mp3'],
-          },
-        ),
-        MusicTrack(
-          path: 'content://media/external/audio/media/42',
-          displayName: 'Content Track',
-          groupKey: 'content://media',
-          groupTitle: 'Imported',
-          groupSubtitle: '1 track',
-          isSingle: true,
-          isVideo: true,
-        ),
-      ];
+  test('saveAllTracks and loadAllTracks round-trip the music library', () async {
+    final tracks = <MusicTrack>[
+      MusicTrack(
+        path: '/library/a.mp3',
+        displayName: 'A',
+        groupKey: '/library',
+        groupTitle: 'Library',
+        groupSubtitle: '2 tracks',
+        isSingle: false,
+        scannedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+        fileSizeBytes: 1024,
+        modifiedAt: DateTime.fromMillisecondsSinceEpoch(2000),
+        lastPlayedPosition: const Duration(seconds: 12),
+        lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(3000),
+        isFavorite: true,
+        tags: <String>['asmr', 'sleep'],
+        coverCachePath: '/cache/cover.jpg',
+        lyricsPath: '/lyrics/a.lrc',
+        remoteCoverUrl: 'https://example.com/a-cover.jpg',
+        remoteMetadataKind: 'asmr.one',
+        remoteMetadata: const <String, Object?>{
+          'trackRelativePath': 'disc1/a.mp3',
+          'playbackUrls': <String>['https://example.com/a.mp3'],
+        },
+      ),
+      _track(
+        'content://media/external/audio/media/42', 'Content Track',
+        group: 'content://media', title: 'Imported',
+        subtitle: '1 track',
+        single: true,
+        isVideo: true,
+      ),
+    ];
 
-      await appDatabase.saveAllTracks(tracks);
+    await appDatabase.saveAllTracks(tracks);
 
-      final loaded = await appDatabase.loadAllTracks();
-      expect(loaded.map((track) => track.toJson()), [
-        tracks[0].toJson(),
-        tracks[1].toJson(),
-      ]);
-    },
-  );
+    final loaded = await appDatabase.loadAllTracks();
+    expect(loaded.map((track) => track.toJson()), [tracks[0].toJson(), tracks[1].toJson()]);
+  });
 
   test('track metadata columns persist scan and library metadata', () async {
     final track = MusicTrack(
@@ -2471,10 +2067,7 @@ void main() {
       lyricsPath: '/lyrics/meta.srt',
       remoteCoverUrl: 'https://example.com/meta-cover.jpg',
       remoteMetadataKind: 'asmr.one',
-      remoteMetadata: const <String, Object?>{
-        'workId': 123,
-        'trackRelativePath': 'meta.flac',
-      },
+      remoteMetadata: const <String, Object?>{'workId': 123, 'trackRelativePath': 'meta.flac'},
     );
 
     await appDatabase.insertTracks([track]);
@@ -2483,70 +2076,53 @@ void main() {
     expect(loaded.single.toJson(), track.toJson());
   });
 
-  test(
-    'recommendation reads retain ranking inputs without track details',
-    () async {
-      final track = MusicTrack(
-        path: r'E:\音频 库\RJ000042\track.mp3',
-        displayName: 'RJ000043 track',
-        groupKey: 'work',
-        groupTitle: 'Dream Circle',
-        groupSubtitle: 'RJ000044',
-        isSingle: false,
-        tags: const ['sleep', 'whisper'],
-        lastPlayedPosition: const Duration(seconds: 42),
-        coverCachePath: '/cache/cover.jpg',
-        duration: const Duration(hours: 1),
-        remoteMetadataKind: 'asmr.one',
-        remoteMetadata: const {
-          'id': 45,
-          'circleName': 'Remote Circle',
-          'sourceId': 'RJ000046',
-          'tags': [
-            'relax',
-            {'name': 'rain'},
-          ],
-          'voiceActors': ['Mika'],
-          'vas': [
-            {'name': 'Yuki'},
-          ],
-          'children': [
-            {'title': 'Unused remote track tree'},
-          ],
-          'playbackUrls': ['https://example.test/track.mp3'],
-        },
-      );
-      await appDatabase.saveAllTracks([track]);
+  test('recommendation reads retain ranking inputs without track details', () async {
+    final track = MusicTrack(
+      path: r'E:\音频 库\RJ000042\track.mp3',
+      displayName: 'RJ000043 track',
+      groupKey: 'work',
+      groupTitle: 'Dream Circle',
+      groupSubtitle: 'RJ000044',
+      isSingle: false,
+      tags: const ['sleep', 'whisper'],
+      lastPlayedPosition: const Duration(seconds: 42),
+      coverCachePath: '/cache/cover.jpg',
+      duration: const Duration(hours: 1),
+      remoteMetadataKind: 'asmr.one',
+      remoteMetadata: const {
+        'id': 45,
+        'circleName': 'Remote Circle',
+        'sourceId': 'RJ000046',
+        'tags': ['relax', {'name': 'rain'}],
+        'voiceActors': ['Mika'],
+        'vas': [{'name': 'Yuki'}],
+        'children': [{'title': 'Unused remote track tree'}],
+        'playbackUrls': ['https://example.test/track.mp3'],
+      },
+    );
+    await appDatabase.saveAllTracks([track]);
 
-      // The recommendation adapter must also use the slim read.
-      final loaded = (await SqliteAsmrRepository(
-        database: appDatabase,
-      ).loadTracksForRecommendations()).single;
-      expect(loaded.path, track.path);
-      expect(loaded.displayName, track.displayName);
-      expect(loaded.groupKey, track.groupKey);
-      expect(loaded.groupTitle, track.groupTitle);
-      expect(loaded.groupSubtitle, track.groupSubtitle);
-      expect(loaded.isSingle, track.isSingle);
-      expect(loaded.tags, track.tags);
-      expect(loaded.remoteMetadata, {
-        for (final key in [
-          'id',
-          'circleName',
-          'sourceId',
-          'tags',
-          'voiceActors',
-          'vas',
-        ])
-          key: track.remoteMetadata![key],
-      });
-      expect(loaded.lastPlayedPosition, Duration.zero);
-      expect(loaded.coverCachePath, isNull);
-      expect(loaded.duration, Duration.zero);
-      expect(() => loaded.tags.add('changed'), throwsUnsupportedError);
-      expect(() => loaded.remoteMetadata!['id'] = 99, throwsUnsupportedError);
-    },
-  );
+    // The recommendation adapter must also use the slim read.
+    final loaded = (await SqliteAsmrRepository(
+      database: appDatabase,
+    ).loadTracksForRecommendations()).single;
+    expect(loaded.path, track.path);
+    expect(loaded.displayName, track.displayName);
+    expect(loaded.groupKey, track.groupKey);
+    expect(loaded.groupTitle, track.groupTitle);
+    expect(loaded.groupSubtitle, track.groupSubtitle);
+    expect(loaded.isSingle, track.isSingle);
+    expect(loaded.tags, track.tags);
+    expect(loaded.remoteMetadata, {
+      for (final key in ['id', 'circleName', 'sourceId', 'tags', 'voiceActors', 'vas'])
+        key: track.remoteMetadata![key],
+    });
+    expect(loaded.lastPlayedPosition, Duration.zero);
+    expect(loaded.coverCachePath, isNull);
+    expect(loaded.duration, Duration.zero);
+    expect(() => loaded.tags.add('changed'), throwsUnsupportedError);
+    expect(() => loaded.remoteMetadata!['id'] = 99, throwsUnsupportedError);
+  });
 
   test('recommendation reads retain circle objects and strings', () async {
     await appDatabase.saveAllTracks([
@@ -2572,123 +2148,98 @@ void main() {
     );
   });
 
-  test(
-    'slim recommendation reads preserve ranking and owned exclusions',
-    () async {
-      MusicTrack track(String path, {Map<String, Object?>? metadata}) =>
-          MusicTrack(
-            path: path,
-            displayName: 'Track RJ000003',
-            groupKey: 'work',
-            groupTitle: 'Dream Circle RJ000004',
-            groupSubtitle: 'RJ000005',
-            isSingle: true,
-            tags: const ['sleep', 'sleep', 'whisper'],
-            remoteMetadata: metadata,
-          );
-      await appDatabase.saveAllTracks([
-        track(
-          '/local/RJ000002/track.mp3',
-          metadata: {
-            'id': 1,
-            'sourceId': 'RJ000006',
-            'circleName': 'Remote Circle',
-            'tags': [
-              'relax',
-              {'name': 'rain'},
-            ],
-            'voiceActors': ['Mika'],
-            'vas': [
-              {'name': 'Yuki'},
-            ],
-            'unused': {
-              'nested': ['payload'],
-            },
+  test('slim recommendation reads preserve ranking and owned exclusions', () async {
+    MusicTrack track(String path, {Map<String, Object?>? metadata}) =>
+        MusicTrack(
+          path: path,
+          displayName: 'Track RJ000003',
+          groupKey: 'work',
+          groupTitle: 'Dream Circle RJ000004',
+          groupSubtitle: 'RJ000005',
+          isSingle: true,
+          tags: const ['sleep', 'sleep', 'whisper'],
+          remoteMetadata: metadata,
+        );
+    await appDatabase.saveAllTracks([
+      track(
+        '/local/RJ000002/track.mp3',
+        metadata: {
+          'id': 1,
+          'sourceId': 'RJ000006',
+          'circleName': 'Remote Circle',
+          'tags': ['relax', {'name': 'rain'}],
+          'voiceActors': ['Mika'],
+          'vas': [{'name': 'Yuki'}],
+          'unused': {
+            'nested': ['payload'],
           },
-        ),
-        track('content://audio/track2'),
-        track('/local/invalid.mp3'),
-        track('/local/non-map.mp3'),
-      ]);
-      await db.rawInsert(
-        'INSERT OR REPLACE INTO track_remote_metadata (track_id, remote_metadata_json) '
-        'VALUES ((SELECT id FROM tracks WHERE path = ?), ?)',
-        ['/local/invalid.mp3', '{invalid'],
-      );
-      await db.rawInsert(
-        'INSERT OR REPLACE INTO track_remote_metadata (track_id, remote_metadata_json) '
-        'VALUES ((SELECT id FROM tracks WHERE path = ?), ?)',
-        ['/local/non-map.mp3', '["non-map"]'],
-      );
-      final complete = await appDatabase.loadAllTracks();
-      final slim = await SqliteAsmrRepository(
-        database: appDatabase,
-      ).loadTracksForRecommendations();
-      expect(slim.where((track) => track.remoteMetadata == null), hasLength(3));
-      final candidates = [
-        for (var id = 1; id <= 100; id++)
-          AsmrWork.fromJson({
-            'id': id,
-            'title': 'Candidate $id',
-            'sourceId': 'RJ${id.toString().padLeft(6, '0')}',
-            'circleName': id.isEven ? 'Remote Circle' : 'Dream Circle RJ000004',
-            'tags': [if (id % 3 == 0) 'sleep', if (id % 4 == 0) 'rain'],
-            'voiceActors': [if (id % 5 == 0) 'Mika', if (id % 7 == 0) 'Yuki'],
-          }),
-      ];
-      const engine = AsmrRecommendationEngine();
-      for (final seed in [0, 1, 2]) {
-        List<int> rankedIds(List<MusicTrack> tracks) => engine
-            .rank(
-              candidates: candidates,
-              localTracks: tracks,
-              favoriteWorks: [candidates[6]],
-              historyWorks: [candidates[7]],
-              refreshSeed: seed,
-            )
-            .map((work) => work.id)
-            .toList();
-        final slimIds = rankedIds(slim);
-        expect(slimIds, rankedIds(complete));
-        expect(slimIds.toSet().intersection({1, 2, 3, 4, 5, 6, 7, 8}), isEmpty);
-      }
-    },
-  );
+        },
+      ),
+      track('content://audio/track2'),
+      track('/local/invalid.mp3'),
+      track('/local/non-map.mp3'),
+    ]);
+    await db.rawInsert(
+      'INSERT OR REPLACE INTO track_remote_metadata (track_id, remote_metadata_json) '
+      'VALUES ((SELECT id FROM tracks WHERE path = ?), ?)',
+      ['/local/invalid.mp3', '{invalid'],
+    );
+    await db.rawInsert(
+      'INSERT OR REPLACE INTO track_remote_metadata (track_id, remote_metadata_json) '
+      'VALUES ((SELECT id FROM tracks WHERE path = ?), ?)',
+      ['/local/non-map.mp3', '["non-map"]'],
+    );
+    final complete = await appDatabase.loadAllTracks();
+    final slim = await SqliteAsmrRepository(
+      database: appDatabase,
+    ).loadTracksForRecommendations();
+    expect(slim.where((track) => track.remoteMetadata == null), hasLength(3));
+    final candidates = [
+      for (var id = 1; id <= 100; id++)
+        AsmrWork.fromJson({
+          'id': id,
+          'title': 'Candidate $id',
+          'sourceId': 'RJ${id.toString().padLeft(6, '0')}',
+          'circleName': id.isEven ? 'Remote Circle' : 'Dream Circle RJ000004',
+          'tags': [if (id % 3 == 0) 'sleep', if (id % 4 == 0) 'rain'],
+          'voiceActors': [if (id % 5 == 0) 'Mika', if (id % 7 == 0) 'Yuki'],
+        }),
+    ];
+    const engine = AsmrRecommendationEngine();
+    for (final seed in [0, 1, 2]) {
+      List<int> rankedIds(List<MusicTrack> tracks) => engine
+          .rank(
+            candidates: candidates,
+            localTracks: tracks,
+            favoriteWorks: [candidates[6]],
+            historyWorks: [candidates[7]],
+            refreshSeed: seed,
+          )
+          .map((work) => work.id)
+          .toList();
+      final slimIds = rankedIds(slim);
+      expect(slimIds, rankedIds(complete));
+      expect(slimIds.toSet().intersection({1, 2, 3, 4, 5, 6, 7, 8}), isEmpty);
+    }
+  });
 
-  test(
-    'insertTracks replaces existing rows and deleteTracks removes by path',
-    () async {
-      final original = MusicTrack(
-        path: '/library/a.mp3',
-        displayName: 'A',
-        groupKey: '/library',
-        groupTitle: 'Library',
-        groupSubtitle: 'old',
-        isSingle: false,
-      );
-      final replacement = MusicTrack(
-        path: '/library/a.mp3',
-        displayName: 'A renamed',
-        groupKey: '/library',
-        groupTitle: 'Library',
-        groupSubtitle: 'new',
-        isSingle: false,
-      );
+  test('insertTracks replaces existing rows and deleteTracks removes by path', () async {
+    final original = _track('/library/a.mp3', 'A', subtitle: 'old');
+    final replacement = _track('/library/a.mp3', 'A renamed', subtitle: 'new');
 
-      await appDatabase.insertTracks([original]);
-      await appDatabase.insertTracks([replacement]);
+    await appDatabase.insertTracks([original]);
+    await appDatabase.insertTracks([replacement]);
 
-      var loaded = await appDatabase.loadAllTracks();
-      expect(loaded, hasLength(1));
-      expect(loaded.single.displayName, 'A renamed');
-      expect(loaded.single.groupSubtitle, 'new');
+    var loaded = await appDatabase.loadAllTracks();
+    expect(loaded, hasLength(1));
+    expect(loaded.single.displayName, 'A renamed');
+    expect(loaded.single.groupSubtitle, 'new');
 
-      await appDatabase.deleteTracks(['/library/a.mp3']);
+    await appDatabase.deleteTracks(['/library/a.mp3']);
 
-      loaded = await appDatabase.loadAllTracks();
-      expect(loaded, isEmpty);
-    },
-  );
+    loaded = await appDatabase.loadAllTracks();
+    expect(loaded, isEmpty);
+  });
 
   test('replaceTrackPaths only rewrites affected track rows', () async {
     final original = MusicTrack(
@@ -2703,13 +2254,10 @@ void main() {
       remoteMetadataKind: 'asmr.one',
       remoteMetadata: <String, Object?>{'workId': 1},
     );
-    final untouched = MusicTrack(
-      path: '/library/other/b.flac',
-      displayName: 'B',
-      groupKey: '/library/other',
-      groupTitle: 'Other',
-      groupSubtitle: 'Other',
-      isSingle: false,
+    final untouched = _track(
+      '/library/other/b.flac', 'B',
+      group: '/library/other', title: 'Other',
+      subtitle: 'Other',
       tags: <String>['sleep'],
     );
     final replacement = MusicTrack(
@@ -2726,128 +2274,67 @@ void main() {
     );
     await appDatabase.saveAllTracks(<MusicTrack>[original, untouched]);
 
-    await appDatabase.replaceTrackPaths(<String, MusicTrack>{
-      original.path: replacement,
-    });
+    await appDatabase.replaceTrackPaths(<String, MusicTrack>{original.path: replacement});
 
     final loaded = await appDatabase.loadAllTracks();
     expect(
       loaded.map((track) => track.path),
       unorderedEquals(<String>[replacement.path, untouched.path]),
     );
-    expect(
-      (await appDatabase.loadTrackDetail(replacement.path))?.toJson(),
-      replacement.toJson(),
-    );
-    expect(
-      (await appDatabase.loadTrackDetail(untouched.path))?.toJson(),
-      untouched.toJson(),
-    );
+    expect((await appDatabase.loadTrackDetail(replacement.path))?.toJson(), replacement.toJson());
+    expect((await appDatabase.loadTrackDetail(untouched.path))?.toJson(), untouched.toJson());
     expect(await appDatabase.loadTrackDetail(original.path), isNull);
   });
 
-  test(
-    'replaceTrackPaths rejects duplicate destinations before writing',
-    () async {
-      final first = MusicTrack(
-        path: '/library/a.flac',
-        displayName: 'A',
-        groupKey: '/library',
-        groupTitle: 'Library',
-        groupSubtitle: 'Library',
-        isSingle: false,
-      );
-      final second = MusicTrack(
-        path: '/library/b.flac',
-        displayName: 'B',
-        groupKey: '/library',
-        groupTitle: 'Library',
-        groupSubtitle: 'Library',
-        isSingle: false,
-      );
-      await appDatabase.saveAllTracks(<MusicTrack>[first, second]);
+  test('replaceTrackPaths rejects duplicate destinations before writing', () async {
+    final first = _track('/library/a.flac', 'A', subtitle: 'Library');
+    final second = _track('/library/b.flac', 'B', subtitle: 'Library');
+    await appDatabase.saveAllTracks(<MusicTrack>[first, second]);
 
-      await expectLater(
-        appDatabase.replaceTrackPaths(<String, MusicTrack>{
-          first.path: MusicTrack(
-            path: '/library/same.flac',
-            displayName: 'A',
-            groupKey: '/library',
-            groupTitle: 'Library',
-            groupSubtitle: 'Library',
-            isSingle: false,
-          ),
-          second.path: MusicTrack(
-            path: '/library/same.flac',
-            displayName: 'B',
-            groupKey: '/library',
-            groupTitle: 'Library',
-            groupSubtitle: 'Library',
-            isSingle: false,
-          ),
-        }),
-        throwsArgumentError,
-      );
+    await expectLater(
+      appDatabase.replaceTrackPaths(<String, MusicTrack>{
+        first.path: _track('/library/same.flac', 'A', subtitle: 'Library'),
+        second.path: _track('/library/same.flac', 'B', subtitle: 'Library'),
+      }),
+      throwsArgumentError,
+    );
 
-      expect(
-        (await appDatabase.loadAllTracks()).map((track) => track.path),
-        <String>[first.path, second.path],
-      );
-    },
-  );
+    expect(
+      (await appDatabase.loadAllTracks()).map((track) => track.path),
+      <String>[first.path, second.path],
+    );
+  });
 
-  test(
-    'deleteTracks batches more than SQLite variable limit atomically',
-    () async {
-      final tracks = List<MusicTrack>.generate(
-        1801,
-        (index) => MusicTrack(
-          path: '/library/$index.mp3',
-          displayName: '$index',
-          groupKey: '/library',
-          groupTitle: 'Library',
-          groupSubtitle: 'Library',
-          isSingle: false,
-          tags: const <String>['bulk'],
-        ),
-      );
-      await appDatabase.insertTracks(tracks);
+  test('deleteTracks batches more than SQLite variable limit atomically', () async {
+    final tracks = List<MusicTrack>.generate(
+      1801,
+      (index) => _track(
+        '/library/$index.mp3',
+        '$index',
+        subtitle: 'Library',
+        tags: const <String>['bulk'],
+      ),
+    );
+    await appDatabase.insertTracks(tracks);
 
-      await appDatabase.deleteTracks(
-        tracks.map((track) => track.path).toList(growable: false),
-      );
+    await appDatabase.deleteTracks(tracks.map((track) => track.path).toList(growable: false));
 
-      expect(await appDatabase.loadAllTracks(), isEmpty);
-      for (final table in <String>[
-        'track_tags',
-        'track_remote_metadata',
-        'track_playback_state',
-        'tracks',
-      ]) {
-        final rows = await db.rawQuery('SELECT COUNT(*) AS count FROM $table');
-        final count = (rows.single['count'] as num).toInt();
-        expect(count, 0, reason: table);
-      }
-    },
-  );
+    expect(await appDatabase.loadAllTracks(), isEmpty);
+    for (final table in <String>[
+      'track_tags',
+      'track_remote_metadata',
+      'track_playback_state',
+      'tracks',
+    ]) {
+      final rows = await db.rawQuery('SELECT COUNT(*) AS count FROM $table');
+      final count = (rows.single['count'] as num).toInt();
+      expect(count, 0, reason: table);
+    }
+  });
 
   test('scan generation helpers keep only the current scan snapshot', () async {
-    final first = MusicTrack(
-      path: '/library/first.mp3',
-      displayName: 'First',
-      groupKey: '/library',
-      groupTitle: 'Library',
-      groupSubtitle: '1 track',
-      isSingle: false,
-    );
-    final second = MusicTrack(
-      path: '/library/second.mp3',
-      displayName: 'Second',
-      groupKey: '/library',
-      groupTitle: 'Library',
-      groupSubtitle: '1 track',
-      isSingle: false,
-    );
+    final first = _track('/library/first.mp3', 'First', subtitle: '1 track');
+    final second = _track('/library/second.mp3', 'Second', subtitle: '1 track');
 
     final generationOne = await appDatabase.nextScanGeneration();
     await appDatabase.markTracksScanned([first], generation: generationOne);
@@ -2873,19 +2360,14 @@ void main() {
     expect(indexNames, isNot(contains('idx_tracks_group_key')));
     expect(indexNames, isNot(contains('idx_tracks_display_name')));
 
-    final playbackIndexes = await db.rawQuery(
-      'PRAGMA index_list(track_playback_state)',
-    );
+    final playbackIndexes = await db.rawQuery('PRAGMA index_list(track_playback_state)');
     final playbackIndexNames = playbackIndexes
         .map((row) => row['name'] as String?)
         .whereType<String>()
         .toSet();
     expect(playbackIndexNames, isNot(contains('idx_tracks_last_played_at')));
     expect(playbackIndexNames, isNot(contains('idx_tracks_favorite')));
-    expect(
-      playbackIndexNames,
-      isNot(contains('idx_track_playback_last_played')),
-    );
+    expect(playbackIndexNames, isNot(contains('idx_track_playback_last_played')));
     expect(playbackIndexNames, isNot(contains('idx_track_playback_favorite')));
 
     final columns = await db.rawQuery('PRAGMA table_info(tracks)');
@@ -2908,9 +2390,7 @@ void main() {
     expect(columnNames, isNot(contains('remote_metadata_kind')));
     expect(columnNames, isNot(contains('remote_metadata_json')));
 
-    final remoteColumns = await db.rawQuery(
-      'PRAGMA table_info(track_remote_metadata)',
-    );
+    final remoteColumns = await db.rawQuery('PRAGMA table_info(track_remote_metadata)');
     expect(
       remoteColumns.map((row) => row['name']),
       containsAll(['track_id', 'remote_metadata_kind', 'remote_metadata_json']),
@@ -2945,42 +2425,39 @@ void main() {
     expect(detail?.toJson(), track.toJson());
   });
 
-  test(
-    'loadStartupTracks keeps UI fields without eager metadata JSON',
-    () async {
-      final track = MusicTrack(
-        path: '/library/startup.flac',
-        displayName: 'Startup',
-        groupKey: '/library',
-        groupTitle: 'Library',
-        groupSubtitle: '1 track',
-        isSingle: false,
-        lastPlayedPosition: const Duration(minutes: 3),
-        isFavorite: true,
-        tags: <String>['focus'],
-        coverCachePath: '/cache/startup.png',
-        manualCoverPath: '/manual/startup.png',
-        remoteCoverUrl: 'https://example.com/startup.jpg',
-        remoteMetadataKind: 'asmr.one',
-        remoteMetadata: <String, Object?>{'workId': 456},
-      );
-      await appDatabase.insertTracks([track]);
+  test('loadStartupTracks keeps UI fields without eager metadata JSON', () async {
+    final track = MusicTrack(
+      path: '/library/startup.flac',
+      displayName: 'Startup',
+      groupKey: '/library',
+      groupTitle: 'Library',
+      groupSubtitle: '1 track',
+      isSingle: false,
+      lastPlayedPosition: const Duration(minutes: 3),
+      isFavorite: true,
+      tags: <String>['focus'],
+      coverCachePath: '/cache/startup.png',
+      manualCoverPath: '/manual/startup.png',
+      remoteCoverUrl: 'https://example.com/startup.jpg',
+      remoteMetadataKind: 'asmr.one',
+      remoteMetadata: <String, Object?>{'workId': 456},
+    );
+    await appDatabase.insertTracks([track]);
 
-      final startup = (await appDatabase.loadStartupTracks()).single;
-      final detail = await appDatabase.loadTrackDetail(track.path);
+    final startup = (await appDatabase.loadStartupTracks()).single;
+    final detail = await appDatabase.loadTrackDetail(track.path);
 
-      expect(startup.path, track.path);
-      expect(startup.coverCachePath, track.coverCachePath);
-      expect(startup.manualCoverPath, track.manualCoverPath);
-      expect(startup.remoteCoverUrl, track.remoteCoverUrl);
-      expect(startup.remoteMetadataKind, track.remoteMetadataKind);
-      expect(startup.remoteMetadata, isNull);
-      expect(startup.tags, isEmpty);
-      expect(startup.isFavorite, isTrue);
-      expect(startup.lastPlayedPosition, const Duration(minutes: 3));
-      expect(detail?.toJson(), track.toJson());
-    },
-  );
+    expect(startup.path, track.path);
+    expect(startup.coverCachePath, track.coverCachePath);
+    expect(startup.manualCoverPath, track.manualCoverPath);
+    expect(startup.remoteCoverUrl, track.remoteCoverUrl);
+    expect(startup.remoteMetadataKind, track.remoteMetadataKind);
+    expect(startup.remoteMetadata, isNull);
+    expect(startup.tags, isEmpty);
+    expect(startup.isFavorite, isTrue);
+    expect(startup.lastPlayedPosition, const Duration(minutes: 3));
+    expect(detail?.toJson(), track.toJson());
+  });
 
   test('sessions preserve direct playback identity', () async {
     await repository.seedSessions(<PersistedPlaybackSession>[
@@ -3051,324 +2528,254 @@ void main() {
     expect(loaded.single.audioEffects.eqPresetId, 'voice_clear');
     expect(loaded.single.audioEffects.eqBandLevels[1000], 2.5);
     expect(loaded.single.customQueueTracks, hasLength(1));
-    expect(
-      loaded.single.customQueueTracks!.single.toJson(),
-      queueTrack.toJson(),
-    );
+    expect(loaded.single.customQueueTracks!.single.toJson(), queueTrack.toJson());
   });
 
-  test(
-    'sessions persist playback queue definition and duplicate index',
-    () async {
-      final track = MusicTrack(
-        path: '/library/work/01.mp3',
-        displayName: '01',
-        groupKey: '/library/work',
-        groupTitle: 'Work',
-        groupSubtitle: 'Work',
+  test('sessions persist playback queue definition and duplicate index', () async {
+    final track = _track(
+      '/library/work/01.mp3', '01',
+      group: '/library/work', title: 'Work',
+      subtitle: 'Work',
+    );
+    final queue = PlaybackQueueDefinition(
+      name: 'Night queue',
+      colorValue: 0xFF336699,
+      entries: <PlaybackQueueEntry>[
+        _trackEntry('entry_1', '01', [track]),
+        PlaybackQueueEntry(
+          id: 'entry_2',
+          kind: PlaybackQueueEntryKind.work,
+          title: 'Work',
+          workRootPath: '/library/work',
+          tracks: <MusicTrack>[track],
+        ),
+      ],
+    );
+
+    await repository.seedSessions(<PersistedPlaybackSession>[
+      PersistedPlaybackSession(
+        id: 'queue_1',
+        trackPath: track.path,
+        loopModeIndex: 1,
+        volume: 1,
+        positionMs: 1500,
+        durationMs: 3000,
+        customQueueTracks: <MusicTrack>[track, track],
+        playbackQueue: queue,
+        currentQueueIndex: 1,
+        channelSwapEnabled: false,
+        sortOrder: 0,
+      ),
+    ]);
+
+    final loaded = (await repository.loadAllSessions()).single;
+    expect(loaded.playbackQueue?.name, 'Night queue');
+    expect(loaded.playbackQueue?.colorValue, 0xFF336699);
+    expect(loaded.playbackQueue?.entries, hasLength(2));
+    expect(loaded.playbackQueue?.entries.last.workRootPath, '/library/work');
+    expect(loaded.playbackQueue?.expandedTracks, hasLength(2));
+    expect(loaded.currentQueueIndex, 1);
+  });
+
+  test('loadAllSessions restores multiple sessions with queues and effects', () async {
+    final firstTrack = _track(
+      '/library/work-a/01.mp3', 'A 01',
+      group: '/library/work-a', title: 'Work A',
+      subtitle: 'A',
+    );
+    final secondTrack = _track(
+      '/library/work-a/02.mp3', 'A 02',
+      group: '/library/work-a', title: 'Work A',
+      subtitle: 'A',
+    );
+    final thirdTrack = _track(
+      '/library/work-b/01.mp3', 'B 01',
+      group: '/library/work-b', title: 'Work B',
+      subtitle: 'B',
+    );
+    final firstQueue = PlaybackQueueDefinition(
+      name: 'Queue A',
+      colorValue: 0xFFAA5500,
+      entries: <PlaybackQueueEntry>[
+        _trackEntry('a_entry_1', 'A 01', [firstTrack, firstTrack]),
+        _trackEntry('a_entry_2', 'A 02', [secondTrack]),
+      ],
+    );
+    final secondQueue = PlaybackQueueDefinition(
+      name: 'Queue B',
+      entries: <PlaybackQueueEntry>[
+        PlaybackQueueEntry(
+          id: 'b_entry_1',
+          kind: PlaybackQueueEntryKind.work,
+          title: 'Work B',
+          workRootPath: '/library/work-b',
+          tracks: <MusicTrack>[thirdTrack],
+        ),
+      ],
+    );
+
+    await repository.seedSessions(<PersistedPlaybackSession>[
+      PersistedPlaybackSession(
+        id: 'session_b',
+        trackPath: '/library/work-b/01.mp3',
+        loopModeIndex: 2,
+        volume: 0.6,
+        positionMs: 600,
+        durationMs: 3000,
+        customQueueTracks: <MusicTrack>[thirdTrack],
+        playbackQueue: secondQueue,
+        channelSwapEnabled: true,
+        audioEffects: AudioEffectsState(
+          volumeNormalizationEnabled: true,
+          eqEnabled: true,
+          eqBandLevels: <int, double>{400: -1.5, 1600: 2.0},
+        ),
+        sortOrder: 0,
+      ),
+      PersistedPlaybackSession(
+        id: 'session_a',
+        trackPath: '/library/work-a/01.mp3',
+        loopModeIndex: 1,
+        volume: 0.9,
+        positionMs: 1200,
+        durationMs: 5000,
+        customQueueTracks: <MusicTrack>[firstTrack, secondTrack, firstTrack],
+        playbackQueue: firstQueue,
+        currentQueueIndex: 2,
+        channelSwapEnabled: false,
+        audioEffects: AudioEffectsState(
+          skipSilenceEnabled: true,
+          eqEnabled: true,
+          eqPresetId: 'voice_clear',
+          eqBandLevels: <int, double>{1000: 2.5},
+        ),
+        sortOrder: 1,
+      ),
+      PersistedPlaybackSession(
+        id: 'session_c',
+        trackPath: '/library/work-a/02.mp3',
+        loopModeIndex: 1,
+        volume: 1,
+        positionMs: 0,
+        durationMs: 1000,
+        customQueueTracks: <MusicTrack>[firstTrack, secondTrack, firstTrack],
+        channelSwapEnabled: false,
+        sortOrder: 2,
+      ),
+    ]);
+
+    final loaded = await repository.loadAllSessions();
+
+    expect(loaded.map((session) => session.id), <String>['session_b', 'session_a', 'session_c']);
+    expect(loaded.first.channelSwapEnabled, isTrue);
+    expect(loaded.first.audioEffects.volumeNormalizationEnabled, isTrue);
+    expect(loaded.first.audioEffects.eqBandLevels, <int, double>{400: -1.5, 1600: 2.0});
+    expect(loaded.first.playbackQueue?.entries.single.workRootPath, '/library/work-b');
+    expect(loaded.first.customQueueTracks, isNull);
+
+    final restoredQueue = loaded[1].playbackQueue!;
+    expect(restoredQueue.name, 'Queue A');
+    expect(restoredQueue.colorValue, 0xFFAA5500);
+    expect(restoredQueue.entries.map((entry) => entry.id), <String>['a_entry_1', 'a_entry_2']);
+    expect(
+      restoredQueue.entries.first.tracks.map((track) => track.path),
+      <String>[firstTrack.path, firstTrack.path],
+    );
+    expect(
+      loaded.last.customQueueTracks?.map((track) => track.path),
+      <String>[firstTrack.path, secondTrack.path, firstTrack.path],
+    );
+    expect(loaded[1].currentQueueIndex, 2);
+    expect(loaded[1].audioEffects.eqPresetId, 'voice_clear');
+    expect(loaded[1].audioEffects.eqBandLevels[1000], 2.5);
+  });
+
+  test('session restoration keeps large nested remote queues ordered and immutable', () async {
+    final tracks = List.generate(
+      1001,
+      (index) => MusicTrack(
+        path: 'https://example.com/$index.mp3',
+        displayName: 'Track $index',
+        groupKey: 'asmr-work-1',
+        groupTitle: 'Remote work',
+        groupSubtitle: 'RJ000001',
         isSingle: false,
-      );
-      final queue = PlaybackQueueDefinition(
-        name: 'Night queue',
-        colorValue: 0xFF336699,
-        entries: <PlaybackQueueEntry>[
-          PlaybackQueueEntry(
-            id: 'entry_1',
-            kind: PlaybackQueueEntryKind.track,
-            title: '01',
-            tracks: <MusicTrack>[track],
-          ),
-          PlaybackQueueEntry(
-            id: 'entry_2',
-            kind: PlaybackQueueEntryKind.work,
-            title: 'Work',
-            workRootPath: '/library/work',
-            tracks: <MusicTrack>[track],
-          ),
-        ],
-      );
+        remoteMetadataKind: 'asmr.one',
+        remoteMetadata: {
+          'trackDirectoryPath': '01_mp3',
+          'trackRelativePath': '01_mp3/$index.mp3',
+          'subtitles': [{ 'url': 'https://example.com/$index.vtt', 'languages': ['zh', 'ja'], }],
+        },
+      ),
+    );
+    await repository.seedSessions([
+      PersistedPlaybackSession(
+        id: 'large_remote',
+        trackPath: tracks[500].path,
+        loopModeIndex: 1,
+        volume: 0.75,
+        positionMs: 1234,
+        durationMs: 5678,
+        customQueueTracks: [...tracks, tracks.first],
+        currentQueueIndex: 500,
+        channelSwapEnabled: true,
+        audioEffects: AudioEffectsState(eqBandLevels: {1000: 2.5}),
+        sortOrder: 0,
+      ),
+    ]);
 
-      await repository.seedSessions(<PersistedPlaybackSession>[
-        PersistedPlaybackSession(
-          id: 'queue_1',
-          trackPath: track.path,
-          loopModeIndex: 1,
-          volume: 1,
-          positionMs: 1500,
-          durationMs: 3000,
-          customQueueTracks: <MusicTrack>[track, track],
-          playbackQueue: queue,
-          currentQueueIndex: 1,
-          channelSwapEnabled: false,
-          sortOrder: 0,
-        ),
-      ]);
+    final loaded = (await repository.loadAllSessions()).single;
+    final restored = loaded.customQueueTracks!;
+    expect(restored.map((track) => track.path), [
+      ...tracks.map((track) => track.path),
+      tracks.first.path,
+    ]);
+    expect(restored[500].toJson(), tracks[500].toJson());
+    expect(restored.last.toJson(), tracks.first.toJson());
+    expect(loaded.currentQueueIndex, 500);
+    expect(loaded.positionMs, 1234);
+    expect(loaded.channelSwapEnabled, isTrue);
+    expect(loaded.audioEffects.eqBandLevels, {1000: 2.5});
+    final metadata = restored[500].remoteMetadata!;
+    final subtitles = metadata['subtitles'] as List;
+    final subtitle = subtitles.single as Map;
+    expect(() => metadata['trackDirectoryPath'] = 'changed', throwsUnsupportedError);
+    expect(() => subtitles.clear(), throwsUnsupportedError);
+    expect(() => (subtitle['languages'] as List).clear(), throwsUnsupportedError);
+  });
 
-      final loaded = (await repository.loadAllSessions()).single;
-      expect(loaded.playbackQueue?.name, 'Night queue');
-      expect(loaded.playbackQueue?.colorValue, 0xFF336699);
-      expect(loaded.playbackQueue?.entries, hasLength(2));
-      expect(loaded.playbackQueue?.entries.last.workRootPath, '/library/work');
-      expect(loaded.playbackQueue?.expandedTracks, hasLength(2));
-      expect(loaded.currentQueueIndex, 1);
-    },
-  );
+  test('upsertSession preserves unrelated sessions and skipped queue and effects', () async {
+    final first = _playbackSession('a');
+    final second = _playbackSession('b');
+    await repository.seedSessions([first, second]);
+    final beforeA = await _sessionTableRows(db, 'a');
+    final beforeB = await _sessionTableRows(db, 'b');
+    await _forbidSessionWrites(db, 'b', _sessionTables);
+    await _forbidSessionWrites(db, 'a', _sessionTables.skip(2));
 
-  test(
-    'loadAllSessions restores multiple sessions with queues and effects',
-    () async {
-      final firstTrack = MusicTrack(
-        path: '/library/work-a/01.mp3',
-        displayName: 'A 01',
-        groupKey: '/library/work-a',
-        groupTitle: 'Work A',
-        groupSubtitle: 'A',
-        isSingle: false,
-      );
-      final secondTrack = MusicTrack(
-        path: '/library/work-a/02.mp3',
-        displayName: 'A 02',
-        groupKey: '/library/work-a',
-        groupTitle: 'Work A',
-        groupSubtitle: 'A',
-        isSingle: false,
-      );
-      final thirdTrack = MusicTrack(
-        path: '/library/work-b/01.mp3',
-        displayName: 'B 01',
-        groupKey: '/library/work-b',
-        groupTitle: 'Work B',
-        groupSubtitle: 'B',
-        isSingle: false,
-      );
-      final firstQueue = PlaybackQueueDefinition(
-        name: 'Queue A',
-        colorValue: 0xFFAA5500,
-        entries: <PlaybackQueueEntry>[
-          PlaybackQueueEntry(
-            id: 'a_entry_1',
-            kind: PlaybackQueueEntryKind.track,
-            title: 'A 01',
-            tracks: <MusicTrack>[firstTrack, firstTrack],
-          ),
-          PlaybackQueueEntry(
-            id: 'a_entry_2',
-            kind: PlaybackQueueEntryKind.track,
-            title: 'A 02',
-            tracks: <MusicTrack>[secondTrack],
-          ),
-        ],
-      );
-      final secondQueue = PlaybackQueueDefinition(
-        name: 'Queue B',
-        entries: <PlaybackQueueEntry>[
-          PlaybackQueueEntry(
-            id: 'b_entry_1',
-            kind: PlaybackQueueEntryKind.work,
-            title: 'Work B',
-            workRootPath: '/library/work-b',
-            tracks: <MusicTrack>[thirdTrack],
-          ),
-        ],
-      );
+    final update = _playbackSession(
+      'a',
+      positionMs: 6400,
+      volume: 0.4,
+      queue: _UnreadQueue(),
+      customTracks: _UnreadTracks(),
+    );
+    await repository.upsertSession(update, includeQueue: false, includeEffects: false);
+    await repository.upsertSessionPlaybackStates([update]);
 
-      await repository.seedSessions(<PersistedPlaybackSession>[
-        PersistedPlaybackSession(
-          id: 'session_b',
-          trackPath: '/library/work-b/01.mp3',
-          loopModeIndex: 2,
-          volume: 0.6,
-          positionMs: 600,
-          durationMs: 3000,
-          customQueueTracks: <MusicTrack>[thirdTrack],
-          playbackQueue: secondQueue,
-          channelSwapEnabled: true,
-          audioEffects: AudioEffectsState(
-            volumeNormalizationEnabled: true,
-            eqEnabled: true,
-            eqBandLevels: <int, double>{400: -1.5, 1600: 2.0},
-          ),
-          sortOrder: 0,
-        ),
-        PersistedPlaybackSession(
-          id: 'session_a',
-          trackPath: '/library/work-a/01.mp3',
-          loopModeIndex: 1,
-          volume: 0.9,
-          positionMs: 1200,
-          durationMs: 5000,
-          customQueueTracks: <MusicTrack>[firstTrack, secondTrack, firstTrack],
-          playbackQueue: firstQueue,
-          currentQueueIndex: 2,
-          channelSwapEnabled: false,
-          audioEffects: AudioEffectsState(
-            skipSilenceEnabled: true,
-            eqEnabled: true,
-            eqPresetId: 'voice_clear',
-            eqBandLevels: <int, double>{1000: 2.5},
-          ),
-          sortOrder: 1,
-        ),
-        PersistedPlaybackSession(
-          id: 'session_c',
-          trackPath: '/library/work-a/02.mp3',
-          loopModeIndex: 1,
-          volume: 1,
-          positionMs: 0,
-          durationMs: 1000,
-          customQueueTracks: <MusicTrack>[firstTrack, secondTrack, firstTrack],
-          channelSwapEnabled: false,
-          sortOrder: 2,
-        ),
-      ]);
-
-      final loaded = await repository.loadAllSessions();
-
-      expect(loaded.map((session) => session.id), <String>[
-        'session_b',
-        'session_a',
-        'session_c',
-      ]);
-      expect(loaded.first.channelSwapEnabled, isTrue);
-      expect(loaded.first.audioEffects.volumeNormalizationEnabled, isTrue);
-      expect(loaded.first.audioEffects.eqBandLevels, <int, double>{
-        400: -1.5,
-        1600: 2.0,
-      });
-      expect(
-        loaded.first.playbackQueue?.entries.single.workRootPath,
-        '/library/work-b',
-      );
-      expect(loaded.first.customQueueTracks, isNull);
-
-      final restoredQueue = loaded[1].playbackQueue!;
-      expect(restoredQueue.name, 'Queue A');
-      expect(restoredQueue.colorValue, 0xFFAA5500);
-      expect(restoredQueue.entries.map((entry) => entry.id), <String>[
-        'a_entry_1',
-        'a_entry_2',
-      ]);
-      expect(
-        restoredQueue.entries.first.tracks.map((track) => track.path),
-        <String>[firstTrack.path, firstTrack.path],
-      );
-      expect(
-        loaded.last.customQueueTracks?.map((track) => track.path),
-        <String>[firstTrack.path, secondTrack.path, firstTrack.path],
-      );
-      expect(loaded[1].currentQueueIndex, 2);
-      expect(loaded[1].audioEffects.eqPresetId, 'voice_clear');
-      expect(loaded[1].audioEffects.eqBandLevels[1000], 2.5);
-    },
-  );
-
-  test(
-    'session restoration keeps large nested remote queues ordered and immutable',
-    () async {
-      final tracks = List.generate(
-        1001,
-        (index) => MusicTrack(
-          path: 'https://example.com/$index.mp3',
-          displayName: 'Track $index',
-          groupKey: 'asmr-work-1',
-          groupTitle: 'Remote work',
-          groupSubtitle: 'RJ000001',
-          isSingle: false,
-          remoteMetadataKind: 'asmr.one',
-          remoteMetadata: {
-            'trackDirectoryPath': '01_mp3',
-            'trackRelativePath': '01_mp3/$index.mp3',
-            'subtitles': [
-              {
-                'url': 'https://example.com/$index.vtt',
-                'languages': ['zh', 'ja'],
-              },
-            ],
-          },
-        ),
-      );
-      await repository.seedSessions([
-        PersistedPlaybackSession(
-          id: 'large_remote',
-          trackPath: tracks[500].path,
-          loopModeIndex: 1,
-          volume: 0.75,
-          positionMs: 1234,
-          durationMs: 5678,
-          customQueueTracks: [...tracks, tracks.first],
-          currentQueueIndex: 500,
-          channelSwapEnabled: true,
-          audioEffects: AudioEffectsState(eqBandLevels: {1000: 2.5}),
-          sortOrder: 0,
-        ),
-      ]);
-
-      final loaded = (await repository.loadAllSessions()).single;
-      final restored = loaded.customQueueTracks!;
-      expect(restored.map((track) => track.path), [
-        ...tracks.map((track) => track.path),
-        tracks.first.path,
-      ]);
-      expect(restored[500].toJson(), tracks[500].toJson());
-      expect(restored.last.toJson(), tracks.first.toJson());
-      expect(loaded.currentQueueIndex, 500);
-      expect(loaded.positionMs, 1234);
-      expect(loaded.channelSwapEnabled, isTrue);
-      expect(loaded.audioEffects.eqBandLevels, {1000: 2.5});
-      final metadata = restored[500].remoteMetadata!;
-      final subtitles = metadata['subtitles'] as List;
-      final subtitle = subtitles.single as Map;
-      expect(
-        () => metadata['trackDirectoryPath'] = 'changed',
-        throwsUnsupportedError,
-      );
-      expect(() => subtitles.clear(), throwsUnsupportedError);
-      expect(
-        () => (subtitle['languages'] as List).clear(),
-        throwsUnsupportedError,
-      );
-    },
-  );
-
-  test(
-    'upsertSession preserves unrelated sessions and skipped queue and effects',
-    () async {
-      final first = _playbackSession('a');
-      final second = _playbackSession('b');
-      await repository.seedSessions([first, second]);
-      final beforeA = await _sessionTableRows(db, 'a');
-      final beforeB = await _sessionTableRows(db, 'b');
-      await _forbidSessionWrites(db, 'b', _sessionTables);
-      await _forbidSessionWrites(db, 'a', _sessionTables.skip(2));
-
-      final update = _playbackSession(
-        'a',
-        positionMs: 6400,
-        volume: 0.4,
-        queue: _UnreadQueue(),
-        customTracks: _UnreadTracks(),
-      );
-      await repository.upsertSession(
-        update,
-        includeQueue: false,
-        includeEffects: false,
-      );
-      await repository.upsertSessionPlaybackStates([update]);
-
-      final afterA = await _sessionTableRows(db, 'a');
-      expect(await _sessionTableRows(db, 'b'), beforeB);
-      for (final table in _sessionTables.skip(2)) {
-        expect(afterA[table], beforeA[table], reason: table);
-      }
-      final restored = (await repository.loadAllSessions()).singleWhere(
-        (session) => session.id == 'a',
-      );
-      expect(restored.positionMs, 6400);
-      expect(restored.volume, 0.4);
-      expect(restored.playbackQueue?.entries.single.tracks, hasLength(2));
-      expect(restored.audioEffects.eqBandLevels, {1000: 2.5});
-    },
-  );
+    final afterA = await _sessionTableRows(db, 'a');
+    expect(await _sessionTableRows(db, 'b'), beforeB);
+    for (final table in _sessionTables.skip(2)) {
+      expect(afterA[table], beforeA[table], reason: table);
+    }
+    final restored = (await repository.loadAllSessions()).singleWhere(
+      (session) => session.id == 'a',
+    );
+    expect(restored.positionMs, 6400);
+    expect(restored.volume, 0.4);
+    expect(restored.playbackQueue?.entries.single.tracks, hasLength(2));
+    expect(restored.audioEffects.eqBandLevels, {1000: 2.5});
+  });
 
   test(
     'single session upsert replaces its queue and effects with duplicate positions intact',
@@ -3382,12 +2789,7 @@ void main() {
         queue: PlaybackQueueDefinition(
           name: 'Updated queue',
           entries: [
-            PlaybackQueueEntry(
-              id: 'replacement',
-              kind: PlaybackQueueEntryKind.track,
-              title: 'Repeated track',
-              tracks: [_playbackTrack('new'), _playbackTrack('new')],
-            ),
+            _trackEntry('replacement', 'Repeated track', [_playbackTrack('new'), _playbackTrack('new')]),
           ],
         ),
         effects: AudioEffectsState(
@@ -3404,9 +2806,7 @@ void main() {
       expect(restored.playbackQueue?.name, 'Updated queue');
       expect(restored.playbackQueue?.entries.single.id, 'replacement');
       expect(
-        restored.playbackQueue?.entries.single.tracks.map(
-          (track) => track.path,
-        ),
+        restored.playbackQueue?.entries.single.tracks.map((track) => track.path),
         ['/playback/new.mp3', '/playback/new.mp3'],
       );
       expect(restored.currentQueueIndex, 1);
@@ -3416,69 +2816,54 @@ void main() {
     },
   );
 
-  test(
-    'removed current occurrence survives queue persistence and clears after advance',
-    () async {
-      final repeated = _playbackTrack('repeated');
-      final removed = repeated.copyWith(
-        remoteCoverUrl: 'https://example.com/removed.jpg',
-      );
-      final queue = PlaybackQueueDefinition(
-        name: 'Retained playback',
-        entries: [
-          PlaybackQueueEntry(
-            id: 'remaining',
-            kind: PlaybackQueueEntryKind.track,
-            title: 'Remaining occurrence',
-            tracks: [repeated],
-          ),
-        ],
-      );
-      PersistedPlaybackSession record({required bool detached}) =>
-          PersistedPlaybackSession(
-            id: 'detached',
-            trackPath: repeated.path,
-            loopModeIndex: 1,
-            volume: 1,
-            positionMs: 4200,
-            durationMs: 9000,
-            customQueueTracks: detached ? [removed, repeated] : [repeated],
-            playbackQueue: queue,
-            channelSwapEnabled: false,
-            sortOrder: 0,
-          );
+  test('removed current occurrence survives queue persistence and clears after advance', () async {
+    final repeated = _playbackTrack('repeated');
+    final removed = repeated.copyWith(remoteCoverUrl: 'https://example.com/removed.jpg');
+    final queue = PlaybackQueueDefinition(
+      name: 'Retained playback',
+      entries: [_trackEntry('remaining', 'Remaining occurrence', [repeated])],
+    );
+    PersistedPlaybackSession record({required bool detached}) =>
+        PersistedPlaybackSession(
+          id: 'detached',
+          trackPath: repeated.path,
+          loopModeIndex: 1,
+          volume: 1,
+          positionMs: 4200,
+          durationMs: 9000,
+          customQueueTracks: detached ? [removed, repeated] : [repeated],
+          playbackQueue: queue,
+          channelSwapEnabled: false,
+          sortOrder: 0,
+        );
 
-      await repository.upsertSession(record(detached: true));
-      final restored = (await repository.loadAllSessions()).single;
-      expect(restored.customQueueTracks?.map((track) => track.remoteCoverUrl), [
-        'https://example.com/removed.jpg',
-        repeated.remoteCoverUrl,
-      ]);
-      expect(restored.playbackQueue?.entries.single.tracks.length, 1);
-      expect(restored.positionMs, 4200);
+    await repository.upsertSession(record(detached: true));
+    final restored = (await repository.loadAllSessions()).single;
+    expect(restored.customQueueTracks?.map((track) => track.remoteCoverUrl), [
+      'https://example.com/removed.jpg',
+      repeated.remoteCoverUrl,
+    ]);
+    expect(restored.playbackQueue?.entries.single.tracks.length, 1);
+    expect(restored.positionMs, 4200);
 
-      await repository.upsertSession(record(detached: false));
-      final advanced = (await repository.loadAllSessions()).single;
-      expect(advanced.customQueueTracks, isNull);
-      expect(advanced.playbackQueue?.expandedTracks.single.path, repeated.path);
-      expect(
-        await db.query(
-          'playback_queue_entry_tracks',
-          where: 'entry_id = ?',
-          whereArgs: ['__custom_queue__'],
-        ),
-        isEmpty,
-      );
-    },
-  );
+    await repository.upsertSession(record(detached: false));
+    final advanced = (await repository.loadAllSessions()).single;
+    expect(advanced.customQueueTracks, isNull);
+    expect(advanced.playbackQueue?.expandedTracks.single.path, repeated.path);
+    expect(
+      await db.query(
+        'playback_queue_entry_tracks',
+        where: 'entry_id = ?',
+        whereArgs: ['__custom_queue__'],
+      ),
+      isEmpty,
+    );
+  });
 
   test(
     'single session upsert rolls back all tables when queue persistence fails',
     () async {
-      await repository.seedSessions([
-        _playbackSession('a'),
-        _playbackSession('b'),
-      ]);
+      await repository.seedSessions([_playbackSession('a'), _playbackSession('b')]);
       final beforeA = await _sessionTableRows(db, 'a');
       final beforeB = await _sessionTableRows(db, 'b');
       await db.execute('''
@@ -3488,9 +2873,7 @@ void main() {
     ''');
 
       await expectLater(
-        repository.upsertSession(
-          _playbackSession('a', positionMs: 9500, volume: 0.2),
-        ),
+        repository.upsertSession(_playbackSession('a', positionMs: 9500, volume: 0.2)),
         throwsA(isA<DatabaseException>()),
       );
       expect(await _sessionTableRows(db, 'a'), beforeA);
@@ -3498,24 +2881,18 @@ void main() {
     },
   );
 
-  test(
-    'deleteSessions removes only target session rows and safely ignores unknown ids',
-    () async {
-      await repository.seedSessions([
-        _playbackSession('a'),
-        _playbackSession('b'),
-      ]);
-      final beforeB = await _sessionTableRows(db, 'b');
-      await _forbidSessionWrites(db, 'b', _sessionTables);
+  test('deleteSessions removes only target session rows and safely ignores unknown ids', () async {
+    await repository.seedSessions([_playbackSession('a'), _playbackSession('b')]);
+    final beforeB = await _sessionTableRows(db, 'b');
+    await _forbidSessionWrites(db, 'b', _sessionTables);
 
-      await repository.deleteSessions(['a', 'missing']);
-      await repository.deleteSessions(const []);
-      final deleted = await _sessionTableRows(db, 'a');
-      expect(deleted.values, everyElement(isEmpty));
-      expect(await _sessionTableRows(db, 'b'), beforeB);
-      expect((await repository.loadAllSessions()).single.id, 'b');
-    },
-  );
+    await repository.deleteSessions(['a', 'missing']);
+    await repository.deleteSessions(const []);
+    final deleted = await _sessionTableRows(db, 'a');
+    expect(deleted.values, everyElement(isEmpty));
+    expect(await _sessionTableRows(db, 'b'), beforeB);
+    expect((await repository.loadAllSessions()).single.id, 'b');
+  });
 
   test('updateSessionOrder only changes session sort order', () async {
     await repository.seedSessions(<PersistedPlaybackSession>[
@@ -3552,91 +2929,67 @@ void main() {
     expect(loaded.last.positionMs, 1200);
   });
 
-  test(
-    'queue reorder stores entry order and playback index together',
-    () async {
-      final firstTrack = MusicTrack(
-        path: '/library/work/01.mp3',
-        displayName: '01',
-        groupKey: '/library/work',
-        groupTitle: 'Work',
-        groupSubtitle: 'Work',
-        isSingle: false,
-      );
-      final secondTrack = MusicTrack(
-        path: '/library/work/02.mp3',
-        displayName: '02',
-        groupKey: '/library/work',
-        groupTitle: 'Work',
-        groupSubtitle: 'Work',
-        isSingle: false,
-      );
-      final queue = PlaybackQueueDefinition(
-        name: 'Night queue',
-        entries: <PlaybackQueueEntry>[
-          PlaybackQueueEntry(
-            id: 'entry_1',
-            kind: PlaybackQueueEntryKind.track,
-            title: '01',
-            tracks: <MusicTrack>[firstTrack],
-          ),
-          PlaybackQueueEntry(
-            id: 'entry_2',
-            kind: PlaybackQueueEntryKind.track,
-            title: '02',
-            tracks: <MusicTrack>[secondTrack],
-          ),
-        ],
-      );
+  test('queue reorder stores entry order and playback index together', () async {
+    final firstTrack = _track(
+      '/library/work/01.mp3', '01',
+      group: '/library/work', title: 'Work',
+      subtitle: 'Work',
+    );
+    final secondTrack = _track(
+      '/library/work/02.mp3', '02',
+      group: '/library/work', title: 'Work',
+      subtitle: 'Work',
+    );
+    final queue = PlaybackQueueDefinition(
+      name: 'Night queue',
+      entries: <PlaybackQueueEntry>[
+        _trackEntry('entry_1', '01', [firstTrack]),
+        _trackEntry('entry_2', '02', [secondTrack]),
+      ],
+    );
 
-      await repository.seedSessions(<PersistedPlaybackSession>[
-        PersistedPlaybackSession(
-          id: 'queue_1',
-          trackPath: firstTrack.path,
-          loopModeIndex: 1,
-          volume: 1,
-          positionMs: 0,
-          durationMs: 0,
-          customQueueTracks: queue.expandedTracks,
-          playbackQueue: queue,
-          channelSwapEnabled: false,
-          sortOrder: 0,
-        ),
-      ]);
+    await repository.seedSessions(<PersistedPlaybackSession>[
+      PersistedPlaybackSession(
+        id: 'queue_1',
+        trackPath: firstTrack.path,
+        loopModeIndex: 1,
+        volume: 1,
+        positionMs: 0,
+        durationMs: 0,
+        customQueueTracks: queue.expandedTracks,
+        playbackQueue: queue,
+        channelSwapEnabled: false,
+        sortOrder: 0,
+      ),
+    ]);
 
-      await repository.upsertSession(
-        PersistedPlaybackSession(
-          id: 'queue_1',
-          trackPath: firstTrack.path,
-          loopModeIndex: 1,
-          volume: 1,
-          positionMs: 1200,
-          durationMs: 0,
-          customQueueTracks: null,
-          currentQueueIndex: 1,
-          channelSwapEnabled: false,
-          sortOrder: 0,
-        ),
-        includeQueue: false,
-        includeEffects: false,
-        queueEntryPositions: {'entry_2': 0, 'entry_1': 1},
-      );
-      final reordered = (await repository.loadAllSessions()).single;
-      expect(
-        reordered.playbackQueue,
-        queue.copyWith(entries: queue.entries.reversed.toList()),
-      );
-      expect(reordered.trackPath, firstTrack.path);
-      expect(reordered.currentQueueIndex, 1);
-      expect(reordered.positionMs, 1200);
-    },
-  );
+    await repository.upsertSession(
+      PersistedPlaybackSession(
+        id: 'queue_1',
+        trackPath: firstTrack.path,
+        loopModeIndex: 1,
+        volume: 1,
+        positionMs: 1200,
+        durationMs: 0,
+        customQueueTracks: null,
+        currentQueueIndex: 1,
+        channelSwapEnabled: false,
+        sortOrder: 0,
+      ),
+      includeQueue: false,
+      includeEffects: false,
+      queueEntryPositions: {'entry_2': 0, 'entry_1': 1},
+    );
+    final reordered = (await repository.loadAllSessions()).single;
+    expect(reordered.playbackQueue, queue.copyWith(entries: queue.entries.reversed.toList()));
+    expect(reordered.trackPath, firstTrack.path);
+    expect(reordered.currentQueueIndex, 1);
+    expect(reordered.positionMs, 1200);
+  });
 
   test('audio details round-trip and delete targets in one batch', () async {
     final target = AudioDetailTarget.libraryRootFolder('/library/root');
-    final secondTarget = AudioDetailTarget.libraryRootFolder(
-      '/library/root/work',
-    );
+    final secondTarget = AudioDetailTarget.libraryRootFolder('/library/root/work');
     final detail = AudioDetail(
       target: target,
       rjCode: 'RJ123456',
@@ -3654,10 +3007,7 @@ void main() {
       updatedAt: DateTime.fromMillisecondsSinceEpoch(2000),
     );
 
-    await repository.upsertMany(<AudioDetail>[
-      detail,
-      AudioDetail.empty(secondTarget),
-    ]);
+    await repository.upsertMany(<AudioDetail>[detail, AudioDetail.empty(secondTarget)]);
 
     final loaded = await repository.load(target);
     expect(loaded?.rjCode, 'RJ123456');
@@ -3670,53 +3020,43 @@ void main() {
     expect(loaded?.salesCount, 1234);
     expect(loaded?.rating, 4.5);
 
-    await repository.deleteMany(<AudioDetailTarget>[
-      target,
-      secondTarget,
-      target,
-    ]);
+    await repository.deleteMany(<AudioDetailTarget>[target, secondTarget, target]);
 
     expect(await repository.load(target), isNull);
     expect(await repository.load(secondTarget), isNull);
   });
 
-  test(
-    'bulk audio details keep ordered values within each target type',
-    () async {
-      final folders = List.generate(
-        903,
-        (index) => AudioDetailTarget.libraryRootFolder('/library/work $index'),
-      );
-      final file = AudioDetailTarget.singleAudioFile(folders.last.targetPath);
-      await repository.upsertMany([
-        for (final folder in folders)
-          AudioDetail.empty(folder).copyWith(
-            voiceActors: ['Second actor', 'First actor'],
-            tags: ['Z', 'A'],
-          ),
-        AudioDetail.empty(
-          file,
-        ).copyWith(voiceActors: ['File actor'], tags: ['File tag']),
-      ]);
-
-      final loaded = await repository.loadMany([
-        ...folders,
+  test('bulk audio details keep ordered values within each target type', () async {
+    final folders = List.generate(
+      903,
+      (index) => AudioDetailTarget.libraryRootFolder('/library/work $index'),
+    );
+    final file = AudioDetailTarget.singleAudioFile(folders.last.targetPath);
+    await repository.upsertMany([
+      for (final folder in folders)
+        AudioDetail.empty(folder).copyWith(
+          voiceActors: ['Second actor', 'First actor'],
+          tags: ['Z', 'A'],
+        ),
+      AudioDetail.empty(
         file,
-        folders.first,
-        AudioDetailTarget.libraryRootFolder('/library/missing'),
-      ]);
+      ).copyWith(voiceActors: ['File actor'], tags: ['File tag']),
+    ]);
 
-      expect(loaded, hasLength(folders.length + 1));
-      for (final detail in loaded) {
-        final isFile = detail.target.targetType == file.targetType;
-        expect(
-          detail.voiceActors,
-          isFile ? ['File actor'] : ['Second actor', 'First actor'],
-        );
-        expect(detail.tags, isFile ? ['File tag'] : ['Z', 'A']);
-      }
-    },
-  );
+    final loaded = await repository.loadMany([
+      ...folders,
+      file,
+      folders.first,
+      AudioDetailTarget.libraryRootFolder('/library/missing'),
+    ]);
+
+    expect(loaded, hasLength(folders.length + 1));
+    for (final detail in loaded) {
+      final isFile = detail.target.targetType == file.targetType;
+      expect(detail.voiceActors, isFile ? ['File actor'] : ['Second actor', 'First actor']);
+      expect(detail.tags, isFile ? ['File tag'] : ['Z', 'A']);
+    }
+  });
 
   test('audio detail target uniqueness supplies its lookup index', () async {
     final indexes = await db.rawQuery('PRAGMA index_list(audio_details)');
@@ -3791,9 +3131,7 @@ void main() {
     );
 
     expect(
-      await repository.loadTimeSegmentLabels(
-        PathMatcher.normalize('/library/old/01.mp3'),
-      ),
+      await repository.loadTimeSegmentLabels(PathMatcher.normalize('/library/old/01.mp3')),
       isEmpty,
     );
     final moved = await repository.loadTimeSegmentLabels(
@@ -3807,9 +3145,7 @@ void main() {
     );
 
     expect(
-      await repository.loadTimeSegmentLabels(
-        PathMatcher.normalize('/library/new/01.mp3'),
-      ),
+      await repository.loadTimeSegmentLabels(PathMatcher.normalize('/library/new/01.mp3')),
       isEmpty,
     );
     final renamed = await repository.loadTimeSegmentLabels(
@@ -3818,60 +3154,52 @@ void main() {
     expect(renamed.single.name, 'Part');
   });
 
-  test(
-    'retargetTimeSegmentLabels matches Windows case variants and SAF URI aliases',
-    () async {
-      await repository.upsertTimeSegmentLabel(
-        TimeSegmentLabel(
-          id: 'segment_win',
-          trackKey: r'C:\Library\Work\01.mp3',
-          name: 'WinPart',
-          start: const Duration(seconds: 1),
-          end: const Duration(seconds: 5),
-          colorValue: 0xFFE57373,
-          createdAt: DateTime.fromMillisecondsSinceEpoch(1000),
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
-        ),
-      );
-      await appDatabase.retargetTimeSegmentLabels(
-        oldTrackKey: 'c:/library/work/01.mp3',
-        newTrackKey: r'C:\Library\Work\01-renamed.mp3',
-      );
-      expect(
-        await repository.loadTimeSegmentLabels(r'C:\Library\Work\01.mp3'),
-        isEmpty,
-      );
-      final renamedWin = await repository.loadTimeSegmentLabels(
-        r'C:\Library\Work\01-renamed.mp3',
-      );
-      expect(renamedWin.single.id, 'segment_win');
+  test('retargetTimeSegmentLabels matches Windows case variants and SAF URI aliases', () async {
+    await repository.upsertTimeSegmentLabel(
+      TimeSegmentLabel(
+        id: 'segment_win',
+        trackKey: r'C:\Library\Work\01.mp3',
+        name: 'WinPart',
+        start: const Duration(seconds: 1),
+        end: const Duration(seconds: 5),
+        colorValue: 0xFFE57373,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(1000),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+      ),
+    );
+    await appDatabase.retargetTimeSegmentLabels(
+      oldTrackKey: 'c:/library/work/01.mp3',
+      newTrackKey: r'C:\Library\Work\01-renamed.mp3',
+    );
+    expect(await repository.loadTimeSegmentLabels(r'C:\Library\Work\01.mp3'), isEmpty);
+    final renamedWin = await repository.loadTimeSegmentLabels(r'C:\Library\Work\01-renamed.mp3');
+    expect(renamedWin.single.id, 'segment_win');
 
-      const safTree =
-          'content://com.android.externalstorage.documents/tree/primary%3ALibrary';
-      const safDocOld = '$safTree/document/primary%3ALibrary%2F01.mp3';
-      const safSyntheticOld = '$safTree::01.mp3';
-      const safDocNew = '$safTree/document/primary%3ALibrary%2F02.mp3';
-      await repository.upsertTimeSegmentLabel(
-        TimeSegmentLabel(
-          id: 'segment_saf',
-          trackKey: safDocOld,
-          name: 'SafPart',
-          start: const Duration(seconds: 2),
-          end: const Duration(seconds: 9),
-          colorValue: 0xFF64B5F6,
-          createdAt: DateTime.fromMillisecondsSinceEpoch(2000),
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(2000),
-        ),
-      );
-      await appDatabase.retargetTimeSegmentLabels(
-        oldTrackKey: safSyntheticOld,
-        newTrackKey: safDocNew,
-      );
-      expect(await repository.loadTimeSegmentLabels(safDocOld), isEmpty);
-      final renamedSaf = await repository.loadTimeSegmentLabels(safDocNew);
-      expect(renamedSaf.single.id, 'segment_saf');
-    },
-  );
+    const safTree =
+        'content://com.android.externalstorage.documents/tree/primary%3ALibrary';
+    const safDocOld = '$safTree/document/primary%3ALibrary%2F01.mp3';
+    const safSyntheticOld = '$safTree::01.mp3';
+    const safDocNew = '$safTree/document/primary%3ALibrary%2F02.mp3';
+    await repository.upsertTimeSegmentLabel(
+      TimeSegmentLabel(
+        id: 'segment_saf',
+        trackKey: safDocOld,
+        name: 'SafPart',
+        start: const Duration(seconds: 2),
+        end: const Duration(seconds: 9),
+        colorValue: 0xFF64B5F6,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(2000),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(2000),
+      ),
+    );
+    await appDatabase.retargetTimeSegmentLabels(
+      oldTrackKey: safSyntheticOld,
+      newTrackKey: safDocNew,
+    );
+    expect(await repository.loadTimeSegmentLabels(safDocOld), isEmpty);
+    final renamedSaf = await repository.loadTimeSegmentLabels(safDocNew);
+    expect(renamedSaf.single.id, 'segment_saf');
+  });
 
   test('schema creates time segment label track index', () async {
     final indexes = await db.rawQuery('PRAGMA index_list(time_segment_labels)');
@@ -3893,13 +3221,10 @@ void main() {
     );
     final track = LibraryEntry.track(
       libraryPath: '/library',
-      track: MusicTrack(
-        path: '/library/work/01.mp3',
-        displayName: '01',
-        groupKey: '/library/work',
-        groupTitle: 'work',
-        groupSubtitle: '/library/work',
-        isSingle: false,
+      track: _track(
+        '/library/work/01.mp3', '01',
+        group: '/library/work', title: 'work',
+        subtitle: '/library/work',
         isVideo: true,
         scannedAt: DateTime.fromMillisecondsSinceEpoch(7000),
         fileSizeBytes: 128,
@@ -3924,10 +3249,7 @@ void main() {
         PathMatcher.normalize('/library/work/01.mp3'),
       ]),
     );
-    expect(
-      loaded.singleWhere((entry) => entry.isTrack).toTrack().isVideo,
-      true,
-    );
+    expect(loaded.singleWhere((entry) => entry.isTrack).toTrack().isVideo, true);
 
     final indexes = await db.rawQuery('PRAGMA index_list(library_entries)');
     final indexNames = indexes
@@ -3969,10 +3291,7 @@ void main() {
     final updated = await repository.loadLibraryEntries(root);
     expect(updated, hasLength(paths.length));
     expect(updated.every((entry) => entry.isExcluded), isTrue);
-    expect(
-      (await repository.loadLibraryEntries(otherRoot)).single.isExcluded,
-      isFalse,
-    );
+    expect((await repository.loadLibraryEntries(otherRoot)).single.isExcluded, isFalse);
 
     await repository.deleteLibraryEntries(root, paths.take(904));
     expect(
@@ -3982,254 +3301,203 @@ void main() {
     expect(await repository.loadLibraryEntries(otherRoot), hasLength(1));
   });
 
-  test(
-    'ASMR work loading and unreferenced cleanup handle >= 1000 works across chunks',
-    () async {
-      final works = List<AsmrWorkRecord>.generate(
-        1050,
-        (index) => AsmrWorkRecord(
-          id: index + 1,
-          workKey: 'asmr:${index + 1}',
-          title: 'Work $index',
-          circleName: 'Circle',
-          sourceId: 'RJ${(index + 1).toString().padLeft(6, '0')}',
-          sourceType: 'asmr',
-          sourceUrl: '',
-          coverUrl: '',
-          thumbnailUrl: '',
-          mainCoverUrl: '',
-          releaseDate: null,
-          createDate: null,
-          duration: Duration.zero,
-          dlCount: 0,
-          reviewCount: 0,
-          rating: 0,
-          voiceActors: ['VA $index'],
-          tags: ['Tag $index'],
-          hasSubtitle: false,
-          isFavorite: false,
+  test('ASMR work loading and unreferenced cleanup handle >= 1000 works across chunks', () async {
+    final works = List<AsmrWorkRecord>.generate(
+      1050,
+      (index) => AsmrWorkRecord(
+        id: index + 1,
+        workKey: 'asmr:${index + 1}',
+        title: 'Work $index',
+        circleName: 'Circle',
+        sourceId: 'RJ${(index + 1).toString().padLeft(6, '0')}',
+        sourceType: 'asmr',
+        sourceUrl: '',
+        coverUrl: '',
+        thumbnailUrl: '',
+        mainCoverUrl: '',
+        releaseDate: null,
+        createDate: null,
+        duration: Duration.zero,
+        dlCount: 0,
+        reviewCount: 0,
+        rating: 0,
+        voiceActors: ['VA $index'],
+        tags: ['Tag $index'],
+        hasSubtitle: false,
+        isFavorite: false,
+      ),
+    );
+    await appDatabase.saveAsmrWorkList('history', works);
+
+    final loaded = await appDatabase.loadAsmrWorkList('history');
+    expect(loaded, hasLength(1050));
+    expect(loaded.first.voiceActors, ['VA 0']);
+    expect(loaded.last.tags, ['Tag 1049']);
+
+    Future<int> writeCount() async =>
+        (await db.rawQuery('SELECT total_changes() AS count')).single['count']
+            as int;
+    final before = await writeCount();
+    await appDatabase.saveAsmrAccountSyncState(const [], works, const []);
+    expect(await writeCount(), before);
+
+    await appDatabase.saveAsmrHistoryState(works.first, [
+      works.first.workKey,
+    ], null);
+
+    expect(await db.query('asmr_works'), hasLength(1));
+    expect(await db.query('asmr_work_voice_actors'), hasLength(1));
+    expect(await db.query('asmr_work_tags'), hasLength(1));
+  });
+
+  test('paged playback queue entries and tracks load across > 512 rows', () async {
+    final entries = <PlaybackQueueEntry>[
+      PlaybackQueueEntry(
+        id: 'entry_000',
+        kind: PlaybackQueueEntryKind.work,
+        title: 'Many tracks',
+        tracks: List<MusicTrack>.generate(
+          520,
+          (index) =>
+              _playbackTrack('track_${index.toString().padLeft(3, '0')}'),
         ),
-      );
-      await appDatabase.saveAsmrWorkList('history', works);
-
-      final loaded = await appDatabase.loadAsmrWorkList('history');
-      expect(loaded, hasLength(1050));
-      expect(loaded.first.voiceActors, ['VA 0']);
-      expect(loaded.last.tags, ['Tag 1049']);
-
-      Future<int> writeCount() async =>
-          (await db.rawQuery('SELECT total_changes() AS count')).single['count']
-              as int;
-      final before = await writeCount();
-      await appDatabase.saveAsmrAccountSyncState(const [], works, const []);
-      expect(await writeCount(), before);
-
-      await appDatabase.saveAsmrHistoryState(works.first, [
-        works.first.workKey,
-      ], null);
-
-      expect(await db.query('asmr_works'), hasLength(1));
-      expect(await db.query('asmr_work_voice_actors'), hasLength(1));
-      expect(await db.query('asmr_work_tags'), hasLength(1));
-    },
-  );
-
-  test(
-    'paged playback queue entries and tracks load across > 512 rows',
-    () async {
-      final entries = <PlaybackQueueEntry>[
+      ),
+      for (var i = 1; i < 520; i++)
         PlaybackQueueEntry(
-          id: 'entry_000',
-          kind: PlaybackQueueEntryKind.work,
-          title: 'Many tracks',
-          tracks: List<MusicTrack>.generate(
-            520,
-            (index) =>
-                _playbackTrack('track_${index.toString().padLeft(3, '0')}'),
-          ),
+          id: 'entry_${i.toString().padLeft(3, '0')}',
+          kind: PlaybackQueueEntryKind.track,
+          title: 'Entry $i',
+          tracks: [_playbackTrack('single_$i')],
         ),
-        for (var i = 1; i < 520; i++)
-          PlaybackQueueEntry(
-            id: 'entry_${i.toString().padLeft(3, '0')}',
-            kind: PlaybackQueueEntryKind.track,
-            title: 'Entry $i',
-            tracks: [_playbackTrack('single_$i')],
+    ];
+    final sqlite = SqlitePlaybackRepository(database: appDatabase);
+    await sqlite.upsertSession(
+      _playbackSession('paged', queue: PlaybackQueueDefinition(name: 'Paged', entries: entries)),
+    );
+
+    final loaded = (await sqlite.loadSessionQueue('paged'))!;
+    expect(loaded.playbackQueue!.entries, hasLength(520));
+    expect(loaded.playbackQueue!.entries.first.tracks, hasLength(520));
+    expect(loaded.playbackQueue!.entries.first.tracks.last.displayName, 'track_519');
+    expect(loaded.playbackQueue!.entries.last.id, 'entry_519');
+  });
+
+  test('listening batch import accumulates days and keeps newest track metadata', () async {
+    ListeningWorkRecord work(String title, int ms, int playedAt) =>
+        ListeningWorkRecord(
+          workKey: 'work-1',
+          track: _track(
+            '/listening/work-1.mp3', title,
+            group: 'work-1', title: title,
+            single: true,
           ),
-      ];
-      final sqlite = SqlitePlaybackRepository(database: appDatabase);
-      await sqlite.upsertSession(
-        _playbackSession(
-          'paged',
-          queue: PlaybackQueueDefinition(name: 'Paged', entries: entries),
+          milliseconds: ms,
+          lastPlayedAtMs: playedAt,
+        );
+
+    await appDatabase.seedListeningHistory([work('Legacy', 0, 100)]);
+    expect(
+      await appDatabase.importListeningBatch('b1', [
+        ListeningDayRecord(date: '2026-11-17', totalMs: 1000, works: [work('Newer', 1000, 300)]),
+      ]),
+      isTrue,
+    );
+    expect(
+      await appDatabase.importListeningBatch('b1', [
+        ListeningDayRecord(
+          date: '2026-11-17',
+          totalMs: 1000,
+          works: [work('Duplicate', 1000, 999)],
         ),
-      );
+      ]),
+      isFalse,
+    );
+    expect(
+      await appDatabase.importListeningBatch('b2', [
+        ListeningDayRecord(date: '2026-11-17', totalMs: 500, works: [work('Stale', 500, 200)]),
+      ]),
+      isTrue,
+    );
 
-      final loaded = (await sqlite.loadSessionQueue('paged'))!;
-      expect(loaded.playbackQueue!.entries, hasLength(520));
-      expect(loaded.playbackQueue!.entries.first.tracks, hasLength(520));
-      expect(
-        loaded.playbackQueue!.entries.first.tracks.last.displayName,
-        'track_519',
-      );
-      expect(loaded.playbackQueue!.entries.last.id, 'entry_519');
-    },
-  );
+    expect(await appDatabase.loadListeningDays(), [{'date': '2026-11-17', 'milliseconds': 1500}]);
+    expect(await db.query('listening_work_days'), [
+      {'date': '2026-11-17', 'work_key': 'work-1', 'milliseconds': 1500},
+    ]);
+    final history = (await appDatabase.loadListeningHistory()).single;
+    expect(history['last_played_at_ms'], 300);
+    expect(history['legacy_order'], 0);
+    expect(history['display_name'], 'Newer');
+  });
 
-  test(
-    'listening batch import accumulates days and keeps newest track metadata',
-    () async {
-      ListeningWorkRecord work(String title, int ms, int playedAt) =>
-          ListeningWorkRecord(
-            workKey: 'work-1',
-            track: MusicTrack(
-              path: '/listening/work-1.mp3',
-              displayName: title,
-              groupKey: 'work-1',
-              groupTitle: title,
-              groupSubtitle: '',
-              isSingle: true,
-            ),
-            milliseconds: ms,
-            lastPlayedAtMs: playedAt,
-          );
+  test('close while open is pending closes aborted handle and never hands closed db', () async {
+    final firstOpenStarted = Completer<void>();
+    final firstOpenGate = Completer<Database>();
+    late final Database secondDb;
+    var opens = 0;
+    final racingDb = AppDatabase.forTest(
+      opener: () async {
+        opens++;
+        if (opens == 1) {
+          firstOpenStarted.complete();
+          return firstOpenGate.future;
+        }
+        secondDb = await SqliteDatabase.open(inMemoryDatabasePath);
+        await AppDatabase.createSchemaForTest(secondDb);
+        return secondDb;
+      },
+    );
+    addTearDown(racingDb.close);
 
-      await appDatabase.seedListeningHistory([work('Legacy', 0, 100)]);
-      expect(
-        await appDatabase.importListeningBatch('b1', [
-          ListeningDayRecord(
-            date: '2026-11-17',
-            totalMs: 1000,
-            works: [work('Newer', 1000, 300)],
-          ),
-        ]),
-        isTrue,
-      );
-      expect(
-        await appDatabase.importListeningBatch('b1', [
-          ListeningDayRecord(
-            date: '2026-11-17',
-            totalMs: 1000,
-            works: [work('Duplicate', 1000, 999)],
-          ),
-        ]),
-        isFalse,
-      );
-      expect(
-        await appDatabase.importListeningBatch('b2', [
-          ListeningDayRecord(
-            date: '2026-11-17',
-            totalMs: 500,
-            works: [work('Stale', 500, 200)],
-          ),
-        ]),
-        isTrue,
-      );
+    final firstCaller = racingDb.databaseForTest;
+    final secondCaller = racingDb.databaseForTest;
+    await firstOpenStarted.future;
+    final closing = racingDb.close();
 
-      expect(await appDatabase.loadListeningDays(), [
-        {'date': '2026-11-17', 'milliseconds': 1500},
-      ]);
-      expect(await db.query('listening_work_days'), [
-        {'date': '2026-11-17', 'work_key': 'work-1', 'milliseconds': 1500},
-      ]);
-      final history = (await appDatabase.loadListeningHistory()).single;
-      expect(history['last_played_at_ms'], 300);
-      expect(history['legacy_order'], 0);
-      expect(history['display_name'], 'Newer');
-    },
-  );
+    final abortedDb = await SqliteDatabase.open(inMemoryDatabasePath);
+    await AppDatabase.createSchemaForTest(abortedDb);
+    firstOpenGate.complete(abortedDb);
 
-  test(
-    'close while open is pending closes aborted handle and never hands closed db',
-    () async {
-      final firstOpenStarted = Completer<void>();
-      final firstOpenGate = Completer<Database>();
-      late final Database secondDb;
-      var opens = 0;
-      final racingDb = AppDatabase.forTest(
-        opener: () async {
-          opens++;
-          if (opens == 1) {
-            firstOpenStarted.complete();
-            return firstOpenGate.future;
-          }
-          secondDb = await SqliteDatabase.open(
-            inMemoryDatabasePath
-          );
-          await AppDatabase.createSchemaForTest(secondDb);
-          return secondDb;
-        },
-      );
-      addTearDown(racingDb.close);
+    await closing;
+    final results = await Future.wait([firstCaller, secondCaller]);
+    expect(abortedDb.isOpen, isFalse);
+    expect(results[0], same(secondDb));
+    expect(results[1], same(secondDb));
+    expect(results[0].isOpen, isTrue);
+  });
 
-      final firstCaller = racingDb.databaseForTest;
-      final secondCaller = racingDb.databaseForTest;
-      await firstOpenStarted.future;
-      final closing = racingDb.close();
+  test('schema upgrade from v23 to v29 succeeds when favorite_updated_at_ms is absent', () async {
+    final legacy = await SqliteDatabase.open(inMemoryDatabasePath);
+    addTearDown(legacy.close);
+    await AppDatabase.createSchemaForTest(legacy);
+    await legacy.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
+    await legacy.execute('ALTER TABLE track_playback_state DROP COLUMN favorite_updated_at_ms');
+    await legacy.execute('ALTER TABLE track_playback_state DROP COLUMN progress_updated_at_ms');
+    await legacy.execute('ALTER TABLE sync_track_states DROP COLUMN progress_updated_at_ms');
+    final trackId = await legacy.insert('tracks', {
+      'path': '/legacy/fav.mp3',
+      'display_name': 'Fav',
+      'group_key': '/legacy',
+      'group_title': 'Legacy',
+      'group_subtitle': '',
+    });
+    await legacy.insert('track_playback_state', {
+      'track_id': trackId,
+      'last_played_position_ms': 5000,
+      'last_played_at_ms': 1700000000000,
+      'is_favorite': 1,
+    });
 
-      final abortedDb = await SqliteDatabase.open(
-        inMemoryDatabasePath
-      );
-      await AppDatabase.createSchemaForTest(abortedDb);
-      firstOpenGate.complete(abortedDb);
+    await AppDatabase.upgradeSchemaForTest(legacy, 23, 29);
 
-      await closing;
-      final results = await Future.wait([firstCaller, secondCaller]);
-      expect(abortedDb.isOpen, isFalse);
-      expect(results[0], same(secondDb));
-      expect(results[1], same(secondDb));
-      expect(results[0].isOpen, isTrue);
-    },
-  );
-
-  test(
-    'schema upgrade from v23 to v29 succeeds when favorite_updated_at_ms is absent',
-    () async {
-      final legacy = await SqliteDatabase.open(
-        inMemoryDatabasePath
-      );
-      addTearDown(legacy.close);
-      await AppDatabase.createSchemaForTest(legacy);
-      await legacy.execute('DROP INDEX IF EXISTS idx_track_playback_sync_active');
-      await legacy.execute(
-        'ALTER TABLE track_playback_state DROP COLUMN favorite_updated_at_ms',
-      );
-      await legacy.execute(
-        'ALTER TABLE track_playback_state DROP COLUMN progress_updated_at_ms',
-      );
-      await legacy.execute(
-        'ALTER TABLE sync_track_states DROP COLUMN progress_updated_at_ms',
-      );
-      final trackId = await legacy.insert('tracks', {
-        'path': '/legacy/fav.mp3',
-        'display_name': 'Fav',
-        'group_key': '/legacy',
-        'group_title': 'Legacy',
-        'group_subtitle': '',
-      });
-      await legacy.insert('track_playback_state', {
-        'track_id': trackId,
-        'last_played_position_ms': 5000,
-        'last_played_at_ms': 1700000000000,
-        'is_favorite': 1,
-      });
-
-      await AppDatabase.upgradeSchemaForTest(legacy, 23, 29);
-
-      final rows = await legacy.query(
-        'track_playback_state',
-        where: 'track_id = ?',
-        whereArgs: [trackId],
-      );
-      expect(rows.single['favorite_updated_at_ms'], 1700000000000);
-      final indexes = await legacy.rawQuery(
-        'PRAGMA index_list(track_playback_state)',
-      );
-      expect(
-        indexes.map((row) => row['name']),
-        contains('idx_track_playback_sync_active'),
-      );
-    },
-  );
+    final rows = await legacy.query(
+      'track_playback_state',
+      where: 'track_id = ?',
+      whereArgs: [trackId],
+    );
+    expect(rows.single['favorite_updated_at_ms'], 1700000000000);
+    final indexes = await legacy.rawQuery('PRAGMA index_list(track_playback_state)');
+    expect(indexes.map((row) => row['name']), contains('idx_track_playback_sync_active'));
+  });
 
   test(
     'EXPLAIN QUERY PLAN uses partial indexes and avoids temp B-tree on tags and sync queries',
@@ -4534,10 +3802,7 @@ void main() {
       await legacy.setVersion(29);
       await legacy.close();
 
-      expect(
-        await appDatabase.validateAndMigrateRestoreCandidate(legacyPath),
-        29,
-      );
+      expect(await appDatabase.validateAndMigrateRestoreCandidate(legacyPath), 29);
 
       final migrated = await SqliteDatabase.open(legacyPath);
       addTearDown(migrated.close);
@@ -4583,105 +3848,99 @@ void main() {
     },
   );
 
-  test(
-    'FTS5 trigram search stays synced across work index and detail mutations',
-    () async {
-      await appDatabase.replaceLibraryWorkIndex([
-        LibraryWorkIndexRecord(
-          targetType: 'library_root_folder',
-          targetPath: '/library/whisper',
-          sourceRoot: '/library',
-          title: 'Midnight Whisper',
-          trackCount: 1,
-          durationMs: 1000,
-          hasSubtitle: false,
-          sourceFingerprint: 'fp',
-          generation: 1,
-          entries: const [
-            LibraryWorkEntryRecord(
-              sourcePath: '/library/whisper/01_binaural.wav',
-              relativePath: '01_binaural.wav',
-              parentPath: '',
-              name: '01_binaural.wav',
-              kind: 'audio',
-              durationMs: 1000,
-            ),
-          ],
-        ),
-      ]);
-
-      final expectedTarget = (
-        'library_root_folder',
-        PathMatcher.normalize('/library/whisper'),
-      );
-      expect(
-        await appDatabase.searchLibraryWorkTargets(
-          requiredTerms: const ['binaural'],
-          optionalTerms: const [],
-        ),
-        {expectedTarget},
-      );
-      // Terms shorter than 3 code points return null for full-tree fallback.
-      expect(
-        await appDatabase.searchLibraryWorkTargets(
-          requiredTerms: const ['bi'],
-          optionalTerms: const [],
-        ),
-        isNull,
-      );
-
-      await appDatabase.upsertAudioDetailRecord(
-        AudioDetailRecord(
-          targetType: 'library_root_folder',
-          targetPath: '/library/whisper',
-          rjCode: 'RJ010203',
-          workTitle: '深夜の囁き',
-          circleName: '静寂堂',
-          cardCoverSelected: false,
-          voiceActors: const ['佐倉テスト'],
-          tags: const ['囁き', 'バイノーラル'],
-        ),
-      );
-      expect(
-        await appDatabase.searchLibraryWorkTargets(
-          requiredTerms: const ['RJ010203', 'バイノーラル'],
-          optionalTerms: const [],
-        ),
-        {expectedTarget},
-      );
-
-      await appDatabase.deleteAudioDetailRecord(
+  test('FTS5 trigram search stays synced across work index and detail mutations', () async {
+    await appDatabase.replaceLibraryWorkIndex([
+      LibraryWorkIndexRecord(
         targetType: 'library_root_folder',
         targetPath: '/library/whisper',
-      );
-      expect(
-        await appDatabase.searchLibraryWorkTargets(
-          requiredTerms: const ['RJ010203'],
-          optionalTerms: const [],
-        ),
-        isEmpty,
-      );
-      expect(
-        await appDatabase.searchLibraryWorkTargets(
-          requiredTerms: const ['Midnight'],
-          optionalTerms: const [],
-        ),
-        {expectedTarget},
-      );
-      await appDatabase.replaceLibraryWorkIndex(
-        const [],
-        removedTargets: [expectedTarget],
-      );
-      expect(
-        await appDatabase.searchLibraryWorkTargets(
-          requiredTerms: const ['Midnight'],
-          optionalTerms: const [],
-        ),
-        isEmpty,
-      );
-      expect(await db.query('library_search_fts_keys'), isEmpty);
-    },
-  );
+        sourceRoot: '/library',
+        title: 'Midnight Whisper',
+        trackCount: 1,
+        durationMs: 1000,
+        hasSubtitle: false,
+        sourceFingerprint: 'fp',
+        generation: 1,
+        entries: const [
+          LibraryWorkEntryRecord(
+            sourcePath: '/library/whisper/01_binaural.wav',
+            relativePath: '01_binaural.wav',
+            parentPath: '',
+            name: '01_binaural.wav',
+            kind: 'audio',
+            durationMs: 1000,
+          ),
+        ],
+      ),
+    ]);
+
+    final expectedTarget = (
+      'library_root_folder',
+      PathMatcher.normalize('/library/whisper'),
+    );
+    expect(
+      await appDatabase.searchLibraryWorkTargets(
+        requiredTerms: const ['binaural'],
+        optionalTerms: const [],
+      ),
+      {expectedTarget},
+    );
+    // Terms shorter than 3 code points return null for full-tree fallback.
+    expect(
+      await appDatabase.searchLibraryWorkTargets(
+        requiredTerms: const ['bi'],
+        optionalTerms: const [],
+      ),
+      isNull,
+    );
+
+    await appDatabase.upsertAudioDetailRecord(
+      AudioDetailRecord(
+        targetType: 'library_root_folder',
+        targetPath: '/library/whisper',
+        rjCode: 'RJ010203',
+        workTitle: '深夜の囁き',
+        circleName: '静寂堂',
+        cardCoverSelected: false,
+        voiceActors: const ['佐倉テスト'],
+        tags: const ['囁き', 'バイノーラル'],
+      ),
+    );
+    expect(
+      await appDatabase.searchLibraryWorkTargets(
+        requiredTerms: const ['RJ010203', 'バイノーラル'],
+        optionalTerms: const [],
+      ),
+      {expectedTarget},
+    );
+
+    await appDatabase.deleteAudioDetailRecord(
+      targetType: 'library_root_folder',
+      targetPath: '/library/whisper',
+    );
+    expect(
+      await appDatabase.searchLibraryWorkTargets(
+        requiredTerms: const ['RJ010203'],
+        optionalTerms: const [],
+      ),
+      isEmpty,
+    );
+    expect(
+      await appDatabase.searchLibraryWorkTargets(
+        requiredTerms: const ['Midnight'],
+        optionalTerms: const [],
+      ),
+      {expectedTarget},
+    );
+    await appDatabase.replaceLibraryWorkIndex(const [], removedTargets: [expectedTarget]);
+    expect(
+      await appDatabase.searchLibraryWorkTargets(
+        requiredTerms: const ['Midnight'],
+        optionalTerms: const [],
+      ),
+      isEmpty,
+    );
+    expect(await db.query('library_search_fts_keys'), isEmpty);
+  });
 
   test(
     'v30 to v31 upgrade and restore creates source_path index and backfills FTS5 key lookup',
@@ -4694,13 +3953,10 @@ void main() {
 
       final trackPath = PathMatcher.normalize('/library/work_v30/01.mp3');
       await legacyAppDb.upsertTracks([
-        MusicTrack(
-          path: trackPath,
-          displayName: 'Track 01',
-          groupKey: '/library/work_v30',
-          groupTitle: 'Work V30',
-          groupSubtitle: 'RJ303030',
-          isSingle: false,
+        _track(
+          trackPath, 'Track 01',
+          group: '/library/work_v30', title: 'Work V30',
+          subtitle: 'RJ303030',
           duration: const Duration(minutes: 3),
         ),
       ]);
@@ -4733,10 +3989,7 @@ void main() {
       await legacy.setVersion(30);
       await legacy.close();
 
-      expect(
-        await appDatabase.validateAndMigrateRestoreCandidate(legacyPath),
-        30,
-      );
+      expect(await appDatabase.validateAndMigrateRestoreCandidate(legacyPath), 30);
 
       final migrated = await SqliteDatabase.open(legacyPath);
       addTearDown(migrated.close);
@@ -4755,10 +4008,7 @@ void main() {
       expect(keyRows, hasLength(1));
       expect(keyRows.single['fts_rowid'], ftsRows.single['rowid']);
       expect(keyRows.single['target_type'], ftsRows.single['target_type']);
-      expect(
-        keyRows.single['target_match_key'],
-        ftsRows.single['target_match_key'],
-      );
+      expect(keyRows.single['target_match_key'], ftsRows.single['target_match_key']);
 
       // Incremental FTS5 update and deletion must stay synchronized via rowid.
       final expectedTarget = (
@@ -4786,10 +4036,7 @@ void main() {
       );
       expect(await migrated.query('library_search_fts_keys'), hasLength(1));
 
-      await migratedDb.replaceLibraryWorkIndex(
-        const [],
-        removedTargets: [expectedTarget],
-      );
+      await migratedDb.replaceLibraryWorkIndex(const [], removedTargets: [expectedTarget]);
       expect(
         await migratedDb.searchLibraryWorkTargets(
           requiredTerms: const ['Whisper'],
@@ -4805,13 +4052,9 @@ void main() {
     'updateTrackPlaybackHistory and FTS5 rowid delete avoid table scans in EXPLAIN QUERY PLAN',
     () async {
       final trackPath = PathMatcher.normalize('/library/plan_work/01.mp3');
-      final track = MusicTrack(
-        path: trackPath,
-        displayName: '01.mp3',
-        groupKey: '/library/plan_work',
-        groupTitle: 'Plan Work',
-        groupSubtitle: '',
-        isSingle: false,
+      final track = _track(
+        trackPath, '01.mp3',
+        group: '/library/plan_work', title: 'Plan Work',
         duration: const Duration(minutes: 2),
       );
       await appDatabase.upsertTracks([track]);
@@ -4864,10 +4107,7 @@ void main() {
       // Verify runtime behavior of updateTrackPlaybackHistory.
       final playedAt = DateTime.fromMillisecondsSinceEpoch(987654);
       await appDatabase.updateTrackPlaybackHistory([
-        track.copyWith(
-          lastPlayedAt: playedAt,
-          lastPlayedPosition: const Duration(seconds: 30),
-        ),
+        track.copyWith(lastPlayedAt: playedAt, lastPlayedPosition: const Duration(seconds: 30)),
       ]);
       final card = (await appDatabase.loadLibraryWorkCards()).single;
       expect(card.lastPlayedAtMs, 987654);
@@ -5009,9 +4249,7 @@ Future<void> _setRestoreSchemaVersion(Database db, int version) async {
   }
   if (version == 17) await _restoreV17Indexes(db);
   if (version < 17) {
-    await db.execute(
-      'ALTER TABLE session_audio_effects DROP COLUMN front_back',
-    );
+    await db.execute('ALTER TABLE session_audio_effects DROP COLUMN front_back');
   }
   if (version < 15) {
     for (final table in [
@@ -5031,10 +4269,7 @@ Future<void> _setRestoreSchemaVersion(Database db, int version) async {
             .replaceFirst('resources_json TEXT,', '')
             .replaceFirst('id INTEGER NOT NULL,', 'id INTEGER PRIMARY KEY,');
       } else {
-        sql = sql.replaceFirst(
-          'work_id TEXT NOT NULL',
-          'work_id INTEGER NOT NULL',
-        );
+        sql = sql.replaceFirst('work_id TEXT NOT NULL', 'work_id INTEGER NOT NULL');
       }
       await db.execute('DROP TABLE $table');
       await db.execute(sql);
@@ -5052,9 +4287,7 @@ Future<void> _setRestoreSchemaVersion(Database db, int version) async {
   }
   if (version < 12) {
     await db.execute('DROP INDEX idx_time_segment_labels_match');
-    await db.execute(
-      'ALTER TABLE time_segment_labels DROP COLUMN track_match_key',
-    );
+    await db.execute('ALTER TABLE time_segment_labels DROP COLUMN track_match_key');
   }
   if (version < 8 && version >= 7) {
     await db.execute(
@@ -5068,9 +4301,7 @@ Future<void> _setRestoreSchemaVersion(Database db, int version) async {
     await db.execute('DROP TABLE audio_detail_voice_actors');
     await db.execute('DROP TABLE audio_detail_tags');
     for (final column in ['voice_actors_json', 'tags_json']) {
-      await db.execute(
-        "ALTER TABLE audio_details ADD COLUMN $column TEXT NOT NULL DEFAULT '[]'",
-      );
+      await db.execute("ALTER TABLE audio_details ADD COLUMN $column TEXT NOT NULL DEFAULT '[]'");
     }
   }
   for (final (introduced, column) in [
@@ -5154,14 +4385,7 @@ PersistedPlaybackSession _playbackSession(
       queue ??
       PlaybackQueueDefinition(
         name: 'Queue $id',
-        entries: [
-          PlaybackQueueEntry(
-            id: 'entry_$id',
-            kind: PlaybackQueueEntryKind.track,
-            title: id,
-            tracks: [_playbackTrack(id), _playbackTrack(id)],
-          ),
-        ],
+        entries: [_trackEntry('entry_$id', id, [_playbackTrack(id), _playbackTrack(id)])],
       ),
   currentQueueIndex: 1,
   channelSwapEnabled: true,
@@ -5209,3 +4433,55 @@ Future<void> _forbidSessionWrites(
 class _UnreadQueue extends Fake implements PlaybackQueueDefinition {}
 
 class _UnreadTracks extends Fake implements List<MusicTrack> {}
+
+MusicTrack _track(
+  String path,
+  String name, {
+  String group = '/library',
+  String title = 'Library',
+  String? subtitle,
+  bool single = false,
+  bool isVideo = false,
+  bool isFavorite = false,
+  DateTime? scannedAt,
+  DateTime? modifiedAt,
+  int? fileSizeBytes,
+  Duration duration = Duration.zero,
+  List<String> tags = const [],
+}) => MusicTrack(
+  path: path,
+  displayName: name,
+  groupKey: group,
+  groupTitle: title,
+  groupSubtitle: subtitle ?? '',
+  isSingle: single,
+  isVideo: isVideo,
+  isFavorite: isFavorite,
+  scannedAt: scannedAt,
+  modifiedAt: modifiedAt,
+  fileSizeBytes: fileSizeBytes,
+  duration: duration,
+  tags: tags,
+);
+
+AsmrSyncOperation _operation(
+  int id,
+  AsmrSyncOperationType type,
+  int time,
+) => AsmrSyncOperation(
+  type: type,
+  workId: id,
+  sourceId: 'RJ$id',
+  createdAt: DateTime.fromMillisecondsSinceEpoch(time),
+);
+
+Future<void> _expectWorkRelations(Database db) async {
+  expect(
+    await db.query('asmr_work_voice_actors', where: "work_id = 'code:RJ000002'"),
+    hasLength(1),
+  );
+  expect(await db.query('asmr_work_tags', where: "work_id = 'code:RJ000002'"), hasLength(1));
+}
+
+PlaybackQueueEntry _trackEntry(String id, String title, List<MusicTrack> tracks) =>
+    PlaybackQueueEntry(id: id, kind: PlaybackQueueEntryKind.track, title: title, tracks: tracks);

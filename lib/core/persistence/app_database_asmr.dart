@@ -388,17 +388,7 @@ extension AppDatabaseAsmr on AppDatabase {
               }, conflictAlgorithm: ConflictAlgorithm.replace);
             }
           }
-          final lastOperation = await txn.query(
-            'asmr_sync_operations',
-            columns: ['sort_order'],
-            where: 'account_key = ?',
-            whereArgs: [accountKey],
-            orderBy: 'sort_order DESC',
-            limit: 1,
-          );
-          final nextOrder = lastOperation.isEmpty
-              ? 0
-              : (lastOperation.single['sort_order'] as int) + 1;
+          final nextOrder = await _nextAsmrSyncOperationOrder(txn, accountKey);
           batch.delete(
             'asmr_sync_operations',
             where: 'account_key = ? AND type = ? AND work_id = ?',
@@ -430,39 +420,9 @@ extension AppDatabaseAsmr on AppDatabase {
     if (works.isEmpty) return;
     await _runDatabaseWrite((db) async {
       await db.transaction((txn) async {
-        final firstFavorite = await txn.query(
-          'asmr_work_lists',
-          columns: ['sort_order'],
-          where: 'list_type = ?',
-          whereArgs: ['favorites'],
-          orderBy: 'sort_order ASC',
-          limit: 1,
-        );
-        var favoriteOrder = firstFavorite.isEmpty
-            ? 0
-            : firstFavorite.single['sort_order'] as int;
-        final lastOperation = await txn.query(
-          'asmr_sync_operations',
-          columns: ['sort_order'],
-          where: 'account_key = ?',
-          whereArgs: [accountKey],
-          orderBy: 'sort_order DESC',
-          limit: 1,
-        );
-        var operationOrder = lastOperation.isEmpty
-            ? 0
-            : (lastOperation.single['sort_order'] as int) + 1;
-        final firstReviewed = await txn.query(
-          'asmr_work_lists',
-          columns: ['sort_order'],
-          where: 'list_type = ?',
-          whereArgs: ['reviewed'],
-          orderBy: 'sort_order ASC',
-          limit: 1,
-        );
-        var reviewedOrder = firstReviewed.isEmpty
-            ? 0
-            : firstReviewed.single['sort_order'] as int;
+        var favoriteOrder = await _firstAsmrWorkListOrder(txn, 'favorites');
+        var operationOrder = await _nextAsmrSyncOperationOrder(txn, accountKey);
+        var reviewedOrder = await _firstAsmrWorkListOrder(txn, 'reviewed');
         final batch = txn.batch();
         for (final work in works) {
           final hasReview =
@@ -472,28 +432,12 @@ extension AppDatabaseAsmr on AppDatabase {
           if (favorite) {
             _writeAsmrWorkToBatch(batch, work, isFavorite: true);
             // Prepending does not require rewriting every existing membership.
-            batch.insert('asmr_work_lists', {
-              'list_type': 'favorites',
-              'work_id': work.workKey,
-              'sort_order': --favoriteOrder,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-            batch.insert('asmr_work_lists', {
-              'list_type': 'reviewed',
-              'work_id': work.workKey,
-              'sort_order': --reviewedOrder,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
+            _insertAsmrListMembership(batch, 'favorites', work.workKey, --favoriteOrder);
+            _insertAsmrListMembership(batch, 'reviewed', work.workKey, --reviewedOrder);
           } else {
-            batch.delete(
-              'asmr_work_lists',
-              where: 'list_type = ? AND work_id = ?',
-              whereArgs: ['favorites', work.workKey],
-            );
+            _deleteAsmrListMembership(batch, 'favorites', work.workKey);
             if (!hasReview) {
-              batch.delete(
-                'asmr_work_lists',
-                where: 'list_type = ? AND work_id = ?',
-                whereArgs: ['reviewed', work.workKey],
-              );
+              _deleteAsmrListMembership(batch, 'reviewed', work.workKey);
             }
             batch.update(
               'asmr_works',
@@ -567,7 +511,11 @@ extension AppDatabaseAsmr on AppDatabase {
           );
         }
 
-        Future<void> upsertListMembership(String listType) async {
+        Future<void> syncMembership(String listType, bool present) async {
+          if (!present) {
+            _deleteAsmrListMembership(batch, listType, work.workKey);
+            return;
+          }
           final existing = await txn.query(
             'asmr_work_lists',
             columns: ['sort_order'],
@@ -576,57 +524,17 @@ extension AppDatabaseAsmr on AppDatabase {
             limit: 1,
           );
           if (existing.isNotEmpty) return;
-          final first = await txn.query(
-            'asmr_work_lists',
-            columns: ['sort_order'],
-            where: 'list_type = ?',
-            whereArgs: [listType],
-            orderBy: 'sort_order ASC',
-            limit: 1,
-          );
-          final nextOrder = first.isEmpty
-              ? -1
-              : (first.single['sort_order'] as int) - 1;
-          batch.insert('asmr_work_lists', {
-            'list_type': listType,
-            'work_id': work.workKey,
-            'sort_order': nextOrder,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
+          final nextOrder = await _firstAsmrWorkListOrder(txn, listType) - 1;
+          _insertAsmrListMembership(batch, listType, work.workKey, nextOrder);
         }
 
-        if (favorite) {
-          await upsertListMembership('favorites');
-        } else {
-          batch.delete(
-            'asmr_work_lists',
-            where: 'list_type = ? AND work_id = ?',
-            whereArgs: ['favorites', work.workKey],
-          );
-        }
-        if (reviewed) {
-          await upsertListMembership('reviewed');
-        } else {
-          batch.delete(
-            'asmr_work_lists',
-            where: 'list_type = ? AND work_id = ?',
-            whereArgs: ['reviewed', work.workKey],
-          );
-        }
+        await syncMembership('favorites', favorite);
+        await syncMembership('reviewed', reviewed);
         if (!favorite && !reviewed) {
           _deleteUnreferencedAsmrWorksInBatch(batch, workIds: [work.workKey]);
         }
         if (operation != null) {
-          final lastOperation = await txn.query(
-            'asmr_sync_operations',
-            columns: ['sort_order'],
-            where: 'account_key = ?',
-            whereArgs: [accountKey],
-            orderBy: 'sort_order DESC',
-            limit: 1,
-          );
-          final nextOrder = lastOperation.isEmpty
-              ? 0
-              : (lastOperation.single['sort_order'] as int) + 1;
+          final nextOrder = await _nextAsmrSyncOperationOrder(txn, accountKey);
           batch.delete(
             'asmr_sync_operations',
             where: 'account_key = ? AND work_id = ?',
@@ -662,6 +570,57 @@ extension AppDatabaseAsmr on AppDatabase {
       await batch.commit(noResult: true);
     });
   }
+}
+
+Future<int> _nextAsmrSyncOperationOrder(
+  DatabaseExecutor txn,
+  String accountKey,
+) async {
+  final last = await txn.query(
+    'asmr_sync_operations',
+    columns: const ['sort_order'],
+    where: 'account_key = ?',
+    whereArgs: [accountKey],
+    orderBy: 'sort_order DESC',
+    limit: 1,
+  );
+  return last.isEmpty ? 0 : (last.single['sort_order'] as int) + 1;
+}
+
+Future<int> _firstAsmrWorkListOrder(
+  DatabaseExecutor txn,
+  String listType,
+) async {
+  final first = await txn.query(
+    'asmr_work_lists',
+    columns: const ['sort_order'],
+    where: 'list_type = ?',
+    whereArgs: [listType],
+    orderBy: 'sort_order ASC',
+    limit: 1,
+  );
+  return first.isEmpty ? 0 : first.single['sort_order'] as int;
+}
+
+void _insertAsmrListMembership(
+  Batch batch,
+  String listType,
+  String workKey,
+  int sortOrder,
+) {
+  batch.insert('asmr_work_lists', {
+    'list_type': listType,
+    'work_id': workKey,
+    'sort_order': sortOrder,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+}
+
+void _deleteAsmrListMembership(Batch batch, String listType, String workKey) {
+  batch.delete(
+    'asmr_work_lists',
+    where: 'list_type = ? AND work_id = ?',
+    whereArgs: [listType, workKey],
+  );
 }
 
 List<AsmrWorkRecord> _loadAsmrWorkListRecordsSync(

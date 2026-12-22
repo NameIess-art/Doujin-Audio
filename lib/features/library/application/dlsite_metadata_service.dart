@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
 import '../../../core/app_language.dart';
+import '../../../core/async/request_cancellation.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -42,7 +43,9 @@ class DlsiteMetadataCancelledException extends DlsiteMetadataException {
 /// passing via [DlsiteMetadataService.fetchByRjCodeCancellable] and Zone-scoped
 /// propagation via [runScoped] so callers behind [LibraryMetadataSource] can
 /// still abort in-flight probes without changing the interface signature.
-final class DlsiteRequestCancellation {
+final class DlsiteRequestCancellation extends RequestCancellation {
+  DlsiteRequestCancellation() : super(const DlsiteMetadataCancelledException());
+
   static final Object _zoneKey = Object();
 
   static DlsiteRequestCancellation? get current =>
@@ -52,70 +55,6 @@ final class DlsiteRequestCancellation {
     DlsiteRequestCancellation cancellation,
     T Function() body,
   ) => runZoned(body, zoneValues: <Object?, Object?>{_zoneKey: cancellation});
-
-  bool _cancelled = false;
-  final Set<void Function()> _listeners = <void Function()>{};
-
-  bool get isCancelled => _cancelled;
-
-  void cancel() {
-    if (_cancelled) return;
-    _cancelled = true;
-    final listeners = _listeners.toList(growable: false);
-    _listeners.clear();
-    for (final listener in listeners) {
-      listener();
-    }
-  }
-
-  void throwIfCancelled() {
-    if (_cancelled) throw const DlsiteMetadataCancelledException();
-  }
-
-  void Function() addListener(void Function() listener) {
-    if (_cancelled) {
-      listener();
-    } else {
-      _listeners.add(listener);
-    }
-    return () => _listeners.remove(listener);
-  }
-
-  Future<T> waitFor<T>(Future<T> future) async {
-    throwIfCancelled();
-    final result = Completer<T>();
-    final removeListener = addListener(() {
-      if (!result.isCompleted) {
-        result.completeError(const DlsiteMetadataCancelledException());
-      }
-    });
-    unawaited(
-      future.then<void>(
-        (value) {
-          if (!result.isCompleted) result.complete(value);
-        },
-        onError: (Object error, StackTrace stackTrace) {
-          if (!result.isCompleted) result.completeError(error, stackTrace);
-        },
-      ),
-    );
-    try {
-      return await result.future;
-    } finally {
-      removeListener();
-    }
-  }
-
-  Future<void> delay(Duration duration) async {
-    throwIfCancelled();
-    final completed = Completer<void>();
-    final timer = Timer(duration, completed.complete);
-    try {
-      await waitFor(completed.future);
-    } finally {
-      timer.cancel();
-    }
-  }
 }
 
 typedef _DlsiteCacheEntry = ({

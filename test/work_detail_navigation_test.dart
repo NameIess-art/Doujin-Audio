@@ -49,6 +49,14 @@ final _main = find.byKey(const ValueKey('main_content_region'));
 final _pane = find.byKey(const ValueKey('work_detail_pane'));
 final _input = find.byKey(const ValueKey('detail_input'));
 
+NavigationRail _rail(WidgetTester tester) =>
+    tester.widget<NavigationRail>(find.byType(NavigationRail));
+
+Future<bool> _platformBack(WidgetTester tester, TargetPlatform platform) =>
+    platform == TargetPlatform.windows
+        ? tester.sendKeyEvent(LogicalKeyboardKey.escape)
+        : tester.binding.handlePopRoute();
+
 Future<void> _settle(WidgetTester tester, {bool withAsync = false}) async {
   if (withAsync) {
     await pumpAndSettleWithAsync(tester);
@@ -90,9 +98,7 @@ Future<WorkDetailNavigation> _pumpApp(
   setTestViewport(tester, size);
   final fixture = AppRuntimeWidgetTestFixture(
     providedNotificationService: PlaybackNotificationService(
-      notificationsPlatformService: NotificationsPlatformService(
-        isWindowsOverride: false,
-      ),
+      notificationsPlatformService: NotificationsPlatformService(isWindowsOverride: false),
     ),
     configureSettingsRepository: (settings) {
       settings.showAsmrOne = showAsmrOne;
@@ -225,20 +231,14 @@ Future<WorkDetailNavigation> _pumpApp(
           ),
         if (asmr != null) asmrLibraryControllerProvider.overrideWithValue(asmr),
         if (orientationController != null)
-          appOrientationControllerProvider.overrideWithValue(
-            orientationController,
-          ),
+          appOrientationControllerProvider.overrideWithValue(orientationController),
         if (downloads != null) ...[
           asmrDownloadManagerProvider.overrideWithValue(downloads),
           asmrDownloadButtonViewStateProvider.overrideWith(
-            (ref) => Stream.value(
-              const AsmrDownloadButtonViewState(visible: true, progress: null),
-            ),
+            (ref) => Stream.value(const AsmrDownloadButtonViewState(visible: true, progress: null)),
           ),
         ],
-        settingsStateProvider.overrideWithValue(
-          AsyncData(fixture.settings.slice.state),
-        ),
+        settingsStateProvider.overrideWithValue(AsyncData(fixture.settings.slice.state)),
         mainOverlayUiProvider.overrideWithValue(
           MainOverlayUiState(
             overlaySessions: sessions,
@@ -347,8 +347,7 @@ void main() {
       addTearDown(tester.view.display.reset);
       final calls = <List<DeviceOrientation>>[];
       final orientation = AppOrientationController(
-        setPreferredOrientations: (orientations) async =>
-            calls.add(orientations),
+        setPreferredOrientations: (orientations) async => calls.add(orientations),
         setSystemUiMode: (_) async {},
       );
       await orientation.setPlaybackDetailVisible(true);
@@ -365,13 +364,11 @@ void main() {
           .descendant(
             of: library,
             matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is Scrollable &&
+              (widget) => widget is Scrollable &&
                   widget.axisDirection == AxisDirection.down,
             ),
             skipOffstage: false,
-          )
-          .first;
+          ).first;
       final scrollState = tester.state<ScrollableState>(scroll);
       scrollState.position.jumpTo(200);
       await _settle(tester);
@@ -386,9 +383,7 @@ void main() {
       await _settle(tester);
       expect(tester.state(library), same(libraryState));
       calls.clear();
-      await tester.tap(
-        find.byKey(const ValueKey('session_detail_close_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('session_detail_close_button')));
       await tester.pump();
       expect(calls, [AppOrientationPolicy.portrait.allowedOrientations]);
       tester.view.physicalSize = const Size(390, 820);
@@ -415,9 +410,7 @@ void main() {
         final contentNavigator = navigation.contentNavigatorKey.currentState!;
         unawaited(
           contentNavigator.push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('Previous page')),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Previous page'))),
           ),
         );
         await _settle(tester);
@@ -440,11 +433,7 @@ void main() {
         await _settle(tester);
         final element = find.text('Open element menu');
         if (isWindows) {
-          await tester.tap(
-            element,
-            buttons: kSecondaryMouseButton,
-            kind: PointerDeviceKind.mouse,
-          );
+          await tester.tap(element, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
         } else {
           await tester.longPress(element);
         }
@@ -459,14 +448,8 @@ void main() {
           ),
         );
         await _finishRouteAnimation(tester);
-        final search = find.descendant(
-          of: _main,
-          matching: find.byType(EditableText),
-        );
-        expect(
-          tester.widget<EditableText>(search).controller.text,
-          'Selected element',
-        );
+        final search = find.descendant(of: _main, matching: find.byType(EditableText));
+        expect(tester.widget<EditableText>(search).controller.text, 'Selected element');
         expect(navigation.isOpen, isWindows);
         expect(element, isWindows ? findsOneWidget : findsNothing);
         contentNavigator.pop();
@@ -491,9 +474,7 @@ void main() {
         final handlesBack = <bool>[];
         var exits = 0;
         final messenger = tester.binding.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(SystemChannels.platform, (
-          call,
-        ) async {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
           if (call.method == 'SystemNavigator.pop') {
             exits++;
           }
@@ -502,9 +483,7 @@ void main() {
         addTearDown(() {
           messenger.setMockMethodCallHandler(SystemChannels.platform, null);
         });
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         final navigation = await _pumpApp(
           tester,
           size: size,
@@ -519,9 +498,7 @@ void main() {
         final content = navigation.contentNavigatorKey.currentState!;
         unawaited(
           content.push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('Content settings')),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Content settings'))),
           ),
         );
         await _settle(tester);
@@ -536,9 +513,7 @@ void main() {
         final root = navigation.rootNavigatorKey.currentState!;
         unawaited(
           root.push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('Root settings')),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Root settings'))),
           ),
         );
         await _settle(tester);
@@ -579,30 +554,20 @@ void main() {
     (tester) async {
       final resizing = ValueNotifier(false);
       addTearDown(resizing.dispose);
-      final navigation = await _pumpApp(
-        tester,
-        withSession: true,
-        resizing: resizing,
-      );
+      final navigation = await _pumpApp(tester, withSession: true, resizing: resizing);
       await _open(tester, navigation, 'A');
       final sidebar = find.byType(DesktopMainNavigation);
       final rail = tester.element(sidebar);
       final width = tester.getSize(sidebar).width;
       final detail = tester.state(find.byType(_Detail));
-      final dock = find.descendant(
-        of: _main,
-        matching: find.byType(ActiveSessionCarousel),
-      );
+      final dock = find.descendant(of: _main, matching: find.byType(ActiveSessionCarousel));
       for (final ratio in [1.25, 1.5]) {
         tester.view.devicePixelRatio = ratio;
         tester.view.physicalSize = const Size(1280, 800) * ratio;
         await _settle(tester);
         resizing.value = true;
         for (final w in [1121, 1119, 1120, 979, 981, 960]) {
-          tester.view.physicalSize = Size(
-            (w * ratio).roundToDouble(),
-            600 * ratio + w - 960,
-          );
+          tester.view.physicalSize = Size((w * ratio).roundToDouble(), 600 * ratio + w - 960);
           final size = tester.view.physicalSize / ratio;
           await tester.pump(const Duration(milliseconds: 16));
           expect(tester.element(sidebar), same(rail));
@@ -649,9 +614,7 @@ void main() {
           await tapMainDestination(tester, 'show_asmr_one');
           await _settle(tester);
           if (portrait && withSession) {
-            tester
-                .widget<MobileDockCapsuleContent>(retainedMenu)
-                .onShowPlayback();
+            tester.widget<MobileDockCapsuleContent>(retainedMenu).onShowPlayback();
             await _settle(tester);
           }
           final menuState = tester.state(retainedMenu);
@@ -661,9 +624,7 @@ void main() {
             expect(tester.state(retainedMenu), same(menuState));
             if (portrait) {
               expect(
-                tester
-                    .widget<MobileDockCapsuleContent>(retainedMenu)
-                    .isPlaybackExpanded,
+                tester.widget<MobileDockCapsuleContent>(retainedMenu).isPlaybackExpanded,
                 withSession,
               );
             }
@@ -713,9 +674,7 @@ void main() {
           expect(menu.hitTestable(), findsOneWidget);
           expect(navigation.isContentOpen, isFalse);
           if (portrait && withSession) {
-            tester
-                .widget<MobileDockCapsuleContent>(retainedMenu)
-                .onShowDestinations();
+            tester.widget<MobileDockCapsuleContent>(retainedMenu).onShowDestinations();
             await _settle(tester);
           }
           await tapMainDestination(tester, 'nav_settings');
@@ -733,19 +692,13 @@ void main() {
   testWidgets(
     'portrait secondary routes reveal the retained dock during exit',
     (tester) async {
-      final navigation = await _pumpApp(
-        tester,
-        size: const Size(390, 820),
-        withSession: true,
-      );
+      final navigation = await _pumpApp(tester, size: const Size(390, 820), withSession: true);
       final dock = find.byKey(const ValueKey('mobile_bottom_capsule_panel'));
       expect(dock, findsOneWidget);
       final content = navigation.contentNavigatorKey.currentState!;
       unawaited(
         content.push<void>(
-          MaterialPageRoute<void>(
-            builder: (_) => const Scaffold(body: Text('Portrait secondary')),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Portrait secondary'))),
         ),
       );
       await _settle(tester);
@@ -778,19 +731,13 @@ void main() {
       tester.view.physicalSize = const Size(1280, 800);
       await _settle(tester);
       expect(tester.state(field), same(searchState));
-      expect(
-        tester.widget<TextField>(field).controller!.text,
-        'retained query',
-      );
+      expect(tester.widget<TextField>(field).controller!.text, 'retained query');
       expect(navigation.canOpenInPane(tester.element(field)), isTrue);
       expect(tester.getRect(_main).contains(tester.getCenter(field)), isTrue);
       await tester.binding.handlePopRoute();
       await _settle(tester);
       expect(navigation.isContentOpen, isFalse);
-      expect(
-        find.byKey(const ValueKey('library_refresh_button')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('library_refresh_button')), findsOneWidget);
     },
     variant: kAndroidPlatform,
   );
@@ -831,8 +778,7 @@ void main() {
         final opacity = kAppFadeCurve.transform(route.animation!.value);
         expect(opacity, inExclusiveRange(0, 1));
         final colors = await tester.runAsync(() async {
-          final image = await tester
-              .renderObject<RenderRepaintBoundary>(find.byKey(surface))
+          final image = await tester.renderObject<RenderRepaintBoundary>(find.byKey(surface))
               .toImage();
           final bytes = (await image.toByteData())!;
           Color pixel(int x) {
@@ -895,9 +841,7 @@ void main() {
               matching: find.byType(ActiveSessionCarousel),
             ),
           );
-          final region = tester.getRect(
-            find.byKey(const ValueKey('main_content_region')),
-          );
+          final region = tester.getRect(find.byKey(const ValueKey('main_content_region')));
           final bar = tester.getRect(find.byWidget(barCarousel));
           expect(bar.bottomLeft, region.bottomLeft);
           expect(bar.bottomRight, region.bottomRight);
@@ -908,10 +852,7 @@ void main() {
             expect(detail, findsOneWidget);
             expect(Navigator.of(tester.element(detail)), same(root));
             expect(tester.getRect(detail), Offset.zero & const Size(1280, 800));
-            expect(
-              find.byType(DesktopMainNavigation).hitTestable(),
-              findsNothing,
-            );
+            expect(find.byType(DesktopMainNavigation).hitTestable(), findsNothing);
             root.pop();
             if (platform == TargetPlatform.android) {
               // Keep the simulated display landscape for the next entry.
@@ -923,21 +864,14 @@ void main() {
             expect(detail, findsNothing);
             if (split) {
               expect(navigation.isOpen, isTrue);
-              expect(
-                tester.widget<TextField>(_input).controller!.text,
-                'retained detail input',
-              );
+              expect(tester.widget<TextField>(_input).controller!.text, 'retained detail input');
             }
           }
 
-          await tester.tap(
-            find.byKey(const ValueKey('active_session_cover_pane_session')),
-          );
+          await tester.tap(find.byKey(const ValueKey('active_session_cover_pane_session')));
           await expectFullscreenAndClose();
 
-          final rail = tester.widget<NavigationRail>(
-            find.byType(NavigationRail),
-          );
+          final rail = _rail(tester);
           await tester.tap(find.byWidget(rail.destinations[1].label));
           await _settle(tester);
           final row = find.byType(SessionListCard);
@@ -971,18 +905,12 @@ void main() {
             find
                 .descendant(
                   of: find.byKey(const ValueKey('content_carousel_page')),
-                  matching: find.byKey(
-                    const ValueKey('active_session_ink_pane_session_expanded'),
-                  ),
-                )
-                .hitTestable(),
+                  matching: find.byKey(const ValueKey('active_session_ink_pane_session_expanded')),
+                ).hitTestable(),
           );
           await expectFullscreenAndClose();
           expect(content.canPop(), isTrue);
-          expect(
-            find.byKey(const ValueKey('content_carousel_page')),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('content_carousel_page')), findsOneWidget);
         },
         variant: TargetPlatformVariant({platform}),
       );
@@ -998,9 +926,7 @@ void main() {
           );
           expect(
             mainStack.duration,
-            Duration(
-              milliseconds: platform == TargetPlatform.android ? 280 : 160,
-            ),
+            Duration(milliseconds: platform == TargetPlatform.android ? 280 : 160),
           );
           if (split) await _open(tester, navigation, 'A');
           final mainRect = tester.getRect(_main);
@@ -1016,43 +942,24 @@ void main() {
                       body: TextButton(
                         onPressed: () => Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
-                            builder: (_) =>
-                                const Scaffold(body: Text('Secondary child')),
+                            builder: (_) => const Scaffold(body: Text('Secondary child')),
                           ),
                         ),
                         child: const Text('Open content child'),
                       ),
                     ),
                   ),
-                )
-                .then((_) => completed = true),
+                ).then((_) => completed = true),
           );
           await _settle(tester);
-          expect(
-            tester.getRect(
-              find.byKey(const ValueKey('secondary_content_page')),
-            ),
-            mainRect,
-          );
+          expect(tester.getRect(find.byKey(const ValueKey('secondary_content_page'))), mainRect);
           expect(navigation.rootNavigatorKey.currentState!.canPop(), isFalse);
-          expect(
-            find.byType(DesktopMainNavigation).hitTestable(),
-            findsOneWidget,
-          );
+          expect(find.byType(DesktopMainNavigation).hitTestable(), findsOneWidget);
           expect(navigation.isContentOpen, isTrue);
-          expect(
-            navigation.canOpenInPane(
-              tester.element(find.text('Secondary content')),
-            ),
-            isTrue,
-          );
+          expect(navigation.canOpenInPane(tester.element(find.text('Secondary content'))), isTrue);
           await tester.tap(find.text('Open content child'));
           await _settle(tester);
-          if (platform == TargetPlatform.windows) {
-            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-          } else {
-            await tester.binding.handlePopRoute();
-          }
+          await _platformBack(tester, platform);
           await _settle(tester);
           // Back pops the focused left content stack before the unfocused detail pane.
           if (split) {
@@ -1061,11 +968,7 @@ void main() {
             expect(find.text('Work A'), findsOneWidget);
             Focus.of(tester.element(find.text('Open child'))).requestFocus();
             await _settle(tester);
-            if (platform == TargetPlatform.windows) {
-              await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-            } else {
-              await tester.binding.handlePopRoute();
-            }
+            await _platformBack(tester, platform);
             await _settle(tester);
             expect(navigation.isOpen, isFalse);
           }
@@ -1073,9 +976,7 @@ void main() {
           await tester.tap(find.text('Open content child'));
           await _settle(tester);
           if (split) await _open(tester, navigation, 'A');
-          final rail = tester.widget<NavigationRail>(
-            find.byType(NavigationRail),
-          );
+          final rail = _rail(tester);
           await tester.tap(find.byWidget(rail.destinations[1].label));
           await _settle(tester);
           expect(completed, isTrue);
@@ -1083,16 +984,11 @@ void main() {
           expect(find.text('Secondary content'), findsNothing);
           expect(find.text('Secondary child'), findsNothing);
           if (split) expect(find.text('Work A'), findsOneWidget);
-          final nextRail = tester.widget<NavigationRail>(
-            find.byType(NavigationRail),
-          );
+          final nextRail = _rail(tester);
           await tester.tap(find.byWidget(nextRail.destinations[0].label));
           await _settle(tester);
           expect(navigation.isContentOpen, isFalse);
-          expect(
-            find.byKey(const ValueKey('library_search_button')),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('library_search_button')), findsOneWidget);
         },
         variant: TargetPlatformVariant({platform}),
       );
@@ -1103,38 +999,22 @@ void main() {
       (tester) async {
         final navigation = await _pumpApp(tester, showAsmrOne: true);
         await _open(tester, navigation, 'A');
-        expect(
-          tester.getSize(_main).width,
-          lessThan(tester.getSize(_main).height),
-        );
+        expect(tester.getSize(_main).width, lessThan(tester.getSize(_main).height));
         final library = find.byKey(const ValueKey('library_refresh_button'));
         expect(library, findsOneWidget);
-        expect(
-          tester.getRect(_main).contains(tester.getCenter(library)),
-          isTrue,
-        );
-        final librarySearch = find.byKey(
-          const ValueKey<String>('library_search_button'),
-        );
+        expect(tester.getRect(_main).contains(tester.getCenter(library)), isTrue);
+        final librarySearch = find.byKey(const ValueKey<String>('library_search_button'));
         expect(librarySearch, findsOneWidget);
-        expect(
-          tester.getCenter(library).dx,
-          lessThan(tester.getCenter(librarySearch).dx),
-        );
-        final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+        expect(tester.getCenter(library).dx, lessThan(tester.getCenter(librarySearch).dx));
+        final rail = _rail(tester);
         await tester.tap(find.byWidget(rail.destinations[0].label));
         await _settle(tester);
         final asmr = find.byKey(const ValueKey('asmr_refresh_button'));
         expect(asmr, findsOneWidget);
         expect(tester.getRect(_main).contains(tester.getCenter(asmr)), isTrue);
-        final asmrSearch = find.byKey(
-          const ValueKey<String>('asmr_search_button'),
-        );
+        final asmrSearch = find.byKey(const ValueKey<String>('asmr_search_button'));
         expect(asmrSearch, findsOneWidget);
-        expect(
-          tester.getCenter(asmr).dx,
-          lessThan(tester.getCenter(asmrSearch).dx),
-        );
+        expect(tester.getCenter(asmr).dx, lessThan(tester.getCenter(asmrSearch).dx));
       },
       variant: TargetPlatformVariant({platform}),
     );
@@ -1148,18 +1028,12 @@ void main() {
         final search = find.byKey(const ValueKey('app_search_close'));
         expect(search, findsOneWidget);
         final searchContext = tester.element(search);
-        expect(
-          Navigator.of(searchContext),
-          same(navigation.contentNavigatorKey.currentState),
-        );
+        expect(Navigator.of(searchContext), same(navigation.contentNavigatorKey.currentState));
         expect(navigation.canOpenInPane(searchContext), isTrue);
         expect(navigation.rootNavigatorKey.currentState!.canPop(), isFalse);
         await _open(tester, navigation, 'A');
         expect(search, findsOneWidget);
-        expect(
-          tester.getRect(_main).contains(tester.getCenter(search)),
-          isTrue,
-        );
+        expect(tester.getRect(_main).contains(tester.getCenter(search)), isTrue);
         expect(find.text('Work A'), findsOneWidget);
         navigation.navigatorKey.currentState!.pop();
         await _settle(tester);
@@ -1210,11 +1084,8 @@ void main() {
                                   ? showAsmrWorkDetailSheet(context, work)
                                   : showAudioDetailSheet(
                                       context,
-                                      AudioDetailTarget.libraryRootFolder(
-                                        '/library/search-work',
-                                      ),
-                                    ))
-                              .then((_) => finished = true),
+                                      AudioDetailTarget.libraryRootFolder('/library/search-work'),
+                                    )).then((_) => finished = true),
                         ),
                         child: const Text('Open search result'),
                       ),
@@ -1228,10 +1099,7 @@ void main() {
           await tester.tap(find.text('Open search result'));
           await _finishRouteAnimation(tester);
 
-          expect(
-            UiInteractionCoordinator.instance.navigationAllowed.value,
-            isTrue,
-          );
+          expect(UiInteractionCoordinator.instance.navigationAllowed.value, isTrue);
           final detail = find.byType(WorkDetailPage);
           expect(detail, findsOneWidget);
           expect(navigation.isOpen, isFalse);
@@ -1242,10 +1110,7 @@ void main() {
           expect(finished, isTrue);
           expect(find.byType(AppSearchPageScaffold<int>), findsOneWidget);
           expect(controller.text, 'Search work');
-          expect(
-            UiInteractionCoordinator.instance.navigationAllowed.value,
-            isTrue,
-          );
+          expect(UiInteractionCoordinator.instance.navigationAllowed.value, isTrue);
           await tester.tap(find.byKey(const ValueKey('app_search_close')));
           await _settle(tester);
           expect(root.canPop(), isFalse);
@@ -1277,11 +1142,7 @@ void main() {
                     ? {'id': 42, 'title': 'Online pane work'}
                     : null,
               );
-          final navigation = await _pumpApp(
-            tester,
-            withSession: true,
-            playbackTrack: track,
-          );
+          final navigation = await _pumpApp(tester, withSession: true, playbackTrack: track);
           await _open(tester, navigation, 'Previous work');
           final content = navigation.contentNavigatorKey.currentState!;
           unawaited(
@@ -1293,15 +1154,11 @@ void main() {
           );
           await _settle(tester);
           final root = navigation.rootNavigatorKey.currentState!;
-          unawaited(
-            root.push(buildSessionDetailRoute(sessionId: 'pane_session')),
-          );
+          unawaited(root.push(buildSessionDetailRoute(sessionId: 'pane_session')));
           await _settle(tester, withAsync: true);
           expect(find.byType(SessionDetailPage), findsOneWidget);
 
-          await tester.tap(
-            find.byKey(const ValueKey('session_work_detail_button')),
-          );
+          await tester.tap(find.byKey(const ValueKey('session_work_detail_button')));
           await tester.pump();
           expect(find.byType(WorkDetailPage), findsNothing);
           await _finishRouteAnimation(tester);
@@ -1309,10 +1166,7 @@ void main() {
 
           final work = find.byType(WorkDetailPage);
           expect(work, findsOneWidget);
-          expect(
-            find.byType(SessionDetailPage, skipOffstage: false),
-            findsNothing,
-          );
+          expect(find.byType(SessionDetailPage, skipOffstage: false), findsNothing);
           expect(root.canPop(), isFalse);
           expect(navigation.rootNavigatorKey.currentState!.canPop(), isFalse);
           expect(content.canPop(), isFalse);
@@ -1323,18 +1177,12 @@ void main() {
           );
           expect(find.ancestor(of: work, matching: _pane), findsOneWidget);
           expect(tester.getRect(work).left, greaterThan(640));
-          expect(
-            tester.widget<WorkDetailPage>(work).remoteWork != null,
-            remote,
-          );
+          expect(tester.widget<WorkDetailPage>(work).remoteWork != null, remote);
 
           navigation.navigatorKey.currentState!.pop();
           await _settle(tester, withAsync: true);
           expect(navigation.isOpen, isFalse);
-          expect(
-            find.byType(SessionDetailPage, skipOffstage: false),
-            findsNothing,
-          );
+          expect(find.byType(SessionDetailPage, skipOffstage: false), findsNothing);
           expect(tester.takeException(), isNull);
         },
         variant: TargetPlatformVariant({platform}),
@@ -1348,12 +1196,7 @@ void main() {
         final context = tester.element(find.byType(MainScreen));
         final target = AudioDetailTarget.libraryRootFolder('/library/entry');
         var localFinished = false;
-        unawaited(
-          showAudioDetailSheet(
-            context,
-            target,
-          ).then((_) => localFinished = true),
-        );
+        unawaited(showAudioDetailSheet(context, target).then((_) => localFinished = true));
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
@@ -1364,28 +1207,18 @@ void main() {
               find
                   .descendant(
                     of: header,
-                    matching: find.byWidgetPredicate(
-                      (widget) => widget is FadeTransition,
-                    ),
-                  )
-                  .first,
-            )
-            .opacity
-            .value;
+                    matching: find.byWidgetPredicate((widget) => widget is FadeTransition),
+                  ).first,
+            ).opacity.value;
         expect(headerOpacity(), inExclusiveRange(0, 1));
         await _finishRouteAnimation(tester);
-        final local = tester.widget<WorkDetailPage>(
-          find.byType(WorkDetailPage),
-        );
+        final local = tester.widget<WorkDetailPage>(find.byType(WorkDetailPage));
         expect(local.localTarget, target);
         expect(navigation.rootNavigatorKey.currentState!.canPop(), isFalse);
         final splitAvailable = platform == TargetPlatform.windows
             ? 1055.0
             : 1019.0;
-        expect(
-          tester.getSize(_pane).width,
-          closeTo(splitAvailable * 3 / 8, 0.01),
-        );
+        expect(tester.getSize(_pane).width, closeTo(splitAvailable * 3 / 8, 0.01));
         final localState = tester.state(find.byType(WorkDetailPage));
         unawaited(showAudioDetailSheet(context, target));
         await _finishRouteAnimation(tester);
@@ -1395,26 +1228,16 @@ void main() {
           'title': 'Online entry',
         });
         var asmrFinished = false;
-        unawaited(
-          showAsmrWorkDetailSheet(
-            context,
-            work,
-          ).then((_) => asmrFinished = true),
-        );
+        unawaited(showAsmrWorkDetailSheet(context, work).then((_) => asmrFinished = true));
         await _finishRouteAnimation(tester);
         expect(localFinished, isTrue);
         expect(
-          tester
-              .widget<WorkDetailPage>(find.byType(WorkDetailPage))
-              .remoteWork
-              ?.title,
+          tester.widget<WorkDetailPage>(find.byType(WorkDetailPage)).remoteWork?.title,
           work.title,
         );
         final asmrState = tester.state(find.byType(WorkDetailPage));
         expect(headerOpacity(), 1);
-        unawaited(
-          showAsmrWorkDetailSheet(context, work.copyWith(isFavorite: true)),
-        );
+        unawaited(showAsmrWorkDetailSheet(context, work.copyWith(isFavorite: true)));
         await _finishRouteAnimation(tester);
         expect(tester.state(find.byType(WorkDetailPage)), same(asmrState));
         expect(asmrFinished, isFalse);
@@ -1445,24 +1268,13 @@ void main() {
         final splitAvailable = contentWidth - 1;
         expect(tester.getSize(_main).width, contentWidth);
         await _open(tester, navigation, 'A');
-        expect(
-          tester.getSize(_main).width,
-          closeTo(splitAvailable * 5 / 8, 0.01),
-        );
-        expect(
-          tester.getSize(_pane).width,
-          closeTo(splitAvailable * 3 / 8, 0.01),
-        );
-        expect(
-          tester.getRect(_main).right + 1,
-          closeTo(tester.getRect(_pane).left, 0.01),
-        );
+        expect(tester.getSize(_main).width, closeTo(splitAvailable * 5 / 8, 0.01));
+        expect(tester.getSize(_pane).width, closeTo(splitAvailable * 3 / 8, 0.01));
+        expect(tester.getRect(_main).right + 1, closeTo(tester.getRect(_pane).left, 0.01));
         final corners = <Offset>[];
         final edges = <Offset>[];
         for (final page in [_main, _pane]) {
-          final rect = tester
-              .getRect(page)
-              .shift(-tester.getTopLeft(find.byKey(surface)));
+          final rect = tester.getRect(page).shift(-tester.getTopLeft(find.byKey(surface)));
           corners.addAll([
             rect.topLeft + const Offset(2, 2),
             rect.topRight + const Offset(-2, 2),
@@ -1492,20 +1304,17 @@ void main() {
             Offset(mainRect.right.floor() + delta + 0.5, y),
         ];
         final cornerColors = await tester.runAsync(() async {
-          final image = await tester
-              .renderObject<RenderRepaintBoundary>(find.byKey(surface))
+          final image = await tester.renderObject<RenderRepaintBoundary>(find.byKey(surface))
               .toImage();
           final bytes = (await image.toByteData())!;
-          final colors =
-              [
+          final colors = [
                 ...corners,
                 ...edges,
                 ...outerEdges,
                 ...dividerPixels,
                 sidebar.topLeft + const Offset(2, 2) - captureOrigin,
               ].map((point) {
-                final offset =
-                    (point.dy.floor() * image.width + point.dx.floor()) * 4;
+                final offset = (point.dy.floor() * image.width + point.dx.floor()) * 4;
                 return Color.fromARGB(
                   bytes.getUint8(offset + 3),
                   bytes.getUint8(offset),
@@ -1523,23 +1332,16 @@ void main() {
         final isWindows = platform == TargetPlatform.windows;
         final outline = isWindows
             ? Color.alphaBlend(
-                appOverlayBorderColor(
-                  scheme,
-                  AppDesignTokens.of(tester.element(_main)),
-                ),
+                appOverlayBorderColor(scheme, AppDesignTokens.of(tester.element(_main))),
                 scheme.surface,
               )
             : scheme.outlineVariant;
         expect(paneCorners.first, cornerBackground);
-        expect(
-          paneCorners.skip(1),
-          everyElement(isWindows ? scheme.surface : cornerBackground),
-        );
+        expect(paneCorners.skip(1), everyElement(isWindows ? scheme.surface : cornerBackground));
         if (isWindows) {
           expect(
             dividerEnds.map(
-              (color) =>
-                  (color.r - scheme.surface.r) /
+              (color) => (color.r - scheme.surface.r) /
                   (outline.r - scheme.surface.r),
             ),
             everyElement(greaterThan(0.65)),
@@ -1547,20 +1349,14 @@ void main() {
         } else {
           expect(dividerEnds, everyElement(cornerBackground));
         }
-        final horizontalEdges = cornerColors
-            .skip(corners.length)
-            .take(edges.length)
-            .toList();
+        final horizontalEdges = cornerColors.skip(corners.length).take(edges.length).toList();
         for (var index = 0; index < horizontalEdges.length; index++) {
           // Windows joins the title bar without a top stroke. Android keeps
           // both strokes, blended across rows at a fractional vertical origin.
           if (isWindows && index.isEven) {
             expect(horizontalEdges[index], scheme.surface);
           } else if (isWindows) {
-            expect(
-              horizontalEdges[index],
-              isSameColorAs(outline, threshold: 2 / 255),
-            );
+            expect(horizontalEdges[index], isSameColorAs(outline, threshold: 2 / 255));
           } else {
             expect(
               (cornerBackground.r - horizontalEdges[index].r) /
@@ -1569,21 +1365,12 @@ void main() {
             );
           }
         }
-        final outerEdgeColors = cornerColors
-            .skip(corners.length + edges.length)
-            .take(outerEdges.length)
-            .toList();
+        final outerEdgeColors = cornerColors.skip(corners.length + edges.length)
+            .take(outerEdges.length).toList();
         // The Windows navigation side also joins without an outline.
-        expect(
-          outerEdgeColors.first,
-          isWindows ? scheme.surface : scheme.outlineVariant,
-        );
-        expect(
-          outerEdgeColors.last,
-          isSameColorAs(outline, threshold: 2 / 255),
-        );
-        final dividerColors = cornerColors
-            .skip(corners.length + edges.length + outerEdges.length)
+        expect(outerEdgeColors.first, isWindows ? scheme.surface : scheme.outlineVariant);
+        expect(outerEdgeColors.last, isSameColorAs(outline, threshold: 2 / 255));
+        final dividerColors = cornerColors.skip(corners.length + edges.length + outerEdges.length)
             .toList();
         expect(dividerColors.first, scheme.surface);
         expect(dividerColors.last, scheme.surface);
@@ -1605,15 +1392,11 @@ void main() {
           );
           expect(coverage, closeTo(1, 0.1));
         }
-        final sidebarWidth = tester
-            .getSize(find.byType(DesktopMainNavigation))
-            .width;
+        final sidebarWidth = tester.getSize(find.byType(DesktopMainNavigation)).width;
         final detailState = tester.state(find.byType(_Detail));
         void expectRouteMetrics({double? expectedSidebarWidth}) {
           expect(
-            MediaQuery.sizeOf(
-              navigation.contentNavigatorKey.currentState!.overlay!.context,
-            ).width,
+            MediaQuery.sizeOf(navigation.contentNavigatorKey.currentState!.overlay!.context).width,
             closeTo(tester.getSize(_main).width, 0.01),
           );
           expect(
@@ -1628,15 +1411,10 @@ void main() {
 
         expectRouteMetrics();
         final mainState = tester.state(find.byType(MainScreen));
-        final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+        final rail = _rail(tester);
         await tester.tap(find.byWidget(rail.destinations[1].label));
         await _settle(tester);
-        expect(
-          tester
-              .widget<NavigationRail>(find.byType(NavigationRail))
-              .selectedIndex,
-          1,
-        );
+        expect(_rail(tester).selectedIndex, 1);
         expect(tester.state(find.byType(MainScreen)), same(mainState));
         expect(find.text('Work A'), findsOneWidget);
         for (final size in [const Size(960, 600), const Size(1440, 900)]) {
@@ -1667,10 +1445,7 @@ void main() {
           await _open(tester, navigation, 'A');
           expect(
             tester
-                .widget<DesktopMainNavigation>(
-                  find.byType(DesktopMainNavigation),
-                )
-                .isMenuCollapsed,
+                .widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation)).isMenuCollapsed,
             isTrue,
           );
           expect(
@@ -1696,10 +1471,7 @@ void main() {
         final detailPage = find.byType(WorkDetailPage);
         expect(divider, findsNothing);
         unawaited(
-          showAudioDetailSheet(
-            mainContext,
-            AudioDetailTarget.libraryRootFolder('/library/resize'),
-          ),
+          showAudioDetailSheet(mainContext, AudioDetailTarget.libraryRootFolder('/library/resize')),
         );
         await _finishRouteAnimation(tester);
         final detailState = tester.state(detailPage);
@@ -1709,23 +1481,11 @@ void main() {
             : PointerDeviceKind.touch;
 
         void expectWidths(double available, double detailWidth) {
-          expect(
-            tester.getSize(_main).width,
-            closeTo(available - detailWidth, 0.01),
-          );
+          expect(tester.getSize(_main).width, closeTo(available - detailWidth, 0.01));
           expect(tester.getSize(_pane).width, closeTo(detailWidth, 0.01));
-          expect(
-            tester.getRect(_pane).left - tester.getRect(_main).right,
-            closeTo(1, 0.01),
-          );
-          expect(
-            tester.getCenter(divider).dx,
-            closeTo(tester.getRect(_pane).left - 0.5, 0.01),
-          );
-          expect(
-            MediaQuery.sizeOf(tester.element(detailPage)).width,
-            closeTo(detailWidth, 0.01),
-          );
+          expect(tester.getRect(_pane).left - tester.getRect(_main).right, closeTo(1, 0.01));
+          expect(tester.getCenter(divider).dx, closeTo(tester.getRect(_pane).left - 0.5, 0.01));
+          expect(MediaQuery.sizeOf(tester.element(detailPage)).width, closeTo(detailWidth, 0.01));
           expect(tester.state(detailPage), same(detailState));
           expect(tester.state(find.byType(LibraryTab)), same(libraryState));
         }
@@ -1734,10 +1494,7 @@ void main() {
             ? 1055.0
             : 1019.0;
         expectWidths(splitAvailable, splitAvailable * 3 / 8);
-        final gesture = await tester.startGesture(
-          tester.getCenter(divider),
-          kind: pointerKind,
-        );
+        final gesture = await tester.startGesture(tester.getCenter(divider), kind: pointerKind);
         await gesture.moveBy(const Offset(-24, 0));
         await gesture.moveBy(const Offset(-16, 0));
         await tester.pump();
@@ -1800,34 +1557,18 @@ void main() {
             controller.jumpTo(controller.position.maxScrollExtent);
             await _finishRouteAnimation(tester);
           }
-          await tester.tap(
-            find.byKey(const ValueKey('work_detail_back_button')),
-          );
+          await tester.tap(find.byKey(const ValueKey('work_detail_back_button')));
           await _settle(tester);
           expect(tester.takeException(), isNull);
           expect(navigation.isOpen, isFalse);
-          expect(
-            UiInteractionCoordinator.instance.navigationAllowed.value,
-            isTrue,
-          );
-          expect(
-            controller.offset,
-            lessThanOrEqualTo(controller.position.maxScrollExtent),
-          );
-          expect(
-            controller.position.maxScrollExtent,
-            closeTo(wideExtent, 0.01),
-          );
+          expect(UiInteractionCoordinator.instance.navigationAllowed.value, isTrue);
+          expect(controller.offset, lessThanOrEqualTo(controller.position.maxScrollExtent));
+          expect(controller.position.maxScrollExtent, closeTo(wideExtent, 0.01));
         }
-        final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+        final rail = _rail(tester);
         await tester.tap(find.byWidget(rail.destinations[1].label));
         await _settle(tester);
-        expect(
-          tester
-              .widget<NavigationRail>(find.byType(NavigationRail))
-              .selectedIndex,
-          1,
-        );
+        expect(_rail(tester).selectedIndex, 1);
       },
       variant: TargetPlatformVariant({platform}),
     );
@@ -1837,26 +1578,19 @@ void main() {
       (tester) async {
         final navigation = await _pumpApp(tester, size: const Size(1280, 480));
         Future<void> selectTab(int index) async {
-          final rail = tester.widget<NavigationRail>(
-            find.byType(NavigationRail),
-          );
+          final rail = _rail(tester);
           await tester.tap(find.byWidget(rail.destinations[index].label));
           await _settle(tester);
         }
 
-        final settingsIndex =
-            tester
-                .widget<NavigationRail>(find.byType(NavigationRail))
-                .destinations
-                .length -
+        final settingsIndex = _rail(tester).destinations.length -
             1;
         await selectTab(settingsIndex);
         final settings = find.byType(SettingsTab);
         final scroll = find.descendant(
           of: settings,
           matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is Scrollable &&
+            (widget) => widget is Scrollable &&
                 widget.axisDirection == AxisDirection.down,
           ),
         );
@@ -1900,7 +1634,7 @@ void main() {
         expectPreserved();
 
         var backgroundCommits = 0;
-        final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+        final rail = _rail(tester);
         await tester.tap(find.byWidget(rail.destinations.first.label));
         interaction.scheduleCommit(
           key: commitKey,
@@ -1935,10 +1669,7 @@ void main() {
         expect(tester.widget<TextField>(_input).controller!.text, 'unsaved');
         await tester.tap(find.text('Open child'));
         await _settle(tester);
-        await tester.enterText(
-          find.byKey(const ValueKey('child_input')),
-          'discard',
-        );
+        await tester.enterText(find.byKey(const ValueKey('child_input')), 'discard');
         await _open(tester, navigation, 'B');
         expect(find.text('Work A'), findsNothing);
         expect(find.text('Edit work'), findsNothing);
@@ -1958,9 +1689,7 @@ void main() {
         final root = navigation.rootNavigatorKey.currentState!;
         unawaited(
           root.push(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('Playback detail')),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Playback detail'))),
           ),
         );
         await _settle(tester);
@@ -1987,9 +1716,7 @@ void main() {
         final root = navigation.rootNavigatorKey.currentState!;
         unawaited(
           root.push(
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: Text('Root page')),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Root page'))),
           ),
         );
         await _settle(tester);
@@ -2001,11 +1728,7 @@ void main() {
         );
         await _settle(tester);
         Future<void> back() async {
-          if (platform == TargetPlatform.windows) {
-            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-          } else {
-            await tester.binding.handlePopRoute();
-          }
+          await _platformBack(tester, platform);
           await _settle(tester);
         }
 
@@ -2033,18 +1756,12 @@ void main() {
       final detailState = tester.state(find.byType(_Detail));
       await tester.tap(find.text('Open child'));
       await _settle(tester);
-      await tester.enterText(
-        find.byKey(const ValueKey('child_input')),
-        'editing',
-      );
+      await tester.enterText(find.byKey(const ValueKey('child_input')), 'editing');
       navigation.updateIdentity('old-path', 'renamed-path');
       await _open(tester, navigation, 'renamed-path');
       expect(find.text('Edit work'), findsOneWidget);
       expect(find.text('editing'), findsOneWidget);
-      expect(
-        tester.state(find.byType(_Detail, skipOffstage: false)),
-        same(detailState),
-      );
+      expect(tester.state(find.byType(_Detail, skipOffstage: false)), same(detailState));
     },
     variant: kWindowsPlatform,
   );
@@ -2054,38 +1771,24 @@ void main() {
     (tester) async {
       final navigation = await _pumpApp(tester, size: const Size(850, 480));
       expect(
-        tester
-            .widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation))
-            .isMenuCollapsed,
+        tester.widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation)).isMenuCollapsed,
         isFalse,
       );
       await _open(tester, navigation, 'A');
       expect(
-        tester
-            .widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation))
-            .isMenuCollapsed,
+        tester.widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation)).isMenuCollapsed,
         isTrue,
       );
-      expect(
-        tester.getSize(_main).width,
-        closeTo(WorkDetailPane.mainPaneWidthFor(850 - 80), 0.01),
-      );
+      expect(tester.getSize(_main).width, closeTo(WorkDetailPane.mainPaneWidthFor(850 - 80), 0.01));
       expect(
         tester.getSize(_pane).width,
         closeTo(WorkDetailPane.detailPaneWidthFor(850 - 80), 0.01),
       );
-      expect(
-        (await SharedPreferences.getInstance()).getBool(
-          'desktop_menu_collapsed',
-        ),
-        isNull,
-      );
+      expect((await SharedPreferences.getInstance()).getBool('desktop_menu_collapsed'), isNull);
       tester.view.physicalSize = const Size(1280, 800);
       await _settle(tester);
       expect(
-        tester
-            .widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation))
-            .isMenuCollapsed,
+        tester.widget<DesktopMainNavigation>(find.byType(DesktopMainNavigation)).isMenuCollapsed,
         isFalse,
       );
       expect(tester.getSize(_pane).width, closeTo(1019 * 3 / 8, 0.01));
@@ -2107,10 +1810,7 @@ void main() {
             tester.getSize(_main).width + tester.getSize(_pane).width + 1,
             closeTo(850 - 80, 0.01),
           );
-          expect(
-            tester.getRect(_pane).left - tester.getRect(_main).right,
-            closeTo(1, 0.01),
-          );
+          expect(tester.getRect(_pane).left - tester.getRect(_main).right, closeTo(1, 0.01));
         }
       }
 
@@ -2125,10 +1825,7 @@ void main() {
       );
       await expectUsableFrames();
       await _settle(tester);
-      expect(
-        tester.getSize(_main).width,
-        closeTo(WorkDetailPane.mainPaneWidthFor(850 - 80), 0.01),
-      );
+      expect(tester.getSize(_main).width, closeTo(WorkDetailPane.mainPaneWidthFor(850 - 80), 0.01));
       navigation.navigatorKey.currentState!.pop();
       await expectUsableFrames();
       await _settle(tester);
@@ -2175,16 +1872,13 @@ void main() {
       final navigation = await _pumpApp(tester, size: const Size(390, 820));
       final library = find.byType(LibraryTab, skipOffstage: false);
       final libraryState = tester.state(library);
-      bool libraryEnabled() =>
-          TickerMode.getValuesNotifier(tester.element(library)).value.enabled;
+      bool libraryEnabled() => TickerMode.getValuesNotifier(tester.element(library)).value.enabled;
       expect(libraryEnabled(), isTrue);
 
       unawaited(
         navigation.open(
           'cover',
-          (_) => MaterialPageRoute<void>(
-            builder: (_) => const _Detail(identity: 'cover'),
-          ),
+          (_) => MaterialPageRoute<void>(builder: (_) => const _Detail(identity: 'cover')),
         ),
       );
       await tester.pump();
@@ -2251,17 +1945,10 @@ void main() {
   testWidgets(
     'portrait rotation preserves child input and changes dock ownership',
     (tester) async {
-      final navigation = await _pumpApp(
-        tester,
-        size: const Size(390, 820),
-        withSession: true,
-      );
+      final navigation = await _pumpApp(tester, size: const Size(390, 820), withSession: true);
       await _open(tester, navigation, 'A');
       expect(tester.getSize(_pane).width, 390);
-      expect(
-        find.byKey(const ValueKey('routed_playback_dock')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('routed_playback_dock')), findsOneWidget);
       await tester.tap(find.text('Open child'));
       await _settle(tester);
       final input = find.byKey(const ValueKey('child_input'));
@@ -2272,10 +1959,7 @@ void main() {
       await _settle(tester);
       expect(tester.state(find.byType(EditableText)), same(state));
       expect(find.text('rotation edit'), findsOneWidget);
-      expect(
-        tester.getSize(_main).width,
-        closeTo(WorkDetailPane.mainPaneWidthFor(820 - 80), 0.01),
-      );
+      expect(tester.getSize(_main).width, closeTo(WorkDetailPane.mainPaneWidthFor(820 - 80), 0.01));
       expect(
         tester.getSize(_pane).width,
         closeTo(WorkDetailPane.detailPaneWidthFor(820 - 80), 0.01),
@@ -2335,9 +2019,7 @@ void main() {
         final navigation = await _pumpApp(tester);
         await _open(tester, navigation, 'A');
         final sidebar = find.byType(DesktopMainNavigation);
-        final outlineFinder = find.byKey(
-          const ValueKey('content_pane_outline'),
-        );
+        final outlineFinder = find.byKey(const ValueKey('content_pane_outline'));
 
         Future<void> expectAlignedFrame() async {
           final sidebarRect = tester.getRect(sidebar);
@@ -2353,10 +2035,7 @@ void main() {
               final recorder = ui.PictureRecorder();
               outline.painter!.paint(Canvas(recorder), size);
               final picture = recorder.endRecording();
-              final image = await picture.toImage(
-                size.width.round(),
-                size.height.round(),
-              );
+              final image = await picture.toImage(size.width.round(), size.height.round());
               try {
                 final bytes = (await image.toByteData())!;
                 final y = (size.height / 2).floor();

@@ -501,14 +501,7 @@ Map<String, Object?> _listeningHistoryTrackUpdateColumns(
       'scannedAt': track.scannedAt!.toIso8601String(),
   };
   return <String, Object?>{
-    'track_path': track.path,
-    'display_name': track.displayName,
-    'group_key': track.groupKey,
-    'group_title': track.groupTitle,
-    'group_subtitle': track.groupSubtitle,
-    'is_single': track.isSingle ? 1 : 0,
-    'is_video': track.isVideo ? 1 : 0,
-    'duration_ms': track.duration.inMilliseconds,
+    ..._trackIdentityColumns(track, pathColumn: 'track_path'),
     'remote_cover_url': track.remoteCoverUrl,
     'cover_cache_path': track.coverCachePath,
     'manual_cover_path': track.manualCoverPath,

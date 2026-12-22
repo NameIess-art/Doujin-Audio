@@ -72,7 +72,6 @@ import 'work_detail_review_actions.dart';
 import 'work_image_viewer_page.dart';
 import 'work_text_viewer_page.dart';
 
-
 abstract interface class RemoteWorkDetail {
   String get title;
   String get folderName;
@@ -495,7 +494,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   void _usePreparedWork(LibraryFacade library, LibraryWorkRecord work) {
     final previous = _indexedWork;
     _indexedWork = work;
-    _localDetail = library.resolvedAudioDetail(work.target) ??
+    _localDetail =
+        library.resolvedAudioDetail(work.target) ??
         work.detail ??
         AudioDetail.empty(work.target);
     _localManualCover = work.coverPath ?? work.thumbnailPath;
@@ -1446,37 +1446,29 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               item.imageItem?.path ?? item.fullPathOrUrl,
               sourcePath: item.imageItem?.sourcePath,
             );
-            if (mounted) {
-              showAppSnackBar(
-                context,
-                i18n.tr('audio_detail_cover_saved'),
-                tone: AppFeedbackTone.success,
-              );
+          } else {
+            final remote = _activeRemoteWork;
+            if (remote == null ||
+                !remote.supportsEntryMutation ||
+                !await remote.setEntryAsCover(context, ref, item)) {
+              return;
             }
-          } else if (_activeRemoteWork case final remote?
-              when remote.supportsEntryMutation) {
-            if (await remote.setEntryAsCover(context, ref, item) && mounted) {
-              showAppSnackBar(
-                context,
-                i18n.tr('audio_detail_cover_saved'),
-                tone: AppFeedbackTone.success,
-              );
-            }
+          }
+          if (mounted) {
+            showAppSnackBar(
+              context,
+              i18n.tr('audio_detail_cover_saved'),
+              tone: AppFeedbackTone.success,
+            );
           }
         case WorkEntryAction.openContainingFolder:
           if (widget.isLocal &&
               defaultTargetPlatform == TargetPlatform.windows) {
-            final sourcePath =
-                item.imageItem?.sourcePath ??
-                (item.type == WorkEntryType.image
-                    ? ref
-                          .read(workTextServiceProvider)
-                          .sourcePathForWorkImage(
-                            _localTarget!.targetPath,
-                            item.fullPathOrUrl,
-                          )
-                    : item.fullPathOrUrl);
-            await openLocalContainingFolder(context, ref, sourcePath);
+            await openLocalContainingFolder(
+              context,
+              ref,
+              _localEntrySourcePath(item),
+            );
           }
         case WorkEntryAction.copy:
           _copyText(context, item.name);
@@ -1492,19 +1484,21 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     }
   }
 
+  String _localEntrySourcePath(WorkEntryItem item) =>
+      item.imageItem?.sourcePath ??
+      (item.type == WorkEntryType.image
+          ? ref
+                .read(workTextServiceProvider)
+                .sourcePathForWorkImage(
+                  _localTarget!.targetPath,
+                  item.fullPathOrUrl,
+                )
+          : item.fullPathOrUrl);
+
   Future<void> _renameLocalEntry(WorkEntryItem item) async {
     if (!widget.isLocal || item.fullPathOrUrl.isEmpty) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final sourcePath =
-        item.imageItem?.sourcePath ??
-        (item.type == WorkEntryType.image
-            ? ref
-                  .read(workTextServiceProvider)
-                  .sourcePathForWorkImage(
-                    _localTarget!.targetPath,
-                    item.fullPathOrUrl,
-                  )
-            : item.fullPathOrUrl);
+    final sourcePath = _localEntrySourcePath(item);
     final name = PathMatcher.isContentUri(sourcePath)
         ? item.displayName
         : PathDisplay.fileName(
@@ -1674,7 +1668,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       page = _buildRemoteViewer((data) => viewer(data?.images ?? const []));
     } else if (_indexedLocalDirectory != null) {
       page = _buildRemoteViewer(
-        (data) => viewer(data?.images ?? const [], coverSource(_localManualCover)),
+        (data) =>
+            viewer(data?.images ?? const [], coverSource(_localManualCover)),
       );
     } else {
       final images = _directory?.images ?? const <WorkImageItem>[];
@@ -1685,7 +1680,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         future: coverPath == null
             ? library.coverPathFutureForFolder(folderPath)
             : null,
-        builder: (context, snapshot) => viewer(images, coverSource(snapshot.data)),
+        builder: (context, snapshot) =>
+            viewer(images, coverSource(snapshot.data)),
       );
     }
 
@@ -1727,7 +1723,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   }
 
   Future<void> _handleLocalDownload() async {
-    await downloadAudioTargetFromAsmr(context: context, ref: ref, target: _localTarget!);
+    await downloadAudioTargetFromAsmr(
+      context: context,
+      ref: ref,
+      target: _localTarget!,
+    );
   }
 
   void _showWorkActionFailed() {
@@ -1876,6 +1876,29 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       );
     }
 
+    WorkDetailBarAction button({
+      required Key key,
+      required String label,
+      required IconData icon,
+      required FutureOr<void> Function()? onPressed,
+      bool secondary = false,
+      bool emphasized = false,
+    }) => WorkDetailBarAction(
+      label: label,
+      icon: icon,
+      secondary: secondary,
+      enabled: onPressed != null,
+      onOverflowSelected: onPressed == null ? null : (_) => onPressed(),
+      builder: (_, {required showLabel}) => WorkDetailActionButton(
+        key: key,
+        label: label,
+        icon: icon,
+        emphasized: emphasized,
+        showLabel: showLabel,
+        onPressed: onPressed,
+      ),
+    );
+
     return Consumer(
       builder: (context, ref, _) {
         final downloadEnabled =
@@ -1907,40 +1930,22 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         return WorkDetailActionBar(
           key: const ValueKey('work_detail_action_bar'),
           items: [
-            WorkDetailBarAction(
+            button(
+              key: ValueKey(
+                remote == null
+                    ? 'work_detail_download'
+                    : 'asmr_work_detail_download',
+              ),
               label: i18n.tr('download'),
               icon: Icons.download_rounded,
-              enabled: downloadCallback != null,
-              onOverflowSelected: downloadCallback == null
-                  ? null
-                  : (_) => downloadCallback(),
-              builder: (_, {required showLabel}) => WorkDetailActionButton(
-                key: ValueKey(
-                  remote == null
-                      ? 'work_detail_download'
-                      : 'asmr_work_detail_download',
-                ),
-                label: i18n.tr('download'),
-                icon: Icons.download_rounded,
-                showLabel: showLabel,
-                onPressed: downloadCallback,
-              ),
+              onPressed: downloadCallback,
             ),
-            WorkDetailBarAction(
+            button(
+              key: const ValueKey('work_detail_collect'),
               label: collectLabel,
               icon: collectIcon,
-              enabled: collectCallback != null,
-              onOverflowSelected: collectCallback == null
-                  ? null
-                  : (_) => collectCallback(),
-              builder: (_, {required showLabel}) => WorkDetailActionButton(
-                key: const ValueKey('work_detail_collect'),
-                label: collectLabel,
-                icon: collectIcon,
-                emphasized: collected,
-                showLabel: showLabel,
-                onPressed: collectCallback,
-              ),
+              emphasized: collected,
+              onPressed: collectCallback,
             ),
             if (origin is OnlineCatalogWorkDetail)
               WorkDetailBarAction(
@@ -1974,21 +1979,12 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     ),
               )
             else
-              WorkDetailBarAction(
+              button(
+                key: const ValueKey('work_detail_edit'),
                 label: i18n.tr('edit'),
                 icon: Icons.edit_rounded,
                 secondary: true,
-                enabled: editCallback != null,
-                onOverflowSelected: editCallback == null
-                    ? null
-                    : (_) => editCallback(),
-                builder: (_, {required showLabel}) => WorkDetailActionButton(
-                  key: const ValueKey('work_detail_edit'),
-                  label: i18n.tr('edit'),
-                  icon: Icons.edit_rounded,
-                  showLabel: showLabel,
-                  onPressed: editCallback,
-                ),
+                onPressed: editCallback,
               ),
             WorkDetailBarAction(
               label: i18n.tr('work_detail_open_website'),
@@ -2270,36 +2266,29 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               final onAction = interactive
                   ? (WorkEntryAction action) => _handleEntryAction(item, action)
                   : _ignoreEntryAction;
-              Widget entryTile;
+              Widget buildTile({bool isActiveTrack = false}) =>
+                  WorkDetailEntryTile(
+                    key: ValueKey(id),
+                    item: item,
+                    accentColor: cs.primary,
+                    menuEntries: menus,
+                    moreLabel: moreLabel,
+                    unknownSizeLabel: unknownSizeLabel,
+                    onAction: onAction,
+                    isActiveTrack: isActiveTrack,
+                  );
+              final Widget entryTile;
               if (item.type == WorkEntryType.audio) {
                 final trackPath = item.track?.path ?? item.fullPathOrUrl;
                 entryTile = Consumer(
-                  builder: (context, tileRef, _) {
-                    final isActiveTrack =
+                  builder: (context, tileRef, _) => buildTile(
+                    isActiveTrack:
                         trackPath.isNotEmpty &&
-                        tileRef.watch(isTrackActiveProvider(trackPath));
-                    return WorkDetailEntryTile(
-                      key: ValueKey(id),
-                      item: item,
-                      accentColor: cs.primary,
-                      menuEntries: menus,
-                      moreLabel: moreLabel,
-                      unknownSizeLabel: unknownSizeLabel,
-                      onAction: onAction,
-                      isActiveTrack: isActiveTrack,
-                    );
-                  },
+                        tileRef.watch(isTrackActiveProvider(trackPath)),
+                  ),
                 );
               } else {
-                entryTile = WorkDetailEntryTile(
-                  key: ValueKey(id),
-                  item: item,
-                  accentColor: cs.primary,
-                  menuEntries: menus,
-                  moreLabel: moreLabel,
-                  unknownSizeLabel: unknownSizeLabel,
-                  onAction: onAction,
-                );
+                entryTile = buildTile();
               }
               // Keep the row subtree stable when late files start or finish fading.
               final Widget tile = interactive
@@ -2961,20 +2950,18 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                                   tooltip: i18n.tr(dlsiteTooltip),
                                   icon: _loadingDlsiteMetadata
                                       ? Builder(
-                                          builder: (context) =>
-                                              SizedBox.square(
-                                                dimension: 20,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      key: const ValueKey(
-                                                        'work_detail_dlsite_loading',
-                                                      ),
-                                                      strokeWidth: 2,
-                                                      color: IconTheme.of(
-                                                        context,
-                                                      ).color,
-                                                    ),
+                                          builder: (context) => SizedBox.square(
+                                            dimension: 20,
+                                            child: CircularProgressIndicator(
+                                              key: const ValueKey(
+                                                'work_detail_dlsite_loading',
                                               ),
+                                              strokeWidth: 2,
+                                              color: IconTheme.of(
+                                                context,
+                                              ).color,
+                                            ),
+                                          ),
                                         )
                                       : _showDlsiteMetadata
                                       ? const Icon(

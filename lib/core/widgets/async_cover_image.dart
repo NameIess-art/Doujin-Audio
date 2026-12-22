@@ -389,13 +389,11 @@ class _AsyncCoverImageState extends State<AsyncCoverImage> {
   @override
   void initState() {
     super.initState();
-    bool hasInitial = false;
-    if (widget.initialPath != null && widget.initialPath!.isNotEmpty) {
+    if (widget.initialPath?.isNotEmpty == true) {
       _resolvedPath = widget.initialPath;
       _isResolved = true;
-      hasInitial = true;
     }
-    _bindFuture(widget.future, keepState: hasInitial);
+    _bindFuture(widget.future, keepState: _isResolved);
   }
 
   @override
@@ -461,85 +459,54 @@ class _AsyncCoverImageState extends State<AsyncCoverImage> {
       _retryAttempt = 0;
     }
     if (!keepState) {
-      if (mounted) {
-        setState(() {
-          _resolvedPath = null;
-          _isResolved = false;
-        });
-      } else {
-        _resolvedPath = null;
-        _isResolved = false;
-      }
+      // Only initState and didUpdateWidget reset the path, before build.
+      _resolvedPath = null;
+      _isResolved = false;
     }
     var bindingSynchronously = true;
-    future
-        .then((path) {
-          if (!mounted || token != _token) return;
-          void applyPath() {
-            if (!mounted || token != _token) return;
-            final hasResolvedPath = path != null && path.isNotEmpty;
-            final nextPath = hasResolvedPath || !preserveResolvedPath
-                ? path
-                : _resolvedPath;
-            if (!_isResolved || _resolvedPath != nextPath) {
-              setState(() {
-                _resolvedPath = nextPath;
-                _isResolved = true;
-              });
-            }
-            if (path == null || path.isEmpty) {
-              _scheduleRetry(token);
-            } else {
-              _retryAttempt = 0;
-            }
-          }
+    void resolve(String? path, {bool failed = false}) {
+      if (!mounted || token != _token) return;
+      final hasPath = path != null && path.isNotEmpty;
+      void applyPath() {
+        if (!mounted || token != _token) return;
+        final nextPath = hasPath || !preserveResolvedPath
+            ? path
+            : _resolvedPath;
+        if (!_isResolved || _resolvedPath != nextPath) {
+          setState(() {
+            _resolvedPath = nextPath;
+            _isResolved = true;
+          });
+        }
+        if (hasPath) {
+          _retryAttempt = 0;
+        } else {
+          _scheduleRetry(token);
+        }
+      }
 
-          // A completed cache lookup must be visible on the first build, even
-          // while navigation defers new artwork discovery and decoding.
-          if (bindingSynchronously) {
-            applyPath();
-          } else {
-            final alreadyApplied =
-                _isResolved &&
-                path != null &&
-                path.isNotEmpty &&
-                _resolvedPath == path &&
-                _retryAttempt == 0;
-            if (alreadyApplied) return;
-            UiInteractionCoordinator.instance.scheduleCommit(
-              key: _commitKey,
-              priority: 20,
-              canRun: () => _isVisible,
-              allowDuringScroll: true,
-              structural:
-                  !widget.browseThumbnail &&
-                  path != null &&
-                  path.isNotEmpty &&
-                  _resolvedPath != path,
-              commit: applyPath,
-            );
-          }
-        })
-        .catchError((_) {
-          if (!mounted || token != _token) return;
-          UiInteractionCoordinator.instance.scheduleCommit(
-            key: _commitKey,
-            priority: 20,
-            canRun: () => _isVisible,
-            allowDuringScroll: true,
-            commit: () {
-              if (!mounted || token != _token) return;
-              if (!_isResolved ||
-                  (!preserveResolvedPath && _resolvedPath != null)) {
-                setState(() {
-                  if (!preserveResolvedPath) _resolvedPath = null;
-                  _isResolved = true;
-                });
-              }
-              _scheduleRetry(token);
-            },
-          );
-        });
+      // A synchronous cache hit must be visible on the first build.
+      if (bindingSynchronously && !failed) {
+        applyPath();
+        return;
+      }
+      if (_isResolved &&
+          hasPath &&
+          _resolvedPath == path &&
+          _retryAttempt == 0) {
+        return;
+      }
+      UiInteractionCoordinator.instance.scheduleCommit(
+        key: _commitKey,
+        priority: 20,
+        canRun: () => _isVisible,
+        allowDuringScroll: true,
+        structural: !widget.browseThumbnail && hasPath && _resolvedPath != path,
+        commit: applyPath,
+      );
+    }
+
+    future.then<void>(resolve).catchError((_) => resolve(null, failed: true));
     bindingSynchronously = false;
   }
 
@@ -582,10 +549,9 @@ class _AsyncCoverImageState extends State<AsyncCoverImage> {
     if (_resolvedPath != null && _resolvedPath!.isNotEmpty) {
       content = widget.imageBuilder(context, _resolvedPath!);
     } else if (!_isResolved) {
-      final loadingBuilder = widget.loadingBuilder;
-      content = loadingBuilder != null
-          ? loadingBuilder(context)
-          : CoverLoadingArtwork(placeholder: widget.fallbackBuilder(context));
+      content =
+          widget.loadingBuilder?.call(context) ??
+          CoverLoadingArtwork(placeholder: widget.fallbackBuilder(context));
     } else {
       content = widget.fallbackBuilder(context);
     }
@@ -666,9 +632,7 @@ class LocalCoverImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedPath = path;
     if (resolvedPath == null || resolvedPath.isEmpty) {
-      return fallbackBuilder != null
-          ? fallbackBuilder!(context)
-          : const CoverFallbackArtwork();
+      return fallbackBuilder?.call(context) ?? const CoverFallbackArtwork();
     }
     return RetryingFileImage(
       path: resolvedPath,
@@ -977,21 +941,21 @@ class RetryingFileImage extends StatelessWidget {
         useDefaultCacheWidth: false,
         revision: gaplessAcrossRetryKey ? revision : null,
       ),
-    fallbackBuilder: fallbackBuilder,
-    loadingBuilder: loadingBuilder,
-    resolvedFrameBuilder: resolvedFrameBuilder,
-    fit: fit,
-    alignment: alignment,
-    color: color,
-    colorBlendMode: colorBlendMode,
-    filterQuality: filterQuality,
-    gaplessPlayback: gaplessPlayback,
-    gaplessAcrossRetryKey: gaplessAcrossRetryKey,
-    retryDelay: retryDelay,
-    maxRetryAttempts: maxRetryAttempts,
-    browseThumbnail: browseThumbnail,
-    loadDuringFastScroll: loadDuringFastScroll,
-    deferLoadDuringInteraction: deferLoadDuringInteraction,
+      fallbackBuilder: fallbackBuilder,
+      loadingBuilder: loadingBuilder,
+      resolvedFrameBuilder: resolvedFrameBuilder,
+      fit: fit,
+      alignment: alignment,
+      color: color,
+      colorBlendMode: colorBlendMode,
+      filterQuality: filterQuality,
+      gaplessPlayback: gaplessPlayback,
+      gaplessAcrossRetryKey: gaplessAcrossRetryKey,
+      retryDelay: retryDelay,
+      maxRetryAttempts: maxRetryAttempts,
+      browseThumbnail: browseThumbnail,
+      loadDuringFastScroll: loadDuringFastScroll,
+      deferLoadDuringInteraction: deferLoadDuringInteraction,
       retainInImageCache:
           retainInImageCache ??
           (defaultTargetPlatform == TargetPlatform.windows ||
@@ -1277,27 +1241,19 @@ class _RetryingImageState extends State<RetryingImage> {
   void didUpdateWidget(covariant RetryingImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.retryKey != widget.retryKey) {
-      final keepLiveFrame =
-          widget.gaplessAcrossRetryKey && _hasDisplayedFrame;
+      final keepLiveFrame = widget.gaplessAcrossRetryKey && _hasDisplayedFrame;
       _retryTimer?.cancel();
       _retryTimer = null;
       _interaction.cancelCommit(_retryCommitKey);
       _interaction.cancelCommit(_loadCommitKey);
       _retryAttempt = 0;
       _loadEnabled = keepLiveFrame || _canLoadImmediately;
-      _cacheCheckKey = null;
+      _resetDecode();
       _hasCheckedBuildCache = false;
-      _requestedProvider = null;
-      _requestedProviderKey = null;
-      _resolvedProvider = null;
-      _retainedProvider = null;
       _stopWatchingDecodeViewport();
       _previewProvider = null;
       _hasDisplayedFrame = keepLiveFrame;
       _startedWithPlaceholder = false;
-      _decodeToken = Object();
-      _decodeQueued = false;
-      _decodeError = null;
     } else if (oldWidget.retainInImageCache != widget.retainInImageCache) {
       _resolvedProvider = null;
       _retainedProvider = null;
@@ -1307,6 +1263,17 @@ class _RetryingImageState extends State<RetryingImage> {
       _ensureDeferredListeners();
       _scheduleLoadWhenAllowed();
     }
+  }
+
+  void _resetDecode() {
+    _cacheCheckKey = null;
+    _requestedProvider = null;
+    _requestedProviderKey = null;
+    _resolvedProvider = null;
+    _retainedProvider = null;
+    _decodeToken = Object();
+    _decodeQueued = false;
+    _decodeError = null;
   }
 
   ImageProvider<Object> _resolveRequestedProvider() {
@@ -1544,17 +1511,10 @@ class _RetryingImageState extends State<RetryingImage> {
             _gaplessImageEpoch++;
           }
           _hasDisplayedFrame = false;
-          _requestedProvider = null;
-          _requestedProviderKey = null;
-          _resolvedProvider = null;
-          _retainedProvider = null;
+          _resetDecode();
           if (_previewProvider != null || widget.browseThumbnail) {
             _loadEnabled = false;
           }
-          _decodeError = null;
-          _decodeToken = Object();
-          _decodeQueued = false;
-          _cacheCheckKey = null;
         });
         if (_previewProvider != null || widget.browseThumbnail) {
           _ensureDeferredListeners();
@@ -1576,58 +1536,68 @@ class _RetryingImageState extends State<RetryingImage> {
       widget.loadingBuilder?.call(context) ??
       CoverLoadingArtwork(placeholder: widget.fallbackBuilder(context));
 
-  Widget _browseTransition(Widget content, {required bool loading}) =>
-      PlaceholderContentTransition(
-        // The decoder has already produced a frame before mounting Image.
-        // Keep this host through admission so cold images can still fade in;
-        // cached cards start at the final opacity without replaying the fade.
-        showPlaceholder: loading,
-        protectInteraction: false,
-        excludeFocus: false,
-        placeholder: _loadingArtwork(context),
-        content: content,
-      );
+  Widget _transition(
+    BuildContext context,
+    Widget content, {
+    required bool loading,
+  }) => PlaceholderContentTransition(
+    // The decoder has already produced a frame before mounting Image.
+    // Keep this host through admission so cold images can still fade in;
+    // cached cards start at the final opacity without replaying the fade.
+    showPlaceholder: loading,
+    protectInteraction: false,
+    excludeFocus: false,
+    placeholder: _loadingArtwork(context),
+    content: content,
+  );
 
   @override
   Widget build(BuildContext context) {
     final requested = _resolveRequestedProvider();
     final resolvedFrameBuilder = widget.resolvedFrameBuilder;
-    if (_decodeError != null) {
+    Widget onFailure(
+      BuildContext context,
+      ImageProvider<Object> failed, {
+      bool decode = false,
+    }) {
       if (_retryAttempt == 0 && _retryTimer?.isActive != true) {
         widget.onImageError?.call();
       }
-      _scheduleRetry(requested);
+      _scheduleRetry(failed);
       final preview = resolvedFrameBuilder == null ? _previewProvider : null;
-      final content = preview == null
-          ? widget.fallbackBuilder(context)
-          : _image(
-              preview,
-              errorBuilder: (_, _, _) => widget.fallbackBuilder(context),
-            );
-      return widget.browseThumbnail && _startedWithPlaceholder
-          ? _browseTransition(content, loading: false)
-          : content;
+      if (preview == null || (!decode && preview == failed)) {
+        return widget.fallbackBuilder(context);
+      }
+      if (!decode) restoreRetainedCoverImage(preview);
+      return _image(
+        preview,
+        errorBuilder: (inner, _, _) =>
+            widget.fallbackBuilder(decode ? context : inner),
+      );
+    }
+
+    Widget showContent(Widget child) =>
+        widget.browseThumbnail && _startedWithPlaceholder
+        ? _transition(context, child, loading: false)
+        : child;
+
+    if (_decodeError != null) {
+      return showContent(onFailure(context, requested, decode: true));
     }
     ImageProvider<Object>? provider = _loadEnabled && _hasDisplayedFrame
         ? _resolvedProvider
         : null;
-    if (provider == null) {
-      if (!_loadEnabled) {
-        provider = _cachedProviderForBuild(context, requested);
-      }
-      if (provider == null) {
-        final retained = widget.retainInImageCache && _retryAttempt == 0
-            ? retainedCoverImageFor(requested)
-            : null;
-        if (retained != null) {
-          if (retained.isAdequate) {
-            provider = retained.provider;
-            if (provider != requested) _previewProvider ??= provider;
-            _loadEnabled = true;
-          } else if (_previewProvider == null && !_hasDisplayedFrame) {
-            _previewProvider = retained.provider;
-            _loadEnabled = false;
-          }
+    if (!_loadEnabled) provider = _cachedProviderForBuild(context, requested);
+    if (provider == null && widget.retainInImageCache && _retryAttempt == 0) {
+      final retained = retainedCoverImageFor(requested);
+      if (retained != null) {
+        if (retained.isAdequate) {
+          provider = retained.provider;
+          if (provider != requested) _previewProvider ??= provider;
+          _loadEnabled = true;
+        } else if (_previewProvider == null && !_hasDisplayedFrame) {
+          _previewProvider = retained.provider;
+          _loadEnabled = false;
         }
       }
     }
@@ -1643,7 +1613,7 @@ class _RetryingImageState extends State<RetryingImage> {
     if (!_loadEnabled && provider == null) {
       if (widget.browseThumbnail) {
         _startedWithPlaceholder = true;
-        return _browseTransition(const SizedBox.shrink(), loading: true);
+        return _transition(context, const SizedBox.shrink(), loading: true);
       }
       return _loadingArtwork(context);
     }
@@ -1683,35 +1653,11 @@ class _RetryingImageState extends State<RetryingImage> {
             (_previewProvider != null && _hasDisplayedFrame)) {
           return child;
         }
-        return PlaceholderContentTransition(
-          // Artwork fades must leave prefetch and metadata commits running.
-          protectInteraction: false,
-          excludeFocus: false,
-          showPlaceholder: frame == null,
-          placeholder: _loadingArtwork(context),
-          content: child,
-        );
+        return _transition(context, child, loading: frame == null);
       },
-      errorBuilder: (context, error, stackTrace) {
-        if (_retryAttempt == 0 && _retryTimer?.isActive != true) {
-          widget.onImageError?.call();
-        }
-        _scheduleRetry(imageProvider);
-        final preview = resolvedFrameBuilder == null ? _previewProvider : null;
-        if (preview != null && preview != imageProvider) {
-          restoreRetainedCoverImage(preview);
-          return _image(
-            preview,
-            errorBuilder: (context, error, stackTrace) =>
-                widget.fallbackBuilder(context),
-          );
-        }
-        return widget.fallbackBuilder(context);
-      },
+      errorBuilder: (context, _, _) => onFailure(context, imageProvider),
     );
-    return widget.browseThumbnail && _startedWithPlaceholder
-        ? _browseTransition(image, loading: false)
-        : image;
+    return showContent(image);
   }
 
   Image _image(

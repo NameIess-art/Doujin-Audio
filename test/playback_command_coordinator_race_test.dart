@@ -39,6 +39,59 @@ class _DeferredPlaybackQueueRepository extends SqlitePlaybackRepository {
   }
 }
 
+MusicTrack _singleTrack(String path, String name) => MusicTrack(
+  path: path,
+  displayName: name,
+  groupKey: '/music',
+  groupTitle: 'Music',
+  groupSubtitle: '',
+  isSingle: true,
+);
+
+void _mockPlayback(Future<Object?> Function(MethodCall) handler) {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(nativePlaybackChannel, handler);
+}
+
+Map<String, Object?> _playbackAck() => <String, Object?>{'ok': true, 'value': null};
+
+Map<String, Object?> _readyReply(
+  String sessionId,
+  String path, {
+  required bool playing,
+  Map<String, Object?> extra = const {},
+}) => <String, Object?>{
+  'ok': true,
+  'value': <String, Object?>{
+    'sessionId': sessionId,
+    'path': path,
+    'playing': playing,
+    'playWhenReady': playing,
+    'processingState': 'ready',
+    'positionMs': 0,
+    'bufferedPositionMs': 0,
+    'volume': 1.0,
+    'channelSwap': false,
+    ...extra,
+  },
+};
+
+PlaybackSession _idleSession(
+  String id,
+  MusicTrack track, {
+  double volume = 1,
+  DateTime? createdAt,
+}) => PlaybackSession(
+  id: id,
+  currentTrackPath: track.path,
+  loopMode: SessionLoopMode.single,
+  nonSingleLoopMode: SessionLoopMode.folderSequential,
+  volume: volume,
+  createdAt: createdAt ?? DateTime(2026),
+  state: const PlayerState(false, ProcessingState.idle),
+  customQueueTracks: <MusicTrack>[track],
+);
+
 void main() {
   AppRuntimeTestFixture.initialize();
 
@@ -68,9 +121,7 @@ void main() {
     test(
       'first online play replaces a restored temporary queue (pending load: $loadAlreadyStarted)',
       () async {
-        final repository = _DeferredPlaybackQueueRepository(
-          AppDatabase.test(db),
-        );
+        final repository = _DeferredPlaybackQueueRepository(AppDatabase.test(db));
         final previous = queueTrack(
           'previous',
           group: 'https://example.com/previous',
@@ -98,42 +149,41 @@ void main() {
         );
         final nativeQueues = <List<String>>[];
         var plays = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              final args = call.arguments is Map
-                  ? call.arguments as Map<Object?, Object?>
-                  : const <Object?, Object?>{};
-              if (call.method == NativePlaybackMethod.snapshot) {
-                return {
-                  'ok': true,
-                  'value': {'sessions': <Object>[]},
-                };
-              }
-              if (call.method == NativePlaybackMethod.prepareSession ||
-                  call.method == NativePlaybackMethod.play) {
-                final playing = call.method == NativePlaybackMethod.play;
-                if (playing) {
-                  plays++;
-                } else {
-                  nativeQueues.add([
-                    for (final item in args['queue'] as List)
-                      (item as Map)['path'] as String,
-                  ]);
-                }
-                return {
-                  'ok': true,
-                  'value': {
-                    'sessionId': args['sessionId'],
-                    'path': selected.path,
-                    'playing': playing,
-                    'playWhenReady': playing,
-                    'processingState': playing ? 'ready' : 'idle',
-                    'transportCommandId': args['transportCommandId'] ?? 0,
-                  },
-                };
-              }
-              return {'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          final args = call.arguments is Map
+              ? call.arguments as Map<Object?, Object?>
+              : const <Object?, Object?>{};
+          if (call.method == NativePlaybackMethod.snapshot) {
+            return {
+              'ok': true,
+              'value': {'sessions': <Object>[]},
+            };
+          }
+          if (call.method == NativePlaybackMethod.prepareSession ||
+              call.method == NativePlaybackMethod.play) {
+            final playing = call.method == NativePlaybackMethod.play;
+            if (playing) {
+              plays++;
+            } else {
+              nativeQueues.add([
+                for (final item in args['queue'] as List)
+                  (item as Map)['path'] as String,
+              ]);
+            }
+            return {
+              'ok': true,
+              'value': {
+                'sessionId': args['sessionId'],
+                'path': selected.path,
+                'playing': playing,
+                'playWhenReady': playing,
+                'processingState': playing ? 'ready' : 'idle',
+                'transportCommandId': args['transportCommandId'] ?? 0,
+              },
+            };
+          }
+          return {'ok': true, 'value': null};
+        });
         await playback.loadPersistedState();
         final restored = playback.sessions.values.single;
         expect(restored.queueLoadingRequired, isTrue);
@@ -179,34 +229,30 @@ void main() {
       customQueueTracks: [first, next],
     )..setOptimisticDuration(const Duration(minutes: 2));
     runtimeGraph.playback.registerSession(session);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-          if (call.method != NativePlaybackMethod.prepareSession &&
-              call.method != NativePlaybackMethod.play) {
-            return {'ok': true, 'value': null};
-          }
-          final args = call.arguments as Map<Object?, Object?>;
-          final playing = call.method == NativePlaybackMethod.play;
-          return {
-            'ok': true,
-            'value': {
-              'sessionId': session.id,
-              'path': next.path,
-              'playing': playing,
-              'playWhenReady': playing,
-              'processingState': 'ready',
-              'positionMs': 0,
-              'bufferedPositionMs': 0,
-              'transportCommandId': args['transportCommandId'],
-            },
-          };
-        });
+    _mockPlayback((call) async {
+      if (call.method != NativePlaybackMethod.prepareSession &&
+          call.method != NativePlaybackMethod.play) {
+        return {'ok': true, 'value': null};
+      }
+      final args = call.arguments as Map<Object?, Object?>;
+      final playing = call.method == NativePlaybackMethod.play;
+      return {
+        'ok': true,
+        'value': {
+          'sessionId': session.id,
+          'path': next.path,
+          'playing': playing,
+          'playWhenReady': playing,
+          'processingState': 'ready',
+          'positionMs': 0,
+          'bufferedPositionMs': 0,
+          'transportCommandId': args['transportCommandId'],
+        },
+      };
+    });
     expect(session.loadedPath, isNull);
     expect(
-      await runtimeGraph.playbackCommands.prepareAndPlay(
-        session,
-        nextPath: next.path,
-      ),
+      await runtimeGraph.playbackCommands.prepareAndPlay(session, nextPath: next.path),
       isTrue,
     );
     expect(session.currentTrackPath, next.path);
@@ -224,9 +270,7 @@ void main() {
         var queueUpdates = 0;
         var failNextUpdate = failUpdate;
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (
-              MethodCall call,
-            ) async {
+            .setMockMethodCallHandler(nativePlaybackChannel, (MethodCall call) async {
               final args = call.arguments is Map
                   ? call.arguments as Map<Object?, Object?>
                   : const <Object?, Object?>{};
@@ -245,8 +289,7 @@ void main() {
                     };
                   }
                 }
-                nativeQueue = (args['queue'] as List)
-                    .cast<Map<Object?, Object?>>();
+                nativeQueue = (args['queue'] as List).cast<Map<Object?, Object?>>();
                 nativeIndex = args['queueStartIndex'] as int? ?? 0;
               }
               if (call.method == NativePlaybackMethod.play ||
@@ -279,9 +322,7 @@ void main() {
         expect(first.loadedPath, PathMatcher.normalize(a.path));
         expect(first.currentTrackPath, a.path);
         expect(
-          nativeQueue.map(
-            (item) => PathMatcher.normalize(item['path'] as String),
-          ),
+          nativeQueue.map((item) => PathMatcher.normalize(item['path'] as String)),
           [a.path, b.path].map(PathMatcher.normalize),
         );
         if (failUpdate) {
@@ -298,9 +339,7 @@ void main() {
           [a.path, c.path],
         );
         expect(
-          nativeQueue.map(
-            (item) => PathMatcher.normalize(item['path'] as String),
-          ),
+          nativeQueue.map((item) => PathMatcher.normalize(item['path'] as String)),
           [a.path, c.path].map(PathMatcher.normalize),
           reason:
               'Native queue must match UI; prepares=$preparations, updates=$queueUpdates',
@@ -341,34 +380,33 @@ void main() {
       if (scenario == 'cached path') {
         playback.rememberRetargetedPath(current.path, nativePath);
       }
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            if (call.method == NativePlaybackMethod.seek) {
-              return {
-                'ok': false,
-                'error': 'Injected seek failure',
-                'code': 'player_error',
-              };
-            }
-            if (call.method == NativePlaybackMethod.snapshot) {
-              return {
-                'ok': true,
-                'value': {
-                  'sessions': [
-                    {
-                      'sessionId': session.id,
-                      'path': nativePath,
-                      'playing': false,
-                      'processingState': 'ready',
-                      'positionMs': 7000,
-                      'queueIndex': 0,
-                    },
-                  ],
+      _mockPlayback((call) async {
+        if (call.method == NativePlaybackMethod.seek) {
+          return {
+            'ok': false,
+            'error': 'Injected seek failure',
+            'code': 'player_error',
+          };
+        }
+        if (call.method == NativePlaybackMethod.snapshot) {
+          return {
+            'ok': true,
+            'value': {
+              'sessions': [
+                {
+                  'sessionId': session.id,
+                  'path': nativePath,
+                  'playing': false,
+                  'processingState': 'ready',
+                  'positionMs': 7000,
+                  'queueIndex': 0,
                 },
-              };
-            }
-            return {'ok': true, 'value': null};
-          });
+              ],
+            },
+          };
+        }
+        return {'ok': true, 'value': null};
+      });
       await playback.seekSession(session.id, const Duration(seconds: 20));
       expect(session.position, const Duration(seconds: 7));
     });
@@ -379,15 +417,11 @@ void main() {
     late Directory cacheDirectory;
 
     setUp(() async {
-      temporaryDirectory = await Directory.systemTemp.createTemp(
-        'playback_cache_lease_',
-      );
+      temporaryDirectory = await Directory.systemTemp.createTemp('playback_cache_lease_');
       cacheDirectory = await Directory(
         '${temporaryDirectory.path}/asmr_playback_cache',
       ).create();
-      AppCacheService.resetForTest(
-        temporaryDirectories: () async => [temporaryDirectory],
-      );
+      AppCacheService.resetForTest(temporaryDirectories: () async => [temporaryDirectory]);
       AppCacheService.scheduledEnforceEnabled = false;
     });
 
@@ -473,22 +507,18 @@ void main() {
             expect(await cached.exists(), isFalse);
           }
           Map<Object?, Object?>? prepared;
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-                if (call.method == NativePlaybackMethod.prepareSession) {
-                  prepared = call.arguments as Map<Object?, Object?>;
-                }
-                return nativeSuccess(call);
-              });
+          _mockPlayback((call) async {
+            if (call.method == NativePlaybackMethod.prepareSession) {
+              prepared = call.arguments as Map<Object?, Object?>;
+            }
+            return nativeSuccess(call);
+          });
           final session = runtimeGraph.playback.createTrackSession(
             track,
             customQueueTracks: [track],
           );
           expect(
-            await runtimeGraph.playbackCommands.prepareSession(
-              session,
-              nextPath: logicalPath,
-            ),
+            await runtimeGraph.playbackCommands.prepareSession(session, nextPath: logicalPath),
             isTrue,
           );
           final item = (prepared!['queue'] as List).single as Map;
@@ -500,10 +530,7 @@ void main() {
             await AppCacheService.clearTemporaryCaches();
             expect(await cached.exists(), isTrue);
           } else {
-            expect(
-              runtimeGraph.playback.resolveRetargetedPath(logicalPath),
-              logicalPath,
-            );
+            expect(runtimeGraph.playback.resolveRetargetedPath(logicalPath), logicalPath);
             expect(prepared!['path'], logicalPath);
             expect(item['uri'], stream);
             expect(item['clipStartMs'], 60000);
@@ -529,19 +556,15 @@ void main() {
         addTearDown(() {
           if (!release.isCompleted) release.complete();
         });
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.prepareSession &&
-                  !started.isCompleted) {
-                started.complete();
-                await release.future;
-              }
-              return nativeSuccess(call);
-            });
-        final first = runtimeGraph.playback.createTrackSession(
-          track,
-          customQueueTracks: [track],
-        );
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.prepareSession &&
+              !started.isCompleted) {
+            started.complete();
+            await release.future;
+          }
+          return nativeSuccess(call);
+        });
+        final first = runtimeGraph.playback.createTrackSession(track, customQueueTracks: [track]);
         final preparation = runtimeGraph.playbackCommands.prepareSession(
           first,
           nextPath: track.path,
@@ -556,29 +579,17 @@ void main() {
         release.complete();
         expect(await preparation, isTrue);
         expect(await runtimeGraph.playbackCommands.pauseSession(first), isTrue);
-        expect(
-          runtimeGraph.playback.resolveRetargetedPath(first.loadedPath!),
-          cached.path,
-        );
+        expect(runtimeGraph.playback.resolveRetargetedPath(first.loadedPath!), cached.path);
         expect(first.playbackRequested, isFalse);
         await AppCacheService.clearTemporaryCaches();
         expect(await cached.exists(), isTrue);
 
-        final second = runtimeGraph.playback.createTrackSession(
-          track,
-          customQueueTracks: [track],
-        );
+        final second = runtimeGraph.playback.createTrackSession(track, customQueueTracks: [track]);
         expect(
-          await runtimeGraph.playbackCommands.prepareSession(
-            second,
-            nextPath: track.path,
-          ),
+          await runtimeGraph.playbackCommands.prepareSession(second, nextPath: track.path),
           isTrue,
         );
-        expect(
-          await runtimeGraph.playbackCommands.pauseSession(second),
-          isTrue,
-        );
+        expect(await runtimeGraph.playbackCommands.pauseSession(second), isTrue);
         expect(await runtimeGraph.playback.removeSession(first.id), isTrue);
         await AppCacheService.clearTemporaryCaches();
         expect(await cached.exists(), isTrue);
@@ -603,28 +614,21 @@ void main() {
         addTearDown(() {
           if (!release.isCompleted) release.complete();
         });
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.prepareSession &&
-                  (call.arguments as Map)['path'] == nextCache.path) {
-                failedAttempts++;
-                if (!started.isCompleted) started.complete();
-                await release.future;
-                return {'ok': false, 'error': 'Cannot prepare cached target.'};
-              }
-              return nativeSuccess(call);
-            });
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.prepareSession &&
+              (call.arguments as Map)['path'] == nextCache.path) {
+            failedAttempts++;
+            if (!started.isCompleted) started.complete();
+            await release.future;
+            return {'ok': false, 'error': 'Cannot prepare cached target.'};
+          }
+          return nativeSuccess(call);
+        });
         expect(
-          await runtimeGraph.playbackCommands.prepareSession(
-            session,
-            nextPath: oldTrack.path,
-          ),
+          await runtimeGraph.playbackCommands.prepareSession(session, nextPath: oldTrack.path),
           isTrue,
         );
-        expect(
-          await runtimeGraph.playbackCommands.pauseSession(session),
-          isTrue,
-        );
+        expect(await runtimeGraph.playbackCommands.pauseSession(session), isTrue);
         await AppCacheService.clearTemporaryCaches();
         expect(await nextCache.exists(), isTrue);
         final switching = runtimeGraph.playbackCommands.prepareSession(
@@ -634,10 +638,7 @@ void main() {
         );
         await started.future;
 
-        expect(
-          runtimeGraph.playback.resolveRetargetedPath(session.loadedPath!),
-          oldCache.path,
-        );
+        expect(runtimeGraph.playback.resolveRetargetedPath(session.loadedPath!), oldCache.path);
         expect(session.pendingNativeTrackPath, nextCache.path);
         await AppCacheService.clearTemporaryCaches();
         expect(await oldCache.exists(), isTrue);
@@ -645,10 +646,7 @@ void main() {
         release.complete();
         expect(await switching, isFalse);
         expect(failedAttempts, 2);
-        expect(
-          runtimeGraph.playback.resolveRetargetedPath(session.loadedPath!),
-          oldCache.path,
-        );
+        expect(runtimeGraph.playback.resolveRetargetedPath(session.loadedPath!), oldCache.path);
         expect(session.pendingNativeTrackPath, isNull);
         expect(session.playbackRequested, isFalse);
         await AppCacheService.clearTemporaryCaches();
@@ -664,14 +662,10 @@ void main() {
     test('progress snapshots retain leases and queue changes refresh them', () async {
       final (track, current) = await cachedTrack('snapshot-current');
       final (_, next) = await cachedTrack('snapshot-next');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            return nativeSuccess(call);
-          });
-      final session = runtimeGraph.playback.createTrackSession(
-        track,
-        customQueueTracks: [track],
-      );
+      _mockPlayback((call) async {
+        return nativeSuccess(call);
+      });
+      final session = runtimeGraph.playback.createTrackSession(track, customQueueTracks: [track]);
       expect(await runtimeGraph.playbackCommands.prepareSession(
         session,
         nextPath: track.path,
@@ -710,24 +704,20 @@ void main() {
 
     test('failed cold preparation releases its pending cache lease', () async {
       final (track, cached) = await cachedTrack('failed');
-      final session = runtimeGraph.playback.createTrackSession(
-        track,
-        customQueueTracks: [track],
-      );
+      final session = runtimeGraph.playback.createTrackSession(track, customQueueTracks: [track]);
       final started = Completer<void>();
       final release = Completer<void>();
       addTearDown(() {
         if (!release.isCompleted) release.complete();
       });
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              if (!started.isCompleted) started.complete();
-              await release.future;
-              return {'ok': false, 'error': 'Cannot prepare cached source.'};
-            }
-            return nativeSuccess(call);
-          });
+      _mockPlayback((call) async {
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          if (!started.isCompleted) started.complete();
+          await release.future;
+          return {'ok': false, 'error': 'Cannot prepare cached source.'};
+        }
+        return nativeSuccess(call);
+      });
       final preparation = runtimeGraph.playbackCommands.prepareSession(
         session,
         nextPath: track.path,
@@ -750,14 +740,7 @@ void main() {
     test(
       'renaming a queued track updates native queue without restarting current',
       () async {
-        MusicTrack track(String path) => MusicTrack(
-          path: PathMatcher.normalize(path),
-          displayName: path,
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
+        MusicTrack track(String path) => _singleTrack(PathMatcher.normalize(path), path);
         final first = track('/music/first.mp3');
         final second = track('/music/second.mp3');
         final session = runtimeGraph.playback.createTrackSession(
@@ -767,21 +750,17 @@ void main() {
         session.setOptimisticPosition(const Duration(seconds: 42));
         final queues = <Map<Object?, Object?>>[];
         var preparations = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.updateQueue) {
-                queues.add(Map<Object?, Object?>.from(call.arguments as Map));
-              }
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                preparations++;
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.updateQueue) {
+            queues.add(Map<Object?, Object?>.from(call.arguments as Map));
+          }
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            preparations++;
+          }
+          return _playbackAck();
+        });
 
-        await runtimeGraph.playback.retargetPath(
-          second.path,
-          '/music/renamed.mp3',
-        );
+        await runtimeGraph.playback.retargetPath(second.path, '/music/renamed.mp3');
 
         expect(preparations, 0);
         expect(queues, hasLength(1));
@@ -811,25 +790,19 @@ void main() {
         session.setOptimisticPosition(const Duration(seconds: 42));
         session.setOptimisticState(playing: playing);
         final preparations = <Map<Object?, Object?>>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                preparations.add(
-                  Map<Object?, Object?>.from(call.arguments as Map),
-                );
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            preparations.add(Map<Object?, Object?>.from(call.arguments as Map));
+          }
+          return _playbackAck();
+        });
 
         await runtimeGraph.playback.retargetPath('/music/old', '/music/new');
 
         expect(preparations, hasLength(playing ? 1 : 0));
         if (playing) {
           expect(preparations.single['startPositionMs'], 42000);
-          expect(
-            preparations.single['path'],
-            PathMatcher.normalize('/music/new/01.mp3'),
-          );
+          expect(preparations.single['path'], PathMatcher.normalize('/music/new/01.mp3'));
         } else {
           expect(session.loadedPath, isNull);
         }
@@ -851,49 +824,32 @@ void main() {
         isSingle: true,
       );
       final nextPath = PathMatcher.normalize('/music/new/01.mp3');
-      final session = runtimeGraph.playback.createTrackSession(
-        track,
-        customQueueTracks: [track],
-      );
+      final session = runtimeGraph.playback.createTrackSession(track, customQueueTracks: [track]);
       final oldStarted = Completer<void>();
       final newStarted = Completer<void>();
       final releaseOld = Completer<void>();
       final releaseNew = Completer<void>();
       final preparedPaths = <String>[];
       final playedPaths = <String?>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            final arguments = call.arguments as Map<Object?, Object?>?;
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              final sourcePath = arguments!['path'] as String;
-              preparedPaths.add(sourcePath);
-              if (sourcePath == track.path) {
-                oldStarted.complete();
-                await releaseOld.future;
-              } else {
-                newStarted.complete();
-                await releaseNew.future;
-              }
-              return <String, Object?>{
-                'ok': true,
-                'value': <String, Object?>{
-                  'sessionId': session.id,
-                  'path': sourcePath,
-                  'playing': false,
-                  'playWhenReady': false,
-                  'processingState': 'ready',
-                  'positionMs': 0,
-                  'bufferedPositionMs': 0,
-                  'volume': 1.0,
-                  'channelSwap': false,
-                },
-              };
-            }
-            if (call.method == NativePlaybackMethod.play) {
-              playedPaths.add(session.loadedPath);
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
+      _mockPlayback((call) async {
+        final arguments = call.arguments as Map<Object?, Object?>?;
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          final sourcePath = arguments!['path'] as String;
+          preparedPaths.add(sourcePath);
+          if (sourcePath == track.path) {
+            oldStarted.complete();
+            await releaseOld.future;
+          } else {
+            newStarted.complete();
+            await releaseNew.future;
+          }
+          return _readyReply(session.id, sourcePath, playing: false);
+        }
+        if (call.method == NativePlaybackMethod.play) {
+          playedPaths.add(session.loadedPath);
+        }
+        return _playbackAck();
+      });
       addTearDown(() {
         if (!releaseOld.isCompleted) releaseOld.complete();
         if (!releaseNew.isCompleted) releaseNew.complete();
@@ -904,10 +860,7 @@ void main() {
         nextPath: track.path,
       );
       await oldStarted.future;
-      final retarget = runtimeGraph.playback.retargetPath(
-        '/music/old',
-        '/music/new',
-      );
+      final retarget = runtimeGraph.playback.retargetPath('/music/old', '/music/new');
       await newStarted.future;
       releaseOld.complete();
       expect(await oldPrepare, isFalse);
@@ -933,28 +886,21 @@ void main() {
           groupTitle: 'Old',
           isSingle: true,
         );
-        final session = runtimeGraph.playback.createTrackSession(
-          track,
-          customQueueTracks: [track],
-        );
+        final session = runtimeGraph.playback.createTrackSession(track, customQueueTracks: [track]);
         var preparations = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                preparations++;
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            preparations++;
+          }
+          return _playbackAck();
+        });
 
         await runtimeGraph.playback.retargetPath('/music/old', '/music/new');
 
         expect(preparations, 0);
         expect(session.loadedPath, isNull);
         expect(session.playbackRequested, isFalse);
-        expect(
-          session.currentTrackPath,
-          PathMatcher.normalize('/music/new/paused.mp3'),
-        );
+        expect(session.currentTrackPath, PathMatcher.normalize('/music/new/paused.mp3'));
       },
     );
 
@@ -981,19 +927,18 @@ void main() {
       final otherStarted = Completer<void>();
       final targetPrepared = Completer<void>();
       final releaseOther = Completer<void>();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              final arguments = call.arguments as Map<Object?, Object?>;
-              if (arguments['path'] == otherTrack.path) {
-                otherStarted.complete();
-                await releaseOther.future;
-              } else {
-                targetPrepared.complete();
-              }
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
+      _mockPlayback((call) async {
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          final arguments = call.arguments as Map<Object?, Object?>;
+          if (arguments['path'] == otherTrack.path) {
+            otherStarted.complete();
+            await releaseOther.future;
+          } else {
+            targetPrepared.complete();
+          }
+        }
+        return _playbackAck();
+      });
       addTearDown(() {
         if (!releaseOther.isCompleted) releaseOther.complete();
       });
@@ -1001,18 +946,14 @@ void main() {
       await otherStarted.future;
 
       var retargetFinished = false;
-      final retarget = runtimeGraph.playback
-          .retargetPath('/music/old', '/music/new')
+      final retarget = runtimeGraph.playback.retargetPath('/music/old', '/music/new')
           .then((_) => retargetFinished = true);
       await targetPrepared.future;
       await Future<void>.delayed(Duration.zero);
       try {
         expect(retargetFinished, isTrue);
         expect(releaseOther.isCompleted, isFalse);
-        expect(
-          target.loadedPath,
-          PathMatcher.normalize('/music/new/target.mp3'),
-        );
+        expect(target.loadedPath, PathMatcher.normalize('/music/new/target.mp3'));
       } finally {
         releaseOther.complete();
         await runtimeGraph.playback.pendingSessionPreparation;
@@ -1023,57 +964,40 @@ void main() {
     test(
       'runtime restore keeps a surviving native session authoritative',
       () async {
-        final track = MusicTrack(
-          path: '/music/native-survives.mp3',
-          displayName: 'Native Survives',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
-        final session = PlaybackSession(
-          id: 'native-survives',
-          currentTrackPath: track.path,
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.folderSequential,
-          volume: 0.4,
-          createdAt: DateTime(2026),
-          state: const PlayerState(false, ProcessingState.idle),
-          customQueueTracks: <MusicTrack>[track],
-        );
+        final track = _singleTrack('/music/native-survives.mp3', 'Native Survives');
+        final session = _idleSession('native-survives', track, volume: 0.4);
         runtimeGraph.playback.registerSession(session);
         var prepareCalls = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                prepareCalls++;
-              }
-              if (call.method == NativePlaybackMethod.snapshot) {
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'focusedSessionId': session.id,
-                    'sessions': <Object?>[
-                      <String, Object?>{
-                        'sessionId': session.id,
-                        'path': track.path,
-                        'playing': true,
-                        'playWhenReady': true,
-                        'processingState': 'ready',
-                        'positionMs': 42000,
-                        'bufferedPositionMs': 50000,
-                        'volume': 0.8,
-                        'speed': 1.25,
-                        'boostGain': 1.0,
-                        'channelSwap': false,
-                        'queueIndex': 0,
-                      },
-                    ],
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            prepareCalls++;
+          }
+          if (call.method == NativePlaybackMethod.snapshot) {
+            return <String, Object?>{
+              'ok': true,
+              'value': <String, Object?>{
+                'focusedSessionId': session.id,
+                'sessions': <Object?>[
+                  <String, Object?>{
+                    'sessionId': session.id,
+                    'path': track.path,
+                    'playing': true,
+                    'playWhenReady': true,
+                    'processingState': 'ready',
+                    'positionMs': 42000,
+                    'bufferedPositionMs': 50000,
+                    'volume': 0.8,
+                    'speed': 1.25,
+                    'boostGain': 1.0,
+                    'channelSwap': false,
+                    'queueIndex': 0,
                   },
-                };
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+                ],
+              },
+            };
+          }
+          return _playbackAck();
+        });
 
         await runtimeGraph.playbackCommands.restorePersistedRuntime(
           <PlaybackSession>[session],
@@ -1092,56 +1016,32 @@ void main() {
     test(
       'runtime restore leaves missing native sessions as cold definitions',
       () async {
-        final track = MusicTrack(
-          path: '/music/native-missing.mp3',
-          displayName: 'Native Missing',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
-        final session = PlaybackSession(
-          id: 'native-missing',
-          currentTrackPath: track.path,
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.folderSequential,
-          volume: 1,
-          createdAt: DateTime(2026),
-          state: const PlayerState(false, ProcessingState.idle),
-          customQueueTracks: <MusicTrack>[track],
-        );
+        final track = _singleTrack('/music/native-missing.mp3', 'Native Missing');
+        final session = _idleSession('native-missing', track);
         runtimeGraph.playback.registerSession(session);
         var prepareCalls = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.snapshot) {
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{'sessions': const <Object?>[]},
-                };
-              }
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                prepareCalls++;
-                final arguments = call.arguments as Map<Object?, Object?>;
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'sessionId': session.id,
-                    'path': track.path,
-                    'uri': arguments['uri'],
-                    'playing': false,
-                    'playWhenReady': false,
-                    'processingState': 'ready',
-                    'positionMs': 0,
-                    'bufferedPositionMs': 0,
-                    'volume': 1.0,
-                    'boostGain': 1.0,
-                    'channelSwap': false,
-                  },
-                };
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.snapshot) {
+            return <String, Object?>{
+              'ok': true,
+              'value': <String, Object?>{'sessions': const <Object?>[]},
+            };
+          }
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            prepareCalls++;
+            final arguments = call.arguments as Map<Object?, Object?>;
+            return _readyReply(
+              session.id,
+              track.path,
+              playing: false,
+              extra: {
+                'uri': arguments['uri'],
+                'boostGain': 1.0,
+              },
+            );
+          }
+          return _playbackAck();
+        });
 
         await runtimeGraph.playbackCommands.restorePersistedRuntime(
           <PlaybackSession>[session],
@@ -1156,37 +1056,23 @@ void main() {
     test(
       'runtime restore does not prepare when native snapshot is unavailable',
       () async {
-        final track = MusicTrack(
-          path: '/music/native-snapshot-unavailable.mp3',
-          displayName: 'Native Snapshot Unavailable',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
+        final track = _singleTrack(
+          '/music/native-snapshot-unavailable.mp3',
+          'Native Snapshot Unavailable',
         );
-        final session = PlaybackSession(
-          id: 'native-snapshot-unavailable',
-          currentTrackPath: track.path,
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.folderSequential,
-          volume: 1,
-          createdAt: DateTime(2026),
-          state: const PlayerState(false, ProcessingState.idle),
-          customQueueTracks: <MusicTrack>[track],
-        );
+        final session = _idleSession('native-snapshot-unavailable', track);
         runtimeGraph.playback.registerSession(session);
         var prepareCalls = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                prepareCalls++;
-              }
-              return <String, Object?>{
-                'ok': false,
-                'errorCode': 'service_unavailable',
-                'error': 'Native playback service is not ready.',
-              };
-            });
+        _mockPlayback((call) async {
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            prepareCalls++;
+          }
+          return <String, Object?>{
+            'ok': false,
+            'errorCode': 'service_unavailable',
+            'error': 'Native playback service is not ready.',
+          };
+        });
 
         await runtimeGraph.playbackCommands.restorePersistedRuntime(
           <PlaybackSession>[session],
@@ -1201,15 +1087,14 @@ void main() {
     test('headphone policy rejection never retries or reopens the source', () async {
       var prepares = 0;
       var plays = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            if (call.method == NativePlaybackMethod.prepareSession) prepares++;
-            if (call.method == NativePlaybackMethod.play) {
-              plays++;
-              return {'ok': false, 'errorCode': 'player_error', 'error': headphonesRequired};
-            }
-            return {'ok': true, 'value': null};
-          });
+      _mockPlayback((call) async {
+        if (call.method == NativePlaybackMethod.prepareSession) prepares++;
+        if (call.method == NativePlaybackMethod.play) {
+          plays++;
+          return {'ok': false, 'errorCode': 'player_error', 'error': headphonesRequired};
+        }
+        return {'ok': true, 'value': null};
+      });
       final playback = runtimeGraph.playback;
       await playback.spawnSession(queueTrack('headphones'), autoPlay: true);
       await playback.pendingSessionPreparation;
@@ -1223,23 +1108,15 @@ void main() {
     test('added sessions stay paused unless playback is requested', () async {
       var prepareCalls = 0;
       var playCalls = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              prepareCalls++;
-            } else if (call.method == NativePlaybackMethod.play) {
-              playCalls++;
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
-      final track = MusicTrack(
-        path: '/music/auto-play-setting.mp3',
-        displayName: 'Auto Play Setting',
-        groupKey: '/music',
-        groupTitle: 'Music',
-        groupSubtitle: '',
-        isSingle: true,
-      );
+      _mockPlayback((call) async {
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          prepareCalls++;
+        } else if (call.method == NativePlaybackMethod.play) {
+          playCalls++;
+        }
+        return _playbackAck();
+      });
+      final track = _singleTrack('/music/auto-play-setting.mp3', 'Auto Play Setting');
 
       await runtimeGraph.playback.spawnSession(track);
       await runtimeGraph.playback.pendingSessionPreparation;
@@ -1276,31 +1153,23 @@ void main() {
       final prepareStarted = Completer<void>();
       final prepareResponse = Completer<Object?>();
       var playCalls = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              if (!prepareStarted.isCompleted) prepareStarted.complete();
-              return prepareResponse.future;
-            }
-            if (call.method == NativePlaybackMethod.pause) {
-              return <String, Object?>{
-                'ok': false,
-                'error': 'Session is still preparing.',
-              };
-            }
-            if (call.method == NativePlaybackMethod.play) {
-              playCalls++;
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
-      final track = MusicTrack(
-        path: '/music/cancel-preparation.mp3',
-        displayName: 'Cancel Preparation',
-        groupKey: '/music',
-        groupTitle: 'Music',
-        groupSubtitle: '',
-        isSingle: true,
-      );
+      _mockPlayback((call) async {
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          if (!prepareStarted.isCompleted) prepareStarted.complete();
+          return prepareResponse.future;
+        }
+        if (call.method == NativePlaybackMethod.pause) {
+          return <String, Object?>{
+            'ok': false,
+            'error': 'Session is still preparing.',
+          };
+        }
+        if (call.method == NativePlaybackMethod.play) {
+          playCalls++;
+        }
+        return _playbackAck();
+      });
+      final track = _singleTrack('/music/cancel-preparation.mp3', 'Cancel Preparation');
 
       await runtimeGraph.playback.spawnSession(track, autoPlay: true);
       await prepareStarted.future;
@@ -1344,89 +1213,60 @@ void main() {
         var playCallCount = 0;
         var prepareCallCount = 0;
         var failNextPlay = false;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              final arguments = call.arguments as Map<Object?, Object?>?;
-              final sessionId = arguments?['sessionId'] as String? ?? '';
-              final path = arguments?['path'] as String? ?? '';
-              final commandId = arguments?['transportCommandId'] as int?;
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                prepareCallCount++;
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'sessionId': sessionId,
-                    'path': path,
-                    'uri': arguments?['uri'] as String?,
-                    'playing': false,
-                    'playWhenReady': false,
-                    'processingState': 'ready',
-                    'positionMs': 0,
-                    'bufferedPositionMs': 0,
-                    'durationMs': 1000,
-                    'volume': 1.0,
-                    'channelSwap': false,
-                  },
-                };
-              }
-              if (call.method == NativePlaybackMethod.pause) {
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'sessionId': sessionId,
-                    'path': path,
-                    'uri': arguments?['uri'] as String?,
-                    'playing': false,
-                    'playWhenReady': false,
-                    'processingState': 'ready',
-                    'positionMs': 0,
-                    'bufferedPositionMs': 0,
-                    'durationMs': 1000,
-                    'volume': 1.0,
-                    'channelSwap': false,
-                    'transportCommandId': commandId,
-                  },
-                };
-              }
-              if (call.method == NativePlaybackMethod.play) {
-                playCallCount++;
-                if (failNextPlay) {
-                  failNextPlay = false;
-                  return <String, Object?>{
-                    'ok': false,
-                    'errorCode': 'unknown_session',
-                    'error': 'Unknown session.',
-                  };
-                }
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'sessionId': sessionId,
-                    'path': path,
-                    'uri': arguments?['uri'] as String?,
-                    'playing': true,
-                    'playWhenReady': true,
-                    'processingState': 'ready',
-                    'positionMs': 0,
-                    'bufferedPositionMs': 0,
-                    'durationMs': 1000,
-                    'volume': 1.0,
-                    'channelSwap': false,
-                    'transportCommandId': commandId,
-                  },
-                };
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          final arguments = call.arguments as Map<Object?, Object?>?;
+          final sessionId = arguments?['sessionId'] as String? ?? '';
+          final path = arguments?['path'] as String? ?? '';
+          final commandId = arguments?['transportCommandId'] as int?;
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            prepareCallCount++;
+            return _readyReply(
+              sessionId,
+              path,
+              playing: false,
+              extra: {
+                'uri': arguments?['uri'] as String?,
+                'durationMs': 1000,
+              },
+            );
+          }
+          if (call.method == NativePlaybackMethod.pause) {
+            return _readyReply(
+              sessionId,
+              path,
+              playing: false,
+              extra: {
+                'uri': arguments?['uri'] as String?,
+                'durationMs': 1000,
+                'transportCommandId': commandId,
+              },
+            );
+          }
+          if (call.method == NativePlaybackMethod.play) {
+            playCallCount++;
+            if (failNextPlay) {
+              failNextPlay = false;
+              return <String, Object?>{
+                'ok': false,
+                'errorCode': 'unknown_session',
+                'error': 'Unknown session.',
+              };
+            }
+            return _readyReply(
+              sessionId,
+              path,
+              playing: true,
+              extra: {
+                'uri': arguments?['uri'] as String?,
+                'durationMs': 1000,
+                'transportCommandId': commandId,
+              },
+            );
+          }
+          return _playbackAck();
+        });
 
-        final track = MusicTrack(
-          path: '/music/recoverable-track.mp3',
-          displayName: 'Recoverable',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
+        final track = _singleTrack('/music/recoverable-track.mp3', 'Recoverable');
 
         await runtimeGraph.playback.spawnSession(track, autoPlay: true);
         final session = runtimeGraph.playback.activeSessions.single;
@@ -1456,79 +1296,46 @@ void main() {
     test('playback starts without pausing another active session', () async {
       Map<Object?, Object?>? playArguments;
       var pauseCalls = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            final arguments = call.arguments as Map<Object?, Object?>?;
-            if (call.method == NativePlaybackMethod.pause) {
-              pauseCalls++;
-            }
-            if (call.method == NativePlaybackMethod.play) {
-              playArguments = arguments;
-            }
-            if (call.method == NativePlaybackMethod.prepareSession ||
-                call.method == NativePlaybackMethod.play) {
-              final sessionId = arguments?['sessionId'] as String;
-              final path = arguments?['path'] as String? ?? '';
-              final commandId = arguments?['transportCommandId'] as int?;
-              return <String, Object?>{
-                'ok': true,
-                'value': <String, Object?>{
-                  'sessionId': sessionId,
-                  'path': path,
-                  'uri': arguments?['uri'] as String?,
-                  'playing': call.method == NativePlaybackMethod.play,
-                  'playWhenReady': call.method == NativePlaybackMethod.play,
-                  'processingState': 'ready',
-                  'positionMs': 0,
-                  'bufferedPositionMs': 0,
-                  'durationMs': 1000,
-                  'volume': 1.0,
-                  'channelSwap': false,
-                  'transportCommandId': commandId,
-                },
-              };
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
-      final firstTrack = MusicTrack(
-        path: '/music/exclusive-first.mp3',
-        displayName: 'First',
-        groupKey: '/music',
-        groupTitle: 'Music',
-        groupSubtitle: '',
-        isSingle: true,
-      );
-      final secondTrack = MusicTrack(
-        path: '/music/exclusive-second.mp3',
-        displayName: 'Second',
-        groupKey: '/music',
-        groupTitle: 'Music',
-        groupSubtitle: '',
-        isSingle: true,
-      );
+      _mockPlayback((call) async {
+        final arguments = call.arguments as Map<Object?, Object?>?;
+        if (call.method == NativePlaybackMethod.pause) {
+          pauseCalls++;
+        }
+        if (call.method == NativePlaybackMethod.play) {
+          playArguments = arguments;
+        }
+        if (call.method == NativePlaybackMethod.prepareSession ||
+            call.method == NativePlaybackMethod.play) {
+          final sessionId = arguments?['sessionId'] as String;
+          final path = arguments?['path'] as String? ?? '';
+          final commandId = arguments?['transportCommandId'] as int?;
+          return _readyReply(
+            sessionId,
+            path,
+            playing: call.method == NativePlaybackMethod.play,
+            extra: {
+              'uri': arguments?['uri'] as String?,
+              'durationMs': 1000,
+              'transportCommandId': commandId,
+            },
+          );
+        }
+        return _playbackAck();
+      });
+      final firstTrack = _singleTrack('/music/exclusive-first.mp3', 'First');
+      final secondTrack = _singleTrack('/music/exclusive-second.mp3', 'Second');
 
       await runtimeGraph.playback.spawnSession(firstTrack, autoPlay: false);
       await runtimeGraph.playback.spawnSession(secondTrack, autoPlay: false);
       final firstSession = runtimeGraph.playback.activeSessions.firstWhere(
-        (session) => PathMatcher.equalsNormalized(
-          session.currentTrackPath,
-          firstTrack.path,
-        ),
+        (session) => PathMatcher.equalsNormalized(session.currentTrackPath, firstTrack.path),
       );
       final secondSession = runtimeGraph.playback.activeSessions.firstWhere(
-        (session) => PathMatcher.equalsNormalized(
-          session.currentTrackPath,
-          secondTrack.path,
-        ),
+        (session) => PathMatcher.equalsNormalized(session.currentTrackPath, secondTrack.path),
       );
-      firstSession.setOptimisticState(
-        playing: true,
-        processingState: ProcessingState.ready,
-      );
+      firstSession.setOptimisticState(playing: true, processingState: ProcessingState.ready);
 
-      final toggle = runtimeGraph.playback.toggleSessionPlayPause(
-        secondSession.id,
-      );
+      final toggle = runtimeGraph.playback.toggleSessionPlayPause(secondSession.id);
       expect(firstSession.effectivePlaying, isTrue);
       expect(secondSession.playbackRequested, isTrue);
       await toggle;
@@ -1568,61 +1375,44 @@ void main() {
         };
       }
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            final arguments = call.arguments as Map<Object?, Object?>?;
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              preparationStarted.complete();
-              await releasePreparation.future;
-              return <String, Object?>{
-                'ok': true,
-                'value': <String, Object?>{
-                  'sessionId': arguments?['sessionId'] as String,
-                  'path': arguments?['path'] as String,
-                  'uri': arguments?['uri'] as String,
-                  'playing': false,
-                  'playWhenReady': false,
-                  'processingState': 'ready',
-                  'positionMs': 0,
-                  'bufferedPositionMs': 0,
-                  'durationMs': 1000,
-                  'volume': 1.0,
-                  'channelSwap': false,
-                },
-              };
-            }
-            if (call.method == NativePlaybackMethod.play) {
-              final completer = Completer<Object?>();
-              playCalls.add(arguments!);
-              playResponses.add(completer);
-              if (playCalls.length == 1) {
-                firstPlayStarted.complete();
-              } else {
-                lastPlayStarted.complete();
-              }
-              return completer.future;
-            }
-            if (call.method == NativePlaybackMethod.pause) {
-              pauseCall = arguments;
-              pauseStarted.complete();
-              return pauseResponse.future;
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
-      final track = MusicTrack(
-        path: '/music/rapid-toggle.mp3',
-        displayName: 'Rapid Toggle',
-        groupKey: '/music',
-        groupTitle: 'Music',
-        groupSubtitle: '',
-        isSingle: true,
-      );
+      _mockPlayback((call) async {
+        final arguments = call.arguments as Map<Object?, Object?>?;
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          preparationStarted.complete();
+          await releasePreparation.future;
+          return _readyReply(
+            arguments?['sessionId'] as String,
+            arguments?['path'] as String,
+            playing: false,
+            extra: {
+              'uri': arguments?['uri'] as String,
+              'durationMs': 1000,
+            },
+          );
+        }
+        if (call.method == NativePlaybackMethod.play) {
+          final completer = Completer<Object?>();
+          playCalls.add(arguments!);
+          playResponses.add(completer);
+          if (playCalls.length == 1) {
+            firstPlayStarted.complete();
+          } else {
+            lastPlayStarted.complete();
+          }
+          return completer.future;
+        }
+        if (call.method == NativePlaybackMethod.pause) {
+          pauseCall = arguments;
+          pauseStarted.complete();
+          return pauseResponse.future;
+        }
+        return _playbackAck();
+      });
+      final track = _singleTrack('/music/rapid-toggle.mp3', 'Rapid Toggle');
       await runtimeGraph.playback.spawnSession(track, autoPlay: false);
       final session = runtimeGraph.playback.activeSessions.single;
 
-      final firstPlay = runtimeGraph.playback.toggleSessionPlayPause(
-        session.id,
-      );
+      final firstPlay = runtimeGraph.playback.toggleSessionPlayPause(session.id);
       // Cold preparation can outlast any fixed number of event-loop turns.
       await preparationStarted.future;
       expect(session.isLoading, isTrue);
@@ -1673,60 +1463,29 @@ void main() {
     test(
       'stale prepare cannot target a replacement session with the same id',
       () async {
-        final oldTrack = MusicTrack(
-          path: '/music/old-session.mp3',
-          displayName: 'Old session',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
-        final replacementTrack = MusicTrack(
-          path: '/music/replacement-session.mp3',
-          displayName: 'Replacement session',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
+        final oldTrack = _singleTrack('/music/old-session.mp3', 'Old session');
+        final replacementTrack = _singleTrack('/music/replacement-session.mp3', 'Replacement session');
         final prepareStarted = Completer<void>();
         final releasePrepare = Completer<void>();
         var playCalls = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              final arguments = call.arguments as Map<Object?, Object?>?;
-              if (call.method == NativePlaybackMethod.prepareSession) {
-                if (!prepareStarted.isCompleted) prepareStarted.complete();
-                await releasePrepare.future;
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'sessionId': arguments?['sessionId'] as String,
-                    'path': arguments?['path'] as String,
-                    'uri': arguments?['uri'] as String,
-                    'playing': false,
-                    'playWhenReady': false,
-                    'processingState': 'ready',
-                    'positionMs': 0,
-                    'bufferedPositionMs': 0,
-                    'volume': 1.0,
-                    'channelSwap': false,
-                  },
-                };
-              }
-              if (call.method == NativePlaybackMethod.play) playCalls++;
-              return <String, Object?>{'ok': true, 'value': null};
-            });
-        final oldSession = PlaybackSession(
-          id: 'reused-session-id',
-          currentTrackPath: oldTrack.path,
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.folderSequential,
-          volume: 1,
-          createdAt: DateTime(2026),
-          state: const PlayerState(false, ProcessingState.idle),
-          customQueueTracks: <MusicTrack>[oldTrack],
-        );
+        _mockPlayback((call) async {
+          final arguments = call.arguments as Map<Object?, Object?>?;
+          if (call.method == NativePlaybackMethod.prepareSession) {
+            if (!prepareStarted.isCompleted) prepareStarted.complete();
+            await releasePrepare.future;
+            return _readyReply(
+              arguments?['sessionId'] as String,
+              arguments?['path'] as String,
+              playing: false,
+              extra: {
+                'uri': arguments?['uri'] as String,
+              },
+            );
+          }
+          if (call.method == NativePlaybackMethod.play) playCalls++;
+          return _playbackAck();
+        });
+        final oldSession = _idleSession('reused-session-id', oldTrack);
         runtimeGraph.playback.registerSession(oldSession);
 
         final prepareFuture = runtimeGraph.playbackCommands.prepareAndPlay(
@@ -1736,15 +1495,10 @@ void main() {
         await prepareStarted.future;
         final resetFuture = runtimeGraph.playback.resetPersistedState();
         expect(oldSession.isDisposed, isTrue);
-        final replacementSession = PlaybackSession(
-          id: oldSession.id,
-          currentTrackPath: replacementTrack.path,
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.folderSequential,
-          volume: 1,
+        final replacementSession = _idleSession(
+          oldSession.id,
+          replacementTrack,
           createdAt: DateTime(2026, 1, 2),
-          state: const PlayerState(false, ProcessingState.idle),
-          customQueueTracks: <MusicTrack>[replacementTrack],
         );
         runtimeGraph.playback.registerSession(replacementSession);
 
@@ -1771,10 +1525,9 @@ void main() {
               }
               return null;
             });
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              return <String, Object?>{'ok': true, 'value': null};
-            });
+        _mockPlayback((call) async {
+          return _playbackAck();
+        });
 
         await tester.runAsync(runtimeGraph.runtime.dispose);
         final notificationStateService = NotificationCoordinatorService();
@@ -1789,15 +1542,11 @@ void main() {
                 timeout: const Duration(milliseconds: 50),
               ),
             ),
-            persistenceRepository: TestPersistenceRepository(
-              database: AppDatabase.test(db),
-            ),
+            persistenceRepository: TestPersistenceRepository(database: AppDatabase.test(db)),
           ),
         ))!;
         fixture.bindRuntimeGraph(runtimeGraph);
-        final libraryCovers = LibraryCoverUiController(
-          library: runtimeGraph.library,
-        );
+        final libraryCovers = LibraryCoverUiController(library: runtimeGraph.library);
         final effectsController = AppInteractionEffectsController(
           library: runtimeGraph.library,
           libraryCovers: libraryCovers,
@@ -1809,14 +1558,7 @@ void main() {
           unawaited(libraryCovers.dispose());
         });
         runtimeGraph.playback.configurePersistence(enabled: false);
-        final track = MusicTrack(
-          path: '/music/notification-scroll.mp3',
-          displayName: 'Notification Scroll',
-          groupKey: '/music',
-          groupTitle: 'Music',
-          groupSubtitle: '',
-          isSingle: true,
-        );
+        final track = _singleTrack('/music/notification-scroll.mp3', 'Notification Scroll');
 
         final interactionSource = Object();
         final coordinator = UiInteractionCoordinator.instance;
@@ -1837,10 +1579,7 @@ void main() {
         await tester.pump();
 
         expect(notificationSyncCalls, 2);
-        expect(
-          notificationStateService.synchronizationPendingWhilePaused,
-          isFalse,
-        );
+        expect(notificationStateService.synchronizationPendingWhilePaused, isFalse);
         await tester.runAsync(runtimeGraph.runtime.dispose);
       },
       variant: kWindowsPlatform,
@@ -1902,42 +1641,37 @@ void main() {
           };
         }
 
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              final args =
-                  (call.arguments as Map<Object?, Object?>?) ?? const {};
-              switch (call.method) {
-                case NativePlaybackMethod.prepareSession:
-                  final requestedPath = args['path'] as String;
-                  preparedPaths.add(requestedPath);
-                  if (requestedPath == second.path) {
-                    return <String, Object?>{
-                      'ok': false,
-                      'error': 'injected prepare failure',
-                    };
-                  }
-                  if (preparedPaths.length > 1) restoreCalls++;
-                  return <String, Object?>{
-                    'ok': true,
-                    'value': snapshot(first.path),
-                  };
-                case NativePlaybackMethod.play:
-                  return <String, Object?>{
-                    'ok': true,
-                    'value': <String, Object?>{
-                      ...snapshot(first.path, playing: true),
-                      'transportCommandId': args['transportCommandId'],
-                    },
-                  };
-                default:
-                  return <String, Object?>{'ok': true, 'value': null};
+        _mockPlayback((call) async {
+          final args = (call.arguments as Map<Object?, Object?>?) ?? const {};
+          switch (call.method) {
+            case NativePlaybackMethod.prepareSession:
+              final requestedPath = args['path'] as String;
+              preparedPaths.add(requestedPath);
+              if (requestedPath == second.path) {
+                return <String, Object?>{
+                  'ok': false,
+                  'error': 'injected prepare failure',
+                };
               }
-            });
+              if (preparedPaths.length > 1) restoreCalls++;
+              return <String, Object?>{
+                'ok': true,
+                'value': snapshot(first.path),
+              };
+            case NativePlaybackMethod.play:
+              return <String, Object?>{
+                'ok': true,
+                'value': <String, Object?>{
+                  ...snapshot(first.path, playing: true),
+                  'transportCommandId': args['transportCommandId'],
+                },
+              };
+            default:
+              return _playbackAck();
+          }
+        });
 
-        runtimeGraph.library.addTracks(
-          <MusicTrack>[first, second],
-          persist: false,
-        );
+        runtimeGraph.library.addTracks(<MusicTrack>[first, second], persist: false);
         await runtimeGraph.playback.spawnSessionWithQueue(<MusicTrack>[
           first,
           second,
@@ -1988,44 +1722,33 @@ void main() {
         isSingle: false,
       );
       String? failingSessionId;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            final args = (call.arguments as Map<Object?, Object?>?) ?? const {};
-            if (call.method == NativePlaybackMethod.pause &&
-                args['sessionId'] == failingSessionId) {
-              return <String, Object?>{
-                'ok': false,
-                'error': 'injected pause failure',
-              };
-            }
-            if (call.method == NativePlaybackMethod.pause) {
-              final sessionId = args['sessionId'] as String;
-              final session = runtimeGraph.playback.sessionById(sessionId)!;
-              return <String, Object?>{
-                'ok': true,
-                'value': <String, Object?>{
-                  'sessionId': sessionId,
-                  'path': session.currentTrackPath,
-                  'uri': session.currentTrackPath,
-                  'playing': false,
-                  'playWhenReady': false,
-                  'processingState': 'ready',
-                  'positionMs': 0,
-                  'bufferedPositionMs': 0,
-                  'volume': 1.0,
-                  'speed': 1.0,
-                  'boostGain': 1.0,
-                  'channelSwap': false,
-                  'transportCommandId': args['transportCommandId'],
-                },
-              };
-            }
-            return <String, Object?>{'ok': true, 'value': null};
-          });
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[first, second],
-        persist: false,
-      );
+      _mockPlayback((call) async {
+        final args = (call.arguments as Map<Object?, Object?>?) ?? const {};
+        if (call.method == NativePlaybackMethod.pause &&
+            args['sessionId'] == failingSessionId) {
+          return <String, Object?>{
+            'ok': false,
+            'error': 'injected pause failure',
+          };
+        }
+        if (call.method == NativePlaybackMethod.pause) {
+          final sessionId = args['sessionId'] as String;
+          final session = runtimeGraph.playback.sessionById(sessionId)!;
+          return _readyReply(
+            sessionId,
+            session.currentTrackPath,
+            playing: false,
+            extra: {
+              'uri': session.currentTrackPath,
+              'speed': 1.0,
+              'boostGain': 1.0,
+              'transportCommandId': args['transportCommandId'],
+            },
+          );
+        }
+        return _playbackAck();
+      });
+      runtimeGraph.library.addTracks(<MusicTrack>[first, second], persist: false);
       await runtimeGraph.playback.spawnSession(first, autoPlay: false);
       await runtimeGraph.playback.spawnSession(second, autoPlay: false);
       for (
@@ -2035,19 +1758,14 @@ void main() {
       ) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-      final sessions = runtimeGraph.playback.activeSessions.toList(
-        growable: false,
-      );
+      final sessions = runtimeGraph.playback.activeSessions.toList(growable: false);
       failingSessionId = sessions[1].id;
       for (final session in sessions) {
         session.state = const PlayerState(true, ProcessingState.ready);
       }
       final future = DateTime.now().add(const Duration(minutes: 2));
       runtimeGraph.timer.setAutoResume(true, future.hour, future.minute);
-      runtimeGraph.timer.configureTimer(
-        TimerMode.manual,
-        const Duration(milliseconds: 20),
-      );
+      runtimeGraph.timer.configureTimer(TimerMode.manual, const Duration(milliseconds: 20));
       runtimeGraph.timer.startCountdown();
 
       await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -2055,8 +1773,7 @@ void main() {
       expect(sessions[0].state.playing, isFalse);
       expect(sessions[1].state.playing, isTrue);
       final prefs = await SharedPreferences.getInstance();
-      final runtime =
-          json.decode(prefs.getString('timer_runtime_v1')!)
+      final runtime = json.decode(prefs.getString('timer_runtime_v1')!)
               as Map<String, dynamic>;
       expect(runtime['pausedSessionIds'], <Object?>[sessions[0].id]);
     });
@@ -2081,50 +1798,36 @@ void main() {
           isSingle: false,
         );
         String? failingSessionId;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              final args =
-                  (call.arguments as Map<Object?, Object?>?) ?? const {};
-              if (call.method == NativePlaybackMethod.play &&
-                  args['sessionId'] == failingSessionId) {
-                return <String, Object?>{
-                  'ok': false,
-                  'error': 'injected play failure',
-                };
-              }
-              if (call.method == NativePlaybackMethod.play) {
-                final sessionId = args['sessionId'] as String;
-                final session = runtimeGraph.playback.sessionById(sessionId)!;
-                return <String, Object?>{
-                  'ok': true,
-                  'value': <String, Object?>{
-                    'sessionId': sessionId,
-                    'path': session.currentTrackPath,
-                    'uri': session.currentTrackPath,
-                    'playing': true,
-                    'playWhenReady': true,
-                    'processingState': 'ready',
-                    'positionMs': 0,
-                    'bufferedPositionMs': 0,
-                    'volume': 1.0,
-                    'speed': 1.0,
-                    'boostGain': 1.0,
-                    'channelSwap': false,
-                    'transportCommandId': args['transportCommandId'],
-                  },
-                };
-              }
-              return <String, Object?>{'ok': true, 'value': null};
-            });
-        runtimeGraph.library.addTracks(
-          <MusicTrack>[first, second],
-          persist: false,
-        );
+        _mockPlayback((call) async {
+          final args = (call.arguments as Map<Object?, Object?>?) ?? const {};
+          if (call.method == NativePlaybackMethod.play &&
+              args['sessionId'] == failingSessionId) {
+            return <String, Object?>{
+              'ok': false,
+              'error': 'injected play failure',
+            };
+          }
+          if (call.method == NativePlaybackMethod.play) {
+            final sessionId = args['sessionId'] as String;
+            final session = runtimeGraph.playback.sessionById(sessionId)!;
+            return _readyReply(
+              sessionId,
+              session.currentTrackPath,
+              playing: true,
+              extra: {
+                'uri': session.currentTrackPath,
+                'speed': 1.0,
+                'boostGain': 1.0,
+                'transportCommandId': args['transportCommandId'],
+              },
+            );
+          }
+          return _playbackAck();
+        });
+        runtimeGraph.library.addTracks(<MusicTrack>[first, second], persist: false);
         await runtimeGraph.playback.spawnSession(first, autoPlay: false);
         await runtimeGraph.playback.spawnSession(second, autoPlay: false);
-        final sessions = runtimeGraph.playback.activeSessions.toList(
-          growable: false,
-        );
+        final sessions = runtimeGraph.playback.activeSessions.toList(growable: false);
         failingSessionId = sessions[1].id;
         for (final session in sessions) {
           session.state = const PlayerState(false, ProcessingState.ready);
@@ -2140,8 +1843,7 @@ void main() {
             'autoResumeEnabled': true,
             'autoResumeHour': 7,
             'autoResumeMinute': 0,
-            'autoResumeAtMs': DateTime.now()
-                .subtract(const Duration(minutes: 1))
+            'autoResumeAtMs': DateTime.now().subtract(const Duration(minutes: 1))
                 .millisecondsSinceEpoch,
             'pausedSessionIds': sessions.map((session) => session.id).toList(),
             'generation': 9,
@@ -2152,8 +1854,7 @@ void main() {
 
         expect(sessions[0].state.playing, isTrue);
         expect(sessions[1].state.playing, isFalse);
-        final runtime =
-            json.decode(prefs.getString('timer_runtime_v1')!)
+        final runtime = json.decode(prefs.getString('timer_runtime_v1')!)
                 as Map<String, dynamic>;
         expect(runtime['pausedSessionIds'], <Object?>[sessions[1].id]);
         expect(runtime['autoResumeAtMs'], isNotNull);
@@ -2170,9 +1871,7 @@ void main() {
         var setAudioEffectsCalls = 0;
         bool? lastChannelSwapEnabled;
 
-        final tempDir = await Directory.systemTemp.createTemp(
-          'channel_swap_state_',
-        );
+        final tempDir = await Directory.systemTemp.createTemp('channel_swap_state_');
         addTearDown(() async {
           for (var attempt = 0; attempt < 6; attempt++) {
             if (!await tempDir.exists()) return;
@@ -2197,49 +1896,44 @@ void main() {
           groupSubtitle: tempDir.path,
           isSingle: true,
         );
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-              switch (call.method) {
-                case NativePlaybackMethod.prepareSession:
-                  return <String, Object?>{'ok': true, 'value': null};
-                case NativePlaybackMethod.setAudioEffects:
-                  setAudioEffectsCalls++;
-                  final args = call.arguments as Map<Object?, Object?>;
-                  final effects = args['effects'] as Map<Object?, Object?>;
-                  lastChannelSwapEnabled =
-                      effects['channelSwapEnabled'] as bool?;
-                  return <String, Object?>{
-                    'ok': true,
-                    'value': <String, Object?>{
-                      'sessionId': args['sessionId'] as String,
-                      'uri': Uri.file(trackFile.path).toString(),
-                      'path': trackFile.path,
-                      'title': 'track',
-                      'playing': false,
-                      'playWhenReady': false,
-                      'processingState': 'completed',
-                      'positionMs': 0,
-                      'bufferedPositionMs': 0,
-                      'durationMs': const Duration(minutes: 3).inMilliseconds,
-                      'volume': 1.0,
-                      'boostGain': 1.0,
-                      'channelSwap': true,
-                      'audioEffects': <String, Object?>{
-                        'skipSilenceEnabled': false,
-                        'noiseReductionEnabled': false,
-                        'eqEnabled': false,
-                        'eqBandLevels': <Object?>[],
-                      },
-                    },
-                  };
-                default:
-                  return <String, Object?>{'ok': true, 'value': null};
-              }
-            });
-        runtimeGraph.library.addTracks(
-          <MusicTrack>[track],
-          persist: false,
-        );
+        _mockPlayback((call) async {
+          switch (call.method) {
+            case NativePlaybackMethod.prepareSession:
+              return _playbackAck();
+            case NativePlaybackMethod.setAudioEffects:
+              setAudioEffectsCalls++;
+              final args = call.arguments as Map<Object?, Object?>;
+              final effects = args['effects'] as Map<Object?, Object?>;
+              lastChannelSwapEnabled = effects['channelSwapEnabled'] as bool?;
+              return <String, Object?>{
+                'ok': true,
+                'value': <String, Object?>{
+                  'sessionId': args['sessionId'] as String,
+                  'uri': Uri.file(trackFile.path).toString(),
+                  'path': trackFile.path,
+                  'title': 'track',
+                  'playing': false,
+                  'playWhenReady': false,
+                  'processingState': 'completed',
+                  'positionMs': 0,
+                  'bufferedPositionMs': 0,
+                  'durationMs': const Duration(minutes: 3).inMilliseconds,
+                  'volume': 1.0,
+                  'boostGain': 1.0,
+                  'channelSwap': true,
+                  'audioEffects': <String, Object?>{
+                    'skipSilenceEnabled': false,
+                    'noiseReductionEnabled': false,
+                    'eqEnabled': false,
+                    'eqBandLevels': <Object?>[],
+                  },
+                },
+              };
+            default:
+              return _playbackAck();
+          }
+        });
+        runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
         await runtimeGraph.playback.spawnSession(track, autoPlay: false);
 
         final session = runtimeGraph.playback.activeSessions.single;
@@ -2342,15 +2036,9 @@ void main() {
       final states = <PlayerState>[];
       session.stateTransitionStream.listen((t) => states.add(t.state));
 
-      session.setOptimisticState(
-        playing: true,
-        processingState: ProcessingState.ready,
-      );
+      session.setOptimisticState(playing: true, processingState: ProcessingState.ready);
       // Identical values should not produce a second emission.
-      session.setOptimisticState(
-        playing: true,
-        processingState: ProcessingState.ready,
-      );
+      session.setOptimisticState(playing: true, processingState: ProcessingState.ready);
       await Future<void>.delayed(Duration.zero);
 
       expect(states, hasLength(1));
@@ -2358,10 +2046,7 @@ void main() {
       expect(session.state.processingState, ProcessingState.ready);
 
       // A genuinely different processing state should emit.
-      session.setOptimisticState(
-        playing: true,
-        processingState: ProcessingState.completed,
-      );
+      session.setOptimisticState(playing: true, processingState: ProcessingState.completed);
       await Future<void>.delayed(Duration.zero);
 
       expect(states, hasLength(2));
@@ -2382,44 +2067,40 @@ void main() {
       String? preparedPath;
       int? nativeQueueIndex;
       final playedPaths = <String?>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
-            final playing = call.method == NativePlaybackMethod.play;
-            final arguments = call.arguments as Map;
-            if (call.method == NativePlaybackMethod.prepareSession) {
-              preparedPath = arguments['path'] as String;
-              nativeQueueIndex = arguments['queueStartIndex'] as int?;
-            } else if (playing) {
-              playedPaths.add(preparedPath);
-            } else {
-              if (call.method == NativePlaybackMethod.updateQueue) {
-                nativeQueueIndex = arguments['queueStartIndex'] as int?;
-              }
-              return {'ok': true, 'value': null};
-            }
-            return {
-              'ok': true,
-              'value': {
-                'sessionId': arguments['sessionId'],
-                'path': preparedPath,
-                'playing': playing,
-                'playWhenReady': playing,
-                'processingState': 'ready',
-                'durationMs': 10000,
-                'queueIndex': nativeQueueIndex,
-                'transportCommandId': arguments['transportCommandId'],
-              },
-            };
-          });
+      _mockPlayback((call) async {
+        final playing = call.method == NativePlaybackMethod.play;
+        final arguments = call.arguments as Map;
+        if (call.method == NativePlaybackMethod.prepareSession) {
+          preparedPath = arguments['path'] as String;
+          nativeQueueIndex = arguments['queueStartIndex'] as int?;
+        } else if (playing) {
+          playedPaths.add(preparedPath);
+        } else {
+          if (call.method == NativePlaybackMethod.updateQueue) {
+            nativeQueueIndex = arguments['queueStartIndex'] as int?;
+          }
+          return {'ok': true, 'value': null};
+        }
+        return {
+          'ok': true,
+          'value': {
+            'sessionId': arguments['sessionId'],
+            'path': preparedPath,
+            'playing': playing,
+            'playWhenReady': playing,
+            'processingState': 'ready',
+            'durationMs': 10000,
+            'queueIndex': nativeQueueIndex,
+            'transportCommandId': arguments['transportCommandId'],
+          },
+        };
+      });
 
       await runtimeGraph.playback.toggleSessionPlayPause(queue.id);
       expect(playedPaths, [first.path]);
 
       final firstEntryId = queue.playbackQueue!.entries.first.id;
-      await runtimeGraph.playback.removePlaybackQueueEntry(
-        queue.id,
-        firstEntryId,
-      );
+      await runtimeGraph.playback.removePlaybackQueueEntry(queue.id, firstEntryId);
       expect(queue.hasDetachedQueueTrack, isTrue);
       expect(queue.playbackRequested, isTrue);
 

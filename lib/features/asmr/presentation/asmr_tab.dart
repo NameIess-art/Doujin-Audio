@@ -475,14 +475,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
 
   late final ValueNotifier<int> _activeCategoryIndex;
   late final Map<AsmrCategoryType, ScrollController> _scrollControllers;
-  final GlobalKey _headerKey = GlobalKey();
-  double _headerHeight = 0;
-  double? _lastHeaderMeasureWidth;
-  double? _lastHeaderMeasureTopPadding;
-  double? _lastHeaderMeasureTextScale;
   AppLanguage? _lastHeaderMeasureLanguage;
-  bool _headerMeasurementScheduled = false;
-  bool _forceHeaderMeasurement = false;
   AppLanguage? _pendingPageLanguageSync;
   Future<void>? _activationTask;
   Object? _activationError;
@@ -528,12 +521,8 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
 
   UiOperationService get _operations => ref.read(uiOperationServiceProvider);
 
-  double _minimumExpandedHeaderHeight(BuildContext context) {
-    return AppPageHeaderMetrics.headerHeight(
-      context,
-      additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
-    );
-  }
+  @override
+  bool get canMeasureHeader => _isActive;
 
   Future<T> _runAsmrOperation<T>({
     required UiOperationScope scope,
@@ -570,7 +559,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     initTabState(mainController.scrollToTopTab, mainController.stopScrollTab);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_isActive) return;
-      _scheduleHeaderMeasurement(force: true);
+      scheduleHeaderMeasurement(force: true);
       if (_activationCompleted) _scheduleCategoryLoad();
     });
   }
@@ -589,7 +578,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
       _accountHydrationScheduled = false;
       return;
     }
-    _scheduleHeaderMeasurement();
+    scheduleHeaderMeasurement();
     _ensureActivated();
   }
 
@@ -781,51 +770,10 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final width = MediaQuery.sizeOf(context).width;
-    final topPadding = MediaQuery.paddingOf(context).top;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final metricsChanged =
-        _lastHeaderMeasureWidth == null ||
-        (width - _lastHeaderMeasureWidth!).abs() > 0.5 ||
-        (topPadding - _lastHeaderMeasureTopPadding!).abs() > 0.5 ||
-        (textScale - _lastHeaderMeasureTextScale!).abs() > 0.01;
-    _lastHeaderMeasureWidth = width;
-    _lastHeaderMeasureTopPadding = topPadding;
-    _lastHeaderMeasureTextScale = textScale;
-    if (metricsChanged) {
-      _scheduleHeaderMeasurement(force: true);
-    }
+    updateResponsiveHeader();
     // A covered route can finish initialization before this page is current.
     // Resume its activation on return without restarting an in-flight task.
     if (!_activationCompleted) _ensureActivated();
-  }
-
-  void _scheduleHeaderMeasurement({bool force = false}) {
-    _forceHeaderMeasurement = _forceHeaderMeasurement || force;
-    if (_headerMeasurementScheduled || !_isActive) return;
-    _headerMeasurementScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _headerMeasurementScheduled = false;
-      final forceMeasurement = _forceHeaderMeasurement;
-      _forceHeaderMeasurement = false;
-      if (!mounted || !_isActive) return;
-      _measureHeader(force: forceMeasurement);
-    });
-  }
-
-  void _measureHeader({bool force = false}) {
-    final box = _headerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && mounted) {
-      final measuredHeight = box.size.height;
-      final minimumExpandedHeight = _minimumExpandedHeaderHeight(context);
-      final h = measuredHeight < minimumExpandedHeight
-          ? minimumExpandedHeight
-          : measuredHeight;
-      if (h > 0 &&
-          (force || _headerHeight == 0 || (h - _headerHeight).abs() > 0.5)) {
-        setState(() => _headerHeight = h);
-      }
-    }
   }
 
   Future<void> _ensureCategoryLoaded(AsmrCategoryType category) async {
@@ -1032,18 +980,14 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     if (_lastHeaderMeasureLanguage != i18n.language) {
       _lastHeaderMeasureLanguage = i18n.language;
-      _scheduleHeaderMeasurement(force: true);
+      scheduleHeaderMeasurement(force: true);
     }
     _schedulePageLanguageSync(i18n.language);
     final isLandscape =
         widget.isLandscapeLayout ??
         (MediaQuery.orientationOf(context) == Orientation.landscape);
     final bottomInset = MobileOverlayInset.of(context);
-    final effectiveHeaderHeight = _headerHeight > 0
-        ? _headerHeight
-        : _minimumExpandedHeaderHeight(context);
-    final headerContentHeight =
-        effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
+    final headerContentHeight = expandedHeaderInset;
 
     final page = ScrollActivityGate(
       onMetricsChanged: ref
@@ -1236,7 +1180,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                 onExit: _exitSelectionMode,
                               )
                             : TopPageHeader(
-                                key: _headerKey,
+                                key: headerKey,
                                 icon: Icons.cloud_rounded,
                                 iconColor: Theme.of(
                                   context,

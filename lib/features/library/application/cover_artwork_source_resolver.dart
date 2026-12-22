@@ -29,6 +29,10 @@ const Set<String> folderCoverImageExtensions = {
 const int _maxConcurrentFolderCandidateResolutions = 4;
 const int _coverTrackIndexThreshold = 512;
 
+String coverTrackFingerprint(MusicTrack track) =>
+    '${PathMatcher.normalize(track.path)}|${track.fileSizeBytes ?? 0}|'
+    '${track.modifiedAt?.millisecondsSinceEpoch ?? 0}';
+
 class _FolderImageIndex {
   late Future<List<CoverImageReference>> result;
   List<CoverImageReference>? _indexedSource;
@@ -323,8 +327,6 @@ final class CoverArtworkSourceResolver {
 
   bool _isVideoTrack(MusicTrack track) =>
       track.isVideo || isVideoMediaFile(track.path);
-  String _trackSourceFingerprint(MusicTrack track) =>
-      '${PathMatcher.normalize(track.path)}|${track.fileSizeBytes ?? 0}|${track.modifiedAt?.millisecondsSinceEpoch ?? 0}';
   static const int _maxFolderImageSources = 500;
   Future<List<String>> _candidatesWithSelectedCover(
     String selectedCover,
@@ -415,56 +417,43 @@ final class CoverArtworkSourceResolver {
     bool includeGroupCoverFallback = true,
   }) {
     final grouped = includeGroupCoverFallback && !track.isSingle;
-    final nativeKey =
-        'native:${_trackSourceFingerprint(track)}${grouped ? '|group' : ''}';
+    final fingerprint = coverTrackFingerprint(track);
+    final nativeKey = 'native:$fingerprint${grouped ? '|group' : ''}';
+    final embeddedKey = 'embedded:$fingerprint';
     final requestKey =
         '${PathMatcher.equivalenceKey(track.path)}|${track.fileSizeBytes ?? 0}|${track.modifiedAt?.millisecondsSinceEpoch ?? 0}|$grouped|${rootFolder == null ? '' : PathMatcher.equivalenceKey(rootFolder)}';
     if (_missingPlatformCovers.remove(requestKey) case final missingPath?) {
       _missingPlatformCovers[requestKey] = missingPath;
       return Future.value();
     }
-    return _platformCoverFutures.putIfAbsent(requestKey, () {
+    return shareCoverRequest(_platformCoverFutures, requestKey, () async {
       final epoch = _sourceEpoch;
-      late final Future<String?> task;
-      task =
-          (() async {
-            final stored =
-                await _artworkStore.validatedPath(nativeKey) ??
-                await _artworkStore.validatedPath(
-                  'embedded:${_trackSourceFingerprint(track)}',
-                );
-            if (stored != null) return stored;
-            var failed = false;
-            final resolved = await _loadPlatformOrEmbeddedCover(
-              sourcePath: track.path,
-              track: track,
-              nativeKey: nativeKey,
-              embeddedKey: 'embedded:${_trackSourceFingerprint(track)}',
-              rootFolder: rootFolder,
-              includeGroupCoverFallback: grouped,
-              propagateNativeFailure: true,
-              onFailure: () => failed = true,
-              nativeErrorLabel:
-                  'CoverArtworkCacheService.resolvePlatformCoverPathForTrack error',
-              embeddedErrorLabel:
-                  'CoverArtworkCacheService.resolvePlatformCoverPathForTrack embedded cover error',
-            );
-            if (resolved == null && !failed && epoch == _sourceEpoch) {
-              _missingPlatformCovers[requestKey] = track.path;
-              while (_missingPlatformCovers.length >
-                  _maxMissingPlatformCovers) {
-                _missingPlatformCovers.remove(
-                  _missingPlatformCovers.keys.first,
-                );
-              }
-            }
-            return resolved;
-          })().whenComplete(() {
-            if (identical(_platformCoverFutures[requestKey], task)) {
-              _platformCoverFutures.remove(requestKey);
-            }
-          });
-      return task;
+      final stored =
+          await _artworkStore.validatedPath(nativeKey) ??
+          await _artworkStore.validatedPath(embeddedKey);
+      if (stored != null) return stored;
+      var failed = false;
+      final resolved = await _loadPlatformOrEmbeddedCover(
+        sourcePath: track.path,
+        track: track,
+        nativeKey: nativeKey,
+        embeddedKey: embeddedKey,
+        rootFolder: rootFolder,
+        includeGroupCoverFallback: grouped,
+        propagateNativeFailure: true,
+        onFailure: () => failed = true,
+        nativeErrorLabel:
+            'CoverArtworkCacheService.resolvePlatformCoverPathForTrack error',
+        embeddedErrorLabel:
+            'CoverArtworkCacheService.resolvePlatformCoverPathForTrack embedded cover error',
+      );
+      if (resolved == null && !failed && epoch == _sourceEpoch) {
+        _missingPlatformCovers[requestKey] = track.path;
+        while (_missingPlatformCovers.length > _maxMissingPlatformCovers) {
+          _missingPlatformCovers.remove(_missingPlatformCovers.keys.first);
+        }
+      }
+      return resolved;
     });
   }
 
@@ -796,6 +785,7 @@ final class CoverArtworkSourceResolver {
 
   Future<String?> resolvePreferredFolderCover(String folderPath) async {
     final preferredOnly = PathMatcher.isContentUri(folderPath);
+    var useSharedRoot = false;
     if (!preferredOnly) {
       final normalizedFolder = PathMatcher.normalize(folderPath);
       final indexRoot = folderImageIndexRoot(normalizedFolder);
@@ -804,44 +794,26 @@ final class CoverArtworkSourceResolver {
         recursive: true,
         preferredOnly: false,
       );
-      if (!PathMatcher.equalsNormalized(indexRoot, normalizedFolder) &&
-          _folderImageIndexFutures.containsKey(sharedRootKey)) {
-        final images = await discoverFolderImageReferences(
-          folderPath,
-          firstOnly: true,
-          preferDirect: true,
-        );
-        if (images.isNotEmpty) return images.first.displayPath;
-      } else {
-        final images = await discoverFolderImageReferences(
-          folderPath,
-          recursive: false,
-          firstOnly: true,
-        );
-        if (images.isNotEmpty) return images.first.displayPath;
-
-        final nestedImages = await discoverFolderImageReferences(
-          folderPath,
-          firstOnly: true,
-        );
-        if (nestedImages.isNotEmpty) return nestedImages.first.displayPath;
-      }
-    } else {
+      useSharedRoot =
+          !PathMatcher.equalsNormalized(indexRoot, normalizedFolder) &&
+          _folderImageIndexFutures.containsKey(sharedRootKey);
+    }
+    if (!useSharedRoot) {
       final images = await discoverFolderImageReferences(
         folderPath,
         recursive: false,
-        preferredOnly: true,
+        preferredOnly: preferredOnly,
         firstOnly: true,
       );
       if (images.isNotEmpty) return images.first.displayPath;
-
-      final nestedImages = await discoverFolderImageReferences(
-        folderPath,
-        preferredOnly: true,
-        firstOnly: true,
-      );
-      if (nestedImages.isNotEmpty) return nestedImages.first.displayPath;
     }
+    final nestedImages = await discoverFolderImageReferences(
+      folderPath,
+      preferredOnly: preferredOnly,
+      firstOnly: true,
+      preferDirect: useSharedRoot,
+    );
+    if (nestedImages.isNotEmpty) return nestedImages.first.displayPath;
 
     for (final track in await _tracksInCoverScope(folderPath, limit: 3)) {
       final candidate = _isVideoTrack(track)

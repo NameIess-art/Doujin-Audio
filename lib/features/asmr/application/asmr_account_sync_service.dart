@@ -139,29 +139,23 @@ class AsmrAccountSyncService {
     });
   }
 
-  Future<AsmrAccountSnapshot> restoreSession() {
-    return _serialize(() async {
-      final session = await _authService.restoreSession();
-      await _setSession(session);
-      return _snapshot;
-    });
-  }
+  Future<AsmrAccountSnapshot> _updateAuthSession(
+    Future<AsmrAuthSession?> Function() resolveSession,
+  ) => _serialize(() async {
+    await _setSession(await resolveSession());
+    return _snapshot;
+  });
 
-  Future<AsmrAccountSnapshot> login(String name, String password) {
-    return _serialize(() async {
-      final session = await _authService.login(name, password);
-      await _setSession(session);
-      return _snapshot;
-    });
-  }
+  Future<AsmrAccountSnapshot> restoreSession() =>
+      _updateAuthSession(_authService.restoreSession);
 
-  Future<AsmrAccountSnapshot> logout() {
-    return _serialize(() async {
-      await _authService.logout();
-      await _setSession(null);
-      return _snapshot;
-    });
-  }
+  Future<AsmrAccountSnapshot> login(String name, String password) =>
+      _updateAuthSession(() => _authService.login(name, password));
+
+  Future<AsmrAccountSnapshot> logout() => _updateAuthSession(() async {
+    await _authService.logout();
+    return null;
+  });
 
   static String _accountKey(AsmrAuthSession? session) {
     final name = session?.userName;
@@ -739,6 +733,32 @@ class AsmrAccountSyncService {
       mutatedRemoteReviews = true;
     }
 
+    Future<void> updateRemoteState(
+      int workId, {
+      required String? progress,
+      bool updateReviewPayload = false,
+      ({int? rating, String text})? reviewPayload,
+    }) => _serialize(() async {
+      _throwIfSyncObsolete(session, token);
+      if (updateReviewPayload) {
+        if (reviewPayload != null &&
+            (reviewPayload.rating != null || reviewPayload.text.isNotEmpty)) {
+          _remoteReviewPayloads[workId] = reviewPayload;
+        } else {
+          _remoteReviewPayloads.remove(workId);
+        }
+      }
+      final updatedProgress = Map<int, String>.of(
+        _snapshot.remoteProgressByWorkId,
+      );
+      if (progress != null) {
+        updatedProgress[workId] = progress;
+      } else {
+        updatedProgress.remove(workId);
+      }
+      _snapshot = _snapshot.copyWith(remoteProgressByWorkId: updatedProgress);
+    });
+
     for (final operation in batch) {
       _throwIfSyncObsolete(session, token);
       if (operation.workId <= 0) {
@@ -769,20 +789,10 @@ class AsmrAccountSyncService {
                 );
               }
               mutatedRemoteReviews = true;
-              await _serialize(() async {
-                _throwIfSyncObsolete(session, token);
-                final updatedProgress = Map<int, String>.of(
-                  _snapshot.remoteProgressByWorkId,
-                );
-                if (review != null && played) {
-                  updatedProgress[operation.workId] = 'listening';
-                } else {
-                  updatedProgress.remove(operation.workId);
-                }
-                _snapshot = _snapshot.copyWith(
-                  remoteProgressByWorkId: updatedProgress,
-                );
-              });
+              await updateRemoteState(
+                operation.workId,
+                progress: review != null && played ? 'listening' : null,
+              );
               if (review == null && played) {
                 await putAndTrack(operation.workId, 'listening');
               }
@@ -807,45 +817,26 @@ class AsmrAccountSyncService {
               reviewText: operation.reviewText ?? '',
             );
             mutatedRemoteReviews = true;
-            await _serialize(() async {
-              _throwIfSyncObsolete(session, token);
-              final text = operation.reviewText ?? '';
-              if (operation.userRating != null || text.isNotEmpty) {
-                _remoteReviewPayloads[operation.workId] = (
-                  rating: operation.userRating,
-                  text: text,
-                );
-              } else {
-                _remoteReviewPayloads.remove(operation.workId);
-              }
-              final updatedProgress = Map<int, String>.of(
-                _snapshot.remoteProgressByWorkId,
-              );
-              if (nextStatus != null) {
-                updatedProgress[operation.workId] = nextStatus.wireValue;
-              } else {
-                updatedProgress.remove(operation.workId);
-              }
-              _snapshot = _snapshot.copyWith(
-                remoteProgressByWorkId: updatedProgress,
-              );
-            });
+            await updateRemoteState(
+              operation.workId,
+              progress: nextStatus?.wireValue,
+              updateReviewPayload: true,
+              reviewPayload: (
+                rating: operation.userRating,
+                text: operation.reviewText ?? '',
+              ),
+            );
           case AsmrSyncOperationType.reviewDelete:
             await _apiService.deleteReview(
               workId: operation.workId,
               token: tokenValue,
             );
             mutatedRemoteReviews = true;
-            await _serialize(() async {
-              _throwIfSyncObsolete(session, token);
-              _remoteReviewPayloads.remove(operation.workId);
-              final updatedProgress = Map<int, String>.of(
-                _snapshot.remoteProgressByWorkId,
-              )..remove(operation.workId);
-              _snapshot = _snapshot.copyWith(
-                remoteProgressByWorkId: updatedProgress,
-              );
-            });
+            await updateRemoteState(
+              operation.workId,
+              progress: null,
+              updateReviewPayload: true,
+            );
         }
         _throwIfSyncObsolete(session, token);
         uploaded.add(operation);
@@ -1032,31 +1023,33 @@ class AsmrAccountSyncService {
     AsmrAccountSnapshot current,
     List<AsmrReviewRecord> records,
   ) {
-    final pendingRemoves = current.pendingOperations
-        .where((item) => item.type == AsmrSyncOperationType.favoriteRemove)
-        .map((item) => item.workId)
-        .toSet();
-    final pendingDeletes = current.pendingOperations
-        .where((item) => item.type == AsmrSyncOperationType.reviewDelete)
-        .map((item) => item.workId)
-        .toSet();
-    final pendingFavoriteAdds = current.pendingOperations
-        .where((item) => item.type == AsmrSyncOperationType.favoriteAdd)
-        .map((item) => item.workId)
-        .toSet();
-    final pendingReviewUpserts = <int, AsmrSyncOperation>{
-      for (final item in current.pendingOperations)
-        if (item.type == AsmrSyncOperationType.reviewUpsert) item.workId: item,
-    };
+    final pendingRemoves = <int>{};
+    final pendingDeletes = <int>{};
+    final pendingFavoriteAdds = <int>{};
+    final pendingReviewUpserts = <int, AsmrSyncOperation>{};
+    for (final item in current.pendingOperations) {
+      switch (item.type) {
+        case AsmrSyncOperationType.favoriteRemove:
+          pendingRemoves.add(item.workId);
+        case AsmrSyncOperationType.reviewDelete:
+          pendingDeletes.add(item.workId);
+        case AsmrSyncOperationType.favoriteAdd:
+          pendingFavoriteAdds.add(item.workId);
+        case AsmrSyncOperationType.reviewUpsert:
+          pendingReviewUpserts[item.workId] = item;
+        case AsmrSyncOperationType.historyListening:
+          break;
+      }
+    }
+    bool isSuppressedRecord(AsmrReviewRecord record) =>
+        pendingDeletes.contains(record.work.id) ||
+        (pendingRemoves.contains(record.work.id) &&
+            record.progress == 'marked');
 
     final sortedRecords = records.toList(growable: false)..sort(_newestFirst);
     final remoteWorkByOneId = <int, AsmrWork>{};
     for (final record in sortedRecords) {
-      if (pendingDeletes.contains(record.work.id)) continue;
-      if (pendingRemoves.contains(record.work.id) &&
-          record.progress == 'marked') {
-        continue;
-      }
+      if (isSuppressedRecord(record)) continue;
       remoteWorkByOneId.putIfAbsent(
         record.work.id,
         () => _workFromReviewRecord(record),
@@ -1110,11 +1103,7 @@ class AsmrAccountSyncService {
     final reviewedById = <String, AsmrWork>{};
     // Insert remote reviews newest-first first, then retain local-only reviews.
     for (final record in sortedRecords) {
-      if (pendingDeletes.contains(record.work.id)) continue;
-      if (pendingRemoves.contains(record.work.id) &&
-          record.progress == 'marked') {
-        continue;
-      }
+      if (isSuppressedRecord(record)) continue;
       final remoteWork = _workFromReviewRecord(record);
       if (!remoteWork.hasUserReview) continue;
       final local = current.reviewedByWorkKey[remoteWork.workKey];
@@ -1176,10 +1165,7 @@ class AsmrAccountSyncService {
       historyWorks: normalized.historyWorks,
       remoteProgressByWorkId: <int, String>{
         for (final record in records)
-          if (record.progress.isNotEmpty &&
-              !pendingDeletes.contains(record.work.id) &&
-              !(pendingRemoves.contains(record.work.id) &&
-                  record.progress == 'marked'))
+          if (record.progress.isNotEmpty && !isSuppressedRecord(record))
             record.work.id: record.progress,
       },
     );

@@ -401,6 +401,10 @@ internal class NativePlaybackRecoveryController(
                 scheduleRetry(sessionId, recovery, immediate = tryAlternateNow)
             }
         }
+        publishRecoveryState(sessionId)
+    }
+
+    private fun publishRecoveryState(sessionId: String) {
         host.publishSession(sessionId)
         host.persistNow()
         host.syncForeground()
@@ -620,35 +624,27 @@ internal class NativePlaybackRecoveryController(
         )
         val canStart = host.outputAllowed() && host.establishForegroundPlayback(sessionId) && isCurrent() &&
             host.requestAudioFocus()
-        if (!isCurrent()) {
-            if (ownsAttempt()) clearRecovery(sessionId)
-            return
-        }
-        if (host.interruptionActive) {
+        fun canContinueAttempt(cancelTimeout: Boolean = false): Boolean {
+            if (!isCurrent()) {
+                if (ownsAttempt()) clearRecovery(sessionId)
+                return false
+            }
+            if (cancelTimeout) cancelTask(recovery)
+            if (!host.interruptionActive) return true
             recovery.inFlight = null
             scheduleRetry(sessionId, recovery)
-            return
+            return false
         }
+        if (!canContinueAttempt()) return
         fun stopRecovery() {
             abandonRecovery(sessionId)
             session.playerOrNull()?.pause()
-            host.publishSession(sessionId)
-            host.persistNow()
-            host.syncForeground()
+            publishRecoveryState(sessionId)
         }
         if (!canStart) return stopRecovery()
 
         fun completeRecovery(prepared: Result<NativePlaybackQueue>?) {
-            if (!isCurrent()) {
-                if (ownsAttempt()) clearRecovery(sessionId)
-                return
-            }
-            cancelTask(recovery)
-            if (host.interruptionActive) {
-                recovery.inFlight = null
-                scheduleRetry(sessionId, recovery)
-                return
-            }
+            if (!canContinueAttempt(cancelTimeout = true)) return
             if (waitForNetwork(sessionId, recovery)) return
             if (!host.outputAllowed()) return stopRecovery()
             if (environment.uptimeMs() - startedAt >= maxRecoveryDurationMs) {
@@ -695,12 +691,7 @@ internal class NativePlaybackRecoveryController(
             completeRecovery(null)
         } else {
             scheduleTask(sessionId, recovery, remainingMs) {
-                if (!isCurrent()) {
-                    if (ownsAttempt()) clearRecovery(sessionId)
-                } else if (host.interruptionActive) {
-                    recovery.inFlight = null
-                    scheduleRetry(sessionId, recovery)
-                } else if (!waitForNetwork(sessionId, recovery)) {
+                if (canContinueAttempt() && !waitForNetwork(sessionId, recovery)) {
                     timeOut(sessionId)
                 }
             }
@@ -771,9 +762,7 @@ internal class NativePlaybackRecoveryController(
                     "positionMs=${sample.positionMs} bufferedMs=${sample.bufferedPositionMs}"
             )
             scheduleRetry(sessionId, stalled)
-            host.publishSession(sessionId)
-            host.persistNow()
-            host.syncForeground()
+            publishRecoveryState(sessionId)
         }
     }
 

@@ -401,6 +401,25 @@ class _PrimaryPlaybackControlsState
             height: sideButtonSize,
           );
 
+          Widget seekButton(Duration offset) {
+            final rewind = offset.isNegative;
+            return PrimaryTransportButton(
+              tooltip: i18n.tr(rewind ? 'rewind_5s' : 'forward_5s'),
+              shortcut: rewind ? '←' : '→',
+              constraints: sideBox,
+              enabled: enabled,
+              icon: rewind ? Icons.replay_5_rounded : Icons.forward_5_rounded,
+              iconSize: skipIconSize * 0.85,
+              nudgeX: rewind ? -4 : 4,
+              onPressed: () => _seekOnce(offset),
+              onHold: () => _startSeekRepeat(offset),
+              onHoldEnd: () => _finishSeekRepeat(offset),
+            );
+          }
+
+          final playColor = enabled
+              ? onPrimaryColor
+              : cs.onSurface.withValues(alpha: 0.35);
           final buttons = Row(
             mainAxisAlignment: isLandscape
                 ? MainAxisAlignment.spaceBetween
@@ -421,19 +440,7 @@ class _PrimaryPlaybackControlsState
                   playback.seekSessionToPrev(session.id);
                 },
               ),
-              if (!widget.dock)
-                PrimaryTransportButton(
-                  tooltip: i18n.tr('rewind_5s'),
-                  shortcut: '←',
-                  constraints: sideBox,
-                  enabled: enabled,
-                  icon: Icons.replay_5_rounded,
-                  iconSize: skipIconSize * 0.85,
-                  nudgeX: -4,
-                  onPressed: () => _seekOnce(_rewindOffset),
-                  onHold: () => _startSeekRepeat(_rewindOffset),
-                  onHoldEnd: () => _finishSeekRepeat(_rewindOffset),
-                ),
+              if (!widget.dock) seekButton(_rewindOffset),
               Container(
                 decoration: sessionDetailPlayButtonDecoration(
                   context,
@@ -475,9 +482,7 @@ class _PrimaryPlaybackControlsState
                               child: RepaintBoundary(
                                 child: CircularProgressIndicator(
                                   strokeWidth: 3,
-                                  color: enabled
-                                      ? onPrimaryColor
-                                      : cs.onSurface.withValues(alpha: 0.35),
+                                  color: playColor,
                                 ),
                               ),
                             )
@@ -491,27 +496,13 @@ class _PrimaryPlaybackControlsState
                                   ? const ValueKey('retry')
                                   : ValueKey(showPauseIcon),
                               size: playIconSize * 0.75,
-                              color: enabled
-                                  ? onPrimaryColor
-                                  : cs.onSurface.withValues(alpha: 0.35),
+                              color: playColor,
                             ),
                     ),
                   ),
                 ),
               ),
-              if (!widget.dock)
-                PrimaryTransportButton(
-                  tooltip: i18n.tr('forward_5s'),
-                  shortcut: '→',
-                  constraints: sideBox,
-                  enabled: enabled,
-                  icon: Icons.forward_5_rounded,
-                  iconSize: skipIconSize * 0.85,
-                  nudgeX: 4,
-                  onPressed: () => _seekOnce(_forwardOffset),
-                  onHold: () => _startSeekRepeat(_forwardOffset),
-                  onHoldEnd: () => _finishSeekRepeat(_forwardOffset),
-                ),
+              if (!widget.dock) seekButton(_forwardOffset),
               PrimaryTransportButton(
                 tooltip: i18n.tr('next_track'),
                 shortcut: 'Ctrl + →',
@@ -1158,6 +1149,17 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
           ),
         );
         final isVertical = widget.axis == Axis.vertical;
+        final percentLabel = FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: isVertical ? Alignment.center : Alignment.centerRight,
+          child: ValueListenableBuilder<int?>(
+            valueListenable: _hoverPercent,
+            builder: (context, hoverPercent, _) => Text(
+              '${hoverPercent ?? (displayVolume * 100).round()}%',
+              style: labelStyle,
+            ),
+          ),
+        );
         final percentButton = AppEntryInkWell(
           key: const ValueKey('session_volume_percent_text'),
           borderRadius: BorderRadius.circular(
@@ -1170,16 +1172,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
                   child: Center(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: ValueListenableBuilder<int?>(
-                          valueListenable: _hoverPercent,
-                          builder: (context, hoverPercent, _) => Text(
-                            '${hoverPercent ?? (displayVolume * 100).round()}%',
-                            style: labelStyle,
-                          ),
-                        ),
-                      ),
+                      child: percentLabel,
                     ),
                   ),
                 )
@@ -1194,17 +1187,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
                       child: SizedBox(
                         // Keep the track width stable as the preview gains digits.
                         width: MediaQuery.textScalerOf(context).scale(30),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerRight,
-                          child: ValueListenableBuilder<int?>(
-                            valueListenable: _hoverPercent,
-                            builder: (context, hoverPercent, _) => Text(
-                              '${hoverPercent ?? (displayVolume * 100).round()}%',
-                              style: labelStyle,
-                            ),
-                          ),
-                        ),
+                        child: percentLabel,
                       ),
                     ),
                   ),

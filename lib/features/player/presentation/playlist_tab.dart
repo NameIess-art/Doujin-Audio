@@ -15,7 +15,6 @@ import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/main_tab_state_mixin.dart';
 import '../../../app/presentation/screen_view_models.dart';
 import '../../../app/state/app_runtime_providers.dart';
-import '../../../app/theme/app_styles.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -211,50 +210,9 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
   ScrollController get mainScrollController => _scrollController;
 
   @override
-  double get defaultHeaderHeight => AppPageHeaderMetrics.expandedToolbarHeight;
-
-  double _minimumExpandedHeaderHeight(BuildContext context) {
-    return AppPageHeaderMetrics.headerHeight(
-      context,
-      contentHeight: AppPageHeaderMetrics.expandedContentHeight,
-    );
-  }
-
-  Orientation? _lastOrientation;
-  double? _lastSafeTop;
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final orientation = MediaQuery.maybeOrientationOf(context);
-    final safeTop = MediaQuery.maybePaddingOf(context)?.top ?? 0.0;
-    if (_lastOrientation != orientation || _lastSafeTop != safeTop) {
-      _lastOrientation = orientation;
-      _lastSafeTop = safeTop;
-      headerHeight = _minimumExpandedHeaderHeight(context);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        measureHeader();
-      });
-    } else {
-      final minHeight = _minimumExpandedHeaderHeight(context);
-      if (headerHeight < minHeight) {
-        headerHeight = minHeight;
-      }
-    }
-  }
-
-  @override
-  void measureHeader() {
-    final box = headerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && mounted) {
-      final h = box.size.height;
-      final minHeight = _minimumExpandedHeaderHeight(context);
-      final targetHeight = h < minHeight ? minHeight : h;
-      if (targetHeight > 0 && (targetHeight - headerHeight).abs() > 0.5) {
-        setState(() => headerHeight = targetHeight);
-      }
-    }
+    updateExpandedHeader();
   }
 
   bool get _isSelected =>
@@ -372,12 +330,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final listBottomInset = MobileOverlayInset.of(context);
-    final minHeaderHeight = _minimumExpandedHeaderHeight(context);
-    final effectiveHeaderHeight = headerHeight >= minHeaderHeight
-        ? headerHeight
-        : minHeaderHeight;
-    final topPadding =
-        effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
+    final topPadding = expandedHeaderInset;
     final bottomPadding = listBottomInset + 16.0;
     final sessionsInitialized =
         ref.watch(

@@ -668,6 +668,18 @@ struct MediaControls::CoverDecodeState
   std::string pending_key;
   std::optional<Completed> completed;
 
+  static void Shutdown(std::shared_ptr<CoverDecodeState>& state) {
+    if (!state) return;
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      state->shutting_down = true;
+      state->window = nullptr;
+      state->has_pending = false;
+      state->completed.reset();
+    }
+    state.reset();
+  }
+
   void Submit(uint64_t generation, std::string path, std::string key) {
     bool should_start = false;
     {
@@ -751,11 +763,25 @@ namespace {
 const flutter::EncodableValue* Find(const flutter::EncodableMap& map, const char* key) {
   auto it = map.find(flutter::EncodableValue(key)); return it == map.end() ? nullptr : &it->second;
 }
+template <typename T>
+const T* Field(const flutter::EncodableMap& map, const char* key) {
+  return std::get_if<T>(Find(map, key));
+}
 std::string_view TextView(const flutter::EncodableMap& map, const char* key) {
-  auto v = Find(map, key); auto s = v ? std::get_if<std::string>(v) : nullptr; return s ? std::string_view(*s) : std::string_view{};
+  const auto text = Field<std::string>(map, key);
+  return text ? std::string_view(*text) : std::string_view{};
 }
 bool Flag(const flutter::EncodableMap& map, const char* key) {
-  auto v = Find(map,key); auto b = v ? std::get_if<bool>(v) : nullptr; return b && *b;
+  const auto flag = Field<bool>(map, key);
+  return flag && *flag;
+}
+void UpdateIconicBitmaps(HWND window, bool had_cover, bool has_cover) {
+  if (had_cover != has_cover) {
+    const BOOL enabled = has_cover ? TRUE : FALSE;
+    DwmSetWindowAttribute(window, DWMWA_HAS_ICONIC_BITMAP, &enabled, sizeof(enabled));
+    DwmSetWindowAttribute(window, DWMWA_FORCE_ICONIC_REPRESENTATION, &enabled, sizeof(enabled));
+  }
+  if (had_cover || has_cover) DwmInvalidateIconicBitmaps(window);
 }
 }
 MediaControls::MediaControls(HWND window) : window_(window) {
@@ -842,14 +868,7 @@ MediaControls::~MediaControls() {
       icon = nullptr;
     }
   }
-  if (cover_decode_state_) {
-    std::lock_guard<std::mutex> lock(cover_decode_state_->mutex);
-    cover_decode_state_->shutting_down = true;
-    cover_decode_state_->window = nullptr;
-    cover_decode_state_->has_pending = false;
-    cover_decode_state_->completed.reset();
-  }
-  cover_decode_state_.reset();
+  CoverDecodeState::Shutdown(cover_decode_state_);
   if (endpoint_state_) {
     Microsoft::WRL::ComPtr<IAgileReference> agile;
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
@@ -930,15 +949,8 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
   if (message == kAudioEndpointChanged) {
     if (wp == 1) return "audioOutputChanged";
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
-    if (cover_decode_state_) {
-    std::lock_guard<std::mutex> lock(cover_decode_state_->mutex);
-    cover_decode_state_->shutting_down = true;
-    cover_decode_state_->window = nullptr;
-    cover_decode_state_->has_pending = false;
-    cover_decode_state_->completed.reset();
-  }
-  cover_decode_state_.reset();
-  if (endpoint_state_) {
+    CoverDecodeState::Shutdown(cover_decode_state_);
+    if (endpoint_state_) {
       std::lock_guard<std::mutex> lock(endpoint_state_->mutex);
       listener = endpoint_state_->listener;
     }
@@ -1091,14 +1103,7 @@ void MediaControls::ApplyDecodedThumbnailCover(std::vector<DWORD> pixels,
   thumbnail_cover_hash_.reset();
   thumbnail_cover_key_ = cover_key;
   thumbnail_cover_ = std::move(pixels);
-  const BOOL has_cover = TRUE;
-  if (!had_cover) {
-    DwmSetWindowAttribute(window_, DWMWA_HAS_ICONIC_BITMAP, &has_cover,
-                          sizeof(has_cover));
-    DwmSetWindowAttribute(window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &has_cover,
-                          sizeof(has_cover));
-  }
-  DwmInvalidateIconicBitmaps(window_);
+  UpdateIconicBitmaps(window_, had_cover, true);
 }
 
 void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
@@ -1115,13 +1120,6 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
     thumbnail_cover_hash_.reset();
     thumbnail_cover_key_.clear();
     thumbnail_cover_.assign(kCoverWidth * kCoverHeight, 0xff202124);
-    if (window_preview_) {
-      DeleteObject(window_preview_);
-      window_preview_ = nullptr;
-      window_preview_width_ = 0;
-      window_preview_height_ = 0;
-      window_preview_tick_ = 0;
-    }
   } else if (bytes && bytes->size() == kCoverWidth * kCoverHeight * 4) {
     if (!cover_key || cover_key->empty()) {
       const uint64_t hash = HashBytes(bytes->data(), bytes->size());
@@ -1142,22 +1140,16 @@ void MediaControls::SetThumbnailCover(const flutter::EncodableValue* cover,
     thumbnail_cover_key_.clear();
     if (!had_cover) return;
     thumbnail_cover_.clear();
-    if (window_preview_) {
-      DeleteObject(window_preview_);
-      window_preview_ = nullptr;
-      window_preview_width_ = 0;
-      window_preview_height_ = 0;
-      window_preview_tick_ = 0;
-    }
   }
-  const BOOL has_cover = !thumbnail_cover_.empty();
-  if (had_cover != (has_cover != FALSE)) {
-    DwmSetWindowAttribute(window_, DWMWA_HAS_ICONIC_BITMAP, &has_cover,
-                          sizeof(has_cover));
-    DwmSetWindowAttribute(window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &has_cover,
-                          sizeof(has_cover));
+  const bool has_cover = !thumbnail_cover_.empty();
+  if ((private_playback_ || !has_cover) && window_preview_) {
+    DeleteObject(window_preview_);
+    window_preview_ = nullptr;
+    window_preview_width_ = 0;
+    window_preview_height_ = 0;
+    window_preview_tick_ = 0;
   }
-  if (had_cover || has_cover) DwmInvalidateIconicBitmaps(window_);
+  UpdateIconicBitmaps(window_, had_cover, has_cover);
 }
 
 void MediaControls::SupplyThumbnail(int max_width, int max_height) {
@@ -1209,8 +1201,7 @@ void MediaControls::CaptureWindowPreview(bool force) {
 }
 
 void MediaControls::Update(const flutter::EncodableMap& payload) {
-  const auto raw = Find(payload, "items");
-  const auto items = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
+  const auto items = Field<flutter::EncodableList>(payload, "items");
   if (!items) throw std::invalid_argument("items");
   const flutter::EncodableMap* selected = nullptr;
   const auto main_id = TextView(payload, "mainSessionId");
@@ -1222,8 +1213,7 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
   for (const auto& item : *items) {
     const auto map = std::get_if<flutter::EncodableMap>(&item);
     if (!map) throw std::invalid_argument("items");
-    const auto value = Find(*map, "playing");
-    const auto playing = value ? std::get_if<bool>(value) : nullptr;
+    const auto playing = Field<bool>(*map, "playing");
     if (!playing) throw std::invalid_argument("playing");
     any_playing |= *playing;
     if (!matched) {
@@ -1242,8 +1232,7 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
     SetThumbnailCover(nullptr, nullptr);
   }
   if (!privacy) {
-    const auto key_val = Find(payload, "taskbarCoverKey");
-    const auto key = key_val ? std::get_if<std::string>(key_val) : nullptr;
+    const auto key = Field<std::string>(payload, "taskbarCoverKey");
     if (const auto cover_path_val = Find(payload, "taskbarCoverPath")) {
       const auto cover_path = std::get_if<std::string>(cover_path_val);
       if (cover_path && !cover_path->empty()) {
@@ -1263,57 +1252,39 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
 }
 
 void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool playing) {
-  const bool next_has_next = Flag(selected, "hasNext");
-  const bool next_has_previous = Flag(selected, "hasPrevious");
   const auto status = playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused;
   const auto title = TextView(selected, "title");
   const auto subtitle = TextView(selected, "subtitle");
   const auto art = TextView(selected, "artPath");
   active_ = true;
-  has_next_ = next_has_next;
-  has_previous_ = next_has_previous;
+  has_next_ = Flag(selected, "hasNext");
+  has_previous_ = Flag(selected, "hasPrevious");
   UpdateThumbnailButtons();
   if (!controls_) return;
-  if (smtc_enabled_ &&
-      smtc_next_enabled_ == has_next_ &&
-      smtc_previous_enabled_ == has_previous_ &&
-      smtc_status_ == status &&
-      metadata_ready_ &&
-      title_ == title &&
-      subtitle_ == subtitle &&
-      art_path_ == art) {
-    return;
-  }
   try {
-    if (!smtc_enabled_) {
-      controls_.IsEnabled(true);
-      smtc_enabled_ = true;
-    }
-    if (smtc_next_enabled_ != has_next_) {
-      controls_.IsNextEnabled(has_next_);
-      smtc_next_enabled_ = has_next_;
-    }
-    if (smtc_previous_enabled_ != has_previous_) {
-      controls_.IsPreviousEnabled(has_previous_);
-      smtc_previous_enabled_ = has_previous_;
-    }
-    if (smtc_status_ != status) {
-      controls_.PlaybackStatus(status);
-      smtc_status_ = status;
-    }
-    if (metadata_ready_ && title_ == title && subtitle_ == subtitle && art_path_ == art) return;
+    const auto update = [](auto& cached, auto value, auto setter) {
+      if (cached == value) return;
+      setter(value);
+      cached = value;
+    };
+    update(smtc_enabled_, true, [this](bool value) { controls_.IsEnabled(value); });
+    update(smtc_next_enabled_, has_next_, [this](bool value) { controls_.IsNextEnabled(value); });
+    update(smtc_previous_enabled_, has_previous_, [this](bool value) { controls_.IsPreviousEnabled(value); });
+    update(smtc_status_, status, [this](auto value) { controls_.PlaybackStatus(value); });
+    const bool title_changed = !metadata_ready_ || title_ != title;
+    const bool subtitle_changed = !metadata_ready_ || subtitle_ != subtitle;
+    const bool art_changed = !metadata_ready_ || art_path_ != art;
+    if (!title_changed && !subtitle_changed && !art_changed) return;
     auto updater = controls_.DisplayUpdater();
     if (!metadata_ready_) {
       updater.Type(MediaPlaybackType::Music);
     }
-    const bool title_changed = !metadata_ready_ || title_ != title;
-    const bool subtitle_changed = !metadata_ready_ || subtitle_ != subtitle;
     if (title_changed || subtitle_changed) {
       auto music = updater.MusicProperties();
       if (title_changed) music.Title(winrt::to_hstring(title));
       if (subtitle_changed) music.Artist(winrt::to_hstring(subtitle));
     }
-    if (!metadata_ready_ || art_path_ != art) {
+    if (art_changed) {
       if (!art.empty()) {
         try {
           if (const auto uri = LocalPathToFileUri(std::string(art))) {

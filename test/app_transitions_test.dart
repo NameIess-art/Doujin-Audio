@@ -121,6 +121,22 @@ class _ListenerCountingMaterialRoute extends MaterialPageRoute<void> {
       trackedController = _ListenerCountingController(vsync: navigator!);
 }
 
+const _appPageTransitionsTheme = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: AppPageTransitionsBuilder(),
+    TargetPlatform.windows: AppPageTransitionsBuilder(),
+  },
+);
+
+double _ancestorFadeOpacity(WidgetTester tester, Finder descendant) => tester
+    .widget<FadeTransition>(
+      find
+          .ancestor(of: descendant, matching: find.byType(FadeTransition))
+          .first,
+    )
+    .opacity
+    .value;
+
 void main() {
   for (final dpr in [1.0, 1.25, 1.5, 2.0]) {
     testWidgets('Windows fades use the same physical origin at DPR $dpr', (
@@ -323,17 +339,7 @@ void main() {
         child: const Text('fast badge'),
       ),
     );
-    double opacity() => tester
-        .widget<FadeTransition>(
-          find
-              .ancestor(
-                of: find.text('fast badge'),
-                matching: find.byType(FadeTransition),
-              )
-              .first,
-        )
-        .opacity
-        .value;
+    double opacity() => _ancestorFadeOpacity(tester, find.text('fast badge'));
     await tester.pumpWidget(badge(false));
     await tester.pumpWidget(badge(true));
     await tester.pump(kAppSelectionDuration - const Duration(milliseconds: 1));
@@ -371,17 +377,7 @@ void main() {
         ),
       );
       final state = tester.state(find.byType(_StateProbe));
-      double opacity() => tester
-          .widget<FadeTransition>(
-            find
-                .ancestor(
-                  of: find.text('retained badge'),
-                  matching: find.byType(FadeTransition),
-                )
-                .first,
-          )
-          .opacity
-          .value;
+      double opacity() => _ancestorFadeOpacity(tester, find.text('retained badge'));
       update(() => visible = false);
       await tester.pump();
       await tester.pump(kAppFadeDuration ~/ 2);
@@ -410,17 +406,7 @@ void main() {
       await tester.pumpWidget(deferredBadge(true));
       expect(find.text('badge'), findsOneWidget);
       expect(
-        tester
-            .widget<FadeTransition>(
-              find
-                  .ancestor(
-                    of: find.text('badge'),
-                    matching: find.byType(FadeTransition),
-                  )
-                  .first,
-            )
-            .opacity
-            .value,
+        _ancestorFadeOpacity(tester, find.text('badge')),
         1,
       );
       await tester.pumpWidget(deferredBadge(false));
@@ -520,17 +506,7 @@ void main() {
       expect(find.text('cached content'), findsOneWidget);
       expect(find.text('waiting'), findsNothing);
       expect(
-        tester
-            .widget<FadeTransition>(
-              find
-                  .ancestor(
-                    of: find.byKey(const ValueKey('deferred_content')),
-                    matching: find.byType(FadeTransition),
-                  )
-                  .first,
-            )
-            .opacity
-            .value,
+        _ancestorFadeOpacity(tester, find.byKey(const ValueKey('deferred_content'))),
         1,
       );
       coordinator.cancelNavigation(navigation);
@@ -643,17 +619,7 @@ void main() {
         ),
       ),
     );
-    double opacity(String label) => tester
-        .widget<FadeTransition>(
-          find
-              .ancestor(
-                of: find.text(label),
-                matching: find.byType(FadeTransition),
-              )
-              .first,
-        )
-        .opacity
-        .value;
+    double opacity(String label) => _ancestorFadeOpacity(tester, find.text(label));
     final halfFade = kPlaceholderContentTransitionDuration ~/ 2;
     final remainingFade = kPlaceholderContentTransitionDuration - halfFade;
     final expectedHalfProgress = kAppSpringCurve.transform(
@@ -1071,17 +1037,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ready'), findsOneWidget);
     expect(
-      tester
-          .widget<FadeTransition>(
-            find
-                .ancestor(
-                  of: find.byKey(const ValueKey('deferred_content')),
-                  matching: find.byType(FadeTransition),
-                )
-                .first,
-          )
-          .opacity
-          .value,
+      _ancestorFadeOpacity(tester, find.byKey(const ValueKey('deferred_content'))),
       1,
     );
     UiInteractionCoordinator.instance.cancelInteraction(scrolling);
@@ -1346,12 +1302,7 @@ void main() {
             navigatorKey: navigatorKey,
             theme: ThemeData(
               platform: platform,
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: {
-                  TargetPlatform.android: AppPageTransitionsBuilder(),
-                  TargetPlatform.windows: AppPageTransitionsBuilder(),
-                },
-              ),
+              pageTransitionsTheme: _appPageTransitionsTheme,
             ),
             home: page('detail-origin'),
           ),
@@ -1675,12 +1626,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: {
-                  TargetPlatform.android: AppPageTransitionsBuilder(),
-                  TargetPlatform.windows: AppPageTransitionsBuilder(),
-                },
-              ),
+              pageTransitionsTheme: _appPageTransitionsTheme,
             ),
             navigatorKey: navigatorKey,
             home: const SizedBox(),
@@ -1764,12 +1710,7 @@ void main() {
       MaterialApp(
         navigatorKey: navigatorKey,
         theme: ThemeData(
-          pageTransitionsTheme: const PageTransitionsTheme(
-            builders: {
-              TargetPlatform.android: AppPageTransitionsBuilder(),
-              TargetPlatform.windows: AppPageTransitionsBuilder(),
-            },
-          ),
+          pageTransitionsTheme: _appPageTransitionsTheme,
         ),
         home: const Scaffold(),
       ),
@@ -1808,12 +1749,7 @@ void main() {
             onGenerateRoute: (_) => home,
             theme: ThemeData(
               platform: platform,
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: {
-                  TargetPlatform.android: AppPageTransitionsBuilder(),
-                  TargetPlatform.windows: AppPageTransitionsBuilder(),
-                },
-              ),
+              pageTransitionsTheme: _appPageTransitionsTheme,
             ),
           ),
         );
@@ -2116,12 +2052,7 @@ void main() {
             MaterialApp(
               navigatorKey: navigatorKey,
               theme: ThemeData(
-                pageTransitionsTheme: const PageTransitionsTheme(
-                  builders: {
-                    TargetPlatform.android: AppPageTransitionsBuilder(),
-                    TargetPlatform.windows: AppPageTransitionsBuilder(),
-                  },
-                ),
+                pageTransitionsTheme: _appPageTransitionsTheme,
               ),
               home: const SizedBox(),
             ),
@@ -2512,12 +2443,7 @@ void main() {
             navigatorKey: navigatorKey,
             theme: ThemeData(
               platform: platform,
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: {
-                  TargetPlatform.android: AppPageTransitionsBuilder(),
-                  TargetPlatform.windows: AppPageTransitionsBuilder(),
-                },
-              ),
+              pageTransitionsTheme: _appPageTransitionsTheme,
             ),
             home: const Scaffold(),
           ),
@@ -6148,12 +6074,7 @@ void main() {
           MaterialApp(
             navigatorKey: navigatorKey,
             theme: ThemeData(
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: {
-                  TargetPlatform.android: AppPageTransitionsBuilder(),
-                  TargetPlatform.windows: AppPageTransitionsBuilder(),
-                },
-              ),
+              pageTransitionsTheme: _appPageTransitionsTheme,
             ),
             builder: (_, child) => AppPageTransitionHost(child: child!),
             home: Scaffold(

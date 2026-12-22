@@ -203,8 +203,7 @@ class _ProjectionController extends RemoteLibraryController {
   final catalogs = <String, List<RemoteLibraryWork>>{};
 
   @override
-  List<RemoteLibraryWork> worksFor(String sourceId) =>
-      catalogs[sourceId] ?? const [];
+  List<RemoteLibraryWork> worksFor(String sourceId) => catalogs[sourceId] ?? const [];
 
   void setCatalog(String sourceId, List<RemoteLibraryWork> works) {
     catalogs[sourceId] = works;
@@ -268,6 +267,142 @@ class _BrowsableWebDav extends RemoteLibraryController {
   }) async => throw StateError('Browsing must not traverse the whole work');
 }
 
+class _RemoteResources {
+  Database? _database;
+  LibraryFacade? facade;
+  CrossPlatformSyncService? sync;
+  RemoteLibraryController? controller;
+
+  Future<RemoteLibraryController> open(
+    Directory directory,
+    String filename, {
+    bool directHttp = false,
+  }) async {
+    final raw = await SqliteDatabase.open(p.join(directory.path, filename));
+    _database = raw;
+    await AppDatabase.createSchemaForTest(raw);
+    final db = AppDatabase.test(raw);
+    facade = LibraryFacade.create(
+      databaseRepository: SqliteLibraryRepository(database: db),
+      jsonDocumentStore: DefaultJsonDocumentStore(),
+      service: LibraryService(),
+    );
+    final service = CrossPlatformSyncService(
+      repository: SqliteCrossPlatformSyncRepository(database: db),
+      platformName: 'android',
+      deviceName: 'Phone',
+    );
+    sync = service;
+    final remote = RemoteLibraryController(
+      syncService: service,
+      playbackLauncher: _TestPlaybackLauncher(),
+      supportDirectoryProvider: () async => directory,
+      httpClientFactory: directHttp ? _directClient : null,
+      readSecret: (_) async => null,
+      writeSecret: (_, _) async {},
+    );
+    controller = remote;
+    return remote;
+  }
+
+  Future<void> dispose(WidgetTester tester) async {
+    controller?.dispose();
+    sync?.dispose();
+    await tester.runAsync(() async {
+      await facade?.dispose();
+      await _database?.close();
+    });
+  }
+}
+
+HttpClient _directClient() =>
+    HttpOverrides.runWithHttpOverrides(HttpClient.new, _DirectHttpOverrides());
+
+Map<String, Object?> _serverWork({
+  required String id,
+  required String rjCode,
+  required String title,
+  required int updated,
+  String? folder,
+  String circle = 'Circle',
+}) => {
+  'workId': id,
+  'rjCode': rjCode,
+  'title': title,
+  'folderName': folder ?? title,
+  'circleName': circle,
+  'voiceActors': <String>[],
+  'tags': <String>[],
+  'durationMs': 60000,
+  'trackCount': 1,
+  'hasSubtitle': false,
+  'updatedAtMs': updated,
+};
+
+Future<void> _sendServerInfo(HttpRequest request, String id, int port) async {
+  request.response.headers.contentType = ContentType.json;
+  request.response.write(
+    '{"serverId":"$id","name":"PC","port":$port,"authRequired":false,'
+    '"allowSync":false,"allowEdit":true,"protocolVersion":1}',
+  );
+  await request.response.close();
+}
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder target) async {
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+class _RefreshFixture extends _RemoteResources {
+  final i18n = AppLanguageProvider();
+  final themeProvider = ThemeProvider();
+  final scrollController = ScrollController();
+
+  @override
+  Future<void> dispose(WidgetTester tester) {
+    scrollController.dispose();
+    i18n.dispose();
+    themeProvider.dispose();
+    return super.dispose(tester);
+  }
+
+  Future<void> pump(
+    WidgetTester tester,
+    RemoteMediaSource source,
+    RemoteLibraryController remote,
+    Widget Function(BuildContext, WidgetRef) button,
+  ) => tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appLanguageProviderInstanceProvider.overrideWithValue(i18n),
+        libraryFacadeProvider.overrideWithValue(facade!),
+        remoteLibraryControllerProvider.overrideWith((ref) => remote),
+        settingsStateProvider.overrideWith((ref) => const Stream.empty()),
+      ],
+      child: MaterialApp(
+        theme: themeProvider.darkTheme,
+        home: Scaffold(
+          body: Consumer(
+            builder: (context, ref, _) => Column(
+              children: [
+                button(context, ref),
+                Expanded(
+                  child: RemoteLibraryBrowseView(
+                    source: source,
+                    scrollController: scrollController,
+                    topPadding: 0,
+                    bottomPadding: 0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   late Directory tempDir;
 
@@ -287,9 +422,7 @@ void main() {
     }
   });
 
-  testWidgets('WebDAV detail opens and returns from a pending child folder', (
-    tester,
-  ) async {
+  testWidgets('WebDAV detail opens and returns from a pending child folder', (tester) async {
     setTestViewport(tester, const Size(1080, 1440));
     final sync = CrossPlatformSyncService();
     final controller = _BrowsableWebDav(syncService: sync);
@@ -307,9 +440,7 @@ void main() {
     await tester.pumpWidget(
       fixture.build(
         WorkDetailPage.forRemote(work: RemoteLibraryWorkDetail(work)),
-        overrides: [
-          remoteLibraryControllerProvider.overrideWith((_) => controller),
-        ],
+        overrides: [remoteLibraryControllerProvider.overrideWith((_) => controller)],
       ),
     );
     final first = find.text('First');
@@ -320,9 +451,7 @@ void main() {
         attempt++
       ) {
         await tester.pump(const Duration(milliseconds: 50));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       }
       expect(first, findsOneWidget);
     }
@@ -445,9 +574,7 @@ void main() {
       addTearDown(raw.close);
       await AppDatabase.createSchemaForTest(raw);
       final sync = CrossPlatformSyncService(
-        repository: SqliteCrossPlatformSyncRepository(
-          database: AppDatabase.test(raw),
-        ),
+        repository: SqliteCrossPlatformSyncRepository(database: AppDatabase.test(raw)),
       );
       addTearDown(sync.dispose);
       final controller = _ProjectionController(syncService: sync);
@@ -587,10 +714,7 @@ void main() {
     );
 
     expect(sorted(LibrarySortCriterion.name), [second, first]);
-    expect(
-      sorted(LibrarySortCriterion.name, display: WorkNameDisplay.folderName),
-      [first, second],
-    );
+    expect(sorted(LibrarySortCriterion.name, display: WorkNameDisplay.folderName), [first, second]);
     expect(sorted(LibrarySortCriterion.voiceActor), [second, first]);
     expect(sorted(LibrarySortCriterion.releaseDate), [second, first]);
     expect(sorted(LibrarySortCriterion.addedAt), [first, second]);
@@ -797,21 +921,13 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text(i18n.tr('remote_source_add')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('remote_source_add')));
 
-      final scan = find.widgetWithText(
-        TextButton,
-        i18n.tr('remote_source_discover'),
-      );
+      final scan = find.widgetWithText(TextButton, i18n.tr('remote_source_discover'));
       final fields = find.byType(TextField);
       void expectUrlActions(bool enabled) {
-        final test = tester.widget<AppConnectionTestButton>(
-          find.byType(AppConnectionTestButton),
-        );
-        final confirm = tester.widget<AppPrimaryButton>(
-          find.byType(AppPrimaryButton),
-        );
+        final test = tester.widget<AppConnectionTestButton>(find.byType(AppConnectionTestButton));
+        final confirm = tester.widget<AppPrimaryButton>(find.byType(AppPrimaryButton));
         expect(test.onPressed != null, enabled);
         expect(confirm.onPressed != null, enabled);
       }
@@ -823,8 +939,7 @@ void main() {
       expect(find.text('自动扫描同一局域网下已开启共享的电脑'), findsNothing);
       expect(find.byType(ActionChip), findsNothing);
 
-      await tester.tap(scan);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, scan);
 
       final results = find.byType(ActionChip);
       expect(results, findsNWidgets(2));
@@ -834,41 +949,24 @@ void main() {
       final scanRect = tester.getRect(scan);
       expect(scanRect.left, scanLeft);
       expect(firstResult.top, greaterThanOrEqualTo(scanRect.bottom));
-      expect(
-        firstResult.left,
-        greaterThanOrEqualTo(tester.getRect(fields.first).left),
-      );
+      expect(firstResult.left, greaterThanOrEqualTo(tester.getRect(fields.first).left));
       expect(firstResult.overlaps(secondResult), isFalse);
+      expect(secondResult.right, lessThanOrEqualTo(tester.getRect(fields.first).right));
       expect(
-        secondResult.right,
-        lessThanOrEqualTo(tester.getRect(fields.first).right),
-      );
-      expect(
-        find.descendant(
-          of: results.last,
-          matching: find.text(servers.last.host),
-        ),
+        find.descendant(of: results.last, matching: find.text(servers.last.host)),
         findsOneWidget,
       );
 
-      await tester.tap(results.last);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, results.last);
       expectUrlActions(true);
 
-      expect(
-        tester.widget<TextField>(fields.at(0)).controller!.text,
-        servers.last.name,
-      );
-      expect(
-        tester.widget<TextField>(fields.at(1)).controller!.text,
-        servers.last.baseUrl,
-      );
+      expect(tester.widget<TextField>(fields.at(0)).controller!.text, servers.last.name);
+      expect(tester.widget<TextField>(fields.at(1)).controller!.text, servers.last.baseUrl);
 
       await tester.enterText(fields.at(1), '   ');
       await tester.pump();
       expectUrlActions(false);
-      await tester.tap(find.text(i18n.tr('cancel')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('cancel')));
       existing = RemoteMediaSource(
         id: 'existing-pc',
         type: RemoteMediaSourceType.windowsLan,
@@ -876,16 +974,12 @@ void main() {
         baseUrl: servers.last.baseUrl,
         createdAtMs: 1,
       );
-      await tester.tap(find.text(i18n.tr('remote_source_add')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('remote_source_add')));
       expect(find.text(i18n.tr('remote_source_edit_title')), findsOneWidget);
       expect(scan, findsNothing);
       expect(results, findsNothing);
       expect(scans, 2);
-      expect(
-        tester.widget<TextField>(fields.at(1)).controller!.text,
-        servers.last.baseUrl,
-      );
+      expect(tester.widget<TextField>(fields.at(1)).controller!.text, servers.last.baseUrl);
       expect(tester.takeException(), isNull);
     },
     variant: kBothPlatforms,
@@ -895,9 +989,7 @@ void main() {
     'remote source removal uses title-bar undo before deleting credentials',
     (tester) async {
       const statusBarHeight = 38.0;
-      final statusBar = FakeViewPadding(
-        top: statusBarHeight * tester.view.devicePixelRatio,
-      );
+      final statusBar = FakeViewPadding(top: statusBarHeight * tester.view.devicePixelRatio);
       tester.view.padding = statusBar;
       tester.view.viewPadding = statusBar;
       addTearDown(tester.view.resetPadding);
@@ -922,8 +1014,7 @@ void main() {
       final controller = RemoteLibraryController(
         syncService: sync,
         supportDirectoryProvider: () async => tempDir,
-        httpClientFactory: () =>
-            _ControllableProbeHttpClient(isOnline: () => true),
+        httpClientFactory: () => _ControllableProbeHttpClient(isOnline: () => true),
         readSecret: (_) async => secret,
         writeSecret: (_, value) async {
           if (value == null && failCredentialDeletion) {
@@ -971,20 +1062,15 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text(openLabel));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(openLabel));
       final sourceRow = find.widgetWithText(ListTile, source.name);
       final header = find.widgetWithText(AppEditPanelHeader, openLabel);
       expect(
         tester.getTopLeft(sourceRow).dy - tester.getBottomLeft(header).dy,
         closeTo(AppSpacing.md, 0.1),
       );
-      final delete = find.descendant(
-        of: sourceRow,
-        matching: find.byTooltip(i18n.tr('remove')),
-      );
-      await tester.tap(delete);
-      await tester.pumpAndSettle();
+      final delete = find.descendant(of: sourceRow, matching: find.byTooltip(i18n.tr('remove')));
+      await _tapAndSettle(tester, delete);
 
       expect(sourceRow, findsNothing);
       expect(find.byKey(const ValueKey('app_dialog_surface')), findsOneWidget);
@@ -1009,15 +1095,13 @@ void main() {
         ),
       );
 
-      await tester.tap(undo);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, undo);
       expect(sourceRow, findsOneWidget);
       expect(controller.selectedSource?.toJson(), source.toJson());
       expect(secret, 'test-access-code');
 
       Future<void> removeAndWaitForCommit() async {
-        await tester.tap(delete);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, delete);
         await tester.pump(kUndoableRemovalFeedbackDuration);
         await tester.pumpAndSettle();
         expect(removalService.state.pendingCount, 0);
@@ -1084,9 +1168,7 @@ void main() {
         final previousHttpOverrides = HttpOverrides.current;
         HttpOverrides.global = null;
         try {
-          final openedDb = await SqliteDatabase.open(
-            p.join(tempDir.path, 'ui_test.db'),
-          );
+          final openedDb = await SqliteDatabase.open(p.join(tempDir.path, 'ui_test.db'));
           rawDb = openedDb;
           await AppDatabase.createSchemaForTest(openedDb);
           final db = AppDatabase.test(openedDb);
@@ -1161,11 +1243,7 @@ void main() {
           );
           await lanServer.initialize();
           await lanServer.updateSettings(
-            const LanServerSettings(
-              enabled: true,
-              port: 0,
-              requireAccessCode: false,
-            ),
+            const LanServerSettings(enabled: true, port: 0, requireAccessCode: false),
           );
 
           var useFakeProbe = false;
@@ -1231,9 +1309,7 @@ void main() {
             home: Scaffold(
               body: Consumer(
                 builder: (context, ref, _) {
-                  final active = ref
-                      .watch(remoteLibraryControllerProvider)
-                      .selectedSource;
+                  final active = ref.watch(remoteLibraryControllerProvider).selectedSource;
                   return Column(
                     children: [
                       TopPageHeader(
@@ -1248,17 +1324,13 @@ void main() {
                           child: LibrarySourceMenuButton(),
                         ),
                         trailing: HeaderFloatingButton(
-                          child: IconButton(
-                            onPressed: () {},
-                            icon: const Icon(Icons.sort_rounded),
-                          ),
+                          child: IconButton(onPressed: () {}, icon: const Icon(Icons.sort_rounded)),
                         ),
                       ),
                       Expanded(
                         child: ListView(
                           padding: const EdgeInsets.symmetric(
-                            horizontal:
-                                LibraryLikeCardMetrics.listHorizontalPadding,
+                            horizontal: LibraryLikeCardMetrics.listHorizontalPadding,
                           ),
                           children: [
                             ValueListenableBuilder<WorkLibraryDisplayMode>(
@@ -1298,14 +1370,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      final sourceButton = find.byKey(
-        const ValueKey<String>('library_source_menu_button'),
-      );
+      final sourceButton = find.byKey(const ValueKey<String>('library_source_menu_button'));
       final sortButton = find.widgetWithIcon(IconButton, Icons.sort_rounded);
-      final sourceTooltipLabel = find.text(
-        i18n.tr('remote_source_manage'),
-        findRichText: true,
-      );
+      final sourceTooltipLabel = find.text(i18n.tr('remote_source_manage'), findRichText: true);
       Future<void> expectIconHover(
         Finder button,
         IconData icon,
@@ -1314,12 +1381,8 @@ void main() {
       ) async {
         final glyph = find.descendant(of: button, matching: find.byIcon(icon));
         Color? color() => tester
-            .widget<RichText>(
-              find.descendant(of: glyph, matching: find.byType(RichText)),
-            )
-            .text
-            .style
-            ?.color;
+            .widget<RichText>(find.descendant(of: glyph, matching: find.byType(RichText)))
+            .text.style?.color;
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: Offset.zero);
         try {
@@ -1332,19 +1395,12 @@ void main() {
             await tester.pumpAndSettle();
             expect(sourceTooltipLabel, findsOneWidget);
             final tooltip = find
-                .ancestor(
-                  of: sourceTooltipLabel,
-                  matching: find.byType(FadeTransition),
-                )
-                .first;
+                .ancestor(of: sourceTooltipLabel, matching: find.byType(FadeTransition)).first;
             expect(
               tester.getTopLeft(tooltip).dy,
               greaterThan(tester.getBottomLeft(sourceButton).dy),
             );
-            expect(
-              tester.getTopLeft(tooltip).dy,
-              lessThan(tester.getBottomLeft(sortButton).dy),
-            );
+            expect(tester.getTopLeft(tooltip).dy, lessThan(tester.getBottomLeft(sortButton).dy));
           }
           await mouse.moveTo(Offset.zero);
           await tester.pumpAndSettle();
@@ -1357,18 +1413,8 @@ void main() {
 
       final colors = themeProvider.darkTheme.colorScheme;
       if (defaultTargetPlatform == TargetPlatform.windows) {
-        await expectIconHover(
-          sortButton,
-          Icons.sort_rounded,
-          colors.onSurface,
-          colors.primary,
-        );
-        await expectIconHover(
-          sourceButton,
-          Icons.dns_rounded,
-          colors.onSurface,
-          colors.primary,
-        );
+        await expectIconHover(sortButton, Icons.sort_rounded, colors.onSurface, colors.primary);
+        await expectIconHover(sourceButton, Icons.dns_rounded, colors.onSurface, colors.primary);
       }
 
       // Verify unified card widgets match Local Library RootFolderCardContent.
@@ -1401,34 +1447,27 @@ void main() {
         }
         await openMenu();
         expect(find.text(i18n.tr('download_to_local')), findsOneWidget);
-        await tester.tap(find.text(i18n.tr('play')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(i18n.tr('play')));
         await waitForPlayback(() => launcher.playCalls == 1);
         expect(launcher.playCalls, 1);
         await openMenu();
-        await tester.tap(find.text(i18n.tr('collection_add_playlist')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(i18n.tr('collection_add_playlist')));
         await waitForPlayback(() => launcher.queueCalls == 1);
         expect(launcher.queueCalls, 1);
         await openMenu();
-        await tester.tap(find.text(i18n.tr('download_to_local')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(i18n.tr('download_to_local')));
         expect(downloads.picks, 1);
         expect(find.byType(RemoteWorkCardTile), findsOneWidget);
       }
 
       // 1. Online check: tapping top-right source menu probes 'pc', keeps it enabled, and enters it.
       expect(controller.selectedSource, isNull);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library_source_menu_button')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byKey(const ValueKey<String>('library_source_menu_button')));
       expect(tester.takeException(), isNull);
       expect(controller.canEnterSource(source.id), isTrue);
       expect(find.text('pc'), findsOneWidget);
 
-      await tester.tap(find.text('pc'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('pc'));
       expect(tester.takeException(), isNull);
       expect(controller.selectedSource?.id, source.id);
       expect(find.text('1个作品 1首音频'), findsOneWidget);
@@ -1442,25 +1481,17 @@ void main() {
       }
 
       // Editing is available only through management, even for the active source.
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library_source_menu_button')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byKey(const ValueKey<String>('library_source_menu_button')));
       expect(find.text(i18n.tr('remote_lan_sync_now')), findsNothing);
       expect(find.text(i18n.tr('remote_source_edit_title')), findsNothing);
       expect(find.text(i18n.tr('remote_source_add')), findsOneWidget);
-      await tester.tap(find.text(i18n.tr('remote_source_manage')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('remote_source_manage')));
       final management = tester.state(find.byType(AppModalBackground));
-      await tester.tap(find.byTooltip(i18n.tr('edit')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byTooltip(i18n.tr('edit')));
       expect(tester.state(find.byType(AppModalBackground)), same(management));
       expect(tester.takeException(), isNull);
       expect(find.byType(TextField), findsWidgets);
-      final testButton = find.widgetWithIcon(
-        IconButton,
-        Icons.network_check_rounded,
-      );
+      final testButton = find.widgetWithIcon(IconButton, Icons.network_check_rounded);
       final confirm = find.text(i18n.tr('confirm'));
       expect(find.text(i18n.tr('network_test')), findsNothing);
       final testCenter = tester.getCenter(testButton);
@@ -1468,19 +1499,12 @@ void main() {
       expect(testCenter.dx, lessThan(confirmCenter.dx));
       expect(testCenter.dy, closeTo(confirmCenter.dy, 1));
       await tester.tap(testButton);
-      await pumpUntilFound(
-        tester,
-        find.text(i18n.tr('remote_source_test_success')),
-      );
-      await tester.tap(find.text(i18n.tr('cancel')));
-      await tester.pumpAndSettle();
+      await pumpUntilFound(tester, find.text(i18n.tr('remote_source_test_success')));
+      await _tapAndSettle(tester, find.text(i18n.tr('cancel')));
 
       expect(find.text(i18n.tr('remote_source_manage')), findsOneWidget);
       final sourceRow = find.widgetWithText(ListTile, source.name);
-      final sourceName = find.descendant(
-        of: sourceRow,
-        matching: find.text(source.name),
-      );
+      final sourceName = find.descendant(of: sourceRow, matching: find.text(source.name));
       final rowInk = Material.of(tester.element(sourceRow));
       final noPointerHighlight = isNot(
         paints..something((method, arguments) {
@@ -1506,18 +1530,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(i18n.tr('remote_source_edit_title')), findsOneWidget);
       expect(find.text(i18n.tr('remote_source_manage')), findsNothing);
-      await tester.tap(find.text(i18n.tr('cancel')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('cancel')));
       await tester.tap(find.text(i18n.tr('add')));
       // LAN discovery keeps its progress indicator running while the form opens.
       await tester.pump();
       await tester.pump(kAppFadeDuration);
       expect(find.text(i18n.tr('remote_source_add_title')), findsOneWidget);
       expect(tester.state(find.byType(AppModalBackground)), same(management));
-      await tester.tap(find.text(i18n.tr('cancel')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(i18n.tr('close')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('cancel')));
+      await _tapAndSettle(tester, find.text(i18n.tr('close')));
 
       displayMode.value = WorkLibraryDisplayMode.grid;
       await tester.pumpAndSettle();
@@ -1527,9 +1548,7 @@ void main() {
       );
       expect(gridActions.onAdd, isNotNull);
       expect(gridActions.onPlay, isNotNull);
-      final gridRect = tester.getRect(
-        find.byType(LibraryLikeSingleAudioGridCardContent),
-      );
+      final gridRect = tester.getRect(find.byType(LibraryLikeSingleAudioGridCardContent));
       final actionsRect = tester.getRect(find.byType(LibraryLikeCardActions));
       expect(actionsRect.right, closeTo(gridRect.right, 0.1));
       expect(actionsRect.bottom, closeTo(gridRect.bottom, 0.1));
@@ -1540,19 +1559,13 @@ void main() {
       setProbeOnline(false);
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library_source_menu_button')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byKey(const ValueKey<String>('library_source_menu_button')));
       expect(controller.isSourceOffline(source.id), isTrue);
       expect(controller.canEnterSource(source.id), isFalse);
       expect(find.byIcon(Icons.cloud_off_rounded), findsOneWidget);
 
       final pcMenuInkWell = tester.widget<AppEntryInkWell>(
-        find.ancestor(
-          of: find.text('pc'),
-          matching: find.byType(AppEntryInkWell),
-        ),
+        find.ancestor(of: find.text('pc'), matching: find.byType(AppEntryInkWell)),
       );
       expect(pcMenuInkWell.onTap, isNull);
 
@@ -1563,15 +1576,9 @@ void main() {
       // Dismiss popup menu and verify RemoteWorkCardTile is also greyed out (Opacity 0.45) and disabled!
       await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
-      expect(
-        find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.45),
-        findsOneWidget,
-      );
+      expect(find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.45), findsOneWidget);
       final cardInkWell = tester.widget<AppEntryInkWell>(
-        find.ancestor(
-          of: find.text('Sweet Whisper'),
-          matching: find.byType(AppEntryInkWell),
-        ),
+        find.ancestor(of: find.text('Sweet Whisper'), matching: find.byType(AppEntryInkWell)),
       );
       expect(cardInkWell.onTap, isNull);
       final offlineActions = tester.widget<LibraryLikeCardActions>(
@@ -1588,22 +1595,14 @@ void main() {
     (tester) async {
       final runtime = AppRuntimeWidgetTestFixture();
       addTearDown(runtime.dispose);
-      Database? rawDb;
-      LibraryFacade? libraryFacade;
-      CrossPlatformSyncService? syncService;
-      RemoteLibraryController? remoteController;
+      final resources = _RemoteResources();
       final i18n = AppLanguageProvider();
       final themeProvider = ThemeProvider();
 
       addTearDown(() async {
         i18n.dispose();
         themeProvider.dispose();
-        remoteController?.dispose();
-        syncService?.dispose();
-        await tester.runAsync(() async {
-          await libraryFacade?.dispose();
-          await rawDb?.close();
-        });
+        await resources.dispose(tester);
       });
 
       late final RemoteLibraryWork sampleWork;
@@ -1611,33 +1610,7 @@ void main() {
       await tester.runAsync(() async {
         settings = SettingsRepository();
         addTearDown(settings.dispose);
-        final openedDb = await SqliteDatabase.open(
-          p.join(tempDir.path, 'detail_ui_test.db'),
-        );
-        rawDb = openedDb;
-        await AppDatabase.createSchemaForTest(openedDb);
-        final db = AppDatabase.test(openedDb);
-        final libraryRepo = SqliteLibraryRepository(database: db);
-        final facade = LibraryFacade.create(
-          databaseRepository: libraryRepo,
-          jsonDocumentStore: DefaultJsonDocumentStore(),
-          service: LibraryService(),
-        );
-        libraryFacade = facade;
-        final sync = CrossPlatformSyncService(
-          repository: SqliteCrossPlatformSyncRepository(database: db),
-          platformName: 'android',
-          deviceName: 'Phone',
-        );
-        syncService = sync;
-        final ctrl = RemoteLibraryController(
-          syncService: sync,
-          playbackLauncher: _TestPlaybackLauncher(),
-          supportDirectoryProvider: () async => tempDir,
-          readSecret: (_) async => null,
-          writeSecret: (_, _) async {},
-        );
-        remoteController = ctrl;
+        final ctrl = await resources.open(tempDir, 'detail_ui_test.db');
         await ctrl.initialize();
         sampleWork = RemoteLibraryWork(
           sourceId: 'src-1',
@@ -1663,8 +1636,8 @@ void main() {
       final overrides = [
         playbackFacadeProvider.overrideWithValue(runtime.playback),
             appLanguageProviderInstanceProvider.overrideWithValue(i18n),
-        libraryFacadeProvider.overrideWithValue(libraryFacade!),
-        remoteLibraryControllerProvider.overrideWith((ref) => remoteController!),
+        libraryFacadeProvider.overrideWithValue(resources.facade!),
+        remoteLibraryControllerProvider.overrideWith((ref) => resources.controller!),
         settingsRepositoryProvider.overrideWithValue(settings),
         settingsStateProvider.overrideWith((ref) => const Stream.empty()),
       ];
@@ -1730,9 +1703,7 @@ void main() {
       expect(find.byIcon(Icons.edit_rounded), findsNothing);
       expect(tester.widget<SwipeRevealCard>(card).closedColor, originalColor);
       expect(
-        find.byKey(
-          ValueKey('library_selection_indicator_${sampleWork.uniqueKey}'),
-        ),
+        find.byKey(ValueKey('library_selection_indicator_${sampleWork.uniqueKey}')),
         findsOneWidget,
       );
 
@@ -1744,19 +1715,14 @@ void main() {
           overrides: overrides,
           child: MaterialApp(
             theme: themeProvider.darkTheme,
-            home: WorkDetailPage.forRemote(
-              work: RemoteLibraryWorkDetail(sampleWork),
-            ),
+            home: WorkDetailPage.forRemote(work: RemoteLibraryWorkDetail(sampleWork)),
           ),
         ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
-      expect(
-        find.byKey(const ValueKey<String>('work_detail_edit')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey<String>('work_detail_edit')), findsOneWidget);
       expect(find.byKey(const ValueKey('work_detail_dlsite')), findsNothing);
       final bar = find.byKey(const ValueKey('work_detail_action_bar'));
       expect(bar, findsOneWidget);
@@ -1781,54 +1747,13 @@ void main() {
   testWidgets(
     'RemoteLibraryBrowseView shows transient SnackBar without persistent top AppOperationFeedback when refresh fails',
     (tester) async {
-      Database? rawDb;
-      LibraryFacade? libraryFacade;
-      CrossPlatformSyncService? syncService;
-      RemoteLibraryController? remoteController;
+      final resources = _RefreshFixture();
       late final RemoteMediaSource unreachableSource;
-      final i18n = AppLanguageProvider();
-      final themeProvider = ThemeProvider();
-      final scrollController = ScrollController();
-
-      addTearDown(() async {
-        scrollController.dispose();
-        i18n.dispose();
-        themeProvider.dispose();
-        remoteController?.dispose();
-        syncService?.dispose();
-        await tester.runAsync(() async {
-          await libraryFacade?.dispose();
-          await rawDb?.close();
-        });
-      });
+      final i18n = resources.i18n;
+      addTearDown(() => resources.dispose(tester));
 
       await tester.runAsync(() async {
-        final openedDb = await SqliteDatabase.open(
-          p.join(tempDir.path, 'err_banner_test.db'),
-        );
-        rawDb = openedDb;
-        await AppDatabase.createSchemaForTest(openedDb);
-        final db = AppDatabase.test(openedDb);
-        final facade = LibraryFacade.create(
-          databaseRepository: SqliteLibraryRepository(database: db),
-          jsonDocumentStore: DefaultJsonDocumentStore(),
-          service: LibraryService(),
-        );
-        libraryFacade = facade;
-        final sync = CrossPlatformSyncService(
-          repository: SqliteCrossPlatformSyncRepository(database: db),
-          platformName: 'android',
-          deviceName: 'Phone',
-        );
-        syncService = sync;
-        final ctrl = RemoteLibraryController(
-          syncService: sync,
-          playbackLauncher: _TestPlaybackLauncher(),
-          supportDirectoryProvider: () async => tempDir,
-          readSecret: (_) async => null,
-          writeSecret: (_, _) async {},
-        );
-        remoteController = ctrl;
+        final ctrl = await resources.open(tempDir, 'err_banner_test.db');
         unreachableSource = await ctrl.addOrUpdateSource(
           id: 'dead-lan',
           name: 'pc',
@@ -1836,9 +1761,7 @@ void main() {
           baseUrl: 'http://127.0.0.1:1',
         );
         // Seed a cached work file on disk and reload controller so works.isNotEmpty while error != null.
-        final cacheFile = File(
-          p.join(tempDir.path, 'remote_source_catalogs', 'dead-lan.json'),
-        );
+        final cacheFile = File(p.join(tempDir.path, 'remote_source_catalogs', 'dead-lan.json'));
         await cacheFile.parent.create(recursive: true);
         await cacheFile.writeAsString(
           '[{"sourceId":"dead-lan","workId":"w1","title":"Cached Work","rjCode":"RJ111222"}]',
@@ -1849,7 +1772,7 @@ void main() {
       late final RemoteLibraryController freshController;
       await tester.runAsync(() async {
         freshController = RemoteLibraryController(
-          syncService: syncService!,
+          syncService: resources.sync!,
           playbackLauncher: _TestPlaybackLauncher(),
           supportDirectoryProvider: () async => tempDir,
           httpClientFactory: () => throw const SocketException('unreachable'),
@@ -1861,44 +1784,18 @@ void main() {
       addTearDown(freshController.dispose);
       expect(freshController.worksFor(unreachableSource.id), hasLength(1));
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(i18n),
-            libraryFacadeProvider.overrideWithValue(libraryFacade!),
-            remoteLibraryControllerProvider.overrideWith(
-              (ref) => freshController,
-            ),
-            settingsStateProvider.overrideWith((ref) => const Stream.empty()),
-          ],
-          child: MaterialApp(
-            theme: themeProvider.darkTheme,
-            home: Scaffold(
-              body: Consumer(
-                builder: (context, ref, _) => Column(
-                  children: [
-                    TextButton(
-                      onPressed: () => refreshRemoteSourceWithFeedback(
-                        context,
-                        ref,
-                        unreachableSource.id,
-                        syncProgress: false,
-                      ),
-                      child: const Text('Trigger Refresh'),
-                    ),
-                    Expanded(
-                      child: RemoteLibraryBrowseView(
-                        source: unreachableSource,
-                        scrollController: scrollController,
-                        topPadding: 0,
-                        bottomPadding: 0,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+      await resources.pump(
+        tester,
+        unreachableSource,
+        freshController,
+        (context, ref) => TextButton(
+          onPressed: () => refreshRemoteSourceWithFeedback(
+            context,
+            ref,
+            unreachableSource.id,
+            syncProgress: false,
           ),
+          child: const Text('Trigger Refresh'),
         ),
       );
       await tester.pumpAndSettle();
@@ -1908,19 +1805,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       // Transient feedback toast appears, and NO persistent AppOperationFeedback is shown!
-      expect(
-        find.textContaining(i18n.tr('remote_source_load_failed')),
-        findsOneWidget,
-      );
+      expect(find.textContaining(i18n.tr('remote_source_load_failed')), findsOneWidget);
       expect(find.byType(AppOperationFeedback), findsNothing);
 
       // After toast duration elapses, nothing remains stuck on screen!
       await tester.pump(const Duration(seconds: 6));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(
-        find.textContaining(i18n.tr('remote_source_load_failed')),
-        findsNothing,
-      );
+      expect(find.textContaining(i18n.tr('remote_source_load_failed')), findsNothing);
       expect(find.byType(AppOperationFeedback), findsNothing);
     },
   );
@@ -1928,40 +1819,18 @@ void main() {
   testWidgets(
     'refreshRemoteSourceWithFeedback shows feedback for no changes, additions, and metadata updates',
     (tester) async {
-      Database? rawDb;
-      LibraryFacade? libraryFacade;
-      CrossPlatformSyncService? syncService;
-      RemoteLibraryController? remoteController;
-      final i18n = AppLanguageProvider();
-      final themeProvider = ThemeProvider();
-      final scrollController = ScrollController();
-
-      addTearDown(() async {
-        scrollController.dispose();
-        i18n.dispose();
-        themeProvider.dispose();
-        remoteController?.dispose();
-        syncService?.dispose();
-        await tester.runAsync(() async {
-          await libraryFacade?.dispose();
-          await rawDb?.close();
-        });
-      });
+      final resources = _RefreshFixture();
+      final i18n = resources.i18n;
+      addTearDown(() => resources.dispose(tester));
 
       var serverWorks = <Map<String, Object?>>[
-        <String, Object?>{
-          'workId': 'w1',
-          'rjCode': 'RJ111222',
-          'title': 'Initial Title',
-          'folderName': 'RJ111222 Initial Title',
-          'circleName': 'Circle',
-          'voiceActors': <String>[],
-          'tags': <String>[],
-          'durationMs': 60000,
-          'trackCount': 1,
-          'hasSubtitle': false,
-          'updatedAtMs': 100,
-        },
+        _serverWork(
+          id: 'w1',
+          rjCode: 'RJ111222',
+          title: 'Initial Title',
+          folder: 'RJ111222 Initial Title',
+          updated: 100,
+        ),
       ];
       late final HttpServer server;
       late final RemoteMediaSource source;
@@ -1973,18 +1842,12 @@ void main() {
           server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
           server.listen((request) async {
             if (request.uri.path == '/api/v1/info') {
-              request.response.headers.contentType = ContentType.json;
-              request.response.write(
-                '{"serverId":"srv","name":"PC","port":${server.port},"authRequired":false,"allowSync":false,"allowEdit":true,"protocolVersion":1}',
-              );
-              await request.response.close();
+              await _sendServerInfo(request, 'srv', server.port);
               return;
             }
             if (request.uri.path == '/api/v1/works') {
               request.response.headers.contentType = ContentType.json;
-              request.response.write(
-                jsonEncode(<String, Object?>{'works': serverWorks}),
-              );
+              request.response.write(jsonEncode(<String, Object?>{'works': serverWorks}));
               await request.response.close();
               return;
             }
@@ -1992,36 +1855,7 @@ void main() {
             await request.response.close();
           });
 
-          final openedDb = await SqliteDatabase.open(
-            p.join(tempDir.path, 'refresh_feedback_test.db'),
-          );
-          rawDb = openedDb;
-          await AppDatabase.createSchemaForTest(openedDb);
-          final db = AppDatabase.test(openedDb);
-          final facade = LibraryFacade.create(
-            databaseRepository: SqliteLibraryRepository(database: db),
-            jsonDocumentStore: DefaultJsonDocumentStore(),
-            service: LibraryService(),
-          );
-          libraryFacade = facade;
-          final sync = CrossPlatformSyncService(
-            repository: SqliteCrossPlatformSyncRepository(database: db),
-            platformName: 'android',
-            deviceName: 'Phone',
-          );
-          syncService = sync;
-          final ctrl = RemoteLibraryController(
-            syncService: sync,
-            playbackLauncher: _TestPlaybackLauncher(),
-            supportDirectoryProvider: () async => tempDir,
-            httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
-              HttpClient.new,
-              _DirectHttpOverrides(),
-            ),
-            readSecret: (_) async => null,
-            writeSecret: (_, _) async {},
-          );
-          remoteController = ctrl;
+          final ctrl = await resources.open(tempDir, 'refresh_feedback_test.db', directHttp: true);
           source = await ctrl.addOrUpdateSource(
             id: 'lan-feedback',
             name: 'pc',
@@ -2036,46 +1870,20 @@ void main() {
       addTearDown(() => server.close(force: true));
 
       Future<void>? pendingRefresh;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(i18n),
-            libraryFacadeProvider.overrideWithValue(libraryFacade!),
-            remoteLibraryControllerProvider.overrideWith(
-              (ref) => remoteController!,
-            ),
-            settingsStateProvider.overrideWith((ref) => const Stream.empty()),
-          ],
-          child: MaterialApp(
-            theme: themeProvider.darkTheme,
-            home: Scaffold(
-              body: Consumer(
-                builder: (context, ref, _) => Column(
-                  children: [
-                    TextButton(
-                      onPressed: () {
-                        pendingRefresh = refreshRemoteSourceWithFeedback(
-                          context,
-                          ref,
-                          source.id,
-                          syncProgress: true,
-                        );
-                      },
-                      child: const Text('Refresh Now'),
-                    ),
-                    Expanded(
-                      child: RemoteLibraryBrowseView(
-                        source: source,
-                        scrollController: scrollController,
-                        topPadding: 0,
-                        bottomPadding: 0,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+      await resources.pump(
+        tester,
+        source,
+        resources.controller!,
+        (context, ref) => TextButton(
+          onPressed: () {
+            pendingRefresh = refreshRemoteSourceWithFeedback(
+              context,
+              ref,
+              source.id,
+              syncProgress: true,
+            );
+          },
+          child: const Text('Refresh Now'),
         ),
       );
       await tester.pumpAndSettle();
@@ -2092,9 +1900,7 @@ void main() {
         var done = false;
         unawaited(activeRefresh!.whenComplete(() => done = true));
         for (var i = 0; i < 100 && !done; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 20)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
           await tester.pump(const Duration(milliseconds: 50));
         }
         expect(done, isTrue);
@@ -2103,30 +1909,20 @@ void main() {
       }
 
       // 1. Refresh with no data changes still shows feedback.
-      await triggerRefreshAndWaitForText(
-        i18n.tr('remote_source_refresh_no_changes'),
-      );
+      await triggerRefreshAndWaitForText(i18n.tr('remote_source_refresh_no_changes'));
 
       // 2. Refresh after a new work is added shows added count.
       serverWorks = <Map<String, Object?>>[
         ...serverWorks,
-        <String, Object?>{
-          'workId': 'w2',
-          'rjCode': 'RJ333444',
-          'title': 'Added Work',
-          'folderName': 'RJ333444 Added Work',
-          'circleName': 'Circle',
-          'voiceActors': <String>[],
-          'tags': <String>[],
-          'durationMs': 60000,
-          'trackCount': 1,
-          'hasSubtitle': false,
-          'updatedAtMs': 200,
-        },
+        _serverWork(
+          id: 'w2',
+          rjCode: 'RJ333444',
+          title: 'Added Work',
+          folder: 'RJ333444 Added Work',
+          updated: 200,
+        ),
       ];
-      await triggerRefreshAndWaitForText(
-        i18n.tr('remote_source_refresh_added', {'count': 1}),
-      );
+      await triggerRefreshAndWaitForText(i18n.tr('remote_source_refresh_added', {'count': 1}));
 
       // 3. Refresh after existing work metadata changes shows updated feedback.
       serverWorks = <Map<String, Object?>>[
@@ -2137,18 +1933,12 @@ void main() {
         },
         serverWorks[1],
       ];
-      await triggerRefreshAndWaitForText(
-        i18n.tr('remote_source_refresh_updated'),
-      );
+      await triggerRefreshAndWaitForText(i18n.tr('remote_source_refresh_updated'));
 
       // 4. Refreshing an empty remote source with no changes also shows no-changes feedback.
       serverWorks = <Map<String, Object?>>[];
-      await triggerRefreshAndWaitForText(
-        i18n.tr('remote_source_refresh_updated'),
-      );
-      await triggerRefreshAndWaitForText(
-        i18n.tr('remote_source_refresh_no_changes'),
-      );
+      await triggerRefreshAndWaitForText(i18n.tr('remote_source_refresh_updated'));
+      await triggerRefreshAndWaitForText(i18n.tr('remote_source_refresh_no_changes'));
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     },
@@ -2185,11 +1975,7 @@ void main() {
         final srv = server!;
         srv.listen((request) async {
           if (request.uri.path == '/api/v1/info') {
-            request.response.headers.contentType = ContentType.json;
-            request.response.write(
-              '{"serverId":"srv-nav","name":"PC","port":${srv.port},"authRequired":false,"allowSync":false,"allowEdit":true,"protocolVersion":1}',
-            );
-            await request.response.close();
+            await _sendServerInfo(request, 'srv-nav', srv.port);
             return;
           }
           if (request.uri.path == '/api/v1/works') {
@@ -2197,19 +1983,13 @@ void main() {
             request.response.write(
               jsonEncode(<String, Object?>{
                 'works': <Map<String, Object?>>[
-                  <String, Object?>{
-                    'workId': 'w_session_nav',
-                    'rjCode': 'RJ999888',
-                    'title': 'Session Nav Remote Work',
-                    'folderName': '[Circle] RJ999888 Session Nav Remote Work',
-                    'circleName': 'Circle',
-                    'voiceActors': <String>[],
-                    'tags': <String>[],
-                    'durationMs': 60000,
-                    'trackCount': 1,
-                    'hasSubtitle': false,
-                    'updatedAtMs': 100,
-                  },
+                  _serverWork(
+                    id: 'w_session_nav',
+                    rjCode: 'RJ999888',
+                    title: 'Session Nav Remote Work',
+                    folder: '[Circle] RJ999888 Session Nav Remote Work',
+                    updated: 100,
+                  ),
                 ],
               }),
             );
@@ -2256,10 +2036,7 @@ void main() {
           syncService: syncService!,
           playbackLauncher: _TestPlaybackLauncher(fixture!.playback),
           supportDirectoryProvider: () async => tempDir,
-          httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
-            HttpClient.new,
-            _DirectHttpOverrides(),
-          ),
+          httpClientFactory: _directClient,
           readSecret: (_) async => null,
           writeSecret: (_, _) async {},
         );
@@ -2290,18 +2067,12 @@ void main() {
               isLandscape: true,
             ),
           ),
-          overrides: [
-            remoteLibraryControllerProvider.overrideWith(
-              (ref) => remoteController!,
-            ),
-          ],
+          overrides: [remoteLibraryControllerProvider.overrideWith((ref) => remoteController!)],
         ),
       );
       await tester.pumpAndSettle();
 
-      final workDetailButton = find.byKey(
-        const ValueKey('session_work_detail_button'),
-      );
+      final workDetailButton = find.byKey(const ValueKey('session_work_detail_button'));
       expect(workDetailButton, findsOneWidget);
       await tester.tap(workDetailButton);
 
@@ -2313,9 +2084,7 @@ void main() {
       for (var i = 0;
           i < 100 && workDetailTrackFinder.evaluate().isEmpty;
           i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
 
@@ -2330,10 +2099,7 @@ void main() {
         ),
       );
       expect(workDetailTrackFinder, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('work_detail_directory_error')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('work_detail_directory_error')), findsNothing);
     },
   );
 
@@ -2380,19 +2146,13 @@ void main() {
               jsonEncode(<String, Object?>{
                 'works': <Map<String, Object?>>[
                   for (var i = 1; i <= 36; i++)
-                    <String, Object?>{
-                      'workId': 'wa-$i',
-                      'rjCode': 'RJ1000${i.toString().padLeft(2, '0')}',
-                      'title': 'Remote Work A$i',
-                      'folderName': 'Remote Work A$i',
-                      'circleName': 'Circle A',
-                      'voiceActors': <String>[],
-                      'tags': <String>[],
-                      'durationMs': 60000,
-                      'trackCount': 1,
-                      'hasSubtitle': false,
-                      'updatedAtMs': 100 + i,
-                    },
+                    _serverWork(
+                      id: 'wa-$i',
+                      rjCode: 'RJ1000${i.toString().padLeft(2, '0')}',
+                      title: 'Remote Work A$i',
+                      circle: 'Circle A',
+                      updated: 100 + i,
+                    ),
                 ],
               }),
             );
@@ -2404,19 +2164,13 @@ void main() {
             request.response.write(
               jsonEncode(<String, Object?>{
                 'works': <Map<String, Object?>>[
-                  <String, Object?>{
-                    'workId': 'wb-1',
-                    'rjCode': 'RJ200001',
-                    'title': 'Remote Work B1',
-                    'folderName': 'Remote Work B1',
-                    'circleName': 'Circle B',
-                    'voiceActors': <String>[],
-                    'tags': <String>[],
-                    'durationMs': 60000,
-                    'trackCount': 1,
-                    'hasSubtitle': false,
-                    'updatedAtMs': 200,
-                  },
+                  _serverWork(
+                    id: 'wb-1',
+                    rjCode: 'RJ200001',
+                    title: 'Remote Work B1',
+                    circle: 'Circle B',
+                    updated: 200,
+                  ),
                 ],
               }),
             );
@@ -2424,11 +2178,7 @@ void main() {
             return;
           }
           if (path == '/a/api/v1/info' || path == '/b/api/v1/info') {
-            request.response.headers.contentType = ContentType.json;
-            request.response.write(
-              '{"serverId":"srv-sw","name":"PC","port":${srv.port},"authRequired":false,"allowSync":false,"allowEdit":true,"protocolVersion":1}',
-            );
-            await request.response.close();
+            await _sendServerInfo(request, 'srv-sw', srv.port);
             return;
           }
           request.response.statusCode = HttpStatus.notFound;
@@ -2457,9 +2207,7 @@ void main() {
           ]),
         );
 
-        final openedDb = await SqliteDatabase.open(
-          inMemoryDatabasePath,
-        );
+        final openedDb = await SqliteDatabase.open(inMemoryDatabasePath);
         rawDb = openedDb;
         await AppDatabase.createSchemaForTest(openedDb);
         final db = AppDatabase.test(openedDb);
@@ -2489,10 +2237,7 @@ void main() {
           syncService: syncService!,
           playbackLauncher: _TestPlaybackLauncher(),
           supportDirectoryProvider: () async => tempDir,
-          httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
-            HttpClient.new,
-            _DirectHttpOverrides(),
-          ),
+          httpClientFactory: _directClient,
           readSecret: (_) async => null,
           writeSecret: (_, _) async {},
         );
@@ -2503,11 +2248,7 @@ void main() {
       await tester.pumpWidget(
         fixture!.build(
           const LibraryTab(),
-          overrides: [
-            remoteLibraryControllerProvider.overrideWith(
-              (ref) => remoteController!,
-            ),
-          ],
+          overrides: [remoteLibraryControllerProvider.overrideWith((ref) => remoteController!)],
         ),
       );
       await pumpUntilFound(tester, find.text('Local Work 01', findRichText: true));
@@ -2518,9 +2259,7 @@ void main() {
         of: find.byType(LibraryTreeList),
         matching: find.byType(Scrollable),
       );
-      final localScrollable = tester.state<ScrollableState>(
-        scrollableFinder.first,
-      );
+      final localScrollable = tester.state<ScrollableState>(scrollableFinder.first);
       localScrollable.position.jumpTo(180);
       await tester.pump();
       expect(localScrollable.position.pixels, 180);
@@ -2531,10 +2270,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       expect(find.byType(LibraryLoadingSkeleton), findsOneWidget);
-      expect(
-        find.text(fixture!.languageProvider.tr('remote_source_empty')),
-        findsNothing,
-      );
+      expect(find.text(fixture!.languageProvider.tr('remote_source_empty')), findsNothing);
 
       // Release Remote A response and verify its catalog renders.
       gateA.complete();
@@ -2544,23 +2280,16 @@ void main() {
               (remoteController!.isLoading('src-a') ||
                   remoteAItem.evaluate().isEmpty);
           i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(remoteAItem, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 300));
 
       // Scroll Remote A independently.
-      final remoteAViewFinder = find.byKey(
-        const ValueKey<String>('remote_view_src-a'),
-      );
+      final remoteAViewFinder = find.byKey(const ValueKey<String>('remote_view_src-a'));
       final remoteACustomScroll = tester.widget<CustomScrollView>(
-        find.descendant(
-          of: remoteAViewFinder,
-          matching: find.byType(CustomScrollView),
-        ),
+        find.descendant(of: remoteAViewFinder, matching: find.byType(CustomScrollView)),
       );
       final remoteAScrollController = remoteACustomScroll.controller!;
       remoteAScrollController.jumpTo(120);
@@ -2575,32 +2304,21 @@ void main() {
               (remoteController!.isLoading('src-b') ||
                   remoteBItem.evaluate().isEmpty);
           i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(remoteBItem, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.longPress(remoteBItem);
-      await pumpUntilFound(
-        tester,
-        find.byKey(const ValueKey('library_batch_selection_header')),
-      );
-      final deselectAll = find.byKey(
-        const ValueKey('library_batch_select_all_button'),
-      );
+      await pumpUntilFound(tester, find.byKey(const ValueKey('library_batch_selection_header')));
+      final deselectAll = find.byKey(const ValueKey('library_batch_select_all_button'));
       expect(
         tester.widget<IconButton>(deselectAll).tooltip,
         fixture!.languageProvider.tr('deselect_all'),
       );
-      await tester.tap(deselectAll);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('library_batch_selection_header')),
-        findsNothing,
-      );
+      await _tapAndSettle(tester, deselectAll);
+      expect(find.byKey(const ValueKey('library_batch_selection_header')), findsNothing);
 
       remoteController!.selectSource(null);
       await tester.pump();
@@ -2608,10 +2326,7 @@ void main() {
       expect(find.byType(LibraryLoadingSkeleton), findsNothing);
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(
-        identical(tester.state(find.byType(LibraryTreeList)), initialTreeListState),
-        isTrue,
-      );
+      expect(identical(tester.state(find.byType(LibraryTreeList)), initialTreeListState), isTrue);
       expect(localScrollable.position.pixels, 180);
 
       // Returning to Remote A preserves its independent scroll offset as well.

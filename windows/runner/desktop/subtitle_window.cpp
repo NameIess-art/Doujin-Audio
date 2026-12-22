@@ -25,6 +25,41 @@ struct SubtitleWindowPlacement {
   UINT dpi = 96;
 };
 
+// Leave spare DIB space during live resize, then shrink oversized buffers.
+int SurfaceCapacity(int size, int capacity, int growth, int min_shrink, bool resizing) {
+  if (size > capacity) return std::max(size, capacity + std::max(growth, capacity / 4));
+  if (!resizing && capacity > min_shrink && size * 4 < capacity) return size * 2;
+  return capacity;
+}
+
+void ReleaseDib(HDC& dc, HBITMAP& bitmap, HGDIOBJ& previous, DWORD*& pixels) {
+  if (previous) SelectObject(dc, previous);
+  if (bitmap) DeleteObject(bitmap);
+  if (dc) DeleteDC(dc);
+  dc = nullptr;
+  bitmap = nullptr;
+  previous = nullptr;
+  pixels = nullptr;
+}
+
+bool CreateDib(HDC screen, int width, int rows, HDC& dc, HBITMAP& bitmap,
+               HGDIOBJ& previous, DWORD*& pixels) {
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = width;
+  info.bmiHeader.biHeight = -rows;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  dc = CreateCompatibleDC(screen);
+  bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS,
+                            reinterpret_cast<void**>(&pixels), nullptr, 0);
+  if (!dc || !bitmap) return false;
+  previous = SelectObject(dc, bitmap);
+  if (previous == HGDI_ERROR) previous = nullptr;
+  return previous != nullptr;
+}
+
 // Exact integer division by 255 for all x in [0, 65534].
 inline DWORD Div255(DWORD x) { return (x + 1 + (x >> 8)) >> 8; }
 
@@ -444,24 +479,12 @@ bool SubtitleWindow::EnsureFont(UINT dpi) {
 }
 void SubtitleWindow::ReleaseMaskSurface() {
   mask_ready_ = false;
-  if (previous_mask_bitmap_) SelectObject(mask_dc_, previous_mask_bitmap_);
-  if (mask_bitmap_) DeleteObject(mask_bitmap_);
-  if (mask_dc_) DeleteDC(mask_dc_);
-  mask_dc_ = nullptr;
-  mask_bitmap_ = nullptr;
-  previous_mask_bitmap_ = nullptr;
-  coverage_ = nullptr;
+  ReleaseDib(mask_dc_, mask_bitmap_, previous_mask_bitmap_, coverage_);
   mask_capacity_width_ = mask_capacity_rows_ = 0;
 }
 void SubtitleWindow::ReleaseSurface() {
   ReleaseMaskSurface();
-  if (previous_output_bitmap_) SelectObject(output_dc_, previous_output_bitmap_);
-  if (output_bitmap_) DeleteObject(output_bitmap_);
-  if (output_dc_) DeleteDC(output_dc_);
-  output_dc_ = nullptr;
-  output_bitmap_ = nullptr;
-  previous_output_bitmap_ = nullptr;
-  pixels_ = nullptr;
+  ReleaseDib(output_dc_, output_bitmap_, previous_output_bitmap_, pixels_);
   surface_width_ = surface_rows_ = 0;
   uploaded_width_ = uploaded_rows_ = 0;
   surface_capacity_width_ = surface_capacity_rows_ = 0;
@@ -469,19 +492,8 @@ void SubtitleWindow::ReleaseSurface() {
   active_strip_cache_ = nullptr;
 }
 bool SubtitleWindow::EnsureSurface(HDC screen, int width, int rows) {
-  const auto next_capacity = [this](int size, int capacity, int min_shrink) {
-    if (size > capacity) {
-      // A live resize can deliver a new width for every mouse move. Keep spare
-      // DIB space so most sizes only change the painted rectangle.
-      return std::max(size, capacity + std::max(64, capacity / 4));
-    }
-    if (!resizing_ && capacity > min_shrink && size * 4 < capacity) {
-      return size * 2;
-    }
-    return capacity;
-  };
-  const int capacity_width = next_capacity(width, surface_capacity_width_, 512);
-  const int capacity_rows = next_capacity(rows, surface_capacity_rows_, 384);
+  const int capacity_width = SurfaceCapacity(width, surface_capacity_width_, 64, 512, resizing_);
+  const int capacity_rows = SurfaceCapacity(rows, surface_capacity_rows_, 64, 384, resizing_);
   const bool realloc_output = !output_dc_ || !output_bitmap_
       || capacity_width != surface_capacity_width_
       || capacity_rows != surface_capacity_rows_;
@@ -489,34 +501,13 @@ bool SubtitleWindow::EnsureSurface(HDC screen, int width, int rows) {
     return true;
   }
   if (realloc_output) {
-    if (previous_output_bitmap_) SelectObject(output_dc_, previous_output_bitmap_);
-    if (output_bitmap_) DeleteObject(output_bitmap_);
-    if (output_dc_) DeleteDC(output_dc_);
-    output_dc_ = nullptr;
-    output_bitmap_ = nullptr;
-    previous_output_bitmap_ = nullptr;
-    pixels_ = nullptr;
+    ReleaseDib(output_dc_, output_bitmap_, previous_output_bitmap_, pixels_);
     surface_width_ = surface_rows_ = 0;
     surface_capacity_width_ = surface_capacity_rows_ = 0;
     surface_uploaded_ = false;
 
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = capacity_width;
-    info.bmiHeader.biHeight = -capacity_rows;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    output_dc_ = CreateCompatibleDC(screen);
-    output_bitmap_ = CreateDIBSection(screen, &info, DIB_RGB_COLORS,
-        reinterpret_cast<void**>(&pixels_), nullptr, 0);
-    if (!output_dc_ || !output_bitmap_) {
-      ReleaseSurface();
-      return false;
-    }
-    previous_output_bitmap_ = SelectObject(output_dc_, output_bitmap_);
-    if (!previous_output_bitmap_ || previous_output_bitmap_ == HGDI_ERROR) {
-      if (previous_output_bitmap_ == HGDI_ERROR) previous_output_bitmap_ = nullptr;
+    if (!CreateDib(screen, capacity_width, capacity_rows, output_dc_, output_bitmap_,
+                   previous_output_bitmap_, pixels_)) {
       ReleaseSurface();
       return false;
     }
@@ -530,40 +521,16 @@ bool SubtitleWindow::EnsureSurface(HDC screen, int width, int rows) {
   return true;
 }
 bool SubtitleWindow::EnsureMaskSurface(HDC screen, int width, int rows) {
-  const auto next_capacity = [this](int size, int capacity, int min_shrink) {
-    if (size > capacity) {
-      return std::max(size, capacity + std::max(32, capacity / 4));
-    }
-    if (!resizing_ && capacity > min_shrink && size * 4 < capacity) {
-      return size * 2;
-    }
-    return capacity;
-  };
-  const int capacity_width = next_capacity(width, mask_capacity_width_, 256);
-  const int capacity_rows = next_capacity(rows, mask_capacity_rows_, 256);
+  const int capacity_width = SurfaceCapacity(width, mask_capacity_width_, 32, 256, resizing_);
+  const int capacity_rows = SurfaceCapacity(rows, mask_capacity_rows_, 32, 256, resizing_);
   if (mask_dc_ && mask_bitmap_
       && capacity_width == mask_capacity_width_
       && capacity_rows == mask_capacity_rows_) {
     return true;
   }
   ReleaseMaskSurface();
-  BITMAPINFO info{};
-  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  info.bmiHeader.biWidth = capacity_width;
-  info.bmiHeader.biHeight = -capacity_rows;
-  info.bmiHeader.biPlanes = 1;
-  info.bmiHeader.biBitCount = 32;
-  info.bmiHeader.biCompression = BI_RGB;
-  mask_dc_ = CreateCompatibleDC(screen);
-  mask_bitmap_ = CreateDIBSection(screen, &info, DIB_RGB_COLORS,
-      reinterpret_cast<void**>(&coverage_), nullptr, 0);
-  if (!mask_dc_ || !mask_bitmap_) {
-    ReleaseMaskSurface();
-    return false;
-  }
-  previous_mask_bitmap_ = SelectObject(mask_dc_, mask_bitmap_);
-  if (!previous_mask_bitmap_ || previous_mask_bitmap_ == HGDI_ERROR) {
-    if (previous_mask_bitmap_ == HGDI_ERROR) previous_mask_bitmap_ = nullptr;
+  if (!CreateDib(screen, capacity_width, capacity_rows, mask_dc_, mask_bitmap_,
+                 previous_mask_bitmap_, coverage_)) {
     ReleaseMaskSurface();
     return false;
   }
@@ -1157,26 +1124,17 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
     return TRUE;
   }
-  if (message == WM_NCMOUSEMOVE) {
-    if (!self->hovered_) {
-      self->hovered_ = true;
+  if ((message == WM_NCMOUSEMOVE && !self->hovered_) ||
+      (message == WM_NCMOUSELEAVE && self->hovered_)) {
+    self->hovered_ = message == WM_NCMOUSEMOVE;
+    if (self->hovered_) {
       TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE | TME_NONCLIENT, hwnd, 0};
       TrackMouseEvent(&tme);
-      if (IsWindowVisible(hwnd)) {
-        self->background_dirty_ = true;
-        self->content_dirty_ = true;
-        InvalidateRect(hwnd, nullptr, FALSE);
-      }
     }
-  }
-  if (message == WM_NCMOUSELEAVE) {
-    if (self->hovered_) {
-      self->hovered_ = false;
-      if (IsWindowVisible(hwnd)) {
-        self->background_dirty_ = true;
-        self->content_dirty_ = true;
-        InvalidateRect(hwnd, nullptr, FALSE);
-      }
+    if (IsWindowVisible(hwnd)) {
+      self->background_dirty_ = true;
+      self->content_dirty_ = true;
+      InvalidateRect(hwnd, nullptr, FALSE);
     }
   }
   if (message == WM_GETMINMAXINFO) {

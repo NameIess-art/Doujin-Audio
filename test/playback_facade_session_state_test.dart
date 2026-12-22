@@ -35,15 +35,8 @@ void main() {
     test('resume targets only the final pause event ($event)', () async {
       final library = _createLibraryFacade();
       final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+      final playback = _playback(library, native: native);
+      _disposeAfterTest(playback, library);
 
       final a = _session('a');
       final b = _session('b');
@@ -71,10 +64,7 @@ void main() {
       for (final session in [a, b, c]) {
         session
           ..lastKnownPosition = const Duration(seconds: 12)
-          ..setOptimisticState(
-            playing: true,
-            processingState: ProcessingState.ready,
-          );
+          ..setOptimisticState(playing: true, processingState: ProcessingState.ready);
         playback.registerSession(session);
       }
       final started = <String>[];
@@ -95,9 +85,7 @@ void main() {
               forceStartAtZero = false,
               showLoading = true,
               targetQueueIndex,
-            }) async => throw StateError(
-              'a paused loaded session should resume in place',
-            ),
+            }) async => throw StateError('a paused loaded session should resume in place'),
         pauseSession: (session) async {
           session.confirmPaused();
         },
@@ -220,26 +208,23 @@ void main() {
     });
   }
 
-  test(
-    'concurrent global pauses preserve the pending playback target',
-    () async {
-      final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository: TestPersistenceRepository(),
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
-      addTearDown(playback.dispose);
-      final session = _session('pending')
-        ..beginPreparation(showLoading: true, autoPlay: true);
-      playback.registerSession(session);
+  test('concurrent global pauses preserve the pending playback target', () async {
+    final native = _RecordingNativePlaybackRepository();
+    final playback = PlaybackFacade.create(
+      databaseRepository: TestPersistenceRepository(),
+      nativeRepository: native,
+    )..configurePersistence(enabled: false);
+    addTearDown(playback.dispose);
+    final session = _session('pending')
+      ..beginPreparation(showLoading: true, autoPlay: true);
+    playback.registerSession(session);
 
-      final first = playback.pauseAllSessions();
-      final duplicate = playback.pauseAllSessions();
-      expect(await Future.wait([first, duplicate]), [true, true]);
-      expect(playback.canResumeLastPlayback, isTrue);
-      expect(native.pauseAllCount, 1);
-    },
-  );
+    final first = playback.pauseAllSessions();
+    final duplicate = playback.pauseAllSessions();
+    expect(await Future.wait([first, duplicate]), [true, true]);
+    expect(playback.canResumeLastPlayback, isTrue);
+    expect(native.pauseAllCount, 1);
+  });
 
   group('offset seek loading delay', () {
     late LibraryFacade library;
@@ -250,19 +235,12 @@ void main() {
     setUp(() {
       library = _createLibraryFacade();
       native = _RecordingNativePlaybackRepository();
-      playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
+      playback = _playback(library, native: native);
       session = _session('offset-loading')
         ..loadedPath = '/tracks/offset-loading.mp3'
         ..lastKnownPosition = const Duration(seconds: 20)
         ..duration = const Duration(seconds: 100)
-        ..setOptimisticState(
-          playing: true,
-          processingState: ProcessingState.ready,
-        );
+        ..setOptimisticState(playing: true, processingState: ProcessingState.ready);
       playback.registerSession(session);
     });
 
@@ -295,10 +273,7 @@ void main() {
       ) async {
         final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
         native.seekGate = gate;
-        final seek = playback.seekSessionByOffset(
-          session.id,
-          Duration(seconds: seconds),
-        );
+        final seek = playback.seekSessionByOffset(session.id, Duration(seconds: seconds));
         expect(native.seekPositions, [Duration(seconds: 20 + seconds)]);
         applyProcessingState('buffering');
         expect(session.isPlaybackLoading, isFalse);
@@ -324,10 +299,7 @@ void main() {
           publishedLoading.add(session.isPlaybackLoading);
         }),
       );
-      await playback.seekSessionByOffset(
-        session.id,
-        const Duration(seconds: 5),
-      );
+      await playback.seekSessionByOffset(session.id, const Duration(seconds: 5));
       applyProcessingState('buffering');
       await tester.pump(const Duration(milliseconds: 399));
       applyProcessingState('ready');
@@ -341,24 +313,15 @@ void main() {
     testWidgets('repeated offset seeks hide loading and restart the delay', (
       tester,
     ) async {
-      await playback.seekSessionByOffset(
-        session.id,
-        const Duration(seconds: 5),
-      );
+      await playback.seekSessionByOffset(session.id, const Duration(seconds: 5));
       applyProcessingState('buffering');
       await tester.pump(const Duration(milliseconds: 400));
       expect(session.isPlaybackLoading, isTrue);
 
-      await playback.seekSessionByOffset(
-        session.id,
-        const Duration(seconds: -5),
-      );
+      await playback.seekSessionByOffset(session.id, const Duration(seconds: -5));
       expect(session.isPlaybackLoading, isFalse);
       await tester.pump(const Duration(milliseconds: 300));
-      await playback.seekSessionByOffset(
-        session.id,
-        const Duration(seconds: 5),
-      );
+      await playback.seekSessionByOffset(session.id, const Duration(seconds: 5));
       await tester.pump(const Duration(milliseconds: 399));
       expect(session.isPlaybackLoading, isFalse);
       await tester.pump(const Duration(milliseconds: 1));
@@ -371,37 +334,31 @@ void main() {
     });
   });
 
-  test(
-    'dispose releases the native repository when session cancellation fails',
-    () async {
-      final library = _createLibraryFacade();
-      final native = _RecordingNativePlaybackRepository();
-      final source = StreamController<void>(
-        onCancel: () => Future<void>.error(StateError('cancel failed')),
-      );
-      final session = _session('failing')
-        ..subscriptions.add(source.stream.listen((_) {}));
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-        service: PlaybackSessionService(),
-      )..registerSession(session);
-
-      await expectLater(playback.dispose(), throwsStateError);
-
-      expect(native.disposeCount, 1);
-      await source.close();
-      await library.dispose();
-    },
-  );
-
-  test('PlaybackFacade owns session registration and reorder commands', () {
+  test('dispose releases the native repository when session cancellation fails', () async {
     final library = _createLibraryFacade();
+    final native = _RecordingNativePlaybackRepository();
+    final source = StreamController<void>(
+      onCancel: () => Future<void>.error(StateError('cancel failed')),
+    );
+    final session = _session('failing')
+      ..subscriptions.add(source.stream.listen((_) {}));
     final playback = PlaybackFacade.create(
       databaseRepository:
           library.databaseRepository as PlaybackPersistenceRepository,
-    );
+      nativeRepository: native,
+      service: PlaybackSessionService(),
+    )..registerSession(session);
+
+    await expectLater(playback.dispose(), throwsStateError);
+
+    expect(native.disposeCount, 1);
+    await source.close();
+    await library.dispose();
+  });
+
+  test('PlaybackFacade owns session registration and reorder commands', () {
+    final library = _createLibraryFacade();
+    final playback = _playback(library, persist: true);
     final first = _session('first');
     final second = _session('second');
     addTearDown(() async {
@@ -423,16 +380,10 @@ void main() {
       ..registerSession(second);
 
     expect(registered, <String>['first', 'second']);
-    expect(playback.activeSessions.map((session) => session.id), <String>[
-      'second',
-      'first',
-    ]);
+    expect(playback.activeSessions.map((session) => session.id), <String>['second', 'first']);
 
     playback.reorderSessions(0, 2);
-    expect(playback.activeSessions.map((session) => session.id), <String>[
-      'first',
-      'second',
-    ]);
+    expect(playback.activeSessions.map((session) => session.id), <String>['first', 'second']);
     expect(reorderCount, 1);
 
     playback.reorderSessions(-1, 0);
@@ -442,15 +393,8 @@ void main() {
   test('PlaybackFacade owns pause and session removal lifecycle', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    final playback = _playback(library, native: native);
+    _disposeAfterTest(playback, library);
     final first = _session('first')
       ..loadedPath = '/tracks/first.mp3'
       ..setOptimisticState(playing: true)
@@ -538,48 +482,31 @@ void main() {
     expect(runtimeChanges, 3);
   });
 
-  test(
-    'native pause failure keeps playback and cancels old preparation',
-    () async {
-      final library = _createLibraryFacade();
-      final native = _RecordingNativePlaybackRepository()..failPauseAll = true;
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
-      final session = _session('pause-failure')
-        ..setOptimisticState(playing: true)
-        ..beginPreparation(showLoading: true, autoPlay: true);
-      playback.registerSession(session);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+  test('native pause failure keeps playback and cancels old preparation', () async {
+    final library = _createLibraryFacade();
+    final native = _RecordingNativePlaybackRepository()..failPauseAll = true;
+    final playback = _playback(library, native: native);
+    final session = _session('pause-failure')
+      ..setOptimisticState(playing: true)
+      ..beginPreparation(showLoading: true, autoPlay: true);
+    playback.registerSession(session);
+    _disposeAfterTest(playback, library);
 
-      final paused = await playback.pauseAllSessions();
+    final paused = await playback.pauseAllSessions();
 
-      expect(paused, isFalse);
-      expect(session.state.playing, isTrue);
-      expect(session.isLoading, isFalse);
-      expect(session.isPlaybackStarting, isFalse);
-    },
-  );
+    expect(paused, isFalse);
+    expect(session.state.playing, isTrue);
+    expect(session.isLoading, isFalse);
+    expect(session.isPlaybackStarting, isFalse);
+  });
 
   test('native volume failure restores the previous session volume', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository()..failVolume = true;
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('volume-failure')
       ..loadedPath = '/tracks/volume-failure.mp3';
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library);
     playback.registerSession(session);
 
     final changed = await playback.setSessionVolume(session.id, 1.8);
@@ -589,58 +516,39 @@ void main() {
     expect(native.volumeUpdates, <double>[1.8]);
   });
 
-  test(
-    'older failed volume command cannot roll back a newer selection',
-    () async {
-      final library = _createLibraryFacade();
-      final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
-      final session = _session('volume-race')
-        ..loadedPath = '/tracks/volume-race.mp3';
-      playback.registerSession(session);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+  test('older failed volume command cannot roll back a newer selection', () async {
+    final library = _createLibraryFacade();
+    final native = _RecordingNativePlaybackRepository();
+    final playback = _playback(library, native: native);
+    final session = _session('volume-race')
+      ..loadedPath = '/tracks/volume-race.mp3';
+    playback.registerSession(session);
+    _disposeAfterTest(playback, library);
 
-      final firstResponse = Completer<NativeResult<NativePlaybackSnapshot>>();
-      native.volumeGate = firstResponse;
-      final firstChange = playback.setSessionVolume(session.id, 0.7);
-      native.volumeGate = null;
-      final secondChange = playback.setSessionVolume(session.id, 0.8);
-      expect(session.volume, 0.8);
-      expect(native.volumeUpdates, <double>[0.7]);
+    final firstResponse = Completer<NativeResult<NativePlaybackSnapshot>>();
+    native.volumeGate = firstResponse;
+    final firstChange = playback.setSessionVolume(session.id, 0.7);
+    native.volumeGate = null;
+    final secondChange = playback.setSessionVolume(session.id, 0.8);
+    expect(session.volume, 0.8);
+    expect(native.volumeUpdates, <double>[0.7]);
 
-      firstResponse.complete(
-        const NativeFailure<NativePlaybackSnapshot>('older request failed'),
-      );
-      expect(await firstChange, isFalse);
-      expect(await secondChange, isTrue);
-      expect(native.volumeUpdates, <double>[0.7, 0.8]);
-      expect(session.volume, 0.8);
-      expect(session.pendingVolume, 0.8);
-    },
-  );
+    firstResponse.complete(const NativeFailure<NativePlaybackSnapshot>('older request failed'));
+    expect(await firstChange, isFalse);
+    expect(await secondChange, isTrue);
+    expect(native.volumeUpdates, <double>[0.7, 0.8]);
+    expect(session.volume, 0.8);
+    expect(session.pendingVolume, 0.8);
+  });
 
   test('a stale native snapshot cannot undo a pending volume change', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('volume-snapshot-race')
       ..loadedPath = '/tracks/volume-snapshot-race.mp3';
     playback.registerSession(session);
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library);
 
     final response = Completer<NativeResult<NativePlaybackSnapshot>>();
     native.volumeGate = response;
@@ -678,18 +586,11 @@ void main() {
             '($firstSucceeds, $secondSucceeds)', () async {
           final library = _createLibraryFacade();
           final native = _RecordingNativePlaybackRepository();
-          final playback = PlaybackFacade.create(
-            databaseRepository:
-                library.databaseRepository as PlaybackPersistenceRepository,
-            nativeRepository: native,
-          )..configurePersistence(enabled: false);
+          final playback = _playback(library, native: native);
           final session = _session('overlap-$setting')
             ..loadedPath = '/tracks/overlap.mp3';
           playback.registerSession(session);
-          addTearDown(() async {
-            await playback.dispose();
-            await library.dispose();
-          });
+          _disposeAfterTest(playback, library);
           final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
           final volume = setting == 'volume';
           if (volume) {
@@ -708,10 +609,7 @@ void main() {
               ? playback.setSessionVolume(session.id, 0.3)
               : playback.setSessionSpeed(session.id, 2);
           expect(volume ? session.volume : session.speed, volume ? 0.3 : 2);
-          expect(
-            volume ? native.volumeUpdates.length : native.speedUpdates.length,
-            1,
-          );
+          expect(volume ? native.volumeUpdates.length : native.speedUpdates.length, 1);
           gate.complete(
             firstSucceeds
                 ? const NativeSuccess<NativePlaybackSnapshot>()
@@ -726,10 +624,7 @@ void main() {
               : 1.0;
           expect(volume ? session.volume : session.speed, expected);
           if (!secondSucceeds) {
-            expect(
-              volume ? session.pendingVolume : session.pendingSpeed,
-              isNull,
-            );
+            expect(volume ? session.pendingVolume : session.pendingSpeed, isNull);
           }
         });
       }
@@ -737,115 +632,82 @@ void main() {
   }
 
   for (final volume in [true, false]) {
-    test(
-      'queued ${volume ? 'volume' : 'speed'} skips a removed session',
-      () async {
-        final library = _createLibraryFacade();
-        final native = _RecordingNativePlaybackRepository();
-        final playback = PlaybackFacade.create(
-          databaseRepository:
-              library.databaseRepository as PlaybackPersistenceRepository,
-          nativeRepository: native,
-        )..configurePersistence(enabled: false);
-        final session = _session('removed-setting')
-          ..loadedPath = '/tracks/removed-setting.mp3';
-        playback.registerSession(session);
-        addTearDown(() async {
-          await playback.dispose();
-          await library.dispose();
-        });
-        final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
-        if (volume) {
-          native.volumeGate = gate;
-        } else {
-          native.speedGate = gate;
-        }
-        final first = volume
-            ? playback.setSessionVolume(session.id, 0.6)
-            : playback.setSessionSpeed(session.id, 1.5);
-        final second = volume
-            ? playback.setSessionVolume(session.id, 0.3)
-            : playback.setSessionSpeed(session.id, 2);
-        await playback.removeSession(session.id);
-        gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
-        await first;
-        await second;
-        expect(
-          volume ? native.volumeUpdates.length : native.speedUpdates.length,
-          1,
-        );
-        expect(playback.sessionById(session.id), isNull);
-      },
-    );
+    test('queued ${volume ? 'volume' : 'speed'} skips a removed session', () async {
+      final library = _createLibraryFacade();
+      final native = _RecordingNativePlaybackRepository();
+      final playback = _playback(library, native: native);
+      final session = _session('removed-setting')
+        ..loadedPath = '/tracks/removed-setting.mp3';
+      playback.registerSession(session);
+      _disposeAfterTest(playback, library);
+      final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
+      if (volume) {
+        native.volumeGate = gate;
+      } else {
+        native.speedGate = gate;
+      }
+      final first = volume
+          ? playback.setSessionVolume(session.id, 0.6)
+          : playback.setSessionSpeed(session.id, 1.5);
+      final second = volume
+          ? playback.setSessionVolume(session.id, 0.3)
+          : playback.setSessionSpeed(session.id, 2);
+      await playback.removeSession(session.id);
+      gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
+      await first;
+      await second;
+      expect(volume ? native.volumeUpdates.length : native.speedUpdates.length, 1);
+      expect(playback.sessionById(session.id), isNull);
+    });
 
-    test(
-      'failed ${volume ? 'volume' : 'speed'} uses the latest native baseline',
-      () async {
-        final library = _createLibraryFacade();
-        final native = _RecordingNativePlaybackRepository()
-          ..failVolume = true
-          ..failSpeed = true;
-        final playback = PlaybackFacade.create(
-          databaseRepository:
-              library.databaseRepository as PlaybackPersistenceRepository,
-          nativeRepository: native,
-        )..configurePersistence(enabled: false);
-        final session = _session('snapshot-setting')
-          ..loadedPath = '/tracks/snapshot-setting.mp3';
-        playback.registerSession(session);
-        addTearDown(() async {
-          await playback.dispose();
-          await library.dispose();
-        });
-        playback.applyNativeSnapshot(
-          NativePlaybackSnapshot(
-            sessionId: session.id,
-            path: session.currentTrackPath,
-            playing: false,
-            playWhenReady: false,
-            processingState: 'ready',
-            position: Duration.zero,
-            bufferedPosition: Duration.zero,
-            volume: 0.8,
-            speed: 1.25,
-            boostGain: 1,
-            channelSwapEnabled: false,
-          ),
-          hasLibraryTrack: (_) => false,
-        );
-        if (volume) {
-          expect(await playback.setSessionVolume(session.id, 0.3), isFalse);
-        } else {
-          await playback.setSessionSpeed(session.id, 2);
-        }
-        expect(volume ? session.volume : session.speed, volume ? 0.8 : 1.25);
-      },
-    );
+    test('failed ${volume ? 'volume' : 'speed'} uses the latest native baseline', () async {
+      final library = _createLibraryFacade();
+      final native = _RecordingNativePlaybackRepository()
+        ..failVolume = true
+        ..failSpeed = true;
+      final playback = _playback(library, native: native);
+      final session = _session('snapshot-setting')
+        ..loadedPath = '/tracks/snapshot-setting.mp3';
+      playback.registerSession(session);
+      _disposeAfterTest(playback, library);
+      playback.applyNativeSnapshot(
+        NativePlaybackSnapshot(
+          sessionId: session.id,
+          path: session.currentTrackPath,
+          playing: false,
+          playWhenReady: false,
+          processingState: 'ready',
+          position: Duration.zero,
+          bufferedPosition: Duration.zero,
+          volume: 0.8,
+          speed: 1.25,
+          boostGain: 1,
+          channelSwapEnabled: false,
+        ),
+        hasLibraryTrack: (_) => false,
+      );
+      if (volume) {
+        expect(await playback.setSessionVolume(session.id, 0.3), isFalse);
+      } else {
+        await playback.setSessionSpeed(session.id, 2);
+      }
+      expect(volume ? session.volume : session.speed, volume ? 0.8 : 1.25);
+    });
   }
 
   test('batch removal commits only native successes', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository()
       ..failedRemovalSessionIds.add('second');
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final first = _session('first');
     final second = _session('second');
     playback
       ..registerSession(first)
       ..registerSession(second);
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library);
 
-    final removed = await playback.removeSessions(<String>[
-      first.id,
-      second.id,
-    ]);
+    final removed = await playback.removeSessions(<String>[first.id, second.id]);
 
     expect(removed, isFalse);
     expect(playback.sessionById(first.id), isNull);
@@ -857,17 +719,10 @@ void main() {
   test('native clear failure keeps every local session', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository()..failClearAll = true;
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('clear-failure');
     playback.registerSession(session);
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library);
 
     final cleared = await playback.clearAllSessions();
 
@@ -879,11 +734,7 @@ void main() {
   test('session removal wins over an in-flight speed command', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('racing')..loadedPath = '/tracks/racing.mp3';
     var settingsChanges = 0;
     playback.attachSessionRuntime(
@@ -911,58 +762,39 @@ void main() {
     await library.dispose();
   });
 
-  test(
-    'older failed speed command cannot roll back a newer selection',
-    () async {
-      final library = _createLibraryFacade();
-      final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
-      final session = _session('speed-race')
-        ..loadedPath = '/tracks/speed-race.mp3';
-      playback.registerSession(session);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+  test('older failed speed command cannot roll back a newer selection', () async {
+    final library = _createLibraryFacade();
+    final native = _RecordingNativePlaybackRepository();
+    final playback = _playback(library, native: native);
+    final session = _session('speed-race')
+      ..loadedPath = '/tracks/speed-race.mp3';
+    playback.registerSession(session);
+    _disposeAfterTest(playback, library);
 
-      final firstResponse = Completer<NativeResult<NativePlaybackSnapshot>>();
-      native.speedGate = firstResponse;
-      final firstChange = playback.setSessionSpeed(session.id, 1.25);
-      native.speedGate = null;
-      final secondChange = playback.setSessionSpeed(session.id, 1.5);
-      expect(session.speed, 1.5);
-      expect(native.speedUpdates, [1.25]);
+    final firstResponse = Completer<NativeResult<NativePlaybackSnapshot>>();
+    native.speedGate = firstResponse;
+    final firstChange = playback.setSessionSpeed(session.id, 1.25);
+    native.speedGate = null;
+    final secondChange = playback.setSessionSpeed(session.id, 1.5);
+    expect(session.speed, 1.5);
+    expect(native.speedUpdates, [1.25]);
 
-      firstResponse.complete(
-        const NativeFailure<NativePlaybackSnapshot>('older request failed'),
-      );
-      await firstChange;
-      await secondChange;
+    firstResponse.complete(const NativeFailure<NativePlaybackSnapshot>('older request failed'));
+    await firstChange;
+    await secondChange;
 
-      expect(native.speedUpdates, <double>[1.25, 1.5]);
-      expect(session.speed, 1.5);
-    },
-  );
+    expect(native.speedUpdates, <double>[1.25, 1.5]);
+    expect(session.speed, 1.5);
+  });
 
   test('a stale native snapshot cannot undo a pending speed change', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('speed-snapshot-race')
       ..loadedPath = '/tracks/speed-snapshot-race.mp3';
     playback.registerSession(session);
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library);
 
     final response = Completer<NativeResult<NativePlaybackSnapshot>>();
     native.speedGate = response;
@@ -997,75 +829,22 @@ void main() {
     expect(session.speed, 2);
   });
 
-  test(
-    'loading playback intent can be paused from the spinner control',
-    () async {
-      final library = _createLibraryFacade();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-      )..configurePersistence(enabled: false);
-      final session = _session('loading_toggle')
-        ..setOptimisticState(
-          playing: true,
-          processingState: ProcessingState.loading,
-        )
-        ..beginPreparation(showLoading: true, autoPlay: false);
-      var pauseCount = 0;
-      var prepareCount = 0;
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback
-        ..attachSessionRuntime(
-          onSessionRegistered: (_) {},
-          onSessionsReordered: () {},
-          onSessionStateChanged: () {},
-        )
-        ..attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async {
-                prepareCount++;
-                return true;
-              },
-          pauseSession: (_) async => pauseCount++,
-          startSession: (_, {required shouldStartTriggerCountdown}) async =>
-              true,
-          resolveAdvance: (_, {required forward}) => null,
-          hasAdjacent: (_, {required forward}) => false,
-        )
-        ..registerSession(session);
-
-      await playback.toggleSessionPlayPause(session.id);
-
-      expect(pauseCount, 1);
-      expect(prepareCount, 0);
-    },
-  );
-
-  test(
-    'paused session defers audio preparation until playback starts',
-    () async {
-      final library = _createLibraryFacade();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-      )..configurePersistence(enabled: false);
-      var prepareCount = 0;
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback.attachPlaybackCommands(
+  test('loading playback intent can be paused from the spinner control', () async {
+    final library = _createLibraryFacade();
+    final playback = _playback(library);
+    final session = _session('loading_toggle')
+      ..setOptimisticState(playing: true, processingState: ProcessingState.loading)
+      ..beginPreparation(showLoading: true, autoPlay: false);
+    var pauseCount = 0;
+    var prepareCount = 0;
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..attachSessionRuntime(
+        onSessionRegistered: (_) {},
+        onSessionsReordered: () {},
+        onSessionStateChanged: () {},
+      )
+      ..attachPlaybackCommands(
         prepareSession:
             (
               session, {
@@ -1076,75 +855,77 @@ void main() {
               targetQueueIndex,
             }) async {
               prepareCount++;
-              session.loadedPath = nextPath;
               return true;
             },
-        pauseSession: (_) async {},
-        startSession: (_, {required shouldStartTriggerCountdown}) async => true,
+        pauseSession: (_) async => pauseCount++,
+        startSession: (_, {required shouldStartTriggerCountdown}) async =>
+            true,
         resolveAdvance: (_, {required forward}) => null,
         hasAdjacent: (_, {required forward}) => false,
-      );
-      final track = MusicTrack(
-        path: '/tracks/lazy.mp3',
-        displayName: 'Lazy',
-        groupKey: '/tracks',
-        groupTitle: 'Tracks',
-        groupSubtitle: '',
-        isSingle: true,
-      );
+      )
+      ..registerSession(session);
 
-      await playback.spawnSession(track, autoPlay: false);
-      await playback.pendingSessionPreparation;
+    await playback.toggleSessionPlayPause(session.id);
 
-      final session = playback.activeSessions.single;
-      expect(prepareCount, 0);
-      expect(session.loadedPath, isNull);
+    expect(pauseCount, 1);
+    expect(prepareCount, 0);
+  });
 
-      final toggle = playback.toggleSessionPlayPause(session.id);
+  test('paused session defers audio preparation until playback starts', () async {
+    final library = _createLibraryFacade();
+    final playback = _playback(library);
+    var prepareCount = 0;
+    _disposeAfterTest(playback, library);
+    playback.attachPlaybackCommands(
+      prepareSession:
+          (
+            session, {
+            required nextPath,
+            autoPlay = true,
+            forceStartAtZero = false,
+            showLoading = true,
+            targetQueueIndex,
+          }) async {
+            prepareCount++;
+            session.loadedPath = nextPath;
+            return true;
+          },
+      pauseSession: (_) async {},
+      startSession: (_, {required shouldStartTriggerCountdown}) async => true,
+      resolveAdvance: (_, {required forward}) => null,
+      hasAdjacent: (_, {required forward}) => false,
+    );
+    final track = _track('/tracks/lazy.mp3', 'Lazy', single: true);
 
-      expect(session.lastPlayedAt, isNotNull);
-      await toggle;
+    await playback.spawnSession(track, autoPlay: false);
+    await playback.pendingSessionPreparation;
 
-      expect(prepareCount, 1);
-      expect(session.loadedPath, track.path);
-    },
-  );
+    final session = playback.activeSessions.single;
+    expect(prepareCount, 0);
+    expect(session.loadedPath, isNull);
+
+    final toggle = playback.toggleSessionPlayPause(session.id);
+
+    expect(session.lastPlayedAt, isNotNull);
+    await toggle;
+
+    expect(prepareCount, 1);
+    expect(session.loadedPath, track.path);
+  });
 
   test('PlaybackFacade owns transport command decisions', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('transport')
       ..customQueueTracks = <MusicTrack>[
-        MusicTrack(
-          path: '/tracks/first.mp3',
-          displayName: 'First',
-          groupKey: '/tracks',
-          groupTitle: 'Tracks',
-          groupSubtitle: '',
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: '/tracks/second.mp3',
-          displayName: 'Second',
-          groupKey: '/tracks',
-          groupTitle: 'Tracks',
-          groupSubtitle: '',
-          isSingle: false,
-        ),
+        _track('/tracks/first.mp3', 'First'),
+        _track('/tracks/second.mp3', 'Second'),
       ];
     final preparations = <(String, bool, bool, int?)>[];
     var pauseCount = 0;
     var startCount = 0;
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..attachPlaybackCommands(
         prepareSession:
@@ -1156,12 +937,7 @@ void main() {
               showLoading = true,
               targetQueueIndex,
             }) async {
-              preparations.add((
-                nextPath,
-                forceStartAtZero,
-                showLoading,
-                targetQueueIndex,
-              ));
+              preparations.add((nextPath, forceStartAtZero, showLoading, targetQueueIndex));
               return true;
             },
         pauseSession: (session) async => pauseCount++,
@@ -1201,78 +977,52 @@ void main() {
     expect(playback.hasSessionAdjacentTrack(session.id, forward: true), isTrue);
   });
 
-  test(
-    'seekSession clamps negative positions and positions past duration',
-    () async {
-      final library = _createLibraryFacade();
-      final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      );
-      final session = _session('clamped-seek')
-        ..duration = const Duration(seconds: 100);
-      playback.registerSession(session);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+  test('seekSession clamps negative positions and positions past duration', () async {
+    final library = _createLibraryFacade();
+    final native = _RecordingNativePlaybackRepository();
+    final playback = _playback(library, native: native, persist: true);
+    final session = _session('clamped-seek')
+      ..duration = const Duration(seconds: 100);
+    playback.registerSession(session);
+    _disposeAfterTest(playback, library);
 
-      await playback.seekSession(session.id, const Duration(seconds: -10));
-      expect(session.position, Duration.zero);
-      expect(native.seekPositions, isEmpty);
+    await playback.seekSession(session.id, const Duration(seconds: -10));
+    expect(session.position, Duration.zero);
+    expect(native.seekPositions, isEmpty);
 
-      await playback.seekSession(session.id, const Duration(seconds: 150));
-      expect(session.position, const Duration(seconds: 100));
-      expect(native.seekPositions, isEmpty);
-    },
-  );
+    await playback.seekSession(session.id, const Duration(seconds: 150));
+    expect(session.position, const Duration(seconds: 100));
+    expect(native.seekPositions, isEmpty);
+  });
 
   test(
     'rapid seekSession calls coalesce pending seeks and update optimistic position immediately',
     () async {
       final library = _createLibraryFacade();
       final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      );
+      final playback = _playback(library, native: native, persist: true);
       final session = _session('rapid-seek')
         ..loadedPath = '/tracks/rapid-seek.mp3'
         ..duration = const Duration(seconds: 100);
       playback.registerSession(session);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+      _disposeAfterTest(playback, library);
 
       // Block the first native seek so subsequent seeks are coalesced.
       final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
       native.seekGate = gate;
 
       // First seek dispatches to native and blocks on gate
-      final firstSeek = playback.seekSession(
-        session.id,
-        const Duration(seconds: 10),
-      );
+      final firstSeek = playback.seekSession(session.id, const Duration(seconds: 10));
       expect(session.position, const Duration(seconds: 10));
       expect(native.seekPositions, <Duration>[const Duration(seconds: 10)]);
 
       // Second rapid seek updates optimistic position immediately, pending native seek is queued
-      final secondSeek = playback.seekSession(
-        session.id,
-        const Duration(seconds: 20),
-      );
+      final secondSeek = playback.seekSession(session.id, const Duration(seconds: 20));
       expect(session.position, const Duration(seconds: 20));
       expect(native.seekPositions, <Duration>[const Duration(seconds: 10)]);
 
       // Third rapid seek updates optimistic position and coalesces into the pending native seek
-      final thirdSeek = playback.seekSession(
-        session.id,
-        const Duration(seconds: 30),
-      );
+      final thirdSeek = playback.seekSession(session.id, const Duration(seconds: 30));
       expect(session.position, const Duration(seconds: 30));
       expect(native.seekPositions, <Duration>[const Duration(seconds: 10)]);
 
@@ -1304,11 +1054,7 @@ void main() {
       database = _RecordingTestPersistenceRepository();
       library = LibraryFacade.create(databaseRepository: database);
       native = _RecordingNativePlaybackRepository();
-      playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
+      playback = _playback(library, native: native);
       session = _session('failed-seek')
         ..loadedPath = '/tracks/failed-seek.mp3'
         ..lastKnownPosition = const Duration(seconds: 7)
@@ -1327,30 +1073,27 @@ void main() {
     });
 
     for (final throws in [false, true]) {
-      test(
-        'a ${throws ? 'thrown' : 'returned'} failure corrects only position',
-        () async {
-          final positions = <Duration>[];
-          playback.attachSessionRuntime(
-            onSessionRegistered: (_) {},
-            onSessionsReordered: () {},
-            onSessionStateChanged: () {},
-            onSessionPositionChanged: (_, position) => positions.add(position),
-          );
-          native.failSeek = !throws;
-          native.seekError = throws ? StateError('native seek failed') : null;
-          await playback.seekSession(session.id, const Duration(seconds: 20));
+      test('a ${throws ? 'thrown' : 'returned'} failure corrects only position', () async {
+        final positions = <Duration>[];
+        playback.attachSessionRuntime(
+          onSessionRegistered: (_) {},
+          onSessionsReordered: () {},
+          onSessionStateChanged: () {},
+          onSessionPositionChanged: (_, position) => positions.add(position),
+        );
+        native.failSeek = !throws;
+        native.seekError = throws ? StateError('native seek failed') : null;
+        await playback.seekSession(session.id, const Duration(seconds: 20));
 
-          expect(native.snapshotCalls, 1);
-          expect(session.position, const Duration(seconds: 7));
-          expect(session.lastPersistedPositionBucket, 1);
-          expect(positions.last, const Duration(seconds: 7));
-          expect(session.currentTrackPath, '/tracks/failed-seek.mp3');
-          expect(session.volume, 0.6);
-          expect(session.speed, 1.5);
-          expect(session.playbackError, isNull);
-        },
-      );
+        expect(native.snapshotCalls, 1);
+        expect(session.position, const Duration(seconds: 7));
+        expect(session.lastPersistedPositionBucket, 1);
+        expect(positions.last, const Duration(seconds: 7));
+        expect(session.currentTrackPath, '/tracks/failed-seek.mp3');
+        expect(session.volume, 0.6);
+        expect(session.speed, 1.5);
+        expect(session.playbackError, isNull);
+      });
     }
 
     for (final firstSucceeds in [true, false]) {
@@ -1359,29 +1102,15 @@ void main() {
         () async {
           final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
           native.seekGate = gate;
-          final first = playback.seekSession(
-            session.id,
-            const Duration(seconds: 10),
-          );
-          final second = playback.seekSession(
-            session.id,
-            const Duration(seconds: 20),
-          );
-          final third = playback.seekSession(
-            session.id,
-            const Duration(seconds: 30),
-          );
+          final first = playback.seekSession(session.id, const Duration(seconds: 10));
+          final second = playback.seekSession(session.id, const Duration(seconds: 20));
+          final third = playback.seekSession(session.id, const Duration(seconds: 30));
           native
             ..seekGate = null
             ..failSeek = true
             ..snapshotResponse = NativeSuccess(
               NativePlaybackBundleSnapshot(
-                sessions: [
-                  _seekSnapshot(
-                    session.id,
-                    Duration(seconds: firstSucceeds ? 10 : 7),
-                  ),
-                ],
+                sessions: [_seekSnapshot(session.id, Duration(seconds: firstSucceeds ? 10 : 7))],
               ),
             );
           gate.complete(
@@ -1393,114 +1122,76 @@ void main() {
           );
           await Future.wait([first, second, third]);
 
-          expect(native.seekPositions, [
-            const Duration(seconds: 10),
-            const Duration(seconds: 30),
-          ]);
+          expect(native.seekPositions, [const Duration(seconds: 10), const Duration(seconds: 30)]);
           expect(native.snapshotCalls, 1);
           expect(session.position, Duration(seconds: firstSucceeds ? 10 : 7));
         },
       );
     }
 
-    test(
-      'the corrected position is persisted instead of the failed target',
-      () async {
-        playback.configurePersistence(enabled: true);
-        await playback.flushSessionStatePersistence(sessionId: session.id);
-        native
-          ..failSeek = true
-          ..snapshotGate = Completer()
-          ..snapshotStarted = Completer();
-        final failed = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
-        await native.snapshotStarted!.future;
-        await playback.flushSessionStatePersistence(sessionId: session.id);
-        expect(database.lastPlaybackState?.positionMs, 20000);
-        database.sessionUpserts.clear();
-        native.snapshotGate!.complete(native.snapshotResponse!);
-        await failed;
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-        expect(database.sessionStateUpserts, 1);
-        expect(database.lastPlaybackState?.positionMs, 7000);
-        expect(database.sessionUpserts, isEmpty);
-      },
-    );
+    test('the corrected position is persisted instead of the failed target', () async {
+      playback.configurePersistence(enabled: true);
+      await playback.flushSessionStatePersistence(sessionId: session.id);
+      native
+        ..failSeek = true
+        ..snapshotGate = Completer()
+        ..snapshotStarted = Completer();
+      final failed = playback.seekSession(session.id, const Duration(seconds: 20));
+      await native.snapshotStarted!.future;
+      await playback.flushSessionStatePersistence(sessionId: session.id);
+      expect(database.lastPlaybackState?.positionMs, 20000);
+      database.sessionUpserts.clear();
+      native.snapshotGate!.complete(native.snapshotResponse!);
+      await failed;
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      expect(database.sessionStateUpserts, 1);
+      expect(database.lastPlaybackState?.positionMs, 7000);
+      expect(database.sessionUpserts, isEmpty);
+    });
 
-    test(
-      'a cold local seek invalidates an older correction without native work',
-      () async {
-        native
-          ..failSeek = true
-          ..snapshotGate = Completer()
-          ..snapshotStarted = Completer();
-        final failed = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
-        await native.snapshotStarted!.future;
-        session.loadedPath = null;
-        final latest = playback.seekSession(
-          session.id,
-          const Duration(seconds: 30),
-        );
-        native.snapshotGate!.complete(native.snapshotResponse!);
-        await Future.wait([failed, latest]);
-        expect(session.position, const Duration(seconds: 30));
-        expect(native.seekPositions, [const Duration(seconds: 20)]);
-      },
-    );
+    test('a cold local seek invalidates an older correction without native work', () async {
+      native
+        ..failSeek = true
+        ..snapshotGate = Completer()
+        ..snapshotStarted = Completer();
+      final failed = playback.seekSession(session.id, const Duration(seconds: 20));
+      await native.snapshotStarted!.future;
+      session.loadedPath = null;
+      final latest = playback.seekSession(session.id, const Duration(seconds: 30));
+      native.snapshotGate!.complete(native.snapshotResponse!);
+      await Future.wait([failed, latest]);
+      expect(session.position, const Duration(seconds: 30));
+      expect(native.seekPositions, [const Duration(seconds: 20)]);
+    });
 
-    test(
-      'successful command payload is not reapplied over stream state',
-      () async {
-        final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
-        native.seekGate = gate;
-        final seek = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
-        gate.complete(
-          NativeSuccess(
-            _seekSnapshot(session.id, Duration.zero, path: '/tracks/stale.mp3'),
-          ),
-        );
-        await seek;
-        expect(session.position, const Duration(seconds: 20));
-        expect(session.currentTrackPath, '/tracks/failed-seek.mp3');
-        expect(session.volume, 0.6);
-        expect(native.snapshotCalls, 0);
-      },
-    );
+    test('successful command payload is not reapplied over stream state', () async {
+      final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
+      native.seekGate = gate;
+      final seek = playback.seekSession(session.id, const Duration(seconds: 20));
+      gate.complete(
+        NativeSuccess(_seekSnapshot(session.id, Duration.zero, path: '/tracks/stale.mp3')),
+      );
+      await seek;
+      expect(session.position, const Duration(seconds: 20));
+      expect(session.currentTrackPath, '/tracks/failed-seek.mp3');
+      expect(session.volume, 0.6);
+      expect(native.snapshotCalls, 0);
+    });
 
-    test(
-      'a new request discards the previous failure correction in flight',
-      () async {
-        native
-          ..failSeek = true
-          ..snapshotGate = Completer()
-          ..snapshotStarted = Completer();
-        final failed = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
-        await native.snapshotStarted!.future;
-        native.failSeek = false;
-        final latest = playback.seekSession(
-          session.id,
-          const Duration(seconds: 30),
-        );
-        native.snapshotGate!.complete(native.snapshotResponse!);
-        await Future.wait([failed, latest]);
-        expect(session.position, const Duration(seconds: 30));
-        expect(native.seekPositions, [
-          const Duration(seconds: 20),
-          const Duration(seconds: 30),
-        ]);
-      },
-    );
+    test('a new request discards the previous failure correction in flight', () async {
+      native
+        ..failSeek = true
+        ..snapshotGate = Completer()
+        ..snapshotStarted = Completer();
+      final failed = playback.seekSession(session.id, const Duration(seconds: 20));
+      await native.snapshotStarted!.future;
+      native.failSeek = false;
+      final latest = playback.seekSession(session.id, const Duration(seconds: 30));
+      native.snapshotGate!.complete(native.snapshotResponse!);
+      await Future.wait([failed, latest]);
+      expect(session.position, const Duration(seconds: 30));
+      expect(native.seekPositions, [const Duration(seconds: 20), const Duration(seconds: 30)]);
+    });
 
     for (final change in [
       'generation',
@@ -1516,10 +1207,7 @@ void main() {
           ..failSeek = true
           ..snapshotGate = Completer()
           ..snapshotStarted = Completer();
-        final failed = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
+        final failed = playback.seekSession(session.id, const Duration(seconds: 20));
         await native.snapshotStarted!.future;
         switch (change) {
           case 'generation':
@@ -1547,85 +1235,58 @@ void main() {
     }
 
     for (final missing in ['failure', 'session', 'track', 'queue index']) {
-      test(
-        'unusable $missing snapshot leaves correction to the stream',
-        () async {
-          native.failSeek = true;
-          native.snapshotResponse = missing == 'failure'
-              ? const NativeFailure('snapshot failed')
-              : NativeSuccess(
-                  NativePlaybackBundleSnapshot(
-                    sessions: [
-                      _seekSnapshot(
-                        missing == 'session' ? 'other' : session.id,
-                        const Duration(seconds: 7),
-                        path: missing == 'track' ? '/tracks/other.mp3' : null,
-                        queueIndex: missing == 'queue index' ? 1 : 0,
-                      ),
-                    ],
-                  ),
-                );
-          await playback.seekSession(session.id, const Duration(seconds: 20));
-          expect(session.position, const Duration(seconds: 20));
-          expect(session.playbackError, isNull);
-        },
-      );
+      test('unusable $missing snapshot leaves correction to the stream', () async {
+        native.failSeek = true;
+        native.snapshotResponse = missing == 'failure'
+            ? const NativeFailure('snapshot failed')
+            : NativeSuccess(
+                NativePlaybackBundleSnapshot(
+                  sessions: [
+                    _seekSnapshot(
+                      missing == 'session' ? 'other' : session.id,
+                      const Duration(seconds: 7),
+                      path: missing == 'track' ? '/tracks/other.mp3' : null,
+                      queueIndex: missing == 'queue index' ? 1 : 0,
+                    ),
+                  ],
+                ),
+              );
+        await playback.seekSession(session.id, const Duration(seconds: 20));
+        expect(session.position, const Duration(seconds: 20));
+        expect(session.playbackError, isNull);
+      });
     }
 
-    test(
-      'old seek cleanup preserves a replacement run with the same ID',
-      () async {
-        final oldGate = Completer<NativeResult<NativePlaybackSnapshot>>();
-        native.seekGate = oldGate;
-        final old = playback.seekSession(
-          session.id,
-          const Duration(seconds: 10),
-        );
-        final queuedOld = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
-        await playback.removeSession(session.id);
-        await queuedOld;
-        final replacement = _session(session.id)
-          ..loadedPath = session.currentTrackPath;
-        playback.registerSession(replacement);
-        final newGate = Completer<NativeResult<NativePlaybackSnapshot>>();
-        native.seekGate = newGate;
-        final current = playback.seekSession(
-          session.id,
-          const Duration(seconds: 30),
-        );
-        oldGate.complete(const NativeFailure('old seek failed'));
-        await old;
-        final queued = playback.seekSession(
-          session.id,
-          const Duration(seconds: 40),
-        );
-        expect(native.seekPositions, [
-          const Duration(seconds: 10),
-          const Duration(seconds: 30),
-        ]);
-        native.seekGate = null;
-        newGate.complete(
-          NativeSuccess(_seekSnapshot(session.id, const Duration(seconds: 30))),
-        );
-        await Future.wait([current, queued]);
-        expect(native.seekPositions.last, const Duration(seconds: 40));
-        expect(replacement.position, const Duration(seconds: 40));
-        expect(native.snapshotCalls, 0);
-      },
-    );
+    test('old seek cleanup preserves a replacement run with the same ID', () async {
+      final oldGate = Completer<NativeResult<NativePlaybackSnapshot>>();
+      native.seekGate = oldGate;
+      final old = playback.seekSession(session.id, const Duration(seconds: 10));
+      final queuedOld = playback.seekSession(session.id, const Duration(seconds: 20));
+      await playback.removeSession(session.id);
+      await queuedOld;
+      final replacement = _session(session.id)
+        ..loadedPath = session.currentTrackPath;
+      playback.registerSession(replacement);
+      final newGate = Completer<NativeResult<NativePlaybackSnapshot>>();
+      native.seekGate = newGate;
+      final current = playback.seekSession(session.id, const Duration(seconds: 30));
+      oldGate.complete(const NativeFailure('old seek failed'));
+      await old;
+      final queued = playback.seekSession(session.id, const Duration(seconds: 40));
+      expect(native.seekPositions, [const Duration(seconds: 10), const Duration(seconds: 30)]);
+      native.seekGate = null;
+      newGate.complete(NativeSuccess(_seekSnapshot(session.id, const Duration(seconds: 30))));
+      await Future.wait([current, queued]);
+      expect(native.seekPositions.last, const Duration(seconds: 40));
+      expect(replacement.position, const Duration(seconds: 40));
+      expect(native.snapshotCalls, 0);
+    });
   });
 
   test('a track switch drops a queued seek for the previous track', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('seek-then-switch')
       ..loadedPath = '/tracks/seek-then-switch.mp3';
     playback
@@ -1639,10 +1300,7 @@ void main() {
               showLoading = true,
               targetQueueIndex,
             }) async {
-              session.beginPreparation(
-                showLoading: showLoading,
-                autoPlay: autoPlay,
-              );
+              session.beginPreparation(showLoading: showLoading, autoPlay: autoPlay);
               session.currentTrackPath = nextPath;
               return true;
             },
@@ -1652,21 +1310,12 @@ void main() {
         hasAdjacent: (_, {required forward}) => false,
       )
       ..registerSession(session);
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library);
 
     final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
     native.seekGate = gate;
-    final firstSeek = playback.seekSession(
-      session.id,
-      const Duration(seconds: 10),
-    );
-    final queuedSeek = playback.seekSession(
-      session.id,
-      const Duration(seconds: 20),
-    );
+    final firstSeek = playback.seekSession(session.id, const Duration(seconds: 10));
+    final queuedSeek = playback.seekSession(session.id, const Duration(seconds: 20));
     await playback.switchSessionTrack(session.id, '/tracks/new.mp3');
 
     native.seekGate = null;
@@ -1677,187 +1326,121 @@ void main() {
     expect(native.seekPositions, [const Duration(seconds: 10)]);
   });
 
-  test(
-    'a replacement session drops a queued seek from the old session',
-    () async {
-      final library = _createLibraryFacade();
-      final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
-      final oldSession = _session('reused-id')
-        ..loadedPath = '/tracks/reused-id.mp3';
-      playback.registerSession(oldSession);
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
+  test('a replacement session drops a queued seek from the old session', () async {
+    final library = _createLibraryFacade();
+    final native = _RecordingNativePlaybackRepository();
+    final playback = _playback(library, native: native);
+    final oldSession = _session('reused-id')
+      ..loadedPath = '/tracks/reused-id.mp3';
+    playback.registerSession(oldSession);
+    _disposeAfterTest(playback, library);
 
-      final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
-      native.seekGate = gate;
-      final firstSeek = playback.seekSession(
-        oldSession.id,
-        const Duration(seconds: 10),
-      );
-      final queuedSeek = playback.seekSession(
-        oldSession.id,
-        const Duration(seconds: 20),
-      );
-      playback.registerSession(_session(oldSession.id));
+    final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
+    native.seekGate = gate;
+    final firstSeek = playback.seekSession(oldSession.id, const Duration(seconds: 10));
+    final queuedSeek = playback.seekSession(oldSession.id, const Duration(seconds: 20));
+    playback.registerSession(_session(oldSession.id));
 
-      native.seekGate = null;
-      gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
-      await Future.wait([firstSeek, queuedSeek]);
+    native.seekGate = null;
+    gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
+    await Future.wait([firstSeek, queuedSeek]);
 
-      expect(native.seekPositions, [const Duration(seconds: 10)]);
-    },
-  );
+    expect(native.seekPositions, [const Duration(seconds: 10)]);
+  });
 
   for (final action in ['remove', 'clear', 'dispose']) {
-    test(
-      '$action releases queued seek waiters before an active native seek returns',
-      () async {
-        final library = _createLibraryFacade();
-        final native = _RecordingNativePlaybackRepository();
-        final playback = PlaybackFacade.create(
-          databaseRepository:
-              library.databaseRepository as PlaybackPersistenceRepository,
-          nativeRepository: native,
-        )..configurePersistence(enabled: false);
-        final session = _session('queued-seek-$action')
-          ..loadedPath = '/tracks/queued-seek-$action.mp3';
-        playback.registerSession(session);
-        final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
-        native.seekGate = gate;
-        var disposed = false;
-        addTearDown(() async {
-          if (!gate.isCompleted) {
-            gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
-          }
-          if (!disposed) await playback.dispose();
-          await library.dispose();
-        });
-        final active = playback.seekSession(
-          session.id,
-          const Duration(seconds: 10),
-        );
-        final queued = playback.seekSession(
-          session.id,
-          const Duration(seconds: 20),
-        );
-        switch (action) {
-          case 'remove':
-            await playback.removeSession(session.id);
-          case 'clear':
-            await playback.clearAllSessions();
-          case 'dispose':
-            await playback.dispose();
-            disposed = true;
+    test('$action releases queued seek waiters before an active native seek returns', () async {
+      final library = _createLibraryFacade();
+      final native = _RecordingNativePlaybackRepository();
+      final playback = _playback(library, native: native);
+      final session = _session('queued-seek-$action')
+        ..loadedPath = '/tracks/queued-seek-$action.mp3';
+      playback.registerSession(session);
+      final gate = Completer<NativeResult<NativePlaybackSnapshot>>();
+      native.seekGate = gate;
+      var disposed = false;
+      addTearDown(() async {
+        if (!gate.isCompleted) {
+          gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
         }
-        await queued.timeout(const Duration(seconds: 1));
-        expect(native.seekPositions, [const Duration(seconds: 10)]);
-        gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
-        await active;
-      },
-    );
+        if (!disposed) await playback.dispose();
+        await library.dispose();
+      });
+      final active = playback.seekSession(session.id, const Duration(seconds: 10));
+      final queued = playback.seekSession(session.id, const Duration(seconds: 20));
+      switch (action) {
+        case 'remove':
+          await playback.removeSession(session.id);
+        case 'clear':
+          await playback.clearAllSessions();
+        case 'dispose':
+          await playback.dispose();
+          disposed = true;
+      }
+      await queued.timeout(const Duration(seconds: 1));
+      expect(native.seekPositions, [const Duration(seconds: 10)]);
+      gate.complete(const NativeSuccess<NativePlaybackSnapshot>());
+      await active;
+    });
   }
 
   for (final synchronized in [true, false]) {
-    test(
-      'playback error retries a loaded source (queue synchronized: $synchronized)',
-      () async {
-        final library = _createLibraryFacade();
-        final playback = PlaybackFacade.create(
-          databaseRepository:
-              library.databaseRepository as PlaybackPersistenceRepository,
-        )..configurePersistence(enabled: false);
-        final session = _session('failed-native-source')
-          ..loadedPath = '/tracks/failed.mp3'
-          ..finishPreparation(
-            0,
-            prepared: false,
-            autoPlay: false,
-            error: 'network failed',
-          )
-          ..state = const PlayerState(false, ProcessingState.idle);
-        if (synchronized) {
-          session.nativePlaybackQueueCache = [
-            {'path': session.currentTrackPath},
-          ];
-        }
-        var prepareCount = 0;
-        var startCount = 0;
-        addTearDown(() async {
-          await playback.dispose();
-          await library.dispose();
-        });
-        playback
-          ..attachPlaybackCommands(
-            prepareSession:
-                (
-                  session, {
-                  required nextPath,
-                  autoPlay = true,
-                  forceStartAtZero = false,
-                  showLoading = true,
-                  targetQueueIndex,
-                }) async {
-                  prepareCount++;
-                  return true;
-                },
-            pauseSession: (_) async {},
-            startSession: (_, {required shouldStartTriggerCountdown}) async {
-              startCount++;
-              return true;
-            },
-            resolveAdvance: (_, {required forward}) => null,
-            hasAdjacent: (_, {required forward}) => false,
-          )
-          ..registerSession(session);
+    test('playback error retries a loaded source (queue synchronized: $synchronized)', () async {
+      final library = _createLibraryFacade();
+      final playback = _playback(library);
+      final session = _session('failed-native-source')
+        ..loadedPath = '/tracks/failed.mp3'
+        ..finishPreparation(0, prepared: false, autoPlay: false, error: 'network failed')
+        ..state = const PlayerState(false, ProcessingState.idle);
+      if (synchronized) {
+        session.nativePlaybackQueueCache = [{'path': session.currentTrackPath}];
+      }
+      var prepareCount = 0;
+      var startCount = 0;
+      _disposeAfterTest(playback, library);
+      playback
+        ..attachPlaybackCommands(
+          prepareSession:
+              (
+                session, {
+                required nextPath,
+                autoPlay = true,
+                forceStartAtZero = false,
+                showLoading = true,
+                targetQueueIndex,
+              }) async {
+                prepareCount++;
+                return true;
+              },
+          pauseSession: (_) async {},
+          startSession: (_, {required shouldStartTriggerCountdown}) async {
+            startCount++;
+            return true;
+          },
+          resolveAdvance: (_, {required forward}) => null,
+          hasAdjacent: (_, {required forward}) => false,
+        )
+        ..registerSession(session);
 
-        await playback.toggleSessionPlayPause(session.id);
+      await playback.toggleSessionPlayPause(session.id);
 
-        expect(session.lastPlayedAt, isNotNull);
-        expect(prepareCount, synchronized ? 0 : 1);
-        expect(startCount, synchronized ? 1 : 0);
-      },
-    );
+      expect(session.lastPlayedAt, isNotNull);
+      expect(prepareCount, synchronized ? 0 : 1);
+      expect(startCount, synchronized ? 1 : 0);
+    });
   }
 
   test('track changes preserve the session playback intent', () async {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library);
     final session = _session('adjacent_playback_intent')
       ..state = const PlayerState(false, ProcessingState.ready)
       ..customQueueTracks = <MusicTrack>[
-        MusicTrack(
-          path: '/tracks/first.mp3',
-          displayName: 'First',
-          groupKey: '/tracks',
-          groupTitle: 'Tracks',
-          groupSubtitle: '',
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: '/tracks/second.mp3',
-          displayName: 'Second',
-          groupKey: '/tracks',
-          groupTitle: 'Tracks',
-          groupSubtitle: '',
-          isSingle: false,
-        ),
+        _track('/tracks/first.mp3', 'First'),
+        _track('/tracks/second.mp3', 'Second'),
       ];
     final autoPlayValues = <bool>[];
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..attachPlaybackCommands(
         prepareSession:
@@ -1906,16 +1489,9 @@ void main() {
 
   test('track changes suppress transient playback loading', () async {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library);
     final session = _session('adjacent_loading');
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..attachPlaybackCommands(
         prepareSession:
@@ -1928,9 +1504,7 @@ void main() {
               targetQueueIndex,
             }) async {
               session.beginPreparation(showLoading: false, autoPlay: true);
-              session.setOptimisticState(
-                processingState: ProcessingState.buffering,
-              );
+              session.setOptimisticState(processingState: ProcessingState.buffering);
               return true;
             },
         pauseSession: (_) async {},
@@ -1966,174 +1540,130 @@ void main() {
     expect(session.isPlaybackLoading, isFalse);
   });
 
-  test(
-    'toggleSessionPlayPause suppresses transient loading when starting playback',
-    () async {
-      final library = _createLibraryFacade();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-      )..configurePersistence(enabled: false);
-      final session = _session('toggle_loading')
-        ..state = const PlayerState(false, ProcessingState.ready);
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback
-        ..attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async {
-                return true;
-              },
-          pauseSession: (_) async {},
-          startSession:
-              (session, {required shouldStartTriggerCountdown}) async {
-                session.beginTransportCommand(commandId: 1, playing: true);
-                return true;
-              },
-          resolveAdvance: (_, {required forward}) => null,
-          hasAdjacent: (_, {required forward}) => false,
-        )
-        ..registerSession(session);
+  test('toggleSessionPlayPause suppresses transient loading when starting playback', () async {
+    final library = _createLibraryFacade();
+    final playback = _playback(library);
+    final session = _session('toggle_loading')
+      ..state = const PlayerState(false, ProcessingState.ready);
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..attachPlaybackCommands(
+        prepareSession:
+            (
+              session, {
+              required nextPath,
+              autoPlay = true,
+              forceStartAtZero = false,
+              showLoading = true,
+              targetQueueIndex,
+            }) async {
+              return true;
+            },
+        pauseSession: (_) async {},
+        startSession:
+            (session, {required shouldStartTriggerCountdown}) async {
+              session.beginTransportCommand(commandId: 1, playing: true);
+              return true;
+            },
+        resolveAdvance: (_, {required forward}) => null,
+        hasAdjacent: (_, {required forward}) => false,
+      )
+      ..registerSession(session);
 
-      await playback.toggleSessionPlayPause(session.id);
+    await playback.toggleSessionPlayPause(session.id);
 
-      expect(session.effectivePlaying, isTrue);
-      expect(session.isPlaybackLoading, isFalse);
-    },
-  );
+    expect(session.effectivePlaying, isTrue);
+    expect(session.isPlaybackLoading, isFalse);
+  });
 
-  test(
-    'rapid adjacent track commands do not duplicate in-flight preparation',
-    () async {
-      final library = _createLibraryFacade();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-      )..configurePersistence(enabled: false);
-      final session = _session('rapid_adjacent');
-      final preparationReleases = <Completer<void>>[];
-      final preparedPaths = <String>[];
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback
-        ..attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async {
-                final release = Completer<void>();
-                preparationReleases.add(release);
-                preparedPaths.add(nextPath);
-                session.markNativePreparation(session.loadGeneration, nextPath);
-                await release.future;
-                session.markNativePreparation(session.loadGeneration, null);
-                return true;
-              },
-          pauseSession: (_) async {},
-          startSession: (_, {required shouldStartTriggerCountdown}) async =>
-              true,
-          resolveAdvance: (_, {required forward}) => PlaybackAdvanceResult(
-            path: forward ? '/tracks/next.mp3' : '/tracks/previous.mp3',
-          ),
-          hasAdjacent: (_, {required forward}) => true,
-        )
-        ..registerSession(session);
-
-      final next = playback.seekSessionToNext(session.id);
-      await Future<void>.delayed(Duration.zero);
-      await playback.seekSessionToNext(session.id);
-
-      expect(preparedPaths, <String>['/tracks/next.mp3']);
-      preparationReleases.single.complete();
-      await next;
-
-      final previous = playback.seekSessionToPrev(session.id);
-      await Future<void>.delayed(Duration.zero);
-      await playback.seekSessionToPrev(session.id);
-
-      expect(preparedPaths, <String>[
-        '/tracks/next.mp3',
-        '/tracks/previous.mp3',
-      ]);
-      preparationReleases.last.complete();
-      await previous;
-    },
-  );
-
-  test(
-    'sequential play pauses instead of auto-advancing on completion',
-    () async {
-      final library = _createLibraryFacade();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: NativePlaybackRepository(
-          bridge: WindowsPlaybackBridge(),
+  test('rapid adjacent track commands do not duplicate in-flight preparation', () async {
+    final library = _createLibraryFacade();
+    final playback = _playback(library);
+    final session = _session('rapid_adjacent');
+    final preparationReleases = <Completer<void>>[];
+    final preparedPaths = <String>[];
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..attachPlaybackCommands(
+        prepareSession:
+            (
+              session, {
+              required nextPath,
+              autoPlay = true,
+              forceStartAtZero = false,
+              showLoading = true,
+              targetQueueIndex,
+            }) async {
+              final release = Completer<void>();
+              preparationReleases.add(release);
+              preparedPaths.add(nextPath);
+              session.markNativePreparation(session.loadGeneration, nextPath);
+              await release.future;
+              session.markNativePreparation(session.loadGeneration, null);
+              return true;
+            },
+        pauseSession: (_) async {},
+        startSession: (_, {required shouldStartTriggerCountdown}) async =>
+            true,
+        resolveAdvance: (_, {required forward}) => PlaybackAdvanceResult(
+          path: forward ? '/tracks/next.mp3' : '/tracks/previous.mp3',
         ),
-      )..configurePersistence(enabled: false);
-      final session = _session('sequential_once')
-        ..loopMode = SessionLoopMode.folderOnce;
-      var completedCount = 0;
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback
-        ..attachSessionRuntime(
-          onSessionRegistered: (_) {},
-          onSessionsReordered: () {},
-          onSessionStateChanged: () {},
-          onSessionCompleted: (_) => completedCount++,
-        )
-        ..attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async => true,
-          pauseSession: (_) async {},
-          startSession: (_, {required shouldStartTriggerCountdown}) async =>
-              true,
-          resolveAdvance: (_, {required forward}) =>
-              const PlaybackAdvanceResult(path: '/tracks/next.mp3'),
-          hasAdjacent: (_, {required forward}) => true,
-        )
-        ..registerSession(session);
+        hasAdjacent: (_, {required forward}) => true,
+      )
+      ..registerSession(session);
 
-      session.setOptimisticState(
-        playing: false,
-        processingState: ProcessingState.completed,
-      );
-      await Future<void>.delayed(Duration.zero);
+    final next = playback.seekSessionToNext(session.id);
+    await Future<void>.delayed(Duration.zero);
+    await playback.seekSessionToNext(session.id);
 
-      expect(completedCount, 0);
-      expect(session.isLoading, isFalse);
-      expect(session.isAdvancingAfterCompletion, isFalse);
-    },
-  );
+    expect(preparedPaths, <String>['/tracks/next.mp3']);
+    preparationReleases.single.complete();
+    await next;
+
+    final previous = playback.seekSessionToPrev(session.id);
+    await Future<void>.delayed(Duration.zero);
+    await playback.seekSessionToPrev(session.id);
+
+    expect(preparedPaths, <String>['/tracks/next.mp3', '/tracks/previous.mp3']);
+    preparationReleases.last.complete();
+    await previous;
+  });
+
+  test('sequential play pauses instead of auto-advancing on completion', () async {
+    final library = _createLibraryFacade();
+    final playback = PlaybackFacade.create(
+      databaseRepository:
+          library.databaseRepository as PlaybackPersistenceRepository,
+      nativeRepository: NativePlaybackRepository(bridge: WindowsPlaybackBridge()),
+    )..configurePersistence(enabled: false);
+    final session = _session('sequential_once')
+      ..loopMode = SessionLoopMode.folderOnce;
+    var completedCount = 0;
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..attachSessionRuntime(
+        onSessionRegistered: (_) {},
+        onSessionsReordered: () {},
+        onSessionStateChanged: () {},
+        onSessionCompleted: (_) => completedCount++,
+      )
+      ..attachPlaybackCommands(
+        prepareSession: _prepareSuccessfully,
+        pauseSession: (_) async {},
+        startSession: (_, {required shouldStartTriggerCountdown}) async => true,
+        resolveAdvance: (_, {required forward}) =>
+            const PlaybackAdvanceResult(path: '/tracks/next.mp3'),
+        hasAdjacent: (_, {required forward}) => true,
+      )
+      ..registerSession(session);
+
+    session.setOptimisticState(playing: false, processingState: ProcessingState.completed);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(completedCount, 0);
+    expect(session.isLoading, isFalse);
+    expect(session.isAdvancingAfterCompletion, isFalse);
+  });
 
   for (final superseding in [
     'none',
@@ -2146,20 +1676,14 @@ void main() {
       final playback = PlaybackFacade.create(
         databaseRepository:
             library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: NativePlaybackRepository(
-          bridge: WindowsPlaybackBridge(),
-        ),
+        nativeRepository: NativePlaybackRepository(bridge: WindowsPlaybackBridge()),
       )..configurePersistence(enabled: false);
       final session = _session('completion_failure')
         ..loopMode = SessionLoopMode.folderSequential;
       final release = Completer<void>();
       var started = false;
       var currentSession = session;
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
+      _disposeAfterTest(playback, library, session);
       playback
         ..attachSessionRuntime(
           onSessionRegistered: (_) {},
@@ -2172,28 +1696,16 @@ void main() {
           },
         )
         ..attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async => true,
+          prepareSession: _prepareSuccessfully,
           pauseSession: (_) async {},
-          startSession: (_, {required shouldStartTriggerCountdown}) async =>
-              true,
+          startSession: (_, {required shouldStartTriggerCountdown}) async => true,
           resolveAdvance: (_, {required forward}) =>
               const PlaybackAdvanceResult(path: '/tracks/next.mp3'),
           hasAdjacent: (_, {required forward}) => true,
         )
         ..registerSession(session);
 
-      session.setOptimisticState(
-        playing: false,
-        processingState: ProcessingState.completed,
-      );
+      session.setOptimisticState(playing: false, processingState: ProcessingState.completed);
       await Future<void>.delayed(Duration.zero);
       expect(started, isTrue);
       switch (superseding) {
@@ -2227,18 +1739,11 @@ void main() {
 
   test('PlaybackFacade owns loop mode state and synchronization', () async {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library);
     final session = _session('loop');
     final synchronizedModes = <SessionLoopMode>[];
     var settingsChanges = 0;
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..attachSessionRuntime(
         onSessionRegistered: (_) {},
@@ -2251,10 +1756,7 @@ void main() {
       })
       ..registerSession(session);
 
-    await playback.setSessionLoopMode(
-      session.id,
-      SessionLoopMode.crossSequential,
-    );
+    await playback.setSessionLoopMode(session.id, SessionLoopMode.crossSequential);
     await playback.setSessionLoopMode(session.id, SessionLoopMode.folderRandom);
     await playback.setSessionLoopMode(session.id, SessionLoopMode.single);
     await Future<void>.delayed(Duration.zero);
@@ -2272,17 +1774,9 @@ void main() {
   test('PlaybackFacade owns audio effect updates and rollback', () async {
     final library = _createLibraryFacade();
     final native = _RecordingNativePlaybackRepository();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-      nativeRepository: native,
-    )..configurePersistence(enabled: false);
+    final playback = _playback(library, native: native);
     final session = _session('effects')..loadedPath = '/tracks/effects.mp3';
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..attachSessionRuntime(
         onSessionRegistered: (_) {},
@@ -2304,10 +1798,7 @@ void main() {
 
   test('PlaybackFacade owns track and playback queue session creation', () {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    );
+    final playback = _playback(library, persist: true);
     addTearDown(() async {
       for (final session in playback.sessions.values) {
         await session.shutdown();
@@ -2321,14 +1812,7 @@ void main() {
       onSessionsReordered: () {},
       onSessionStateChanged: () {},
     );
-    final track = MusicTrack(
-      path: '/tracks/created.mp3',
-      displayName: 'Created',
-      groupKey: '/tracks',
-      groupTitle: 'Tracks',
-      groupSubtitle: '',
-      isSingle: true,
-    );
+    final track = _track('/tracks/created.mp3', 'Created', single: true);
 
     final trackSession = playback.createTrackSession(
       track,
@@ -2357,14 +1841,8 @@ void main() {
   test('PlaybackFacade can disable session persistence scheduling', () async {
     final database = _RecordingTestPersistenceRepository();
     final library = LibraryFacade.create(databaseRepository: database);
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    );
-    addTearDown(() async {
-      await playback.dispose();
-      await library.dispose();
-    });
+    final playback = _playback(library, persist: true);
+    _disposeAfterTest(playback, library);
     playback.configurePersistence(enabled: false);
     final queue = playback.createPlaybackQueue('No persistence');
     addTearDown(queue.shutdown);
@@ -2377,17 +1855,10 @@ void main() {
 
   test('PlaybackFacade normalizes native snapshots after a path retarget', () {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    );
+    final playback = _playback(library, persist: true);
     final session = _session('retargeted')
       ..currentTrackPath = '/new/work/track.mp3';
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..registerSession(session)
       ..rememberRetargetedPath('/old/work', '/new/work');
@@ -2410,91 +1881,57 @@ void main() {
     );
 
     expect(application.applied, isTrue);
-    expect(
-      PathMatcher.equalsNormalized(
-        application.snapshot.path!,
-        '/new/work/track.mp3',
-      ),
-      isTrue,
-    );
-    expect(
-      PathMatcher.equalsNormalized(
-        session.currentTrackPath,
-        '/new/work/track.mp3',
-      ),
-      isTrue,
-    );
+    expect(PathMatcher.equalsNormalized(application.snapshot.path!, '/new/work/track.mp3'), isTrue);
+    expect(PathMatcher.equalsNormalized(session.currentTrackPath, '/new/work/track.mp3'), isTrue);
     expect(session.state.playing, isTrue);
     expect(playback.nextTransportCommandId(), 10);
   });
 
-  test(
-    'PlaybackFacade reloads native source after a loaded path retarget',
-    () async {
-      final database = _RecordingTestPersistenceRepository();
-      final library = LibraryFacade.create(databaseRepository: database);
-      final playback = PlaybackFacade.create(databaseRepository: database);
-      playback.configurePersistence(enabled: false);
-      final session = _session('retargeted-loaded')
-        ..currentTrackPath = '/old/work/track.mp3'
-        ..loadedPath = '/old/work/track.mp3'
-        ..lastKnownPosition = const Duration(seconds: 12)
-        ..setOptimisticState(playing: true);
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
+  test('PlaybackFacade reloads native source after a loaded path retarget', () async {
+    final database = _RecordingTestPersistenceRepository();
+    final library = LibraryFacade.create(databaseRepository: database);
+    final playback = PlaybackFacade.create(databaseRepository: database);
+    playback.configurePersistence(enabled: false);
+    final session = _session('retargeted-loaded')
+      ..currentTrackPath = '/old/work/track.mp3'
+      ..loadedPath = '/old/work/track.mp3'
+      ..lastKnownPosition = const Duration(seconds: 12)
+      ..setOptimisticState(playing: true);
+    _disposeAfterTest(playback, library, session);
 
-      String? preparedPath;
-      bool? preparedAutoPlay;
-      playback
-        ..registerSession(session)
-        ..attachPlaybackCommands(
-          prepareSession:
-              (
-                session, {
-                required nextPath,
-                autoPlay = true,
-                forceStartAtZero = false,
-                showLoading = true,
-                targetQueueIndex,
-              }) async {
-                preparedPath = nextPath;
-                preparedAutoPlay = autoPlay;
-                session.loadedPath = nextPath;
-                return true;
-              },
-          pauseSession: (_) async {},
-          startSession: (_, {required shouldStartTriggerCountdown}) async =>
-              true,
-          resolveAdvance: (_, {required forward}) => null,
-          hasAdjacent: (_, {required forward}) => false,
-        );
+    String? preparedPath;
+    bool? preparedAutoPlay;
+    playback
+      ..registerSession(session)
+      ..attachPlaybackCommands(
+        prepareSession:
+            (
+              session, {
+              required nextPath,
+              autoPlay = true,
+              forceStartAtZero = false,
+              showLoading = true,
+              targetQueueIndex,
+            }) async {
+              preparedPath = nextPath;
+              preparedAutoPlay = autoPlay;
+              session.loadedPath = nextPath;
+              return true;
+            },
+        pauseSession: (_) async {},
+        startSession: (_, {required shouldStartTriggerCountdown}) async =>
+            true,
+        resolveAdvance: (_, {required forward}) => null,
+        hasAdjacent: (_, {required forward}) => false,
+      );
 
-      await playback.retargetPath('/old/work', '/new/work');
+    await playback.retargetPath('/old/work', '/new/work');
 
-      expect(
-        PathMatcher.equalsNormalized(preparedPath!, '/new/work/track.mp3'),
-        isTrue,
-      );
-      expect(preparedAutoPlay, isTrue);
-      expect(
-        PathMatcher.equalsNormalized(
-          session.currentTrackPath,
-          '/new/work/track.mp3',
-        ),
-        isTrue,
-      );
-      expect(
-        PathMatcher.equalsNormalized(
-          session.loadedPath!,
-          '/new/work/track.mp3',
-        ),
-        isTrue,
-      );
-    },
-  );
+    expect(PathMatcher.equalsNormalized(preparedPath!, '/new/work/track.mp3'), isTrue);
+    expect(preparedAutoPlay, isTrue);
+    expect(PathMatcher.equalsNormalized(session.currentTrackPath, '/new/work/track.mp3'), isTrue);
+    expect(PathMatcher.equalsNormalized(session.loadedPath!, '/new/work/track.mp3'), isTrue);
+  });
 
   for (final root in <String>['/library/旧作品', r'C:\音频库\旧作品']) {
     test('retarget updates inactive queue snapshots under $root', () async {
@@ -2546,218 +1983,131 @@ void main() {
       expect(queue.entries.map((entry) => entry.id), ['work', 'track']);
       expect(queue.entries.first.title, '新作品');
       expect(queue.entries.first.workRootPath, nextRoot);
-      expect(
-        session.customQueueTracks!.first.path,
-        PathMatcher.join(nextRoot, 'track.mp3'),
-      );
-      expect(
-        queue.expandedTracks.every((item) => item.groupTitle == '新作品'),
-        isTrue,
-      );
-      expect(
-        queue.expandedTracks.first.manualCoverPath,
-        PathMatcher.join(nextRoot, 'cover.jpg'),
-      );
+      expect(session.customQueueTracks!.first.path, PathMatcher.join(nextRoot, 'track.mp3'));
+      expect(queue.expandedTracks.every((item) => item.groupTitle == '新作品'), isTrue);
+      expect(queue.expandedTracks.first.manualCoverPath, PathMatcher.join(nextRoot, 'cover.jpg'));
       expect(queue.expandedTracks.first.tags, ['标签']);
       expect(session.currentTrackPath, '/unrelated/playing.mp3');
       expect(session.currentQueueIndex, 1);
       expect(session.lastKnownPosition, const Duration(seconds: 17));
 
       final renamed = PathMatcher.join(nextRoot, 'renamed.mp3');
-      await playback.retargetPath(
-        PathMatcher.join(nextRoot, 'track.mp3'),
-        renamed,
-      );
+      await playback.retargetPath(PathMatcher.join(nextRoot, 'track.mp3'), renamed);
       expect(session.playbackQueue!.entries.last.title, 'renamed.mp3');
       expect(session.playbackQueue!.entries.first.title, '新作品');
-      expect(
-        session.playbackQueue!.expandedTracks.every(
-          (item) => item.path == renamed,
-        ),
-        isTrue,
-      );
+      expect(session.playbackQueue!.expandedTracks.every((item) => item.path == renamed), isTrue);
     });
   }
 
-  test(
-    'PlaybackFacade owns debounced session persistence scheduling',
-    () async {
-      final database = _RecordingTestPersistenceRepository();
-      final library = LibraryFacade.create(databaseRepository: database);
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-      );
-      addTearDown(() async {
-        await playback.dispose();
-        await library.dispose();
-      });
-      final first = _session('persist-first');
-      final second = _session('persist-second');
-      playback
-        ..registerSession(first)
-        ..registerSession(second);
-      await playback.flushSessionStatePersistence();
-      database.sessionUpserts.clear();
-      database.sessionUpsertOptions.clear();
-      first.volume = 0.7;
-      playback
-        ..scheduleSessionStatePersistence(
-          sessionId: first.id,
-          delay: const Duration(milliseconds: 5),
-        )
-        ..scheduleSessionStatePersistence(
-          sessionId: first.id,
-          delay: const Duration(milliseconds: 5),
-        )
-        ..scheduleSessionOrderPersistence(
-          delay: const Duration(milliseconds: 5),
-        );
-
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(database.sessionUpserts, [first.id]);
-      expect(database.sessionUpsertOptions, [
-        (includeQueue: false, includeEffects: false),
-      ]);
-      expect(database.orderSaves, 1);
-
-      first.customQueueTracks = <MusicTrack>[
-        MusicTrack(
-          path: first.currentTrackPath,
-          displayName: 'First',
-          groupKey: '/tracks',
-          groupTitle: 'Tracks',
-          groupSubtitle: '',
-          isSingle: true,
-        ),
-      ];
-      playback.scheduleSessionStatePersistence(
+  test('PlaybackFacade owns debounced session persistence scheduling', () async {
+    final database = _RecordingTestPersistenceRepository();
+    final library = LibraryFacade.create(databaseRepository: database);
+    final playback = _playback(library, persist: true);
+    _disposeAfterTest(playback, library);
+    final first = _session('persist-first');
+    final second = _session('persist-second');
+    playback
+      ..registerSession(first)
+      ..registerSession(second);
+    await playback.flushSessionStatePersistence();
+    database.sessionUpserts.clear();
+    database.sessionUpsertOptions.clear();
+    first.volume = 0.7;
+    playback
+      ..scheduleSessionStatePersistence(
         sessionId: first.id,
-        delay: const Duration(minutes: 1),
-      );
-      await playback.flushSessionStatePersistence(sessionId: first.id);
-      expect(database.sessionUpserts, [first.id, first.id]);
-      expect(database.sessionUpsertOptions.last, (
-        includeQueue: true,
-        includeEffects: false,
-      ));
-      await playback.flushSessionStatePersistence(sessionId: first.id);
-      expect(database.sessionUpserts, [first.id, first.id]);
-    },
-  );
+        delay: const Duration(milliseconds: 5),
+      )
+      ..scheduleSessionStatePersistence(
+        sessionId: first.id,
+        delay: const Duration(milliseconds: 5),
+      )
+      ..scheduleSessionOrderPersistence(delay: const Duration(milliseconds: 5));
 
-  test(
-    'position buckets upsert playback state without rewriting all sessions',
-    () async {
-      final database = _RecordingTestPersistenceRepository();
-      final library = LibraryFacade.create(databaseRepository: database);
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-      );
-      final session = _session('incremental-position');
-      final track = MusicTrack(
-        path: '/tracks/incremental-position.mp3',
-        displayName: 'Incremental',
-        groupKey: '/tracks',
-        groupTitle: 'Tracks',
-        groupSubtitle: '',
-        isSingle: true,
-      );
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback
-        ..registerSession(session)
-        ..attachPersistenceRuntime(
-          trackByPath: (_) => track,
-          recordPlaybackProgress: () => true,
-          restoreRuntime: (_, {required focusedSessionId}) async {},
-          updatePlaybackHistory:
-              ({
-                required trackPath,
-                required position,
-                required now,
-                required updatePlayedAt,
-              }) => track.copyWith(
-                lastPlayedPosition: position,
-                lastPlayedAt: updatePlayedAt ? now : null,
-              ),
-          onFocusChanged: (_) {},
-        );
-      await playback.flushSessionStatePersistence(sessionId: session.id);
-      playback.observeSession(session);
-      database.sessionUpserts.clear();
-      database.sessionUpsertOptions.clear();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(database.sessionUpserts, [first.id]);
+    expect(database.sessionUpsertOptions, [(includeQueue: false, includeEffects: false)]);
+    expect(database.orderSaves, 1);
 
-      session.setOptimisticPosition(const Duration(seconds: 6));
-      await Future<void>.delayed(const Duration(milliseconds: 900));
+    first.customQueueTracks = <MusicTrack>[_track(first.currentTrackPath, 'First', single: true)];
+    playback.scheduleSessionStatePersistence(
+      sessionId: first.id,
+      delay: const Duration(minutes: 1),
+    );
+    await playback.flushSessionStatePersistence(sessionId: first.id);
+    expect(database.sessionUpserts, [first.id, first.id]);
+    expect(database.sessionUpsertOptions.last, (
+      includeQueue: true,
+      includeEffects: false,
+    ));
+    await playback.flushSessionStatePersistence(sessionId: first.id);
+    expect(database.sessionUpserts, [first.id, first.id]);
+  });
 
-      expect(database.sessionStateUpserts, 1);
-      expect(database.sessionUpserts, isEmpty);
-      expect(database.lastPlaybackState?.id, session.id);
-      expect(database.lastPlaybackState?.positionMs, 6000);
-      expect(database.trackUpserts, 1);
-      expect(
-        database.lastTrack?.lastPlayedPosition,
-        const Duration(seconds: 6),
+  test('position buckets upsert playback state without rewriting all sessions', () async {
+    final database = _RecordingTestPersistenceRepository();
+    final library = LibraryFacade.create(databaseRepository: database);
+    final playback = _playback(library, persist: true);
+    final session = _session('incremental-position');
+    final track = _track('/tracks/incremental-position.mp3', 'Incremental', single: true);
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..registerSession(session)
+      ..attachPersistenceRuntime(
+        trackByPath: (_) => track,
+        recordPlaybackProgress: () => true,
+        restoreRuntime: (_, {required focusedSessionId}) async {},
+        updatePlaybackHistory:
+            ({
+              required trackPath,
+              required position,
+              required now,
+              required updatePlayedAt,
+            }) => track.copyWith(
+              lastPlayedPosition: position,
+              lastPlayedAt: updatePlayedAt ? now : null,
+            ),
+        onFocusChanged: (_) {},
       );
-    },
-  );
+    await playback.flushSessionStatePersistence(sessionId: session.id);
+    playback.observeSession(session);
+    database.sessionUpserts.clear();
+    database.sessionUpsertOptions.clear();
+
+    session.setOptimisticPosition(const Duration(seconds: 6));
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+
+    expect(database.sessionStateUpserts, 1);
+    expect(database.sessionUpserts, isEmpty);
+    expect(database.lastPlaybackState?.id, session.id);
+    expect(database.lastPlaybackState?.positionMs, 6000);
+    expect(database.trackUpserts, 1);
+    expect(database.lastTrack?.lastPlayedPosition, const Duration(seconds: 6));
+  });
 
   test('a definition upsert supersedes a pending position upsert', () async {
     final database = _RecordingTestPersistenceRepository();
     final library = LibraryFacade.create(databaseRepository: database);
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    );
+    final playback = _playback(library, persist: true);
     final session = _session('full-supersedes-position');
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback
       ..registerSession(session)
       ..observeSession(session);
 
     session.setOptimisticPosition(const Duration(seconds: 6));
-    playback.scheduleSessionStatePersistence(
-      delay: const Duration(milliseconds: 5),
-    );
+    playback.scheduleSessionStatePersistence(delay: const Duration(milliseconds: 5));
     await Future<void>.delayed(const Duration(milliseconds: 850));
     expect(database.sessionUpserts, [session.id]);
-    expect(database.sessionUpsertOptions, [
-      (includeQueue: true, includeEffects: true),
-    ]);
+    expect(database.sessionUpsertOptions, [(includeQueue: true, includeEffects: true)]);
     expect(database.sessionStateUpserts, 0);
   });
 
   test('PlaybackFacade owns queue metadata and track snapshots', () async {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    );
-    final original = MusicTrack(
-      path: '/tracks/a.mp3',
-      displayName: 'Old',
-      groupKey: '/tracks',
-      groupTitle: 'Tracks',
-      groupSubtitle: '',
-      isSingle: true,
-    );
-    final updated = MusicTrack(
-      path: '/tracks/a.mp3',
-      displayName: 'Updated',
-      groupKey: '/tracks',
-      groupTitle: 'Tracks',
-      groupSubtitle: '',
-      isSingle: true,
-    );
+    final playback = _playback(library, persist: true);
+    final original = _track('/tracks/a.mp3', 'Old', single: true);
+    final updated = _track('/tracks/a.mp3', 'Updated', single: true);
     final queueSession = _session('queue')
       ..customQueueTracks = <MusicTrack>[original]
       ..playbackQueue = PlaybackQueueDefinition(
@@ -2802,10 +2152,7 @@ void main() {
     expect(queueSession.playbackQueue?.name, 'After');
     expect(queueSession.playbackQueue?.colorValue, 0xff112233);
     expect(queueSession.customQueueTracks?.single.displayName, 'Updated');
-    expect(
-      queueSession.playbackQueue?.entries.single.tracks.single.displayName,
-      'Updated',
-    );
+    expect(queueSession.playbackQueue?.entries.single.tracks.single.displayName, 'Updated');
     // Metadata-only queue edits publish session snapshots without firing
     // full runtime change notifications; adding publishes before and after sync.
     expect(changeCount, 4);
@@ -2814,100 +2161,79 @@ void main() {
     expect(queueSession.playbackQueue?.entries, hasLength(1));
   });
 
-  test(
-    'queue reorder publishes immediately and persists order with playback index',
-    () async {
-      final database = _RecordingTestPersistenceRepository();
-      final library = LibraryFacade.create(databaseRepository: database);
-      final playback = PlaybackFacade.create(databaseRepository: database);
-      final first = MusicTrack(
-        path: '/tracks/first.mp3',
-        displayName: 'First',
-        groupKey: '/tracks',
-        groupTitle: 'Tracks',
-        groupSubtitle: '',
-        isSingle: true,
+  test('queue reorder publishes immediately and persists order with playback index', () async {
+    final database = _RecordingTestPersistenceRepository();
+    final library = LibraryFacade.create(databaseRepository: database);
+    final playback = PlaybackFacade.create(databaseRepository: database);
+    final first = _track('/tracks/first.mp3', 'First', single: true);
+    final second = _track('/tracks/second.mp3', 'Second', single: true);
+    final session = _session('queue-reorder')
+      ..currentTrackPath = first.path
+      ..currentQueueIndex = 0
+      ..playbackQueue = PlaybackQueueDefinition(
+        name: 'Queue',
+        entries: <PlaybackQueueEntry>[
+          PlaybackQueueEntry(
+            id: 'first',
+            kind: PlaybackQueueEntryKind.track,
+            title: first.displayName,
+            tracks: <MusicTrack>[first],
+          ),
+          PlaybackQueueEntry(
+            id: 'second',
+            kind: PlaybackQueueEntryKind.track,
+            title: second.displayName,
+            tracks: <MusicTrack>[second],
+          ),
+          PlaybackQueueEntry(
+            id: 'third',
+            kind: PlaybackQueueEntryKind.track,
+            title: first.displayName,
+            tracks: <MusicTrack>[first],
+          ),
+        ],
       );
-      final second = MusicTrack(
-        path: '/tracks/second.mp3',
-        displayName: 'Second',
-        groupKey: '/tracks',
-        groupTitle: 'Tracks',
-        groupSubtitle: '',
-        isSingle: true,
-      );
-      final session = _session('queue-reorder')
-        ..currentTrackPath = first.path
-        ..currentQueueIndex = 0
-        ..playbackQueue = PlaybackQueueDefinition(
-          name: 'Queue',
-          entries: <PlaybackQueueEntry>[
-            PlaybackQueueEntry(
-              id: 'first',
-              kind: PlaybackQueueEntryKind.track,
-              title: first.displayName,
-              tracks: <MusicTrack>[first],
-            ),
-            PlaybackQueueEntry(
-              id: 'second',
-              kind: PlaybackQueueEntryKind.track,
-              title: second.displayName,
-              tracks: <MusicTrack>[second],
-            ),
-            PlaybackQueueEntry(
-              id: 'third',
-              kind: PlaybackQueueEntryKind.track,
-              title: first.displayName,
-              tracks: <MusicTrack>[first],
-            ),
-          ],
-        );
-      final synchronizationStarted = Completer<void>();
-      final synchronizationFinished = Completer<void>();
-      var stateChanges = 0;
-      addTearDown(() async {
-        await session.shutdown();
-        await playback.dispose();
-        await library.dispose();
-      });
-      playback
-        ..attachSessionRuntime(
-          onSessionRegistered: (_) {},
-          onSessionsReordered: () {},
-          onSessionStateChanged: () => stateChanges++,
-        )
-        ..attachPlaybackQueueSynchronizer((_, {selectFirst = false}) async {
-          if (!synchronizationStarted.isCompleted) {
-            synchronizationStarted.complete();
-          }
-          await synchronizationFinished.future;
-        })
-        ..registerSession(session);
-      await playback.flushSessionStatePersistence(sessionId: session.id);
+    final synchronizationStarted = Completer<void>();
+    final synchronizationFinished = Completer<void>();
+    var stateChanges = 0;
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..attachSessionRuntime(
+        onSessionRegistered: (_) {},
+        onSessionsReordered: () {},
+        onSessionStateChanged: () => stateChanges++,
+      )
+      ..attachPlaybackQueueSynchronizer((_, {selectFirst = false}) async {
+        if (!synchronizationStarted.isCompleted) {
+          synchronizationStarted.complete();
+        }
+        await synchronizationFinished.future;
+      })
+      ..registerSession(session);
+    await playback.flushSessionStatePersistence(sessionId: session.id);
 
-      final reorder = playback.reorderPlaybackQueueEntry(session.id, 0, 2);
-      await synchronizationStarted.future;
+    final reorder = playback.reorderPlaybackQueueEntry(session.id, 0, 2);
+    await synchronizationStarted.future;
 
-      expect(session.playbackQueue?.entries.map((entry) => entry.id), <String>[
-        'second',
-        'first',
-        'third',
-      ]);
-      expect(stateChanges, 1);
+    expect(session.playbackQueue?.entries.map((entry) => entry.id), <String>[
+      'second',
+      'first',
+      'third',
+    ]);
+    expect(stateChanges, 1);
 
-      synchronizationFinished.complete();
-      await reorder;
-      await playback.flushSessionStatePersistence(sessionId: session.id);
-      expect(database.lastQueueEntryPositions, {'second': 0, 'first': 1});
-      expect(database.sessionUpsertOptions.last.includeQueue, isFalse);
-      expect(database.lastPlaybackState?.currentQueueIndex, 1);
+    synchronizationFinished.complete();
+    await reorder;
+    await playback.flushSessionStatePersistence(sessionId: session.id);
+    expect(database.lastQueueEntryPositions, {'second': 0, 'first': 1});
+    expect(database.sessionUpsertOptions.last.includeQueue, isFalse);
+    expect(database.lastPlaybackState?.currentQueueIndex, 1);
 
-      await playback.addTrackToPlaybackQueue(session.id, first);
-      await playback.flushSessionStatePersistence(sessionId: session.id);
-      expect(database.lastQueueEntryPositions, isNull);
-      expect(database.sessionUpsertOptions.last.includeQueue, isTrue);
-    },
-  );
+    await playback.addTrackToPlaybackQueue(session.id, first);
+    await playback.flushSessionStatePersistence(sessionId: session.id);
+    expect(database.lastQueueEntryPositions, isNull);
+    expect(database.sessionUpsertOptions.last.includeQueue, isTrue);
+  });
 
   test('queue child removal keeps the current track and other entries', () async {
     final database = _RecordingTestPersistenceRepository();
@@ -2917,22 +2243,8 @@ void main() {
       await session.shutdown();
       await playback.dispose();
     });
-    final first = MusicTrack(
-      path: '/tracks/first.mp3',
-      displayName: 'First',
-      groupKey: '/tracks',
-      groupTitle: 'Tracks',
-      groupSubtitle: '',
-      isSingle: false,
-    );
-    final second = MusicTrack(
-      path: '/tracks/second.mp3',
-      displayName: 'Second',
-      groupKey: '/tracks',
-      groupTitle: 'Tracks',
-      groupSubtitle: '',
-      isSingle: false,
-    );
+    final first = _track('/tracks/first.mp3', 'First');
+    final second = _track('/tracks/second.mp3', 'Second');
     session
       ..currentTrackPath = second.path
       ..currentQueueIndex = 1
@@ -2954,10 +2266,7 @@ void main() {
         ],
       );
     playback.registerSession(session);
-    expect(
-      playback.replaceSessionTrackSnapshots(first.copyWith(isFavorite: true)),
-      isTrue,
-    );
+    expect(playback.replaceSessionTrackSnapshots(first.copyWith(isFavorite: true)), isTrue);
     await playback.removePlaybackQueueEntry(session.id, 'work', tracks: [first]);
     await playback.flushSessionStatePersistence(sessionId: session.id);
 
@@ -2994,10 +2303,7 @@ final class _RecordingTestPersistenceRepository
     Map<String, int>? queueEntryPositions,
   }) async {
     sessionUpserts.add(session.id);
-    sessionUpsertOptions.add((
-      includeQueue: includeQueue,
-      includeEffects: includeEffects,
-    ));
+    sessionUpsertOptions.add((includeQueue: includeQueue, includeEffects: includeEffects));
     lastPlaybackState = session;
     lastQueueEntryPositions = queueEntryPositions;
   }
@@ -3035,30 +2341,17 @@ LibraryFacade _createLibraryFacade() {
 void _backgroundBucketTests() {
   test('background mode coarsens the position persistence bucket', () {
     final library = _createLibraryFacade();
-    final playback = PlaybackFacade.create(
-      databaseRepository:
-          library.databaseRepository as PlaybackPersistenceRepository,
-    );
+    final playback = _playback(library, persist: true);
     final session = _session('bucket');
-    addTearDown(() async {
-      await session.shutdown();
-      await playback.dispose();
-      await library.dispose();
-    });
+    _disposeAfterTest(playback, library, session);
     playback.registerSession(session);
 
-    expect(
-      playback.positionBucketSeconds,
-      PlaybackFacade.foregroundPositionBucketSeconds,
-    );
+    expect(playback.positionBucketSeconds, PlaybackFacade.foregroundPositionBucketSeconds);
 
     session.lastKnownPosition = const Duration(seconds: 97);
     playback.setBackgroundMode(true);
 
-    expect(
-      playback.positionBucketSeconds,
-      PlaybackFacade.backgroundPositionBucketSeconds,
-    );
+    expect(playback.positionBucketSeconds, PlaybackFacade.backgroundPositionBucketSeconds);
     // Buckets are re-based so the first background tick is not a spurious write.
     expect(
       session.lastPersistedPositionBucket,
@@ -3067,68 +2360,52 @@ void _backgroundBucketTests() {
 
     playback.setBackgroundMode(false);
 
-    expect(
-      playback.positionBucketSeconds,
-      PlaybackFacade.foregroundPositionBucketSeconds,
-    );
+    expect(playback.positionBucketSeconds, PlaybackFacade.foregroundPositionBucketSeconds);
     expect(
       session.lastPersistedPositionBucket,
       97 ~/ PlaybackFacade.foregroundPositionBucketSeconds,
     );
   });
 
-  test(
-    'PlaybackSession.trackForPath matches Windows paths case-insensitively across slashes',
-    () {
-      final first = MusicTrack(
-        path: r'C:\Audio\WorkA\Track01.mp3',
-        displayName: 'Track01',
-        groupKey: r'C:\Audio\WorkA',
-        groupTitle: 'WorkA',
-        groupSubtitle: '',
-        isSingle: false,
-      );
-      final second = MusicTrack(
-        path: r'D:\Library\SubDir\Track02.FLAC',
-        displayName: 'Track02',
-        groupKey: r'D:\Library\SubDir',
-        groupTitle: 'SubDir',
-        groupSubtitle: '',
-        isSingle: false,
-      );
-      final session = PlaybackSession(
-        id: 'win-case',
-        currentTrackPath: first.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.folderSequential,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.idle),
-        customQueueTracks: <MusicTrack>[first, second],
-      );
+  test('PlaybackSession.trackForPath matches Windows paths case-insensitively across slashes', () {
+    final first = MusicTrack(
+      path: r'C:\Audio\WorkA\Track01.mp3',
+      displayName: 'Track01',
+      groupKey: r'C:\Audio\WorkA',
+      groupTitle: 'WorkA',
+      groupSubtitle: '',
+      isSingle: false,
+    );
+    final second = MusicTrack(
+      path: r'D:\Library\SubDir\Track02.FLAC',
+      displayName: 'Track02',
+      groupKey: r'D:\Library\SubDir',
+      groupTitle: 'SubDir',
+      groupSubtitle: '',
+      isSingle: false,
+    );
+    final session = PlaybackSession(
+      id: 'win-case',
+      currentTrackPath: first.path,
+      loopMode: SessionLoopMode.single,
+      nonSingleLoopMode: SessionLoopMode.folderSequential,
+      volume: 1,
+      createdAt: DateTime(2026),
+      state: const PlayerState(false, ProcessingState.idle),
+      customQueueTracks: <MusicTrack>[first, second],
+    );
 
-      expect(session.trackForPath('c:/audio/worka/track01.mp3'), same(first));
-      expect(
-        session.trackForPath(r'D:\LIBRARY\SUBDIR\track02.flac'),
-        same(second),
-      );
-      expect(
-        session.trackForPath('d:/library/subdir/Track02.flac'),
-        same(second),
-      );
-    },
-  );
+    expect(session.trackForPath('c:/audio/worka/track01.mp3'), same(first));
+    expect(session.trackForPath(r'D:\LIBRARY\SUBDIR\track02.flac'), same(second));
+    expect(session.trackForPath('d:/library/subdir/Track02.flac'), same(second));
+  });
 
   test(
     'PlaybackFacade.dispose disposes nativeRepository before closing revision stream and ignores late updates',
     () async {
       final library = _createLibraryFacade();
       final native = _RecordingNativePlaybackRepository();
-      final playback = PlaybackFacade.create(
-        databaseRepository:
-            library.databaseRepository as PlaybackPersistenceRepository,
-        nativeRepository: native,
-      )..configurePersistence(enabled: false);
+      final playback = _playback(library, native: native);
       addTearDown(library.dispose);
 
       var revisionStreamClosed = false;
@@ -3142,9 +2419,7 @@ void _backgroundBucketTests() {
       native.onDispose = () {
         sawOpenDuringNativeDispose = !revisionStreamClosed;
         // Late retained URI emission during/after disposal must not throw.
-        playback.updateNativeSessionRetainedContentUris('s1', const [
-          'content://provider/doc/1',
-        ]);
+        playback.updateNativeSessionRetainedContentUris('s1', const ['content://provider/doc/1']);
       };
 
       await playback.dispose();
@@ -3189,10 +2464,7 @@ void _backgroundBucketTests() {
       );
       final session = _session('completed')
         ..duration = const Duration(minutes: 2)
-        ..setOptimisticState(
-          playing: false,
-          processingState: ProcessingState.completed,
-        );
+        ..setOptimisticState(playing: false, processingState: ProcessingState.completed);
       playback.registerSession(session);
 
       await playback.seekSession(session.id, const Duration(seconds: 45));
@@ -3278,10 +2550,7 @@ final class _RecordingNativePlaybackRepository
     if (gate != null) return gate.future;
     if (seekError != null) throw seekError!;
     if (failSeek) {
-      return const NativeFailure(
-        'seek failed',
-        code: NativeErrorCode.playerError,
-      );
+      return const NativeFailure('seek failed', code: NativeErrorCode.playerError);
     }
     return NativeSuccess(_seekSnapshot(sessionId, position));
   }
@@ -3360,3 +2629,46 @@ NativePlaybackSnapshot _seekSnapshot(
   channelSwapEnabled: false,
   queueIndex: queueIndex,
 );
+
+PlaybackFacade _playback(
+  LibraryFacade library, {
+  NativePlaybackRepository? native,
+  bool persist = false,
+}) {
+  final playback = PlaybackFacade.create(
+    databaseRepository: library.databaseRepository as PlaybackPersistenceRepository,
+    nativeRepository: native,
+  );
+  if (!persist) playback.configurePersistence(enabled: false);
+  return playback;
+}
+
+void _disposeAfterTest(
+  PlaybackFacade playback,
+  LibraryFacade library, [
+  PlaybackSession? session,
+]) {
+  addTearDown(() async {
+    if (session != null) await session.shutdown();
+    await playback.dispose();
+    await library.dispose();
+  });
+}
+
+MusicTrack _track(String path, String name, {bool single = false}) => MusicTrack(
+  path: path,
+  displayName: name,
+  groupKey: '/tracks',
+  groupTitle: 'Tracks',
+  groupSubtitle: '',
+  isSingle: single,
+);
+
+Future<bool> _prepareSuccessfully(
+  PlaybackSession session, {
+  required String nextPath,
+  bool autoPlay = true,
+  bool forceStartAtZero = false,
+  bool showLoading = true,
+  int? targetQueueIndex,
+}) async => true;

@@ -3,8 +3,9 @@ import 'package:path/path.dart' as path;
 
 import '../../../core/media/music_track.dart';
 import '../../../core/media/playback_media_reference.dart';
+import '../../../core/media/path_display.dart';
 import '../../../core/media/path_matcher.dart';
-import '../../library/application/work_text_service.dart';
+import '../../../core/media/work_text_document.dart';
 import '../domain/asmr_models.dart';
 import 'asmr_api_service.dart';
 import 'asmr_download_manager.dart';
@@ -133,7 +134,9 @@ List<WorkTextFile> collectAsmrWorkTextFiles(
             !PathMatcher.isContentUri(destinationRoot)) {
           try {
             // Match new flattened outputs and files saved by older tasks.
-            final flattened = withoutJapaneseAsmrSiteFolder(node.relativePath);
+            final flattened = PathDisplay.withoutJapaneseAsmrSiteFolder(
+              node.relativePath,
+            );
             for (final relativePath in {
               ?task!.actualOutputPaths[node.relativePath],
               task.actualOutputPaths[flattened] ?? flattened,

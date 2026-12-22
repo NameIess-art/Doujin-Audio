@@ -115,6 +115,27 @@ Future<void> _flushImageCacheDisposals(WidgetTester tester) async {
   await tester.pump();
 }
 
+Widget _coverFrame(Widget child) => MaterialApp(
+  home: SizedBox(width: 120, height: 90, child: child),
+);
+
+Widget _controlledCover(_ControlledImageProvider provider) => _coverFrame(
+  RetryingImage(
+    retryKey: 'controlled-cover',
+    imageProviderBuilder: () => provider,
+    fallbackBuilder: (_) => const ColoredBox(
+      key: ValueKey<String>('decoding_placeholder'),
+      color: Colors.pink,
+    ),
+  ),
+);
+
+void _clearImageCache([ImageCache? cache]) {
+  (cache ?? PaintingBinding.instance.imageCache)
+    ..clear()
+    ..clearLiveImages();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -130,9 +151,7 @@ void main() {
     (tester) async {
       final providers = List.generate(8, (_) => _ControlledImageProvider());
       addTearDown(() {
-        PaintingBinding.instance.imageCache
-          ..clear()
-          ..clearLiveImages();
+        _clearImageCache();
       });
       await tester.pumpWidget(
         MaterialApp(
@@ -151,8 +170,7 @@ void main() {
           ),
         ),
       );
-      int started() =>
-          providers.fold(0, (sum, provider) => sum + provider.loadCount);
+      int started() => providers.fold(0, (sum, provider) => sum + provider.loadCount);
       expect(started(), 0);
       final scroll = Object();
       final interaction = UiInteractionCoordinator.instance;
@@ -218,19 +236,11 @@ void main() {
   ) async {
     for (final brightness in Brightness.values) {
       for (final size in const [Size.square(52), Size(120, 90)]) {
-        final scheme = ColorScheme.fromSeed(
-          seedColor: Colors.green,
-          brightness: brightness,
-        );
+        final scheme = ColorScheme.fromSeed(seedColor: Colors.green, brightness: brightness);
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(colorScheme: scheme),
-            home: Center(
-              child: SizedBox.fromSize(
-                size: size,
-                child: const CoverFallbackArtwork(),
-              ),
-            ),
+            home: Center(child: SizedBox.fromSize(size: size, child: const CoverFallbackArtwork())),
           ),
         );
         await tester.pumpAndSettle();
@@ -257,10 +267,7 @@ void main() {
       ) async {
         const margin = 80.0;
         final boundaryKey = GlobalKey();
-        final surfaceSize = Size(
-          size.width + margin * 2,
-          size.height + margin * 2,
-        );
+        final surfaceSize = Size(size.width + margin * 2, size.height + margin * 2);
         await tester.binding.setSurfaceSize(surfaceSize);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
@@ -271,19 +278,14 @@ void main() {
               child: RepaintBoundary(
                 key: boundaryKey,
                 child: Center(
-                  child: SizedBox.fromSize(
-                    size: size,
-                    child: const CoverFallbackArtwork(),
-                  ),
+                  child: SizedBox.fromSize(size: size, child: const CoverFallbackArtwork()),
                 ),
               ),
             ),
           ),
         );
 
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(boundaryKey),
-        );
+        final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(boundaryKey));
         final pixels = await tester.runAsync(() async {
           final image = await boundary.toImage();
           addTearDown(() => image.dispose());
@@ -319,8 +321,7 @@ void main() {
     stream.addListener(listener);
     addTearDown(() {
       stream.removeListener(listener);
-      cache.clear();
-      cache.clearLiveImages();
+      _clearImageCache(cache);
       owner.dispose();
     });
     expect(cache.statusForKey(provider).pending, isTrue);
@@ -413,9 +414,7 @@ void main() {
           });
           Widget page({bool showCover = true}) => ProviderScope(
             overrides: [
-              coverImageResolutionProvider.overrideWithValue(
-                CoverImageResolution.balanced,
-              ),
+              coverImageResolutionProvider.overrideWithValue(CoverImageResolution.balanced),
             ],
             child: MaterialApp(
               home: ScrollActivityGate(
@@ -446,9 +445,7 @@ void main() {
           });
           Future<void> finishFileDecode() async {
             for (var attempt = 0; attempt < 50; attempt++) {
-              await tester.runAsync(
-                () => Future<void>.delayed(const Duration(milliseconds: 10)),
-              );
+              await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
               await tester.pump();
               final images = tester.widgetList<RawImage>(coverFrames);
               if (images.any((image) => image.image != null)) return;
@@ -465,9 +462,7 @@ void main() {
 
           final interactionSource = Object();
           void notifyScroll() {
-            final context = tester.element(
-              find.byKey(const ValueKey('cover-slot')),
-            );
+            final context = tester.element(find.byKey(const ValueKey('cover-slot')));
             final metrics = FixedScrollMetrics(
               minScrollExtent: 0,
               maxScrollExtent: 100,
@@ -476,10 +471,7 @@ void main() {
               axisDirection: AxisDirection.down,
               devicePixelRatio: 1,
             );
-            ScrollStartNotification(
-              metrics: metrics,
-              context: context,
-            ).dispatch(context);
+            ScrollStartNotification(metrics: metrics, context: context).dispatch(context);
           }
 
           if (scrolling) {
@@ -487,9 +479,7 @@ void main() {
             notifyScroll();
             await tester.pump();
           } else {
-            UiInteractionCoordinator.instance.beginNavigation(
-              interactionSource,
-            );
+            UiInteractionCoordinator.instance.beginNavigation(interactionSource);
           }
           await tester.pumpWidget(page());
           await tester.pump();
@@ -500,15 +490,8 @@ void main() {
           } else {
             if (!scrolling) {
               expect(coverImages, findsNothing);
-              expect(
-                PaintingBinding.instance.imageCache
-                    .statusForKey(cacheKey)
-                    .tracked,
-                isFalse,
-              );
-              UiInteractionCoordinator.instance.cancelNavigation(
-                interactionSource,
-              );
+              expect(PaintingBinding.instance.imageCache.statusForKey(cacheKey).tracked, isFalse);
+              UiInteractionCoordinator.instance.cancelNavigation(interactionSource);
             }
             await tester.pump();
             expect(coverImages, findsOneWidget);
@@ -571,13 +554,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: LocalCoverImage(path: ''),
-        ),
-      ),
+      const MaterialApp(home: SizedBox(width: 120, height: 90, child: LocalCoverImage(path: ''))),
     );
 
     expect(find.byType(CoverFallbackArtwork), findsOneWidget);
@@ -628,11 +605,7 @@ void main() {
         (CoverImageResolution.original, 1600),
       ]) {
         expect(
-          coverThumbnailCacheWidth(
-            logicalWidth: 800,
-            devicePixelRatio: 2,
-            resolution: resolution,
-          ),
+          coverThumbnailCacheWidth(logicalWidth: 800, devicePixelRatio: 2, resolution: resolution),
           expected,
         );
       }
@@ -644,10 +617,7 @@ void main() {
         ),
         256,
       );
-      expect(
-        coverCacheWidth(resolution: CoverImageResolution.original),
-        isNull,
-      );
+      expect(coverCacheWidth(resolution: CoverImageResolution.original), isNull);
     },
   );
 
@@ -663,14 +633,9 @@ void main() {
     );
     final key = await thumbnail(120).obtainKey(ImageConfiguration.empty);
     expect(await thumbnail(125).obtainKey(ImageConfiguration.empty), key);
+    expect(await thumbnail(129).obtainKey(ImageConfiguration.empty), isNot(key));
     expect(
-      await thumbnail(129).obtainKey(ImageConfiguration.empty),
-      isNot(key),
-    );
-    expect(
-      await resizeFileImageIfNeeded(
-        path: 'shared-cover.png',
-      ).obtainKey(ImageConfiguration.empty),
+      await resizeFileImageIfNeeded(path: 'shared-cover.png').obtainKey(ImageConfiguration.empty),
       isNot(key),
     );
   });
@@ -680,15 +645,7 @@ void main() {
     (tester) async {
       final completer = Completer<String?>();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SizedBox(
-            width: 120,
-            height: 90,
-            child: AsyncLocalCoverImage(future: completer.future),
-          ),
-        ),
-      );
+      await tester.pumpWidget(_coverFrame(AsyncLocalCoverImage(future: completer.future)));
 
       expect(find.byType(CoverLoadingArtwork), findsOneWidget);
       expect(find.byType(CoverFallbackArtwork), findsOneWidget);
@@ -702,15 +659,7 @@ void main() {
   ) async {
     final completer = Completer<String?>();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: AsyncLocalCoverImage(future: completer.future),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_coverFrame(AsyncLocalCoverImage(future: completer.future)));
 
     completer.complete(null);
     await tester.pump();
@@ -727,15 +676,11 @@ void main() {
     final completer = Completer<String?>();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: AsyncCoverImage(
-            future: completer.future,
-            imageBuilder: (_, path) => Text('loaded:$path'),
-            fallbackBuilder: (_) => const CoverFallbackArtwork(),
-          ),
+      _coverFrame(
+        AsyncCoverImage(
+          future: completer.future,
+          imageBuilder: (_, path) => Text('loaded:$path'),
+          fallbackBuilder: (_) => const CoverFallbackArtwork(),
         ),
       ),
     );
@@ -756,23 +701,19 @@ void main() {
     final path = Completer<String?>();
     final provider = _ControlledImageProvider();
     await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: AsyncCoverImage(
-            future: path.future,
+      _coverFrame(
+        AsyncCoverImage(
+          future: path.future,
+          fallbackBuilder: (_) => const ColoredBox(
+            key: ValueKey('cover_placeholder'),
+            color: Colors.pink,
+          ),
+          imageBuilder: (_, _) => RetryingImage(
+            retryKey: 'cover',
+            imageProviderBuilder: () => provider,
             fallbackBuilder: (_) => const ColoredBox(
               key: ValueKey('cover_placeholder'),
               color: Colors.pink,
-            ),
-            imageBuilder: (_, _) => RetryingImage(
-              retryKey: 'cover',
-              imageProviderBuilder: () => provider,
-              fallbackBuilder: (_) => const ColoredBox(
-                key: ValueKey('cover_placeholder'),
-                color: Colors.pink,
-              ),
             ),
           ),
         ),
@@ -804,16 +745,12 @@ void main() {
     final cache = PaintingBinding.instance.imageCache;
     addTearDown(releaseRetainedCoverImages);
 
-    Widget page() => MaterialApp(
-      home: SizedBox(
-        width: 120,
-        height: 90,
-        child: RetryingImage(
-          retryKey: 'retained-cover',
-          imageProviderBuilder: () => provider,
-          retainInImageCache: true,
-          fallbackBuilder: (_) => const Text('loading cover'),
-        ),
+    Widget page() => _coverFrame(
+      RetryingImage(
+        retryKey: 'retained-cover',
+        imageProviderBuilder: () => provider,
+        retainInImageCache: true,
+        fallbackBuilder: (_) => const Text('loading cover'),
       ),
     );
 
@@ -842,8 +779,7 @@ void main() {
       _ControlledImageProvider controller,
       int width, {
       String path = 'shared-cover.png',
-    }) =>
-        ResizeImage(_ControlledFileImage(File(path), controller), width: width);
+    }) => ResizeImage(_ControlledFileImage(File(path), controller), width: width);
     final thumbnailProvider = provider(thumbnail, 2);
     final detailProvider = provider(detail, 8);
     final interaction = Object();
@@ -851,9 +787,7 @@ void main() {
     addTearDown(() {
       coordinator.cancelNavigation(interaction);
       releaseRetainedCoverImages();
-      PaintingBinding.instance.imageCache
-        ..clear()
-        ..clearLiveImages();
+      _clearImageCache();
     });
     Widget page(ImageProvider<Object> image) => MaterialApp(
       home: SizedBox.square(
@@ -870,20 +804,14 @@ void main() {
     await tester.pumpWidget(page(thumbnailProvider));
     thumbnail.complete(await _createTestImage());
     await tester.pumpAndSettle();
-    final thumbnailPixels = tester
-        .widget<RawImage>(find.byType(RawImage))
-        .image!
-        .clone();
+    final thumbnailPixels = tester.widget<RawImage>(find.byType(RawImage)).image!.clone();
     addTearDown(thumbnailPixels.dispose);
     coordinator.beginNavigation(interaction);
     await tester.pumpWidget(page(detailProvider));
     expect(detail.loadCount, 0);
     expect(find.byType(CoverLoadingArtwork), findsNothing);
     expect(
-      tester
-          .widget<RawImage>(find.byType(RawImage))
-          .image!
-          .isCloneOf(thumbnailPixels),
+      tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(thumbnailPixels),
       isTrue,
     );
 
@@ -893,50 +821,30 @@ void main() {
     expect(detail.loadCount, 1);
     expect(find.byType(CoverLoadingArtwork), findsNothing);
     expect(
-      tester
-          .widget<RawImage>(find.byType(RawImage))
-          .image!
-          .isCloneOf(thumbnailPixels),
+      tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(thumbnailPixels),
       isTrue,
     );
     detail.complete(await _createTestImage(8));
     await tester.pumpAndSettle();
     expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 8);
     expect(detail.loadCount, 1);
-    final detailPixels = tester
-        .widget<RawImage>(find.byType(RawImage))
-        .image!
-        .clone();
+    final detailPixels = tester.widget<RawImage>(find.byType(RawImage)).image!.clone();
     addTearDown(detailPixels.dispose);
 
     await tester.pumpWidget(const SizedBox.shrink());
     coordinator.beginNavigation(interaction);
     await tester.pumpWidget(page(detailProvider));
     expect(detail.loadCount, 1);
-    expect(
-      tester
-          .widget<RawImage>(find.byType(RawImage))
-          .image!
-          .isCloneOf(detailPixels),
-      isTrue,
-    );
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(detailPixels), isTrue);
     await tester.pumpWidget(page(provider(smaller, 4)));
     expect(smaller.loadCount, 0);
-    expect(
-      tester
-          .widget<RawImage>(find.byType(RawImage))
-          .image!
-          .isCloneOf(detailPixels),
-      isTrue,
-    );
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(detailPixels), isTrue);
     coordinator.cancelNavigation(interaction);
     await tester.pumpAndSettle();
     expect(smaller.loadCount, 0);
 
     coordinator.beginNavigation(interaction);
-    await tester.pumpWidget(
-      page(provider(unrelated, 8, path: 'another-cover.png')),
-    );
+    await tester.pumpWidget(page(provider(unrelated, 8, path: 'another-cover.png')));
     expect(find.byType(RawImage), findsNothing);
     expect(find.byType(CoverLoadingArtwork), findsOneWidget);
     expect(unrelated.loadCount, 0);
@@ -956,27 +864,21 @@ void main() {
     final failedDetail = _ControlledImageProvider();
     final repairedDetail = _ControlledImageProvider();
     final file = File('retry-shared-cover.png');
-    final thumbnailProvider = ResizeImage(
-      _ControlledFileImage(file, thumbnail),
-      width: 2,
-    );
+    final thumbnailProvider = ResizeImage(_ControlledFileImage(file, thumbnail), width: 2);
     ImageProvider<Object> detailProvider = ResizeImage(
       _ControlledFileImage(file, failedDetail),
       width: 8,
     );
     addTearDown(() {
       releaseRetainedCoverImages();
-      PaintingBinding.instance.imageCache
-        ..clear()
-        ..clearLiveImages();
+      _clearImageCache();
     });
     Widget page({required bool isDetail}) => MaterialApp(
       home: SizedBox.square(
         dimension: 80,
         child: RetryingImage(
           retryKey: isDetail ? 'detail' : 'thumbnail',
-          imageProviderBuilder: () =>
-              isDetail ? detailProvider : thumbnailProvider,
+          imageProviderBuilder: () => isDetail ? detailProvider : thumbnailProvider,
           retainInImageCache: true,
           maxRetryAttempts: 1,
           retryDelay: const Duration(milliseconds: 100),
@@ -987,10 +889,7 @@ void main() {
     await tester.pumpWidget(page(isDetail: false));
     thumbnail.complete(await _createTestImage());
     await tester.pumpAndSettle();
-    final pixels = tester
-        .widget<RawImage>(find.byType(RawImage))
-        .image!
-        .clone();
+    final pixels = tester.widget<RawImage>(find.byType(RawImage)).image!.clone();
     addTearDown(pixels.dispose);
     await tester.pumpWidget(page(isDetail: true));
     await tester.pump();
@@ -1000,23 +899,14 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('loading cover'), findsNothing);
-    expect(
-      tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(pixels),
-      isTrue,
-    );
-    detailProvider = ResizeImage(
-      _ControlledFileImage(file, repairedDetail),
-      width: 8,
-    );
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(pixels), isTrue);
+    detailProvider = ResizeImage(_ControlledFileImage(file, repairedDetail), width: 8);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
     await tester.pump();
     expect(repairedDetail.loadCount, 1);
     expect(find.byType(CoverLoadingArtwork), findsNothing);
-    expect(
-      tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(pixels),
-      isTrue,
-    );
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(pixels), isTrue);
     repairedDetail.complete(await _createTestImage(8));
     await tester.pumpAndSettle();
     expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 8);
@@ -1031,10 +921,7 @@ void main() {
     final cache = PaintingBinding.instance.imageCache;
     addTearDown(() {
       releaseRetainedCoverImages();
-      configureRetainedCoverBudget(
-        maximumSize: 200,
-        maximumSizeBytes: 50 * 1024 * 1024,
-      );
+      configureRetainedCoverBudget(maximumSize: 200, maximumSizeBytes: 50 * 1024 * 1024);
     });
     configureRetainedCoverBudget(maximumSize: 1, maximumSizeBytes: 16);
     first.complete(await _createTestImage());
@@ -1060,9 +947,7 @@ void main() {
   ) async {
     addTearDown(() {
       releaseRetainedCoverImages();
-      PaintingBinding.instance.imageCache
-        ..clear()
-        ..clearLiveImages();
+      _clearImageCache();
     });
     for (final paths in [
       (r'C:\媒体\封面\..\shared-cover.png', 'c:/媒体/shared-cover.png'),
@@ -1075,14 +960,9 @@ void main() {
       await tester.pump();
 
       final requested = ResizeImage(FileImage(File(paths.$2)), width: 1);
-      expect(retainedCoverImageFor(requested), (
-        provider: retained,
-        isAdequate: true,
-      ));
+      expect(retainedCoverImageFor(requested), (provider: retained, isAdequate: true));
       expect(
-        retainedCoverImageFor(
-          ResizeImage(FileImage(File(paths.$2), scale: 2), width: 1),
-        ),
+        retainedCoverImageFor(ResizeImage(FileImage(File(paths.$2), scale: 2), width: 1)),
         isNull,
       );
       releaseRetainedCoverImage(retained);
@@ -1095,23 +975,15 @@ void main() {
   ) async {
     addTearDown(() {
       releaseRetainedCoverImages();
-      configureRetainedCoverBudget(
-        maximumSize: 200,
-        maximumSizeBytes: 50 * 1024 * 1024,
-      );
-      PaintingBinding.instance.imageCache
-        ..clear()
-        ..clearLiveImages();
+      configureRetainedCoverBudget(maximumSize: 200, maximumSizeBytes: 50 * 1024 * 1024);
+      _clearImageCache();
     });
     configureRetainedCoverBudget(maximumSize: 2, maximumSizeBytes: 48);
     final providers = <FileImage>[];
     for (final name in ['first', 'second', 'third']) {
       final controller = _ControlledImageProvider()
         ..complete(await _createTestImage());
-      final provider = _ControlledFileImage(
-        File('covers/$name.png'),
-        controller,
-      );
+      final provider = _ControlledFileImage(File('covers/$name.png'), controller);
       if (providers.length == 2) {
         retainCoverImage(providers.first, ImageConfiguration.empty);
       }
@@ -1139,8 +1011,7 @@ void main() {
         final cache = PaintingBinding.instance.imageCache;
         addTearDown(() {
           releaseRetainedCoverImages();
-          cache.clear();
-          cache.clearLiveImages();
+          _clearImageCache(cache);
           owner.dispose();
         });
         provider.complete(owner.clone());
@@ -1163,8 +1034,7 @@ void main() {
         } else {
           trimCoverImageCacheOnMemoryPressure();
         }
-        cache.clear();
-        cache.clearLiveImages();
+        _clearImageCache(cache);
         await _flushImageCacheDisposals(tester);
         expect(owner.debugGetOpenHandleStackTraces(), hasLength(1));
       },
@@ -1179,12 +1049,8 @@ void main() {
     final cache = PaintingBinding.instance.imageCache;
     addTearDown(() {
       releaseRetainedCoverImages();
-      configureRetainedCoverBudget(
-        maximumSize: 200,
-        maximumSizeBytes: 50 * 1024 * 1024,
-      );
-      cache.clear();
-      cache.clearLiveImages();
+      configureRetainedCoverBudget(maximumSize: 200, maximumSizeBytes: 50 * 1024 * 1024);
+      _clearImageCache(cache);
       first.dispose();
       second.dispose();
     });
@@ -1193,8 +1059,7 @@ void main() {
     await tester.pump();
     retainCoverImage(secondProvider, ImageConfiguration.empty);
     await tester.pump();
-    cache.clear();
-    cache.clearLiveImages();
+    _clearImageCache(cache);
     await _flushImageCacheDisposals(tester);
     expect(first.debugGetOpenHandleStackTraces(), hasLength(1));
     expect(second.debugGetOpenHandleStackTraces(), hasLength(2));
@@ -1210,16 +1075,14 @@ void main() {
     final cache = PaintingBinding.instance.imageCache;
     addTearDown(() {
       releaseRetainedCoverImages();
-      cache.clear();
-      cache.clearLiveImages();
+      _clearImageCache(cache);
       owner.dispose();
     });
     retainCoverImage(provider, ImageConfiguration.empty);
     releaseRetainedCoverImages();
     provider.complete(owner.clone());
     await tester.pump();
-    cache.clear();
-    cache.clearLiveImages();
+    _clearImageCache(cache);
     await _flushImageCacheDisposals(tester);
     expect(owner.debugGetOpenHandleStackTraces(), hasLength(1));
     restoreRetainedCoverImage(provider);
@@ -1243,8 +1106,7 @@ void main() {
       final cache = PaintingBinding.instance.imageCache;
       addTearDown(() {
         releaseRetainedCoverImages();
-        cache.clear();
-        cache.clearLiveImages();
+        _clearImageCache(cache);
       });
       Widget page({bool tickerEnabled = true, bool reduceMotion = false}) =>
           MaterialApp(
@@ -1263,9 +1125,7 @@ void main() {
           );
       Future<void> advanceFrames(int count) async {
         for (var index = 0; index < count; index++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 110));
         }
       }
@@ -1274,9 +1134,7 @@ void main() {
       await advanceFrames(8);
       expect(codec.decodedFrames, greaterThan(2));
       for (final reduceMotion in [false, true]) {
-        await tester.pumpWidget(
-          page(tickerEnabled: reduceMotion, reduceMotion: reduceMotion),
-        );
+        await tester.pumpWidget(page(tickerEnabled: reduceMotion, reduceMotion: reduceMotion));
         await advanceFrames(2);
         final pausedFrames = codec.decodedFrames;
         await advanceFrames(5);
@@ -1292,8 +1150,7 @@ void main() {
       ); // Drain the frame already being decoded on removal.
       final pausedFrames = codec.decodedFrames;
       expect(tester.binding.transientCallbackCount, 0);
-      cache.clear();
-      cache.clearLiveImages();
+      _clearImageCache(cache);
       await advanceFrames(8);
       expect(codec.decodedFrames, pausedFrames);
       expect(codec.disposed, isFalse);
@@ -1304,8 +1161,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await advanceFrames(2);
       releaseRetainedCoverImages();
-      cache.clear();
-      cache.clearLiveImages();
+      _clearImageCache(cache);
       await _flushImageCacheDisposals(tester);
       await advanceFrames(2);
       expect(codec.disposed, isTrue);
@@ -1324,19 +1180,15 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: AsyncCoverImage(
-            future: resolveCoverPath(),
-            retryFutureBuilder: resolveCoverPath,
-            retryDelay: const Duration(milliseconds: 10),
-            maxRetryAttempts: 2,
-            imageBuilder: (_, path) => Text('loaded:$path'),
-            fallbackBuilder: (_) => const Text('fallback'),
-            loadingBuilder: (_) => const Text('loading'),
-          ),
+      _coverFrame(
+        AsyncCoverImage(
+          future: resolveCoverPath(),
+          retryFutureBuilder: resolveCoverPath,
+          retryDelay: const Duration(milliseconds: 10),
+          maxRetryAttempts: 2,
+          imageBuilder: (_, path) => Text('loaded:$path'),
+          fallbackBuilder: (_) => const Text('fallback'),
+          loadingBuilder: (_) => const Text('loading'),
         ),
       ),
     );
@@ -1364,8 +1216,7 @@ void main() {
       MaterialApp(
         home: ValueListenableBuilder<bool>(
           valueListenable: visible,
-          builder: (_, enabled, child) =>
-              TickerMode(enabled: enabled, child: child!),
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
           child: AsyncCoverImage(
             future: pending,
             retryFutureBuilder: () async {
@@ -1396,17 +1247,13 @@ void main() {
     final refreshed = Completer<String?>();
 
     Widget buildCover(Future<String?> future) {
-      return MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: AsyncCoverImage(
-            future: future,
-            requestKey: 'https://example.com/cover.jpg',
-            imageBuilder: (_, path) => Text('loaded:$path'),
-            fallbackBuilder: (_) => const Text('fallback'),
-            loadingBuilder: (_) => const Text('loading'),
-          ),
+      return _coverFrame(
+        AsyncCoverImage(
+          future: future,
+          requestKey: 'https://example.com/cover.jpg',
+          imageBuilder: (_, path) => Text('loaded:$path'),
+          fallbackBuilder: (_) => const Text('fallback'),
+          loadingBuilder: (_) => const Text('loading'),
         ),
       );
     }
@@ -1493,16 +1340,12 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(
-      buildCover(Future.value('cover.image'), 'cover.image'),
-    );
+    await tester.pumpWidget(buildCover(Future.value('cover.image'), 'cover.image'));
     await tester.pumpWidget(buildCover(pending.future, 'cover.image'));
     expect(find.text('loaded:cover.image'), findsOneWidget);
     expect(find.text('loading'), findsNothing);
 
-    await tester.pumpWidget(
-      buildCover(Completer<String?>().future, 'new.image'),
-    );
+    await tester.pumpWidget(buildCover(Completer<String?>().future, 'new.image'));
     expect(find.text('loaded:new.image'), findsOneWidget);
     expect(find.text('loaded:cover.image'), findsNothing);
     expect(find.text('loading'), findsNothing);
@@ -1693,16 +1536,12 @@ void main() {
     UiInteractionCoordinator.instance.beginNavigation(interactionSource);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: AsyncCoverImage(
-            future: completer.future,
-            imageBuilder: (_, path) => Text('loaded:$path'),
-            fallbackBuilder: (_) => const Text('fallback'),
-            loadingBuilder: (_) => const Text('loading'),
-          ),
+      _coverFrame(
+        AsyncCoverImage(
+          future: completer.future,
+          imageBuilder: (_, path) => Text('loaded:$path'),
+          fallbackBuilder: (_) => const Text('fallback'),
+          loadingBuilder: (_) => const Text('loading'),
         ),
       ),
     );
@@ -1753,9 +1592,7 @@ void main() {
         );
         final TestGesture? gesture;
         if (scrolling) {
-          gesture = await tester.startGesture(
-            tester.getCenter(find.byType(ListView)),
-          );
+          gesture = await tester.startGesture(tester.getCenter(find.byType(ListView)));
           await gesture.moveBy(const Offset(0, -40));
           await tester.pump();
         } else {
@@ -1859,8 +1696,7 @@ void main() {
       );
       interaction.beginInteraction(scrolling);
       await tester.pumpWidget(page(providers.take(3).toList()));
-      int loads() =>
-          providers.fold(0, (sum, provider) => sum + provider.loadCount);
+      int loads() => providers.fold(0, (sum, provider) => sum + provider.loadCount);
       expect(loads(), 0);
       await tester.pump();
       expect(loads(), 1);
@@ -1910,8 +1746,7 @@ void main() {
             ),
           ),
         );
-        int loadCount() =>
-            providers.fold(0, (count, provider) => count + provider.loadCount);
+        int loadCount() => providers.fold(0, (count, provider) => count + provider.loadCount);
 
         final protection = Object();
         void beginProtection() {
@@ -1935,9 +1770,7 @@ void main() {
         await tester.pump();
         await tester.pumpWidget(page(providers.take(3).toList()));
         expect(loadCount(), 0);
-        await tester.pumpWidget(
-          page([providers[3], providers[1], providers[2]]),
-        );
+        await tester.pumpWidget(page([providers[3], providers[1], providers[2]]));
         expect(loadCount(), 0);
         cancelProtection();
         // Renewed protection before scheduled loads run keeps them deferred.
@@ -1988,17 +1821,13 @@ void main() {
     UiInteractionCoordinator.instance.beginInteraction(Object());
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: RetryingImage(
-            retryKey: 'broken-cover',
-            imageProviderBuilder: () => provider,
-            retryDelay: const Duration(milliseconds: 10),
-            maxRetryAttempts: 1,
-            fallbackBuilder: (_) => const Text('fallback'),
-          ),
+      _coverFrame(
+        RetryingImage(
+          retryKey: 'broken-cover',
+          imageProviderBuilder: () => provider,
+          retryDelay: const Duration(milliseconds: 10),
+          maxRetryAttempts: 1,
+          fallbackBuilder: (_) => const Text('fallback'),
         ),
       ),
     );
@@ -2027,8 +1856,7 @@ void main() {
       MaterialApp(
         home: ValueListenableBuilder<bool>(
           valueListenable: visible,
-          builder: (_, enabled, child) =>
-              TickerMode(enabled: enabled, child: child!),
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
           child: SizedBox(
             width: 120,
             height: 90,
@@ -2064,16 +1892,12 @@ void main() {
       final secondProvider = _ControlledImageProvider();
 
       Widget buildCover(String retryKey, _ControlledImageProvider provider) {
-        return MaterialApp(
-          home: SizedBox(
-            width: 120,
-            height: 90,
-            child: RetryingImage(
-              retryKey: retryKey,
-              imageProviderBuilder: () => provider,
-              fallbackBuilder: (_) => const Text('fallback'),
-              loadingBuilder: (_) => Text('loading:$retryKey'),
-            ),
+        return _coverFrame(
+          RetryingImage(
+            retryKey: retryKey,
+            imageProviderBuilder: () => provider,
+            fallbackBuilder: (_) => const Text('fallback'),
+            loadingBuilder: (_) => Text('loading:$retryKey'),
           ),
         );
       }
@@ -2116,16 +1940,12 @@ void main() {
         final provider = _ControlledImageProvider();
 
         Widget buildCover() {
-          return MaterialApp(
-            home: SizedBox(
-              width: 120,
-              height: 90,
-              child: RetryingImage(
-                retryKey: 'cached-cover',
-                imageProviderBuilder: () => provider,
-                fallbackBuilder: (_) => const Text('fallback'),
-                loadingBuilder: (_) => const Text('loading'),
-              ),
+          return _coverFrame(
+            RetryingImage(
+              retryKey: 'cached-cover',
+              imageProviderBuilder: () => provider,
+              fallbackBuilder: (_) => const Text('fallback'),
+              loadingBuilder: (_) => const Text('loading'),
             ),
           );
         }
@@ -2173,27 +1993,9 @@ void main() {
   ) async {
     final provider = _ControlledImageProvider();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: RetryingImage(
-            retryKey: 'controlled-cover',
-            imageProviderBuilder: () => provider,
-            fallbackBuilder: (_) => const ColoredBox(
-              key: ValueKey<String>('decoding_placeholder'),
-              color: Colors.pink,
-            ),
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_controlledCover(provider));
 
-    expect(
-      find.byKey(const ValueKey<String>('decoding_placeholder')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey<String>('decoding_placeholder')), findsOneWidget);
 
     await tester.pump();
     expect(provider.loadCount, 1);
@@ -2205,42 +2007,26 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(
-      find.byKey(const ValueKey<String>('decoding_placeholder')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey<String>('decoding_placeholder')), findsOneWidget);
     final transition = find.byType(PlaceholderContentTransition);
     expect(
       tester.widget<PlaceholderContentTransition>(transition).duration,
       kPlaceholderContentTransitionDuration,
     );
-    expect(
-      kPlaceholderContentTransitionDuration,
-      const Duration(milliseconds: 220),
-    );
-    final fades = find.descendant(
-      of: transition,
-      matching: find.byType(FadeTransition),
-    );
+    expect(kPlaceholderContentTransitionDuration, const Duration(milliseconds: 220));
+    final fades = find.descendant(of: transition, matching: find.byType(FadeTransition));
     expect(fades, findsNWidgets(2));
     final placeholderFade = find.ancestor(
       of: find.byKey(const ValueKey<String>('decoding_placeholder')),
       matching: find.byType(FadeTransition),
     );
-    expect(
-      tester.widget<FadeTransition>(placeholderFade.first).opacity.value,
-      1,
-    );
+    expect(tester.widget<FadeTransition>(placeholderFade.first).opacity.value, 1);
     final halfFade = kPlaceholderContentTransitionDuration ~/ 2;
-    final remainingFade =
-        kPlaceholderContentTransitionDuration -
+    final remainingFade = kPlaceholderContentTransitionDuration -
         halfFade -
         const Duration(milliseconds: 1);
     await tester.pump(halfFade);
-    final midwayOpacity = tester
-        .widget<FadeTransition>(placeholderFade.first)
-        .opacity
-        .value;
+    final midwayOpacity = tester.widget<FadeTransition>(placeholderFade.first).opacity.value;
     expect(
       midwayOpacity,
       closeTo(
@@ -2252,37 +2038,16 @@ void main() {
         0.001,
       ),
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SizedBox(
-          width: 120,
-          height: 90,
-          child: RetryingImage(
-            retryKey: 'controlled-cover',
-            imageProviderBuilder: () => provider,
-            fallbackBuilder: (_) => const ColoredBox(
-              key: ValueKey<String>('decoding_placeholder'),
-              color: Colors.pink,
-            ),
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_controlledCover(provider));
     expect(
       tester.widget<FadeTransition>(placeholderFade.first).opacity.value,
       closeTo(midwayOpacity, 0.001),
     );
     await tester.pump(remainingFade);
-    expect(
-      find.byKey(const ValueKey<String>('decoding_placeholder')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey<String>('decoding_placeholder')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('decoding_placeholder')),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey<String>('decoding_placeholder')), findsNothing);
     expect(find.byType(RawImage), findsOneWidget);
   });
 
@@ -2293,23 +2058,19 @@ void main() {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       );
       Widget subject({BoxFit? fit}) {
-        return MaterialApp(
-          home: SizedBox(
-            width: 120,
-            height: 90,
-            child: fit == null
-                ? RetryingImage(
-                    retryKey: 'cover',
-                    imageProviderBuilder: () => MemoryImage(imageBytes),
-                    fallbackBuilder: (_) => const Text('fallback'),
-                  )
-                : RetryingImage(
-                    retryKey: 'viewer',
-                    imageProviderBuilder: () => MemoryImage(imageBytes),
-                    fallbackBuilder: (_) => const Text('fallback'),
-                    fit: fit,
-                  ),
-          ),
+        return _coverFrame(
+          fit == null
+              ? RetryingImage(
+                  retryKey: 'cover',
+                  imageProviderBuilder: () => MemoryImage(imageBytes),
+                  fallbackBuilder: (_) => const Text('fallback'),
+                )
+              : RetryingImage(
+                  retryKey: 'viewer',
+                  imageProviderBuilder: () => MemoryImage(imageBytes),
+                  fallbackBuilder: (_) => const Text('fallback'),
+                  fit: fit,
+                ),
         );
       }
 
@@ -2331,9 +2092,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            coverImageResolutionProvider.overrideWithValue(
-              CoverImageResolution.balanced,
-            ),
+            coverImageResolutionProvider.overrideWithValue(CoverImageResolution.balanced),
           ],
           child: MaterialApp(
             home: RetryingFileImage(
@@ -2344,9 +2103,7 @@ void main() {
         ),
       );
 
-      final retryingImage = tester.widget<RetryingImage>(
-        find.byType(RetryingImage),
-      );
+      final retryingImage = tester.widget<RetryingImage>(find.byType(RetryingImage));
       expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
       expect(retryingImage.deferLoadDuringInteraction, isFalse);
       expect(retryingImage.retainInImageCache, isTrue);
@@ -2397,10 +2154,7 @@ void main() {
         if (providers.every((provider) => provider.loadCount > 0)) break;
       }
 
-      expect(
-        providers.where((provider) => provider.loadCount > 0).length,
-        providers.length,
-      );
+      expect(providers.where((provider) => provider.loadCount > 0).length, providers.length);
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
       for (final provider in providers) {
@@ -2425,9 +2179,7 @@ final class _CloningImageProvider extends ImageProvider<_CloningImageProvider> {
     ImageDecoderCallback decode,
   ) {
     loadCount += 1;
-    return OneFrameImageStreamCompleter(
-      Future<ImageInfo>.value(ImageInfo(image: _image.clone())),
-    );
+    return OneFrameImageStreamCompleter(Future<ImageInfo>.value(ImageInfo(image: _image.clone())));
   }
 
   @override

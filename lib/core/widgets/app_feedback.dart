@@ -25,12 +25,12 @@ enum AppFeedbackDismissReason { timeout, action, swipe, replaced, updated }
 const Duration kUndoableRemovalFeedbackDuration = Duration(seconds: 5);
 const String _undoableRemovalFeedbackGroup = 'undoable-removal';
 
-class _FeedbackData {
-  const _FeedbackData({
+class _FeedbackPayload {
+  const _FeedbackPayload({
     required this.message,
     required this.tone,
     this.title,
-    required this.icon,
+    this.icon,
     this.iconWidget,
     this.iconColor,
     required this.duration,
@@ -40,17 +40,14 @@ class _FeedbackData {
     this.secondaryActionLabel,
     this.onSecondaryAction,
     this.showProgress = false,
-    required this.showCountdown,
-    required this.showActionCountdown,
-    required this.context,
-    required this.route,
-    required this.dismissKey,
+    this.showCountdown = false,
+    this.showActionCountdown = false,
   });
 
   final String message;
   final AppFeedbackTone tone;
   final String? title;
-  final IconData icon;
+  final IconData? icon;
   final Widget? iconWidget;
   final Color? iconColor;
   final Duration? duration;
@@ -62,49 +59,49 @@ class _FeedbackData {
   final bool showProgress;
   final bool showCountdown;
   final bool showActionCountdown;
+
+  IconData get resolvedIcon => icon ?? _defaultIconForTone(tone);
+
+  _FeedbackPayload withMessage(String nextMessage) => _FeedbackPayload(
+    message: nextMessage,
+    tone: tone,
+    title: title,
+    icon: icon,
+    iconWidget: iconWidget,
+    iconColor: iconColor,
+    duration: duration,
+    actionIcon: actionIcon,
+    actionLabel: actionLabel,
+    onAction: onAction,
+    secondaryActionLabel: secondaryActionLabel,
+    onSecondaryAction: onSecondaryAction,
+    showProgress: showProgress,
+    showCountdown: showCountdown,
+    showActionCountdown: showActionCountdown,
+  );
+}
+
+class _FeedbackData {
+  const _FeedbackData({
+    required this.payload,
+    required this.context,
+    required this.route,
+    required this.dismissKey,
+  });
+
+  final _FeedbackPayload payload;
   final BuildContext context;
   final ModalRoute<dynamic>? route;
   final Object dismissKey;
 
-  _FeedbackData copyWith({
-    String? message,
-    AppFeedbackTone? tone,
-    String? title,
-    IconData? icon,
-    Widget? iconWidget,
-    Color? iconColor,
-    Duration? duration,
-    IconData? actionIcon,
-    String? actionLabel,
-    VoidCallback? onAction,
-    String? secondaryActionLabel,
-    VoidCallback? onSecondaryAction,
-    bool? showProgress,
-    bool? showCountdown,
-    bool? showActionCountdown,
-    Object? dismissKey,
-  }) {
-    return _FeedbackData(
-      message: message ?? this.message,
-      tone: tone ?? this.tone,
-      title: title ?? this.title,
-      icon: icon ?? this.icon,
-      iconWidget: iconWidget ?? this.iconWidget,
-      iconColor: iconColor ?? this.iconColor,
-      duration: duration ?? this.duration,
-      actionIcon: actionIcon ?? this.actionIcon,
-      actionLabel: actionLabel ?? this.actionLabel,
-      onAction: onAction ?? this.onAction,
-      secondaryActionLabel: secondaryActionLabel ?? this.secondaryActionLabel,
-      onSecondaryAction: onSecondaryAction ?? this.onSecondaryAction,
-      showProgress: showProgress ?? this.showProgress,
-      showCountdown: showCountdown ?? this.showCountdown,
-      showActionCountdown: showActionCountdown ?? this.showActionCountdown,
-      context: context,
-      route: route,
-      dismissKey: dismissKey ?? this.dismissKey,
-    );
-  }
+  String get message => payload.message;
+
+  _FeedbackData withMessage(String nextMessage) => _FeedbackData(
+    payload: payload.withMessage(nextMessage),
+    context: context,
+    route: route,
+    dismissKey: dismissKey,
+  );
 }
 
 OverlayEntry? _activeFeedbackEntry;
@@ -124,48 +121,69 @@ class _QueuedFeedback {
   const _QueuedFeedback({
     required this.overlay,
     required this.context,
-    required this.message,
-    required this.tone,
-    this.title,
-    this.icon,
-    this.iconWidget,
-    this.iconColor,
-    required this.duration,
-    this.actionIcon,
-    this.actionLabel,
-    this.onAction,
-    this.secondaryActionLabel,
-    this.onSecondaryAction,
+    required this.payload,
     this.replacementGroup,
     this.replacementOwner,
     this.onDismissed,
     required this.provideHapticFeedback,
-    this.showProgress = false,
-    required this.showCountdown,
-    required this.showActionCountdown,
   });
 
   final OverlayState overlay;
   final BuildContext context;
-  final String message;
-  final AppFeedbackTone tone;
-  final String? title;
-  final IconData? icon;
-  final Widget? iconWidget;
-  final Color? iconColor;
-  final Duration? duration;
-  final IconData? actionIcon;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final String? secondaryActionLabel;
-  final VoidCallback? onSecondaryAction;
+  final _FeedbackPayload payload;
   final Object? replacementGroup;
   final Object? replacementOwner;
   final ValueChanged<AppFeedbackDismissReason>? onDismissed;
   final bool provideHapticFeedback;
-  final bool showProgress;
-  final bool showCountdown;
-  final bool showActionCountdown;
+}
+
+void _dismissOwnerFeedback(Object owner) {
+  if (identical(_queuedFeedback?.replacementOwner, owner)) {
+    _queuedFeedback = null;
+  }
+  if (identical(_activeFeedbackReplacementOwner, owner)) {
+    _activeFeedbackRemove?.call(AppFeedbackDismissReason.replaced);
+  }
+}
+
+OverlayState? _resolveFallbackOverlay(
+  BuildContext context,
+  OverlayState? explicitOverlay,
+) =>
+    explicitOverlay ??
+    Overlay.maybeOf(context, rootOverlay: true) ??
+    MobileOverlayInset.menuOverlayOf(context) ??
+    Overlay.maybeOf(context);
+
+void _showDestructiveFailureFeedback(
+  BuildContext? context,
+  String failureMessage, {
+  OverlayState? explicitOverlay,
+  OverlayState? fallbackOverlay,
+}) {
+  if (context != null && context.mounted && explicitOverlay == null) {
+    showAppSnackBar(
+      context,
+      failureMessage,
+      tone: AppFeedbackTone.destructive,
+      icon: Icons.error_outline_rounded,
+    );
+    return;
+  }
+  if (fallbackOverlay != null && fallbackOverlay.mounted) {
+    _showTopFeedback(
+      context != null && context.mounted ? context : fallbackOverlay.context,
+      _FeedbackPayload(
+        message: failureMessage,
+        tone: AppFeedbackTone.destructive,
+        icon: Icons.error_outline_rounded,
+        duration: const Duration(seconds: 5),
+        showCountdown: true,
+      ),
+      provideHapticFeedback: true,
+      explicitOverlay: fallbackOverlay,
+    );
+  }
 }
 
 void Function(String message)? get _activeFeedbackUpdateMessage {
@@ -173,8 +191,8 @@ void Function(String message)? get _activeFeedbackUpdateMessage {
   return (String nextMessage) {
     if (_activeDataNotifier != null &&
         _activeDataNotifier!.value.message != nextMessage) {
-      _activeDataNotifier!.value = _activeDataNotifier!.value.copyWith(
-        message: nextMessage,
+      _activeDataNotifier!.value = _activeDataNotifier!.value.withMessage(
+        nextMessage,
       );
     }
   };
@@ -203,23 +221,29 @@ void showAppSnackBar(
 }) {
   _showTopFeedback(
     context,
-    message,
-    tone: tone,
-    title: title,
-    icon: icon,
-    iconWidget: iconWidget,
-    iconColor: iconColor,
-    duration: isUndoAction
-        ? kUndoableRemovalFeedbackDuration
-        : duration ??
-              (tone == AppFeedbackTone.destructive
-                  ? const Duration(seconds: 5)
-                  : const Duration(seconds: 2)),
-    actionIcon: actionIcon,
-    actionLabel: actionLabel,
-    onAction: onAction,
-    secondaryActionLabel: secondaryActionLabel,
-    onSecondaryAction: onSecondaryAction,
+    _FeedbackPayload(
+      message: message,
+      tone: tone,
+      title: title,
+      icon: icon,
+      iconWidget: iconWidget,
+      iconColor: iconColor,
+      duration: isUndoAction
+          ? kUndoableRemovalFeedbackDuration
+          : duration ??
+                (tone == AppFeedbackTone.destructive
+                    ? const Duration(seconds: 5)
+                    : const Duration(seconds: 2)),
+      actionIcon: actionIcon,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      secondaryActionLabel: secondaryActionLabel,
+      onSecondaryAction: onSecondaryAction,
+      showCountdown:
+          isUndoAction ||
+          (showCountdown ?? (tone == AppFeedbackTone.destructive)),
+      showActionCountdown: isUndoAction,
+    ),
     replacementGroup: replacementGroup,
     replacementOwner: replacementOwner,
     onDismissed: onDismissed,
@@ -228,10 +252,6 @@ void showAppSnackBar(
         (!isUndoAction &&
             (tone == AppFeedbackTone.warning ||
                 tone == AppFeedbackTone.destructive)),
-    showCountdown:
-        isUndoAction ||
-        (showCountdown ?? (tone == AppFeedbackTone.destructive)),
-    showActionCountdown: isUndoAction,
   );
 }
 
@@ -244,24 +264,18 @@ VoidCallback showAppProgressFeedback(
   final owner = Object();
   _showTopFeedback(
     context,
-    message,
-    tone: AppFeedbackTone.info,
-    title: title,
-    icon: icon,
-    duration: null,
-    showProgress: true,
+    _FeedbackPayload(
+      message: message,
+      tone: AppFeedbackTone.info,
+      title: title,
+      icon: icon,
+      duration: null,
+      showProgress: true,
+    ),
     replacementOwner: owner,
     provideHapticFeedback: false,
   );
-  return () {
-    if (identical(_queuedFeedback?.replacementOwner, owner)) {
-      _queuedFeedback = null;
-      return;
-    }
-    if (identical(_activeFeedbackReplacementOwner, owner)) {
-      _activeFeedbackRemove?.call(AppFeedbackDismissReason.replaced);
-    }
-  };
+  return () => _dismissOwnerFeedback(owner);
 }
 
 /// Binds page-owned operation feedback to the shared title-bar overlay.
@@ -299,14 +313,7 @@ class _AppOperationFeedbackState extends State<AppOperationFeedback> {
   bool _scheduled = false;
   bool _active = false;
 
-  void _dismiss() {
-    if (identical(_queuedFeedback?.replacementOwner, _owner)) {
-      _queuedFeedback = null;
-    }
-    if (identical(_activeFeedbackReplacementOwner, _owner)) {
-      _activeFeedbackRemove?.call(AppFeedbackDismissReason.replaced);
-    }
-  }
+  void _dismiss() => _dismissOwnerFeedback(_owner);
 
   @override
   void dispose() {
@@ -345,21 +352,23 @@ class _AppOperationFeedbackState extends State<AppOperationFeedback> {
           }
           _showTopFeedback(
             context,
-            widget.message,
-            title: widget.title,
-            tone: widget.tone,
-            icon: widget.icon,
-            duration: widget.persistent ? null : const Duration(seconds: 6),
-            actionLabel:
-                widget.actionLabel ??
-                (widget.onAction == null
-                    ? null
-                    : MaterialLocalizations.of(
-                        context,
-                      ).refreshIndicatorSemanticLabel),
-            onAction: widget.onAction == null
-                ? null
-                : () => widget.onAction?.call(),
+            _FeedbackPayload(
+              message: widget.message,
+              title: widget.title,
+              tone: widget.tone,
+              icon: widget.icon,
+              duration: widget.persistent ? null : const Duration(seconds: 6),
+              actionLabel:
+                  widget.actionLabel ??
+                  (widget.onAction == null
+                      ? null
+                      : MaterialLocalizations.of(
+                          context,
+                        ).refreshIndicatorSemanticLabel),
+              onAction: widget.onAction == null
+                  ? null
+                  : () => widget.onAction?.call(),
+            ),
             replacementGroup: _owner,
             replacementOwner: _owner,
             provideHapticFeedback: false,
@@ -382,32 +391,15 @@ Future<bool> showUndoableRemovalFeedback(
   IconData icon = Icons.delete_outline_rounded,
   OverlayState? overlay,
 }) async {
-  final fallbackOverlay =
-      overlay ??
-      Overlay.maybeOf(context, rootOverlay: true) ??
-      MobileOverlayInset.menuOverlayOf(context) ??
-      Overlay.maybeOf(context);
+  final fallbackOverlay = _resolveFallbackOverlay(context, overlay);
   final staged = await service.stage(action);
   if (!staged) {
-    if (context.mounted && overlay == null) {
-      showAppSnackBar(
-        context,
-        failureMessage,
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-      );
-    } else if (fallbackOverlay != null && fallbackOverlay.mounted) {
-      _showTopFeedback(
-        context.mounted ? context : fallbackOverlay.context,
-        failureMessage,
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-        duration: const Duration(seconds: 5),
-        provideHapticFeedback: true,
-        showCountdown: true,
-        explicitOverlay: fallbackOverlay,
-      );
-    }
+    _showDestructiveFailureFeedback(
+      context.mounted ? context : null,
+      failureMessage,
+      explicitOverlay: overlay,
+      fallbackOverlay: fallbackOverlay,
+    );
     return false;
   }
   if (context.mounted) {
@@ -472,34 +464,13 @@ void _showPendingUndoableRemovalOnOverlay(
 }) {
   final count = service.state.pendingCount;
   if (count == 0) return;
-  final fallbackOverlay =
-      explicitOverlay ??
-      Overlay.maybeOf(context, rootOverlay: true) ??
-      MobileOverlayInset.menuOverlayOf(context) ??
-      Overlay.maybeOf(context);
-  void showFailure() {
-    if (context.mounted && explicitOverlay == null) {
-      showAppSnackBar(
-        context,
-        failureMessage,
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-      );
-      return;
-    }
-    if (fallbackOverlay != null && fallbackOverlay.mounted) {
-      _showTopFeedback(
-        context.mounted ? context : fallbackOverlay.context,
-        failureMessage,
-        tone: AppFeedbackTone.destructive,
-        icon: Icons.error_outline_rounded,
-        duration: const Duration(seconds: 5),
-        provideHapticFeedback: true,
-        showCountdown: true,
-        explicitOverlay: fallbackOverlay,
-      );
-    }
-  }
+  final fallbackOverlay = _resolveFallbackOverlay(context, explicitOverlay);
+  void showFailure() => _showDestructiveFailureFeedback(
+    context,
+    failureMessage,
+    explicitOverlay: explicitOverlay,
+    fallbackOverlay: fallbackOverlay,
+  );
 
   final targetOverlay =
       explicitOverlay ??
@@ -516,21 +487,23 @@ void _showPendingUndoableRemovalOnOverlay(
   }
   _showTopFeedback(
     context,
-    nextMessage,
-    tone: AppFeedbackTone.destructive,
-    icon: icon,
-    duration: kUndoableRemovalFeedbackDuration,
-    actionLabel: undoLabel,
-    onAction: () => unawaited(
-      service.undoPending().then((failures) {
-        if (failures > 0) showFailure();
-      }),
+    _FeedbackPayload(
+      message: nextMessage,
+      tone: AppFeedbackTone.destructive,
+      icon: icon,
+      duration: kUndoableRemovalFeedbackDuration,
+      actionLabel: undoLabel,
+      onAction: () => unawaited(
+        service.undoPending().then((failures) {
+          if (failures > 0) showFailure();
+        }),
+      ),
+      showCountdown: true,
+      showActionCountdown: true,
     ),
     replacementGroup: _undoableRemovalFeedbackGroup,
     replacementOwner: service,
     provideHapticFeedback: false,
-    showCountdown: true,
-    showActionCountdown: true,
     explicitOverlay: targetOverlay,
     onDismissed: (reason) {
       if (reason == AppFeedbackDismissReason.action ||
@@ -548,25 +521,11 @@ void _showPendingUndoableRemovalOnOverlay(
 
 void _showTopFeedback(
   BuildContext context,
-  String message, {
-  required AppFeedbackTone tone,
-  String? title,
-  IconData? icon,
-  Widget? iconWidget,
-  Color? iconColor,
-  required Duration? duration,
-  IconData? actionIcon,
-  String? actionLabel,
-  VoidCallback? onAction,
-  String? secondaryActionLabel,
-  VoidCallback? onSecondaryAction,
+  _FeedbackPayload payload, {
   Object? replacementGroup,
   Object? replacementOwner,
   ValueChanged<AppFeedbackDismissReason>? onDismissed,
   required bool provideHapticFeedback,
-  bool showProgress = false,
-  bool showCountdown = false,
-  bool showActionCountdown = false,
   OverlayState? explicitOverlay,
 }) {
   final overlay =
@@ -587,31 +546,16 @@ void _showTopFeedback(
     _queuedFeedback = _QueuedFeedback(
       overlay: overlay,
       context: context,
-      message: message,
-      tone: tone,
-      title: title,
-      icon: icon,
-      iconWidget: iconWidget,
-      iconColor: iconColor,
-      duration: duration,
-      actionIcon: actionIcon,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      secondaryActionLabel: secondaryActionLabel,
-      onSecondaryAction: onSecondaryAction,
+      payload: payload,
       replacementGroup: replacementGroup,
       replacementOwner: replacementOwner,
       onDismissed: onDismissed,
       provideHapticFeedback: provideHapticFeedback,
-      showProgress: showProgress,
-      showCountdown: showCountdown,
-      showActionCountdown: showActionCountdown,
     );
     previousQueued?.onDismissed?.call(AppFeedbackDismissReason.replaced);
     return;
   }
   final route = readAppRoute(context);
-  final resolvedIcon = icon ?? _defaultIconForTone(tone);
   if (provideHapticFeedback) {
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
@@ -636,29 +580,15 @@ void _showTopFeedback(
     _activeFeedbackReplacementOwner = replacementOwner;
     previousOnDismissed?.call(replacementReason);
 
-    final updatedData = _FeedbackData(
-      message: message,
-      tone: tone,
-      title: title,
-      icon: resolvedIcon,
-      iconWidget: iconWidget,
-      iconColor: iconColor,
-      duration: duration,
-      actionIcon: actionIcon,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      secondaryActionLabel: secondaryActionLabel,
-      onSecondaryAction: onSecondaryAction,
-      showProgress: showProgress,
-      showCountdown: showCountdown,
-      showActionCountdown: showActionCountdown,
-      context: context,
-      route: route,
-      dismissKey: _activeFeedbackDismissKey ?? Object(),
+    _activeFeedbackUpdateData!(
+      _FeedbackData(
+        payload: payload,
+        context: context,
+        route: route,
+        dismissKey: _activeFeedbackDismissKey ?? Object(),
+      ),
     );
-
-    _activeFeedbackUpdateData!(updatedData);
-    _activeFeedbackResetDuration!(duration, showCountdown);
+    _activeFeedbackResetDuration!(payload.duration, payload.showCountdown);
     return;
   }
 
@@ -671,27 +601,14 @@ void _showTopFeedback(
   _activeFeedbackOnDismissed = onDismissed;
 
   final animationKey = GlobalKey<_FeedbackAnimationWrapperState>();
-  final initialData = _FeedbackData(
-    message: message,
-    tone: tone,
-    title: title,
-    icon: resolvedIcon,
-    iconWidget: iconWidget,
-    iconColor: iconColor,
-    duration: duration,
-    actionIcon: actionIcon,
-    actionLabel: actionLabel,
-    onAction: onAction,
-    secondaryActionLabel: secondaryActionLabel,
-    onSecondaryAction: onSecondaryAction,
-    showProgress: showProgress,
-    showCountdown: showCountdown,
-    showActionCountdown: showActionCountdown,
-    context: context,
-    route: route,
-    dismissKey: dismissKey,
+  final dataNotifier = ValueNotifier<_FeedbackData>(
+    _FeedbackData(
+      payload: payload,
+      context: context,
+      route: route,
+      dismissKey: dismissKey,
+    ),
   );
-  final dataNotifier = ValueNotifier<_FeedbackData>(initialData);
   _activeDataNotifier = dataNotifier;
   var dismissCallback = onDismissed;
 
@@ -729,25 +646,11 @@ void _showTopFeedback(
             : queued.overlay.context;
         _showTopFeedback(
           nextContext,
-          queued.message,
-          tone: queued.tone,
-          title: queued.title,
-          icon: queued.icon,
-          iconWidget: queued.iconWidget,
-          iconColor: queued.iconColor,
-          duration: queued.duration,
-          actionIcon: queued.actionIcon,
-          actionLabel: queued.actionLabel,
-          onAction: queued.onAction,
-          secondaryActionLabel: queued.secondaryActionLabel,
-          onSecondaryAction: queued.onSecondaryAction,
+          queued.payload,
           replacementGroup: queued.replacementGroup,
           replacementOwner: queued.replacementOwner,
           onDismissed: queued.onDismissed,
           provideHapticFeedback: queued.provideHapticFeedback,
-          showProgress: queued.showProgress,
-          showCountdown: queued.showCountdown,
-          showActionCountdown: queued.showActionCountdown,
           explicitOverlay: queued.overlay,
         );
       } else {
@@ -852,19 +755,28 @@ void _showTopFeedback(
             }
           }
 
+          final currentPayload = currentData.payload;
           final hasIconAction =
-              currentData.actionIcon != null && currentData.onAction != null;
+              currentPayload.actionIcon != null &&
+              currentPayload.onAction != null;
           final hasTextAction =
               !hasIconAction &&
-              currentData.actionLabel != null &&
-              currentData.actionLabel!.trim().isNotEmpty &&
-              currentData.onAction != null;
+              currentPayload.actionLabel != null &&
+              currentPayload.actionLabel!.trim().isNotEmpty &&
+              currentPayload.onAction != null;
           final hasAction = hasIconAction || hasTextAction;
           final hasSecondaryAction =
-              currentData.secondaryActionLabel != null &&
-              currentData.secondaryActionLabel!.trim().isNotEmpty &&
-              currentData.onSecondaryAction != null;
+              currentPayload.secondaryActionLabel != null &&
+              currentPayload.secondaryActionLabel!.trim().isNotEmpty &&
+              currentPayload.onSecondaryAction != null;
           final hasAnyAction = hasAction || hasSecondaryAction;
+          VoidCallback triggerAction(VoidCallback callback) => () {
+            if (dismissed || !identical(dataNotifier.value, currentData)) {
+              return;
+            }
+            dismissEntry(AppFeedbackDismissReason.action);
+            callback();
+          };
 
           return Positioned(
             top:
@@ -879,7 +791,7 @@ void _showTopFeedback(
                 constraints: const BoxConstraints(maxWidth: 500),
                 child: _FeedbackAnimationWrapper(
                   key: animationKey,
-                  duration: currentData.duration,
+                  duration: currentPayload.duration,
                   transitionDuration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : AppInteractionEffects.of(context).feedbackEnterDuration,
@@ -888,7 +800,7 @@ void _showTopFeedback(
                       ? Duration.zero
                       : AppInteractionEffects.of(context).feedbackExitDuration,
                   effects: AppInteractionEffects.of(context),
-                  showCountdown: currentData.showCountdown,
+                  showCountdown: currentPayload.showCountdown,
                   onRemove: () =>
                       dismissEntry(AppFeedbackDismissReason.timeout),
                   builder:
@@ -900,12 +812,12 @@ void _showTopFeedback(
                       ) {
                         final isRemovalAction =
                             hasTextAction &&
-                            currentData.showActionCountdown &&
+                            currentPayload.showActionCountdown &&
                             remainingSeconds != null;
                         final resolvedActionLabel = hasTextAction
                             ? (isRemovalAction
-                                  ? '${currentData.actionLabel!} (${remainingSeconds}s)'
-                                  : currentData.actionLabel!)
+                                  ? '${currentPayload.actionLabel!} (${remainingSeconds}s)'
+                                  : currentPayload.actionLabel!)
                             : null;
                         final buttonStyle = appCompactTextButtonStyle(
                           padding: EdgeInsets.symmetric(
@@ -924,12 +836,12 @@ void _showTopFeedback(
                             child: Material(
                               color: Colors.transparent,
                               child: AppFeedbackSurface(
-                                tone: currentData.tone,
-                                icon: currentData.icon,
-                                iconWidget: currentData.iconWidget,
-                                iconColor: currentData.iconColor,
-                                title: currentData.title,
-                                message: currentData.message,
+                                tone: currentPayload.tone,
+                                icon: currentPayload.resolvedIcon,
+                                iconWidget: currentPayload.iconWidget,
+                                iconColor: currentPayload.iconColor,
+                                title: currentPayload.title,
+                                message: currentPayload.message,
                                 appearance: appearance,
                                 countdownFraction: countdownFraction,
                                 remainingSeconds: hasAnyAction
@@ -950,35 +862,25 @@ void _showTopFeedback(
                                           if (hasSecondaryAction)
                                             TextButton(
                                               key: ValueKey((
-                                                currentData.message,
-                                                currentData.secondaryActionLabel,
+                                                currentPayload.message,
+                                                currentPayload
+                                                    .secondaryActionLabel,
                                               )),
                                               style: buttonStyle,
-                                              onPressed: () {
-                                                if (dismissed ||
-                                                    !identical(
-                                                      dataNotifier.value,
-                                                      currentData,
-                                                    )) {
-                                                  return;
-                                                }
-                                                dismissEntry(
-                                                  AppFeedbackDismissReason
-                                                      .action,
-                                                );
-                                                currentData
-                                                    .onSecondaryAction!();
-                                              },
+                                              onPressed: triggerAction(
+                                                currentPayload
+                                                    .onSecondaryAction!,
+                                              ),
                                               child: Text(
-                                                currentData
+                                                currentPayload
                                                     .secondaryActionLabel!,
                                               ),
                                             ),
                                           if (hasIconAction)
                                             IconButton(
                                               key: ValueKey((
-                                                currentData.message,
-                                                currentData.actionIcon,
+                                                currentPayload.message,
+                                                currentPayload.actionIcon,
                                               )),
                                               style: appCompactIconButtonStyle(
                                                 size: AppControlMetrics
@@ -988,33 +890,23 @@ void _showTopFeedback(
                                                         .buttonIconSize,
                                               ),
                                               tooltip:
-                                                  currentData.actionLabel !=
+                                                  currentPayload.actionLabel !=
                                                           null &&
-                                                      currentData.actionLabel!
+                                                      currentPayload
+                                                          .actionLabel!
                                                           .trim()
                                                           .isNotEmpty
-                                                  ? currentData.actionLabel
+                                                  ? currentPayload.actionLabel
                                                   : null,
-                                              onPressed: () {
-                                                if (dismissed ||
-                                                    !identical(
-                                                      dataNotifier.value,
-                                                      currentData,
-                                                    )) {
-                                                  return;
-                                                }
-                                                dismissEntry(
-                                                  AppFeedbackDismissReason
-                                                      .action,
-                                                );
-                                                currentData.onAction!();
-                                              },
+                                              onPressed: triggerAction(
+                                                currentPayload.onAction!,
+                                              ),
                                               icon: Icon(
-                                                currentData.actionIcon!,
+                                                currentPayload.actionIcon!,
                                                 size:
                                                     AppDesignTokens
                                                         .opticalIconSize(
-                                                          currentData
+                                                          currentPayload
                                                               .actionIcon!,
                                                           18,
                                                         ),
@@ -1023,24 +915,13 @@ void _showTopFeedback(
                                           else if (hasTextAction)
                                             TextButton(
                                               key: ValueKey((
-                                                currentData.message,
-                                                currentData.actionLabel,
+                                                currentPayload.message,
+                                                currentPayload.actionLabel,
                                               )),
                                               style: buttonStyle,
-                                              onPressed: () {
-                                                if (dismissed ||
-                                                    !identical(
-                                                      dataNotifier.value,
-                                                      currentData,
-                                                    )) {
-                                                  return;
-                                                }
-                                                dismissEntry(
-                                                  AppFeedbackDismissReason
-                                                      .action,
-                                                );
-                                                currentData.onAction!();
-                                              },
+                                              onPressed: triggerAction(
+                                                currentPayload.onAction!,
+                                              ),
                                               child: Text(
                                                 resolvedActionLabel!,
                                                 style: const TextStyle(
@@ -1053,7 +934,7 @@ void _showTopFeedback(
                                             ),
                                         ],
                                       )
-                                    : currentData.showProgress
+                                    : currentPayload.showProgress
                                     ? const SizedBox.square(
                                         dimension: 18,
                                         child: CircularProgressIndicator(
@@ -1774,31 +1655,20 @@ class _FeedbackCountdownRingPainter extends CustomPainter {
 Color _accentColor(BuildContext context, AppFeedbackTone tone) {
   final cs = Theme.of(context).colorScheme;
   final tokens = AppDesignTokens.of(context);
-
-  switch (tone) {
-    case AppFeedbackTone.info:
-      return cs.primary;
-    case AppFeedbackTone.success:
-      return tokens.success;
-    case AppFeedbackTone.warning:
-      return tokens.warning;
-    case AppFeedbackTone.destructive:
-      return cs.error;
-  }
+  return switch (tone) {
+    AppFeedbackTone.info => cs.primary,
+    AppFeedbackTone.success => tokens.success,
+    AppFeedbackTone.warning => tokens.warning,
+    AppFeedbackTone.destructive => cs.error,
+  };
 }
 
-IconData _defaultIconForTone(AppFeedbackTone tone) {
-  switch (tone) {
-    case AppFeedbackTone.info:
-      return Icons.info_outline_rounded;
-    case AppFeedbackTone.success:
-      return Icons.check_circle_outline_rounded;
-    case AppFeedbackTone.warning:
-      return Icons.warning_amber_rounded;
-    case AppFeedbackTone.destructive:
-      return Icons.delete_outline_rounded;
-  }
-}
+IconData _defaultIconForTone(AppFeedbackTone tone) => switch (tone) {
+  AppFeedbackTone.info => Icons.info_outline_rounded,
+  AppFeedbackTone.success => Icons.check_circle_outline_rounded,
+  AppFeedbackTone.warning => Icons.warning_amber_rounded,
+  AppFeedbackTone.destructive => Icons.delete_outline_rounded,
+};
 
 extension UiOperationServiceFeedback on UiOperationService {
   Future<T?> runWithFeedback<T>({

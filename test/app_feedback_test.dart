@@ -46,10 +46,7 @@ void main() {
       testWidgets(
         '${platform.name} feedback preserves its platform motion at $dpr DPI',
         (tester) async {
-          tester.view.devicePixelRatio = dpr;
-          tester.view.physicalSize = Size(1280 * dpr, 800 * dpr);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          addTearDown(tester.view.resetPhysicalSize);
+          setTestViewport(tester, const Size(1280, 800), dpr: dpr);
           late BuildContext feedbackContext;
           var actions = 0;
           await tester.pumpWidget(

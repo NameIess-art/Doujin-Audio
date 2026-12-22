@@ -205,16 +205,22 @@ void _writeTrackSync(
   }
 }
 
-Map<String, dynamic> _trackCoreRow(MusicTrack t) => {
-  'path': t.path,
+Map<String, dynamic> _trackIdentityColumns(
+  MusicTrack t, {
+  String pathColumn = 'path',
+  bool includeDuration = true,
+}) => {
+  pathColumn: t.path,
   'display_name': t.displayName,
   'group_key': t.groupKey,
   'group_title': t.groupTitle,
   'group_subtitle': t.groupSubtitle,
   'is_single': t.isSingle ? 1 : 0,
   'is_video': t.isVideo ? 1 : 0,
-  'duration_ms': t.duration.inMilliseconds,
+  if (includeDuration) 'duration_ms': t.duration.inMilliseconds,
 };
+
+Map<String, dynamic> _trackCoreRow(MusicTrack t) => _trackIdentityColumns(t);
 
 Map<String, dynamic> _trackScanColumns(MusicTrack t, {int? scanGeneration}) => {
   'scanned_at_ms': t.scannedAt?.millisecondsSinceEpoch,
@@ -309,6 +315,23 @@ LibraryEntryRecord _libraryEntryFromRow(Map<String, dynamic> row) {
   );
 }
 
+Map<String, List<String>> _groupTextValuesById(
+  Iterable<Map<String, Object?>> rows,
+  String idColumn,
+  String valueColumn,
+) {
+  final valuesById = <String, List<String>>{};
+  for (final row in rows) {
+    final id = row[idColumn] as String?;
+    final value = row[valueColumn] as String?;
+    if (id == null || value == null) continue;
+    valuesById.putIfAbsent(id, () => <String>[]).add(value);
+  }
+  return valuesById.map(
+    (id, values) => MapEntry(id, List<String>.unmodifiable(values)),
+  );
+}
+
 Future<Map<String, List<String>>> _loadAsmrWorkTextValues(
   DatabaseExecutor db, {
   required String table,
@@ -317,25 +340,15 @@ Future<Map<String, List<String>>> _loadAsmrWorkTextValues(
   required List<String> ids,
 }) async {
   if (ids.isEmpty) return const <String, List<String>>{};
-  final valuesById = <String, List<String>>{};
-  final uniqueIds = ids.toSet().toList(growable: false);
-  for (final chunk in _stringChunks(uniqueIds)) {
-    final placeholders = _sqlPlaceholders(chunk.length);
-    final rows = await db.rawQuery(
-      'SELECT $idColumn, $valueColumn FROM $table '
-      'WHERE $idColumn IN ($placeholders) ORDER BY $idColumn ASC, sort_order ASC',
-      chunk,
-    );
-    for (final row in rows) {
-      final id = row[idColumn] as String?;
-      final value = row[valueColumn] as String?;
-      if (id == null || value == null) continue;
-      valuesById.putIfAbsent(id, () => <String>[]).add(value);
-    }
-  }
-  return valuesById.map(
-    (id, values) => MapEntry(id, List<String>.unmodifiable(values)),
+  final rows = await _queryWhereIn(
+    db,
+    table,
+    idColumn,
+    ids.toSet(),
+    columns: [idColumn, valueColumn],
+    orderBy: '$idColumn ASC, sort_order ASC',
   );
+  return _groupTextValuesById(rows, idColumn, valueColumn);
 }
 
 Map<String, List<String>> _loadAsmrWorkTextValuesSync(
@@ -346,25 +359,15 @@ Map<String, List<String>> _loadAsmrWorkTextValuesSync(
   required List<String> ids,
 }) {
   if (ids.isEmpty) return const <String, List<String>>{};
-  final valuesById = <String, List<String>>{};
-  final uniqueIds = ids.toSet().toList(growable: false);
-  for (final chunk in _stringChunks(uniqueIds)) {
-    final placeholders = _sqlPlaceholders(chunk.length);
-    final rows = db.select(
-      'SELECT $idColumn, $valueColumn FROM $table '
-      'WHERE $idColumn IN ($placeholders) ORDER BY $idColumn ASC, sort_order ASC',
-      chunk,
-    );
-    for (final row in rows) {
-      final id = row[idColumn] as String?;
-      final value = row[valueColumn] as String?;
-      if (id == null || value == null) continue;
-      valuesById.putIfAbsent(id, () => <String>[]).add(value);
-    }
-  }
-  return valuesById.map(
-    (id, values) => MapEntry(id, List<String>.unmodifiable(values)),
+  final rows = _queryWhereInSync(
+    db,
+    table,
+    idColumn,
+    ids.toSet(),
+    columns: [idColumn, valueColumn],
+    orderBy: '$idColumn ASC, sort_order ASC',
   );
+  return _groupTextValuesById(rows, idColumn, valueColumn);
 }
 
 Map<String, Object?> _asmrWorkToRow(AsmrWorkRecord work, {bool? isFavorite}) =>
@@ -469,38 +472,28 @@ void _replaceAsmrWorkListMembershipInBatch(
 
 void _deleteUnreferencedAsmrWorksInBatch(Batch batch, {List<String>? workIds}) {
   const referencedWorkIds = 'SELECT work_id FROM asmr_work_lists';
+  const targets = <(String, String)>[
+    ('asmr_work_voice_actors', 'work_id'),
+    ('asmr_work_tags', 'work_id'),
+    ('asmr_works', 'work_key'),
+  ];
   if (workIds == null) {
-    batch.delete(
-      'asmr_work_voice_actors',
-      where: 'work_id NOT IN ($referencedWorkIds)',
-    );
-    batch.delete(
-      'asmr_work_tags',
-      where: 'work_id NOT IN ($referencedWorkIds)',
-    );
-    batch.delete('asmr_works', where: 'work_key NOT IN ($referencedWorkIds)');
+    for (final (table, column) in targets) {
+      batch.delete(table, where: '$column NOT IN ($referencedWorkIds)');
+    }
     return;
   }
   if (workIds.isEmpty) return;
   for (final chunk in _stringChunks(workIds)) {
-    final placeholders = List.filled(chunk.length, '?').join(', ');
-    String unreferenced(String column) =>
-        '$column IN ($placeholders) AND $column NOT IN ($referencedWorkIds)';
-    batch.delete(
-      'asmr_work_voice_actors',
-      where: unreferenced('work_id'),
-      whereArgs: chunk,
-    );
-    batch.delete(
-      'asmr_work_tags',
-      where: unreferenced('work_id'),
-      whereArgs: chunk,
-    );
-    batch.delete(
-      'asmr_works',
-      where: unreferenced('work_key'),
-      whereArgs: chunk,
-    );
+    final placeholders = _sqlPlaceholders(chunk.length);
+    for (final (table, column) in targets) {
+      batch.delete(
+        table,
+        where:
+            '$column IN ($placeholders) AND $column NOT IN ($referencedWorkIds)',
+        whereArgs: chunk,
+      );
+    }
   }
 }
 
@@ -672,6 +665,48 @@ typedef _PlaybackQueueRows = ({
   List<Map<String, dynamic>> tracks,
 });
 
+Map<String, dynamic> _queueEntryRow(
+  String sessionId,
+  PlaybackQueueEntryRecord entry,
+  int sortOrder,
+) => {
+  'session_id': sessionId,
+  'entry_id': entry.id,
+  'kind': entry.kind,
+  'title': entry.title,
+  'work_root_path': entry.workRootPath,
+  'path_match_key': _queuePathMatchKey(entry.workRootPath),
+  'sort_order': sortOrder,
+};
+
+void _writePlaybackQueueRowsToBatch(
+  Batch batch,
+  _PlaybackQueueRows rows, {
+  ConflictAlgorithm? trackConflict,
+}) {
+  if (rows.queue case final row?) {
+    batch.insert(
+      'playback_queues',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+  for (final row in rows.entries) {
+    batch.insert(
+      'playback_queue_entries',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+  for (final row in rows.tracks) {
+    batch.insert(
+      'playback_queue_entry_tracks',
+      row,
+      conflictAlgorithm: trackConflict,
+    );
+  }
+}
+
 _PlaybackQueueRows _playbackQueueDeltaRows(
   (String, PlaybackQueueDeltaRecord) input,
 ) {
@@ -690,15 +725,7 @@ _PlaybackQueueRows _playbackQueueDeltaRows(
           },
     entries: [
       for (final change in delta.upserted)
-        {
-          'session_id': sessionId,
-          'entry_id': change.entry.id,
-          'kind': change.entry.kind,
-          'title': change.entry.title,
-          'work_root_path': change.entry.workRootPath,
-          'path_match_key': _queuePathMatchKey(change.entry.workRootPath),
-          'sort_order': change.position,
-        },
+        _queueEntryRow(sessionId, change.entry, change.position),
     ],
     tracks: [
       for (final change in delta.upserted)
@@ -749,20 +776,7 @@ void _writePlaybackQueueDelta(
       whereArgs: [sessionId, id],
     );
   }
-  if (rows.queue case final row?) {
-    batch.insert(
-      'playback_queues',
-      row,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-  for (final row in rows.entries) {
-    batch.insert(
-      'playback_queue_entries',
-      row,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
+  _writePlaybackQueueRowsToBatch(batch, rows);
   for (final position in delta.moved.entries) {
     batch.update(
       'playback_queue_entries',
@@ -771,9 +785,6 @@ void _writePlaybackQueueDelta(
       whereArgs: [sessionId, position.key],
     );
   }
-  for (final row in rows.tracks) {
-    batch.insert('playback_queue_entry_tracks', row);
-  }
 }
 
 void _writePlaybackQueueToBatch(
@@ -781,44 +792,18 @@ void _writePlaybackQueueToBatch(
   PlaybackSessionRecord session, {
   _PlaybackQueueRows? rows,
 }) {
-  batch.delete(
+  for (final table in const [
     'playback_queue_entry_tracks',
-    where: 'session_id = ?',
-    whereArgs: [session.id],
-  );
-  batch.delete(
     'playback_queue_entries',
-    where: 'session_id = ?',
-    whereArgs: [session.id],
-  );
-  batch.delete(
     'playback_queues',
-    where: 'session_id = ?',
-    whereArgs: [session.id],
+  ]) {
+    batch.delete(table, where: 'session_id = ?', whereArgs: [session.id]);
+  }
+  _writePlaybackQueueRowsToBatch(
+    batch,
+    rows ?? _playbackQueueRows(session),
+    trackConflict: ConflictAlgorithm.replace,
   );
-  final prepared = rows ?? _playbackQueueRows(session);
-  final queue = prepared.queue;
-  if (queue != null) {
-    batch.insert(
-      'playback_queues',
-      queue,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-  for (final row in prepared.entries) {
-    batch.insert(
-      'playback_queue_entries',
-      row,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-  for (final row in prepared.tracks) {
-    batch.insert(
-      'playback_queue_entry_tracks',
-      row,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
 }
 
 _PlaybackQueueRows _playbackQueueRows(PlaybackSessionRecord session) {
@@ -860,15 +845,7 @@ _PlaybackQueueRows _playbackQueueRows(PlaybackSessionRecord session) {
   };
   for (var entryIndex = 0; entryIndex < queue.entries.length; entryIndex++) {
     final entry = queue.entries[entryIndex];
-    entries.add({
-      'session_id': session.id,
-      'entry_id': entry.id,
-      'kind': entry.kind,
-      'title': entry.title,
-      'work_root_path': entry.workRootPath,
-      'path_match_key': _queuePathMatchKey(entry.workRootPath),
-      'sort_order': entryIndex,
-    });
+    entries.add(_queueEntryRow(session.id, entry, entryIndex));
     for (var trackIndex = 0; trackIndex < entry.tracks.length; trackIndex++) {
       tracks.add(
         _queueTrackRow(
@@ -893,15 +870,8 @@ Map<String, dynamic> _queueTrackRow({
 }) => {
   'session_id': sessionId,
   'entry_id': entryId,
-  'track_path': track.path,
+  ..._trackIdentityColumns(track, pathColumn: 'track_path'),
   'path_match_key': _queuePathMatchKey(track.path),
-  'display_name': track.displayName,
-  'group_key': track.groupKey,
-  'group_title': track.groupTitle,
-  'group_subtitle': track.groupSubtitle,
-  'is_single': track.isSingle ? 1 : 0,
-  'is_video': track.isVideo ? 1 : 0,
-  'duration_ms': track.duration.inMilliseconds,
   'file_size_bytes': track.fileSizeBytes,
   'remote_cover_url': track.remoteCoverUrl,
   'remote_metadata_kind': track.remoteMetadataKind,
@@ -940,22 +910,21 @@ Map<String, Map<int, double>> _loadSessionEqBandsBySessionSync(
   List<String> sessionIds,
 ) {
   final levelsBySession = <String, Map<int, double>>{};
-  for (final ids in _stringChunks(sessionIds)) {
-    final placeholders = _sqlPlaceholders(ids.length);
-    final rows = db.rawQuery('''
-        SELECT session_id, frequency_hz, gain_db
-        FROM session_eq_bands
-        WHERE session_id IN ($placeholders)
-        ORDER BY session_id ASC, frequency_hz ASC
-      ''', ids);
-    for (final row in rows) {
-      final sessionId = row['session_id'] as String?;
-      final frequency = (row['frequency_hz'] as num?)?.toInt();
-      final gain = (row['gain_db'] as num?)?.toDouble();
-      if (sessionId == null || frequency == null || gain == null) continue;
-      levelsBySession.putIfAbsent(sessionId, () => <int, double>{})[frequency] =
-          gain;
-    }
+  final rows = _queryWhereInSync(
+    db,
+    'session_eq_bands',
+    'session_id',
+    sessionIds,
+    columns: const ['session_id', 'frequency_hz', 'gain_db'],
+    orderBy: 'session_id ASC, frequency_hz ASC',
+  );
+  for (final row in rows) {
+    final sessionId = row['session_id'] as String?;
+    final frequency = (row['frequency_hz'] as num?)?.toInt();
+    final gain = (row['gain_db'] as num?)?.toDouble();
+    if (sessionId == null || frequency == null || gain == null) continue;
+    levelsBySession.putIfAbsent(sessionId, () => <int, double>{})[frequency] =
+        gain;
   }
   return levelsBySession;
 }
@@ -966,18 +935,23 @@ Map<String, List<Map<String, dynamic>>> _loadPlaybackQueueEntriesBySessionSync(
 ) {
   final entriesBySession = <String, List<Map<String, dynamic>>>{};
   final sortedSessionIds = sessionIds.toSet().toList(growable: false)..sort();
-  for (final chunkIds in _stringChunks(sortedSessionIds)) {
-    final placeholders = _sqlPlaceholders(chunkIds.length);
-    final rows = db.rawQuery('''
-        SELECT session_id, entry_id, kind, title, work_root_path, sort_order
-        FROM playback_queue_entries
-        WHERE session_id IN ($placeholders)
-        ORDER BY session_id ASC, sort_order ASC, entry_id ASC
-      ''', chunkIds);
-    for (final row in rows) {
-      final sessionId = row['session_id'] as String;
-      entriesBySession.putIfAbsent(sessionId, () => []).add(row);
-    }
+  final rows = _queryWhereInSync(
+    db,
+    'playback_queue_entries',
+    'session_id',
+    sortedSessionIds,
+    columns: const [
+      'session_id',
+      'entry_id',
+      'kind',
+      'title',
+      'work_root_path',
+      'sort_order',
+    ],
+    orderBy: 'session_id ASC, sort_order ASC, entry_id ASC',
+  );
+  for (final row in rows) {
+    entriesBySession.putIfAbsent(row['session_id'] as String, () => []).add(row);
   }
   return entriesBySession;
 }
@@ -988,37 +962,37 @@ Map<String, List<Map<String, dynamic>>> _loadQueueTracksByEntrySync(
 ) {
   final tracksByEntry = <String, List<Map<String, dynamic>>>{};
   final sortedSessionIds = sessionIds.toSet().toList(growable: false)..sort();
-  for (final chunkIds in _stringChunks(sortedSessionIds)) {
-    final placeholders = _sqlPlaceholders(chunkIds.length);
-    final rows = db.rawQuery('''
-        SELECT
-          session_id,
-          entry_id,
-          track_path,
-          display_name,
-          group_key,
-          group_title,
-          group_subtitle,
-          is_single,
-          is_video,
-          duration_ms,
-          file_size_bytes,
-          remote_cover_url,
-          remote_metadata_kind,
-          remote_metadata_json,
-          duplicate_index,
-          sort_order
-        FROM playback_queue_entry_tracks
-        WHERE session_id IN ($placeholders)
-        ORDER BY session_id ASC, entry_id ASC, sort_order ASC
-      ''', chunkIds);
-    for (final row in rows) {
-      final sessionId = row['session_id'] as String;
-      final entryId = row['entry_id'] as String;
-      tracksByEntry
-          .putIfAbsent(_queueEntryKey(sessionId, entryId), () => [])
-          .add(row);
-    }
+  final rows = _queryWhereInSync(
+    db,
+    'playback_queue_entry_tracks',
+    'session_id',
+    sortedSessionIds,
+    columns: const [
+      'session_id',
+      'entry_id',
+      'track_path',
+      'display_name',
+      'group_key',
+      'group_title',
+      'group_subtitle',
+      'is_single',
+      'is_video',
+      'duration_ms',
+      'file_size_bytes',
+      'remote_cover_url',
+      'remote_metadata_kind',
+      'remote_metadata_json',
+      'duplicate_index',
+      'sort_order',
+    ],
+    orderBy: 'session_id ASC, entry_id ASC, sort_order ASC',
+  );
+  for (final row in rows) {
+    final key = _queueEntryKey(
+      row['session_id'] as String,
+      row['entry_id'] as String,
+    );
+    tracksByEntry.putIfAbsent(key, () => []).add(row);
   }
   return tracksByEntry;
 }

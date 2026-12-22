@@ -89,29 +89,21 @@ class PermissionStatusService {
     return created;
   }
 
-  Future<bool> _checkOverlay() {
-    final override = _overlayCheckOverride;
-    if (override != null) return override();
-    return _requireSubtitleOverlayController().canDrawOverlays();
-  }
+  Future<bool> _checkOverlay() =>
+      _overlayCheckOverride?.call() ??
+      _requireSubtitleOverlayController().canDrawOverlays();
 
-  Future<bool> _openOverlay() {
-    final override = _overlayOpenOverride;
-    if (override != null) return override();
-    return _requireSubtitleOverlayController().openOverlaySettings();
-  }
+  Future<bool> _openOverlay() =>
+      _overlayOpenOverride?.call() ??
+      _requireSubtitleOverlayController().openOverlaySettings();
 
-  Future<bool> _checkUpdateInstall() {
-    final override = _updateInstallCheckOverride;
-    if (override != null) return override();
-    return _requireAppUpdateService().canInstallUnknownApps();
-  }
+  Future<bool> _checkUpdateInstall() =>
+      _updateInstallCheckOverride?.call() ??
+      _requireAppUpdateService().canInstallUnknownApps();
 
-  Future<bool> _openUpdateInstall() {
-    final override = _updateInstallOpenOverride;
-    if (override != null) return override();
-    return _requireAppUpdateService().openInstallPermissionSettings();
-  }
+  Future<bool> _openUpdateInstall() =>
+      _updateInstallOpenOverride?.call() ??
+      _requireAppUpdateService().openInstallPermissionSettings();
 
   Future<void> dispose() async {
     if (_ownsSubtitleOverlayController) {
@@ -222,7 +214,9 @@ class PermissionStatusService {
     ) = await (
       isGranted(PermissionCapability.backgroundRun),
       isGranted(PermissionCapability.notifications),
-      loadBackgroundRunDiagnostics().catchError((Object _, StackTrace _) => null),
+      loadBackgroundRunDiagnostics().catchError(
+        (Object _, StackTrace _) => null,
+      ),
       isGranted(PermissionCapability.manageFiles),
       isGranted(PermissionCapability.overlay),
       isGranted(PermissionCapability.updateInstalls),
@@ -238,25 +232,22 @@ class PermissionStatusService {
     );
   }
 
-  Future<bool> _check(String capability, Future<bool> Function() action) async {
-    try {
-      return await action();
-    } catch (error, stackTrace) {
-      AppLogService.warning(
-        'permission_status_check_failed capability=$capability',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-  }
+  Future<bool> _check(String capability, Future<bool> Function() action) =>
+      _run('permission_status_check_failed', capability, action);
 
-  Future<bool> _open(String capability, Future<bool> Function() action) async {
+  Future<bool> _open(String capability, Future<bool> Function() action) =>
+      _run('permission_settings_open_failed', capability, action);
+
+  Future<bool> _run(
+    String failure,
+    String capability,
+    Future<bool> Function() action,
+  ) async {
     try {
       return await action();
     } catch (error, stackTrace) {
       AppLogService.warning(
-        'permission_settings_open_failed capability=$capability',
+        '$failure capability=$capability',
         error: error,
         stackTrace: stackTrace,
       );

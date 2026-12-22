@@ -44,9 +44,7 @@ void main() {
         // A fallback tree may come from Japanese ASMR before its resource
         // is associated with the catalog work.
         if (!selectSingleFile)
-          'resources': const [
-            {'source': 'japaneseAsmr', 'id': 42, 'code': '', 'pageUrl': ''},
-          ],
+          'resources': const [{'source': 'japaneseAsmr', 'id': 42, 'code': '', 'pageUrl': ''}],
       });
       final tree = AsmrTrackFile.fromJson({
         'type': 'folder',
@@ -75,9 +73,7 @@ void main() {
       });
       await manager.startDownload(
         work: work,
-        selectedRoots: [
-          selectSingleFile ? tree.children.single.children.single : tree,
-        ],
+        selectedRoots: [selectSingleFile ? tree.children.single.children.single : tree],
         destinationRoot: root.path,
         conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
         saveMetadata: false,
@@ -100,116 +96,91 @@ void main() {
             .readAsBytes(),
         [1, 2, 3],
       );
-      expect(
-        await Directory(path.join(task.workRootPath, 'japaneseasmr.com'))
-            .exists(),
-        isFalse,
-      );
+      expect(await Directory(path.join(task.workRootPath, 'japaneseasmr.com')) .exists(), isFalse);
       if (!selectSingleFile) {
         final textFiles = collectAsmrWorkTextFiles(
           [tree],
           downloadManager: manager,
           workKey: work.workKey,
         );
-        expect(
-          textFiles.single.path,
-          path.join(task.workRootPath, 'Disc 1', 'Notes.txt'),
-        );
+        expect(textFiles.single.path, path.join(task.workRootPath, 'Disc 1', 'Notes.txt'));
       }
     });
   }
 
-  test(
-    'Windows downloads legal local names while retaining remote paths',
-    () async {
-      if (!Platform.isWindows) return;
-      final root = await Directory.systemTemp.createTemp('windows_names_');
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      unawaited(
-        server.forEach((request) async {
-          final bytes = request.uri.path == '/json' ? utf8.encode('{}') : [1];
-          request.response.contentLength = bytes.length;
-          request.response.add(bytes);
-          await request.response.close();
-        }),
-      );
-      final manager = AsmrDownloadManager(
-        persistTasks: false,
-        stagingDirectoryProvider: () async => root,
-      );
-      addTearDown(() async { await manager.shutdown(); await server.close(force: true); await root.delete(recursive: true); });
-      final existingJson = File(path.join(root.path, 'Work_', 'note.json'));
-      await existingJson.parent.create(recursive: true);
-      const preservedJson = '{"kept":true}';
-      await existingJson.writeAsString(preservedJson);
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: [
-          _file(
-            downloadUrl: 'http://${server.address.host}:${server.port}/track',
-            title: 'Folder?/01?.mp3',
-          ),
-          _file(
-            downloadUrl: 'http://${server.address.host}:${server.port}/json',
-            title: 'Folder?/info?.json.',
-            type: 'text',
-            size: 2,
-          ),
-          _file(
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/reserved',
-            title: 'CON.txt',
-            type: 'text',
-          ),
-          _file(
-            downloadUrl: 'http://${server.address.host}:${server.port}/note',
-            title: 'note.json.',
-            type: 'text',
-          ),
-        ],
-        destinationRoot: root.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-        saveCover: false,
-        automaticFileRetryCount: 0,
-        customWorkFolderName: 'Work?',
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      final task = manager.getTask(_key(1))!;
-      expect(task.completedFilePaths, {
-        'Folder?/01?.mp3',
-        'Folder?/info?.json.',
-        'CON.txt',
-        'note.json.',
-      });
-      expect(await existingJson.readAsString(), preservedJson);
-      expect(task.workFolderName, 'Work_');
-      expect(
-        await File(
-          path.join(task.workRootPath, 'Folder_', 'info_.json'),
-        ).readAsString(),
-        '{}',
-      );
-      expect(
-        await File(path.join(task.workRootPath, '_CON.txt')).readAsBytes(),
-        [1],
-      );
-      final textFiles = collectAsmrWorkTextFiles(
-        task.selectedRoots,
-        downloadManager: manager,
-        workKey: _key(1),
-      );
-      expect(
-        textFiles.singleWhere((file) => file.name == 'CON.txt').path,
-        path.join(task.workRootPath, '_CON.txt'),
-      );
-      final target = File(path.join(task.workRootPath, 'Folder_', '01_.mp3'));
-      expect(await target.readAsBytes(), [1]);
-      await manager.deleteTask(_key(1));
-      expect(await target.exists(), isFalse);
-      expect(await existingJson.readAsString(), preservedJson);
-    },
-  );
+  test('Windows downloads legal local names while retaining remote paths', () async {
+    if (!Platform.isWindows) return;
+    final root = await Directory.systemTemp.createTemp('windows_names_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(
+      server.forEach((request) async {
+        final bytes = request.uri.path == '/json' ? utf8.encode('{}') : [1];
+        request.response.contentLength = bytes.length;
+        request.response.add(bytes);
+        await request.response.close();
+      }),
+    );
+    final manager = AsmrDownloadManager(
+      persistTasks: false,
+      stagingDirectoryProvider: () async => root,
+    );
+    addTearDown(() async { await manager.shutdown(); await server.close(force: true); await root.delete(recursive: true); });
+    final existingJson = File(path.join(root.path, 'Work_', 'note.json'));
+    await existingJson.parent.create(recursive: true);
+    const preservedJson = '{"kept":true}';
+    await existingJson.writeAsString(preservedJson);
+    await manager.startDownload(
+      work: _work(),
+      selectedRoots: [
+        _file(downloadUrl: _url(server, 'track'), title: 'Folder?/01?.mp3'),
+        _file(
+          downloadUrl: _url(server, 'json'),
+          title: 'Folder?/info?.json.',
+          type: 'text',
+          size: 2,
+        ),
+        _file(downloadUrl: _url(server, 'reserved'), title: 'CON.txt', type: 'text'),
+        _file(downloadUrl: _url(server, 'note'), title: 'note.json.', type: 'text'),
+      ],
+      destinationRoot: root.path,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      saveMetadata: false,
+      saveCover: false,
+      automaticFileRetryCount: 0,
+      customWorkFolderName: 'Work?',
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    final task = manager.getTask(_key(1))!;
+    expect(task.completedFilePaths, {
+      'Folder?/01?.mp3',
+      'Folder?/info?.json.',
+      'CON.txt',
+      'note.json.',
+    });
+    expect(await existingJson.readAsString(), preservedJson);
+    expect(task.workFolderName, 'Work_');
+    expect(
+      await File(
+        path.join(task.workRootPath, 'Folder_', 'info_.json'),
+      ).readAsString(),
+      '{}',
+    );
+    expect(await File(path.join(task.workRootPath, '_CON.txt')).readAsBytes(), [1]);
+    final textFiles = collectAsmrWorkTextFiles(
+      task.selectedRoots,
+      downloadManager: manager,
+      workKey: _key(1),
+    );
+    expect(
+      textFiles.singleWhere((file) => file.name == 'CON.txt').path,
+      path.join(task.workRootPath, '_CON.txt'),
+    );
+    final target = File(path.join(task.workRootPath, 'Folder_', '01_.mp3'));
+    expect(await target.readAsBytes(), [1]);
+    await manager.deleteTask(_key(1));
+    expect(await target.exists(), isFalse);
+    expect(await existingJson.readAsString(), preservedJson);
+  });
 
   for (final names in [
     ['01?.mp3', '01*.mp3'],
@@ -219,33 +190,28 @@ void main() {
     ['Folder?/01.mp3', 'Folder*/02.mp3'],
     ['Folder', 'Folder/01.mp3'],
   ]) {
-    test(
-      'Windows rejects colliding local download names before writing ($names)',
-      () async {
-        if (!Platform.isWindows) return;
-        final root = await Directory.systemTemp.createTemp(
-          'windows_name_collision_',
-        );
-        final manager = AsmrDownloadManager(persistTasks: false);
-        addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
-        await expectLater(
-          manager.startDownload(
-            work: _work(),
-            selectedRoots: [
-              _file(downloadUrl: 'http://localhost/first', title: names[0]),
-              _file(downloadUrl: 'http://localhost/second', title: names[1]),
-            ],
-            destinationRoot: root.path,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-            saveMetadata: false,
-            saveCover: false,
-          ),
-          throwsFormatException,
-        );
-        expect(manager.tasks, isEmpty);
-        expect(await root.list().isEmpty, isTrue);
-      },
-    );
+    test('Windows rejects colliding local download names before writing ($names)', () async {
+      if (!Platform.isWindows) return;
+      final root = await Directory.systemTemp.createTemp('windows_name_collision_');
+      final manager = AsmrDownloadManager(persistTasks: false);
+      addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
+      await expectLater(
+        manager.startDownload(
+          work: _work(),
+          selectedRoots: [
+            _file(downloadUrl: 'http://localhost/first', title: names[0]),
+            _file(downloadUrl: 'http://localhost/second', title: names[1]),
+          ],
+          destinationRoot: root.path,
+          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+          saveMetadata: false,
+          saveCover: false,
+        ),
+        throwsFormatException,
+      );
+      expect(manager.tasks, isEmpty);
+      expect(await root.list().isEmpty, isTrue);
+    });
   }
 
   test('initialization shares one read and retries after failure', () async {
@@ -294,10 +260,7 @@ void main() {
     read.complete(_restorableTaskPayload());
     await flush;
     expect(writes, hasLength(1));
-    expect(
-      decodePersistedDownloadTasks(writes.single!).tasks.single.task.work.id,
-      1,
-    );
+    expect(decodePersistedDownloadTasks(writes.single!).tasks.single.task.work.id, 1);
   });
 
   test('cancel waits for the restored task before removing it', () async {
@@ -318,38 +281,30 @@ void main() {
   });
 
   for (final initializeFirst in [false, true]) {
-    test(
-      'shutdown waits for restoration (started: $initializeFirst)',
-      () async {
-        final read = Completer<String?>();
-        final writes = <String?>[];
-        var reads = 0;
-        final manager = AsmrDownloadManager(
-          persistenceReader: () {
-            reads++;
-            return read.future;
-          },
-          persistenceWriter: (payload) async => writes.add(payload),
-        );
-        addTearDown(manager.shutdown);
-        if (initializeFirst) unawaited(manager.initialize());
-        final shutdown = manager.shutdown();
-        expect(identical(shutdown, manager.shutdown()), isTrue);
-        await Future<void>.delayed(Duration.zero);
-        expect(writes, isEmpty);
-        expect(manager.persistedUriReferencesReady, isFalse);
-        read.complete(_restorableTaskPayload());
-        await shutdown;
-        expect(reads, 1);
-        expect(writes, hasLength(1));
-        expect(
-          decodePersistedDownloadTasks(
-            writes.single!,
-          ).tasks.single.task.work.id,
-          1,
-        );
-      },
-    );
+    test('shutdown waits for restoration (started: $initializeFirst)', () async {
+      final read = Completer<String?>();
+      final writes = <String?>[];
+      var reads = 0;
+      final manager = AsmrDownloadManager(
+        persistenceReader: () {
+          reads++;
+          return read.future;
+        },
+        persistenceWriter: (payload) async => writes.add(payload),
+      );
+      addTearDown(manager.shutdown);
+      if (initializeFirst) unawaited(manager.initialize());
+      final shutdown = manager.shutdown();
+      expect(identical(shutdown, manager.shutdown()), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(writes, isEmpty);
+      expect(manager.persistedUriReferencesReady, isFalse);
+      read.complete(_restorableTaskPayload());
+      await shutdown;
+      expect(reads, 1);
+      expect(writes, hasLength(1));
+      expect(decodePersistedDownloadTasks( writes.single!, ).tasks.single.task.work.id, 1);
+    });
   }
 
   test('shutdown keeps a failed in-flight restore from retrying', () async {
@@ -381,8 +336,7 @@ void main() {
     expect(writes, isEmpty);
   });
 
-  final validPayload =
-      jsonDecode(_restorableTaskPayload()) as Map<String, dynamic>;
+  final validPayload = jsonDecode(_restorableTaskPayload()) as Map<String, dynamic>;
   (validPayload['tasks'] as List).add({'work': null});
   final corruptRecords = {
     'invalid JSON': '{broken',
@@ -392,201 +346,157 @@ void main() {
     'partially decoded tasks': jsonEncode(validPayload),
   };
   for (final entry in corruptRecords.entries) {
-    test(
-      'failed restoration preserves the original record (${entry.key})',
-      () async {
-        final payload = entry.value;
-        SharedPreferences.setMockInitialValues({
-          AppPreferences.asmrDownloadTasksKey: payload,
-        });
-        final manager = AsmrDownloadManager();
-        addTearDown(manager.shutdown);
-        await expectLater(manager.initialize(), throwsFormatException);
-        expect(manager.tasks, isEmpty);
-        expect(manager.persistedUriReferencesReady, isFalse);
-        await expectLater(manager.flushPersistence(), throwsFormatException);
-        await manager.shutdown();
-        expect(
-          await AppPreferences.getString(AppPreferences.asmrDownloadTasksKey),
-          payload,
-        );
-      },
-    );
+    test('failed restoration preserves the original record (${entry.key})', () async {
+      final payload = entry.value;
+      SharedPreferences.setMockInitialValues({AppPreferences.asmrDownloadTasksKey: payload});
+      final manager = AsmrDownloadManager();
+      addTearDown(manager.shutdown);
+      await expectLater(manager.initialize(), throwsFormatException);
+      expect(manager.tasks, isEmpty);
+      expect(manager.persistedUriReferencesReady, isFalse);
+      await expectLater(manager.flushPersistence(), throwsFormatException);
+      await manager.shutdown();
+      expect(await AppPreferences.getString(AppPreferences.asmrDownloadTasksKey), payload);
+    });
   }
 
   test('failed preference reads do not become an empty task record', () async {
-    SharedPreferences.setMockInitialValues({
-      AppPreferences.asmrDownloadTasksKey: 42,
-    });
+    SharedPreferences.setMockInitialValues({AppPreferences.asmrDownloadTasksKey: 42});
     final manager = AsmrDownloadManager();
     addTearDown(manager.shutdown);
     await expectLater(manager.initialize(), throwsA(isA<TypeError>()));
     await manager.shutdown();
-    expect(
-      (await SharedPreferences.getInstance()).get(
-        AppPreferences.asmrDownloadTasksKey,
-      ),
-      42,
-    );
+    expect((await SharedPreferences.getInstance()).get(AppPreferences.asmrDownloadTasksKey), 42);
   });
 
-  test(
-    'resubmitting a failed download honors new files and destination',
-    () async {
-      final temp = await Directory.systemTemp.createTemp('asmr_reconfigure_');
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      server.listen((request) async {
-        request.response.statusCode = request.uri.path == '/failed'
-            ? HttpStatus.notFound
-            : HttpStatus.ok;
-        request.response.add([7]);
-        await request.response.close();
-      });
-      final manager = _manager();
-      final base = 'http://${server.address.host}:${server.port}';
-      addTearDown(() async { await manager.shutdown(); await server.close(force: true); await temp.delete(recursive: true); });
+  test('resubmitting a failed download honors new files and destination', () async {
+    final temp = await Directory.systemTemp.createTemp('asmr_reconfigure_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.statusCode = request.uri.path == '/failed'
+          ? HttpStatus.notFound
+          : HttpStatus.ok;
+      request.response.add([7]);
+      await request.response.close();
+    });
+    final manager = _manager();
+    final base = 'http://${server.address.host}:${server.port}';
+    addTearDown(() async { await manager.shutdown(); await server.close(force: true); await temp.delete(recursive: true); });
+    await _download(
+      manager, temp.path,
+      [
+        _file(downloadUrl: '$base/good', title: 'Good.mp3'),
+        _file(downloadUrl: '$base/failed', title: 'Failed.mp3'),
+      ],
+      saveMetadata: false,
+    );
+    await _waitForFailure(manager);
+    final original = File(path.join(temp.path, 'Work', 'Good.mp3'));
+    final destination = path.join(temp.path, 'New');
+    await manager.startDownload(
+      work: _work(),
+      selectedRoots: [_file(downloadUrl: '$base/new', title: 'New.mp3')],
+      destinationRoot: destination,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+      saveMetadata: false,
+      automaticFileRetryCount: 3,
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    expect(manager.getTask(_key(1))?.destinationRoot, destination);
+    expect(manager.getTask(_key(1))?.conflictPolicy, AsmrDownloadConflictPolicy.skip);
+    expect(manager.getTask(_key(1))?.automaticFileRetryCount, 3);
+    expect(await File(path.join(destination, 'Work', 'New.mp3')).readAsBytes(), [7]);
+    await manager.deleteTask(_key(1));
+    expect(await original.readAsBytes(), [7]);
+  });
+
+  test('reconfiguring an active download waits for SAF copies to drain', () async {
+    final temp = await Directory.systemTemp.createTemp('asmr_reconfigure_drain_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.add([7]);
+      await request.response.close();
+    });
+    final copying = Completer<void>();
+    final releaseCopy = Completer<void>();
+    final cleaningStaging = Completer<void>();
+    final releaseCleanup = Completer<void>();
+    var blockStagingCleanup = false;
+    final gateway = _StatefulSafGateway(
+      beforeCopy: (relativePath) async {
+        if (relativePath == 'Old.mp3') {
+          copying.complete();
+          await releaseCopy.future;
+        }
+      },
+    );
+    final manager = AsmrDownloadManager(
+      persistTasks: false,
+      fileCacheGateway: gateway,
+      stagingDirectoryProvider: () async {
+        if (blockStagingCleanup) {
+          if (!cleaningStaging.isCompleted) cleaningStaging.complete();
+          await releaseCleanup.future;
+        }
+        return temp;
+      },
+    );
+    final base = 'http://${server.address.host}:${server.port}';
+    try {
       await manager.startDownload(
         work: _work(),
-        selectedRoots: [
-          _file(downloadUrl: '$base/good', title: 'Good.mp3'),
-          _file(downloadUrl: '$base/failed', title: 'Failed.mp3'),
-        ],
-        destinationRoot: temp.path,
+        selectedRoots: [_file(downloadUrl: '$base/old', title: 'Old.mp3')],
+        destinationRoot: 'content://downloads/old',
         conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
         saveMetadata: false,
       );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
-      final original = File(path.join(temp.path, 'Work', 'Good.mp3'));
-      final destination = path.join(temp.path, 'New');
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: [_file(downloadUrl: '$base/new', title: 'New.mp3')],
-        destinationRoot: destination,
-        conflictPolicy: AsmrDownloadConflictPolicy.skip,
-        saveMetadata: false,
-        automaticFileRetryCount: 3,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      expect(manager.getTask(_key(1))?.destinationRoot, destination);
-      expect(
-        manager.getTask(_key(1))?.conflictPolicy,
-        AsmrDownloadConflictPolicy.skip,
-      );
-      expect(manager.getTask(_key(1))?.automaticFileRetryCount, 3);
-      expect(
-        await File(path.join(destination, 'Work', 'New.mp3')).readAsBytes(),
-        [7],
-      );
-      await manager.deleteTask(_key(1));
-      expect(await original.readAsBytes(), [7]);
-    },
-  );
-
-  test(
-    'reconfiguring an active download waits for SAF copies to drain',
-    () async {
-      final temp = await Directory.systemTemp.createTemp(
-        'asmr_reconfigure_drain_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      server.listen((request) async {
-        request.response.add([7]);
-        await request.response.close();
-      });
-      final copying = Completer<void>();
-      final releaseCopy = Completer<void>();
-      final cleaningStaging = Completer<void>();
-      final releaseCleanup = Completer<void>();
-      var blockStagingCleanup = false;
-      final gateway = _StatefulSafGateway(
-        beforeCopy: (relativePath) async {
-          if (relativePath == 'Old.mp3') {
-            copying.complete();
-            await releaseCopy.future;
-          }
-        },
-      );
-      final manager = AsmrDownloadManager(
-        persistTasks: false,
-        fileCacheGateway: gateway,
-        stagingDirectoryProvider: () async {
-          if (blockStagingCleanup) {
-            if (!cleaningStaging.isCompleted) cleaningStaging.complete();
-            await releaseCleanup.future;
-          }
-          return temp;
-        },
-      );
-      final base = 'http://${server.address.host}:${server.port}';
-      try {
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: [_file(downloadUrl: '$base/old', title: 'Old.mp3')],
+      await copying.future.timeout(const Duration(seconds: 5));
+      var restarted = false;
+      final replacement = manager
+          .startDownload(
+            work: _work(),
+            selectedRoots: [_file(downloadUrl: '$base/new', title: 'New.mp3')],
+            destinationRoot: 'content://downloads/new',
+            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+            saveMetadata: false,
+          )
+          .then((_) => restarted = true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(restarted, isFalse);
+      blockStagingCleanup = true;
+      releaseCopy.complete();
+      await cleaningStaging.future.timeout(const Duration(seconds: 5));
+      await expectLater(
+        manager.startDownload(
+          work: _work(id: 2, title: 'Work'),
+          selectedRoots: [_file(downloadUrl: '$base/other', title: 'Old.mp3')],
           destinationRoot: 'content://downloads/old',
           conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
           saveMetadata: false,
-        );
-        await copying.future.timeout(const Duration(seconds: 5));
-        var restarted = false;
-        final replacement = manager
-            .startDownload(
-              work: _work(),
-              selectedRoots: [
-                _file(downloadUrl: '$base/new', title: 'New.mp3'),
-              ],
-              destinationRoot: 'content://downloads/new',
-              conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-              saveMetadata: false,
-            )
-            .then((_) => restarted = true);
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        expect(restarted, isFalse);
-        blockStagingCleanup = true;
-        releaseCopy.complete();
-        await cleaningStaging.future.timeout(const Duration(seconds: 5));
-        await expectLater(
-          manager.startDownload(
-            work: _work(id: 2, title: 'Work'),
-            selectedRoots: [_file(downloadUrl: '$base/other', title: 'Old.mp3')],
-            destinationRoot: 'content://downloads/old',
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-            saveMetadata: false,
-          ),
-          throwsA(isA<FileSystemException>()),
-        );
-        releaseCleanup.complete();
-        await replacement;
-        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-        await manager.deleteTask(_key(1));
-        expect(
-          gateway.existingPaths,
-          contains('content://downloads/old::Work/Old.mp3'),
-        );
-        expect(
-          gateway.existingPaths,
-          isNot(contains('content://downloads/new::Work/New.mp3')),
-        );
-        expect(
-          await temp
-              .list(recursive: true)
-              .where((entry) => entry is File)
-              .toList(),
-          isEmpty,
-        );
-      } finally {
-        if (!releaseCopy.isCompleted) releaseCopy.complete();
-        if (!releaseCleanup.isCompleted) releaseCleanup.complete();
-        await manager.shutdown();
-        await server.close(force: true);
-        await temp.delete(recursive: true);
-      }
-    },
-  );
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      releaseCleanup.complete();
+      await replacement;
+      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+      await manager.deleteTask(_key(1));
+      expect(gateway.existingPaths, contains('content://downloads/old::Work/Old.mp3'));
+      expect(gateway.existingPaths, isNot(contains('content://downloads/new::Work/New.mp3')));
+      expect(
+        await temp
+            .list(recursive: true)
+            .where((entry) => entry is File)
+            .toList(),
+        isEmpty,
+      );
+    } finally {
+      if (!releaseCopy.isCompleted) releaseCopy.complete();
+      if (!releaseCleanup.isCompleted) releaseCleanup.complete();
+      await manager.shutdown();
+      await server.close(force: true);
+      await temp.delete(recursive: true);
+    }
+  });
 
   for (final action in ['resubmit', 'resume', 'replace']) {
     test('$action handles partial download ownership', () async {
@@ -601,10 +511,7 @@ void main() {
             : int.parse(range.substring(6, range.length - 1));
         rangeStarts.add(start);
         request.response.headers.set(HttpHeaders.etagHeader, '"stable"');
-        expect(
-          request.headers.value(HttpHeaders.ifRangeHeader),
-          start > 0 ? '"stable"' : null,
-        );
+        expect(request.headers.value(HttpHeaders.ifRangeHeader), start > 0 ? '"stable"' : null);
         if (start > 0) {
           request.response.statusCode = HttpStatus.partialContent;
           request.response.headers.set(
@@ -630,12 +537,7 @@ void main() {
         }
       });
       final manager = _manager();
-      final roots = [
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/track',
-          size: size,
-        ),
-      ];
+      final roots = [_file(downloadUrl: _url(server, 'track'), size: size)];
       Future<void> start({String? destination}) => manager.startDownload(
         work: _work(),
         selectedRoots: roots,
@@ -645,9 +547,7 @@ void main() {
       );
       addTearDown(() async { await manager.shutdown(); await server.close(force: true); await temp.delete(recursive: true); });
       await start();
-      final partial = File(
-        path.join(temp.path, 'Work', 'Track.mp3.doujin.part'),
-      );
+      final partial = File(path.join(temp.path, 'Work', 'Track.mp3.doujin.part'));
       await _waitForFiles([partial]);
       final deadline = DateTime.now().add(const Duration(seconds: 5));
         while (await partial.length() < 32768 &&
@@ -658,9 +558,7 @@ void main() {
       final pausedBytes = await partial.length();
       expect(pausedBytes, greaterThan(0));
         expect(pausedBytes, lessThan(size));
-      final unrelated = File(
-        path.join(temp.path, 'Work', 'Unrelated.doujin.part'),
-      );
+      final unrelated = File(path.join(temp.path, 'Work', 'Unrelated.doujin.part'));
       await unrelated.writeAsBytes([9]);
       final destination = action == 'replace'
           ? path.join(temp.path, 'New')
@@ -672,10 +570,7 @@ void main() {
       }
       await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
       expect(rangeStarts, [0, action == 'replace' ? 0 : pausedBytes]);
-      expect(
-        await File(path.join(destination, 'Work', 'Track.mp3')).length(),
-        size,
-      );
+      expect(await File(path.join(destination, 'Work', 'Track.mp3')).length(), size);
       expect(await unrelated.readAsBytes(), [9]);
       expect(await partial.exists(), isFalse);
     });
@@ -686,9 +581,7 @@ void main() {
         '(outcome: $outcome)', () async {
       SharedPreferences.setMockInitialValues({});
       await AppPreferences.init();
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_completion_persistence_',
-      );
+      final tempDir = await Directory.systemTemp.createTemp('asmr_completion_persistence_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         request.response
@@ -715,25 +608,10 @@ void main() {
         if (!completed.isCompleted) completed.complete(task);
       });
       try {
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: [
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track.mp3',
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
+        await _download(manager, tempDir.path, [_serverTrack(server)]);
         await writeStarted.future.timeout(const Duration(seconds: 5));
         expect(completions, isEmpty);
-        expect(
-          await File(
-            path.join(tempDir.path, 'Work', 'Track.mp3'),
-          ).readAsBytes(),
-          [7],
-        );
+        expect(await File( path.join(tempDir.path, 'Work', 'Track.mp3'), ).readAsBytes(), [7]);
         expect(
           await File(
             path.join(tempDir.path, 'Work', 'doujin-audio.json'),
@@ -749,19 +627,12 @@ void main() {
         }
         releaseWrite.complete();
         if (outcome == 'failure') {
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.failed,
-            allowFailure: true,
-          );
+          await _waitForFailure(manager);
           expect(completions, isEmpty);
           rejectWrite = false;
           await manager.resumeTask(_key(1));
         }
-        final snapshot = await completed.future.timeout(
-          const Duration(seconds: 5),
-        );
+        final snapshot = await completed.future.timeout(const Duration(seconds: 5));
         expect(snapshot.status, AsmrDownloadTaskStatus.completed);
         expect(snapshot.completedFiles, 2);
         expect(completions, hasLength(1));
@@ -777,94 +648,77 @@ void main() {
     });
   }
 
-  test(
-    'shutdown propagates final persistence failure and still closes streams',
-    () async {
-      final manager = AsmrDownloadManager(
-        persistenceWriter: (_) async => throw StateError('final_write_failed'),
-      );
+  test('shutdown propagates final persistence failure and still closes streams', () async {
+    final manager = AsmrDownloadManager(
+      persistenceWriter: (_) async => throw StateError('final_write_failed'),
+    );
+    await manager.initialize();
+    manager.debugSetCurrentTaskForTesting(_failedTaskSnapshot(Directory.systemTemp.path));
+    final idsClosed = manager.taskIdsStream.drain<void>();
+    final tasksClosed = manager.taskStream(_key(1)).drain<void>();
+    final buttonsClosed = manager.buttonViewStateStream.drain<void>();
+    final completedClosed = manager.completedTasks.drain<void>();
+    final shutdown = manager.shutdown();
+    expect(identical(shutdown, manager.shutdown()), isTrue);
+    await expectLater(shutdown, throwsStateError);
+    await Future.wait([idsClosed, tasksClosed, buttonsClosed, completedClosed]);
+    await expectLater(manager.shutdown(), throwsStateError);
+  });
+
+  test('failed task removal preserves the destination claim and a retryable record', () async {
+    final destination = await createTempTestDir('asmr_removal_');
+    String? persisted;
+    var rejectRemoval = true;
+    final writingRemoval = Completer<void>();
+    final releaseRemoval = Completer<void>();
+    final manager = AsmrDownloadManager(
+      persistenceWriter: (payload) async {
+        if (payload == null && rejectRemoval) {
+          writingRemoval.complete();
+          await releaseRemoval.future;
+          rejectRemoval = false;
+          throw StateError('removal_write_failed');
+        }
+        persisted = payload;
+      },
+    );
+    try {
       await manager.initialize();
       manager.debugSetCurrentTaskForTesting(
-        _failedTaskSnapshot(Directory.systemTemp.path),
+        _failedTaskSnapshot(destination.path).copyWith(
+          selectedRoots: [_file(downloadUrl: 'https://example.invalid/track.mp3')],
+        ),
       );
-      final idsClosed = manager.taskIdsStream.drain<void>();
-      final tasksClosed = manager.taskStream(_key(1)).drain<void>();
-      final buttonsClosed = manager.buttonViewStateStream.drain<void>();
-      final completedClosed = manager.completedTasks.drain<void>();
-      final shutdown = manager.shutdown();
-      expect(identical(shutdown, manager.shutdown()), isTrue);
-      await expectLater(shutdown, throwsStateError);
-      await Future.wait([
-        idsClosed,
-        tasksClosed,
-        buttonsClosed,
-        completedClosed,
-      ]);
-      await expectLater(manager.shutdown(), throwsStateError);
-    },
-  );
-
-  test(
-    'failed task removal preserves the destination claim and a retryable record',
-    () async {
-      final destination = await createTempTestDir('asmr_removal_');
-      String? persisted;
-      var rejectRemoval = true;
-      final writingRemoval = Completer<void>();
-      final releaseRemoval = Completer<void>();
-      final manager = AsmrDownloadManager(
-        persistenceWriter: (payload) async {
-          if (payload == null && rejectRemoval) {
-            writingRemoval.complete();
-            await releaseRemoval.future;
-            rejectRemoval = false;
-            throw StateError('removal_write_failed');
-          }
-          persisted = payload;
-        },
+      final deletion = expectLater(manager.deleteTask(_key(1)), throwsStateError);
+      await writingRemoval.future.timeout(const Duration(seconds: 5));
+      expect(manager.getTask(_key(1)), isNull);
+      await expectLater(
+        manager
+            .startDownload(
+              work: _work(id: 2),
+              selectedRoots: [_file(downloadUrl: 'https://example.invalid/track.mp3')],
+              destinationRoot: destination.path,
+              customWorkFolderName: 'Work',
+              conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+              saveMetadata: false,
+              saveCover: false,
+            )
+            .timeout(const Duration(seconds: 5)),
+        throwsA(isA<FileSystemException>()),
       );
-      try {
-        await manager.initialize();
-        manager.debugSetCurrentTaskForTesting(
-          _failedTaskSnapshot(destination.path).copyWith(
-            selectedRoots: [
-              _file(downloadUrl: 'https://example.invalid/track.mp3'),
-            ],
-          ),
-        );
-        final deletion = expectLater(manager.deleteTask(_key(1)), throwsStateError);
-        await writingRemoval.future.timeout(const Duration(seconds: 5));
-        expect(manager.getTask(_key(1)), isNull);
-        await expectLater(
-          manager
-              .startDownload(
-                work: _work(id: 2),
-                selectedRoots: [
-                  _file(downloadUrl: 'https://example.invalid/track.mp3'),
-                ],
-                destinationRoot: destination.path,
-                customWorkFolderName: 'Work',
-                conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-                saveMetadata: false,
-                saveCover: false,
-              )
-              .timeout(const Duration(seconds: 5)),
-          throwsA(isA<FileSystemException>()),
-        );
-        releaseRemoval.complete();
-        await deletion;
-        expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
-        expect(decodePersistedDownloadTasks(persisted!).tasks, hasLength(1));
-        await manager.deleteTask(_key(1));
-        expect(manager.getTask(_key(1)), isNull);
-        expect(persisted, isNull);
-      } finally {
-        if (!releaseRemoval.isCompleted) releaseRemoval.complete();
-        rejectRemoval = false;
-        await manager.shutdown();
-      }
-    },
-  );
+      releaseRemoval.complete();
+      await deletion;
+      expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
+      expect(decodePersistedDownloadTasks(persisted!).tasks, hasLength(1));
+      await manager.deleteTask(_key(1));
+      expect(manager.getTask(_key(1)), isNull);
+      expect(persisted, isNull);
+    } finally {
+      if (!releaseRemoval.isCompleted) releaseRemoval.complete();
+      rejectRemoval = false;
+      await manager.shutdown();
+    }
+  });
 
   test('resuming a failed download waits for its final save', () async {
     final temp = await createTempTestDir('asmr_resume_failed_');
@@ -900,16 +754,12 @@ void main() {
       await manager.shutdown();
     });
 
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: [
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/Track.mp3',
+    await _download(
+      manager, temp.path,
+      [_file(
+          downloadUrl: _url(server, 'Track.mp3'),
           size: 3,
-        ),
-      ],
-      destinationRoot: temp.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
       saveMetadata: false,
       saveCover: false,
     );
@@ -960,10 +810,7 @@ void main() {
       if (!releaseDeletion.isCompleted) releaseDeletion.complete();
       await manager.shutdown();
     });
-    final track = _file(
-      downloadUrl: 'http://${server.address.host}:${server.port}/Track.mp3',
-      size: 3,
-    );
+    final track = _file(downloadUrl: _url(server, 'Track.mp3'), size: 3);
     final failedTask = _failedTaskSnapshot(destinationRoot).copyWith(
       selectedRoots: [track],
       failedFilePaths: {'Track.mp3'},
@@ -1024,9 +871,7 @@ void main() {
         await manager.initialize();
         manager.debugSetCurrentTaskForTesting(
           _failedTaskSnapshot('content://downloads/tree/root').copyWith(
-            selectedRoots: [
-              _file(downloadUrl: 'https://example.invalid/track.mp3'),
-            ],
+            selectedRoots: [_file(downloadUrl: 'https://example.invalid/track.mp3')],
           ),
         );
         manager.debugRecordCreatedOutputPathForTesting(_key(1), output);
@@ -1047,10 +892,7 @@ void main() {
         release.complete();
         await Future.wait([checkedDeletion, checkedShutdown]);
         if (deletionFails) {
-          expect(
-            manager.getTask(_key(1))?.status,
-            AsmrDownloadTaskStatus.failed,
-          );
+          expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
           expect(decodePersistedDownloadTasks(persisted!).tasks, hasLength(1));
         } else {
           expect(manager.getTask(_key(1)), isNull);
@@ -1090,12 +932,7 @@ void main() {
       try {
         await manager.startDownload(
           work: _work(),
-          selectedRoots: [
-            _file(
-              downloadUrl: 'http://${server.address.host}:${server.port}/track',
-              size: 3,
-            ),
-          ],
+          selectedRoots: [_file(downloadUrl: _url(server, 'track'), size: 3)],
           destinationRoot: 'content://downloads/tree/root',
           conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
           saveMetadata: false,
@@ -1135,20 +972,14 @@ void main() {
             await restored.shutdown();
           }
         } else if (action == 'delete_failure') {
-          expect(
-            manager.getTask(_key(1))?.status,
-            AsmrDownloadTaskStatus.failed,
-          );
+          expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
           expect(decodePersistedDownloadTasks(persisted!).tasks, hasLength(1));
           gateway.rejectDelete = false;
           await manager.deleteTask(_key(1));
         }
         expect(gateway.existingPaths, isEmpty);
         if (action == 'cancel_shutdown') expect(persisted, isNull);
-        expect(
-          manager.getTask(_key(1)),
-          action == 'shutdown' ? isNotNull : isNull,
-        );
+        expect(manager.getTask(_key(1)), action == 'shutdown' ? isNotNull : isNull);
       } finally {
         if (!release.isCompleted) release.complete();
         gateway.rejectDelete = false;
@@ -1173,9 +1004,7 @@ void main() {
       },
     );
     try {
-      manager.debugSetCurrentTaskForTesting(
-        _failedTaskSnapshot(Directory.systemTemp.path),
-      );
+      manager.debugSetCurrentTaskForTesting(_failedTaskSnapshot(Directory.systemTemp.path));
       await expectLater(manager.flushPersistence(), throwsStateError);
       rejectWrite = false;
       await manager.flushPersistence();
@@ -1262,24 +1091,12 @@ void main() {
       final largeStaging = File('${largeTarget.path}.doujin.part');
       final largeSidecar = File('${largeStaging.path}.etag');
       try {
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: [
-            _file(
-              title: 'small.lrc',
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/small.lrc',
-              size: 5,
-            ),
-            _file(
-              title: 'Large.mp3',
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/large.mp3',
-              size: largeSize,
-            ),
+        await _download(
+          manager, temp.path,
+          [
+            _file(title: 'small.lrc', downloadUrl: _url(server, 'small.lrc'), size: 5),
+            _file(title: 'Large.mp3', downloadUrl: _url(server, 'large.mp3'), size: largeSize),
           ],
-          destinationRoot: temp.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
           saveMetadata: false,
         );
         await largeFirstChunkSent.future.timeout(const Duration(seconds: 5));
@@ -1313,119 +1130,77 @@ void main() {
     },
   );
 
-  test(
-    'sidecar ETag write failure prevents writing bytes to staging or target',
-    () async {
-      final temp = await Directory.systemTemp.createTemp(
-        'asmr_entity_sidecar_fail_',
-      );
-      const largeSize = 1024 * 1024;
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      server.listen((request) async {
-        request.response.headers.set(HttpHeaders.etagHeader, '"verified"');
-        request.response.contentLength = largeSize;
-        request.response.add(Uint8List(largeSize));
-        await request.response.close();
-      });
-      final manager = _manager();
-      final target = File(path.join(temp.path, 'Work', 'Track.mp3'));
-      final staging = File('${target.path}.doujin.part');
-      final sidecarBlocker = Directory('${staging.path}.etag');
-      addTearDown(() async { await manager.shutdown(); await server.close(force: true); if (await temp.exists()) await temp.delete(recursive: true); });
-      await target.parent.create(recursive: true);
-      await target.writeAsBytes([9]);
-      // Occupying the sidecar path with a directory forces sidecar write failure.
-      await sidecarBlocker.create();
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: [
-          _file(
-            downloadUrl: 'http://${server.address.host}:${server.port}/track',
-            size: largeSize,
-          ),
-        ],
-        destinationRoot: temp.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-      );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
-      expect(await staging.exists(), isFalse);
-      expect(await target.readAsBytes(), [9]);
-      expect(manager.getTask(_key(1))?.fileEntityTags, isEmpty);
-    },
-  );
+  test('sidecar ETag write failure prevents writing bytes to staging or target', () async {
+    final temp = await Directory.systemTemp.createTemp('asmr_entity_sidecar_fail_');
+    const largeSize = 1024 * 1024;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.headers.set(HttpHeaders.etagHeader, '"verified"');
+      request.response.contentLength = largeSize;
+      request.response.add(Uint8List(largeSize));
+      await request.response.close();
+    });
+    final manager = _manager();
+    final target = File(path.join(temp.path, 'Work', 'Track.mp3'));
+    final staging = File('${target.path}.doujin.part');
+    final sidecarBlocker = Directory('${staging.path}.etag');
+    addTearDown(() async { await manager.shutdown(); await server.close(force: true); if (await temp.exists()) await temp.delete(recursive: true); });
+    await target.parent.create(recursive: true);
+    await target.writeAsBytes([9]);
+    // Occupying the sidecar path with a directory forces sidecar write failure.
+    await sidecarBlocker.create();
+    await _download(
+      manager, temp.path,
+      [_file(
+          downloadUrl: _url(server, 'track'),
+          size: largeSize,
+        )],
+      saveMetadata: false,
+    );
+    await _waitForFailure(manager);
+    expect(await staging.exists(), isFalse);
+    expect(await target.readAsBytes(), [9]);
+    expect(manager.getTask(_key(1))?.fileEntityTags, isEmpty);
+  });
 
   for (final responseKind in ['partial', 'compressed']) {
-    test(
-      'full download rejects $responseKind responses before commit',
-      () async {
-        final temp = await Directory.systemTemp.createTemp(
-          'asmr_invalid_full_',
-        );
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        server.listen((request) async {
-          expect(request.headers.value(HttpHeaders.rangeHeader), isNull);
-          expect(
-            request.headers.value(HttpHeaders.acceptEncodingHeader),
-            'identity',
-          );
-          if (responseKind == 'partial') {
-            request.response.statusCode = HttpStatus.partialContent;
-            request.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes 0-2/3',
-            );
-          } else {
-            request.response.headers.set(
-              HttpHeaders.contentEncodingHeader,
-              'gzip',
-            );
-          }
-          request.response.contentLength = 3;
-          request.response.add([1, 2, 3]);
-          await request.response.close();
-        });
-        final manager = AsmrDownloadManager(
-          persistTasks: false,
-          automaticFileRetryDelay: Duration.zero,
-        );
-        addTearDown(() async { await manager.shutdown(); await server.close(force: true); await temp.delete(recursive: true); });
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: [
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track',
-              size: 3,
-            ),
-          ],
-          destinationRoot: temp.path,
-          saveMetadata: false,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        await _waitForTaskStatus(
-          manager,
-          1,
-          AsmrDownloadTaskStatus.failed,
-          allowFailure: true,
-        );
-        expect(
-          await File(path.join(temp.path, 'Work', 'Track.mp3')).exists(),
-          isFalse,
-        );
-        expect(
-          await File(
-            path.join(temp.path, 'Work', 'Track.mp3.doujin.part'),
-          ).exists(),
-          isFalse,
-        );
-      },
-    );
+    test('full download rejects $responseKind responses before commit', () async {
+      final temp = await Directory.systemTemp.createTemp('asmr_invalid_full_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        expect(request.headers.value(HttpHeaders.rangeHeader), isNull);
+        expect(request.headers.value(HttpHeaders.acceptEncodingHeader), 'identity');
+        if (responseKind == 'partial') {
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-2/3');
+        } else {
+          request.response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+        }
+        request.response.contentLength = 3;
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      });
+      final manager = AsmrDownloadManager(
+        persistTasks: false,
+        automaticFileRetryDelay: Duration.zero,
+      );
+      addTearDown(() async { await manager.shutdown(); await server.close(force: true); await temp.delete(recursive: true); });
+      await manager.startDownload(
+        work: _work(),
+        selectedRoots: [_file(downloadUrl: _url(server, 'track'), size: 3)],
+        destinationRoot: temp.path,
+        saveMetadata: false,
+        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      );
+      await _waitForFailure(manager);
+      expect(await File(path.join(temp.path, 'Work', 'Track.mp3')).exists(), isFalse);
+      expect(
+        await File(
+          path.join(temp.path, 'Work', 'Track.mp3.doujin.part'),
+        ).exists(),
+        isFalse,
+      );
+    });
   }
 
   test('ASMR media requests include the scoped gateway language header', () {
@@ -1433,22 +1208,13 @@ void main() {
       'https://raw.kiko-play-niptan.one/media/stream/work/track.mp3',
     );
 
-    expect(
-      headers[HttpHeaders.acceptLanguageHeader],
-      'zh-CN,zh;q=0.9,en;q=0.8',
-    );
-    expect(
-      asmrMediaRequestHeadersForUrl('https://example.com/track.mp3'),
-      isEmpty,
-    );
+    expect(headers[HttpHeaders.acceptLanguageHeader], 'zh-CN,zh;q=0.9,en;q=0.8');
+    expect(asmrMediaRequestHeadersForUrl('https://example.com/track.mp3'), isEmpty);
     expect(
       asmrMediaRequestHeadersForUrl('https://pic.weeabo0.xyz/RJ123456_img_main.jpg'),
       {'Referer': 'https://japaneseasmr.com/'},
     );
-    expect(
-      asmrMediaRequestHeadersForUrl('https://pic.weeabo0.xyz.example.com/cover.jpg'),
-      isEmpty,
-    );
+    expect(asmrMediaRequestHeadersForUrl('https://pic.weeabo0.xyz.example.com/cover.jpg'), isEmpty);
   });
 
   test('partial download response must match the requested byte range', () {
@@ -1483,9 +1249,7 @@ void main() {
   });
 
   test('destinationExists checks local download folders', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_destination_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_destination_');
     final manager = _manager();
     try {
       expect(await manager.destinationExists(tempDir.path), isTrue);
@@ -1498,69 +1262,44 @@ void main() {
     }
   });
 
-  test(
-    'SAF starts deduplicate a work and isolate different work roots',
-    () async {
-      final gateway = _ExistingJsonSafGateway();
-      final manager = AsmrDownloadManager(
-        fileCacheGateway: gateway,
-        temporaryDirectoryProvider: () async => Directory.systemTemp,
-        persistTasks: false,
-      );
-      const destinationRoot =
-          'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+  test('SAF starts deduplicate a work and isolate different work roots', () async {
+    final gateway = _ExistingJsonSafGateway();
+    final manager = AsmrDownloadManager(
+      fileCacheGateway: gateway,
+      temporaryDirectoryProvider: () async => Directory.systemTemp,
+      persistTasks: false,
+    );
+    const destinationRoot =
+        'content://com.android.externalstorage.documents/tree/primary%3ADownload';
 
-      addTearDown(() => manager.dispose());
-      Future<void> start() => manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(downloadUrl: 'https://example.invalid/track.mp3'),
-        ],
-        destinationRoot: destinationRoot,
-        conflictPolicy: AsmrDownloadConflictPolicy.skip,
-        saveMetadata: false,
-      );
-      await Future.wait<void>(<Future<void>>[start(), start()]);
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      await manager.startDownload(
-        work: _work(id: 2),
-        selectedRoots: <AsmrTrackFile>[
-          _file(downloadUrl: 'https://example.invalid/track.mp3'),
-        ],
-        destinationRoot: destinationRoot,
-        conflictPolicy: AsmrDownloadConflictPolicy.skip,
-        saveMetadata: false,
-      );
-      await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
+    addTearDown(() => manager.dispose());
+    Future<void> start() => manager.startDownload(
+      work: _work(),
+      selectedRoots: <AsmrTrackFile>[_file(downloadUrl: 'https://example.invalid/track.mp3')],
+      destinationRoot: destinationRoot,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+      saveMetadata: false,
+    );
+    await Future.wait<void>(<Future<void>>[start(), start()]);
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    await manager.startDownload(
+      work: _work(id: 2),
+      selectedRoots: <AsmrTrackFile>[_file(downloadUrl: 'https://example.invalid/track.mp3')],
+      destinationRoot: destinationRoot,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+      saveMetadata: false,
+    );
+    await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
 
-      expect(gateway.ensureFolderCount, 2);
-      expect(gateway.ensuredRelativePaths.toSet(), hasLength(2));
-      expect(gateway.ensuredRelativePaths, contains(endsWith('Work')));
-      expect(gateway.ensuredRelativePaths, contains(endsWith('Work 2')));
-      expect(manager.getTask(_key(2))?.workRootPath, endsWith('Work 2'));
-    },
-  );
+    expect(gateway.ensureFolderCount, 2);
+    expect(gateway.ensuredRelativePaths.toSet(), hasLength(2));
+    expect(gateway.ensuredRelativePaths, contains(endsWith('Work')));
+    expect(gateway.ensuredRelativePaths, contains(endsWith('Work 2')));
+    expect(manager.getTask(_key(2))?.workRootPath, endsWith('Work 2'));
+  });
 
   test('work folder name strictly follows the selected field order', () {
-    final work = AsmrWork(
-      id: 1,
-      title: 'Work',
-      circleName: 'Circle',
-      sourceId: 'RJ123456',
-      sourceType: 'asmr',
-      sourceUrl: '',
-      coverUrl: '',
-      thumbnailUrl: '',
-      mainCoverUrl: '',
-      releaseDate: null,
-      createDate: null,
-      duration: Duration.zero,
-      dlCount: 0,
-      reviewCount: 0,
-      rating: 0,
-      voiceActors: const <String>['Voice A', 'Voice B', 'Voice A'],
-      tags: const <String>[],
-    );
+    final work = _work(voiceActors: const ['Voice A', 'Voice B', 'Voice A']);
 
     expect(
       buildAsmrDownloadWorkFolderName(work, const [
@@ -1589,9 +1328,7 @@ void main() {
     await expectLater(
       manager.startDownload(
         work: _work(id: 0),
-        selectedRoots: <AsmrTrackFile>[
-          _file(downloadUrl: 'https://example.invalid/track.mp3'),
-        ],
+        selectedRoots: <AsmrTrackFile>[_file(downloadUrl: 'https://example.invalid/track.mp3')],
         destinationRoot: Directory.systemTemp.path,
         conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       ),
@@ -1604,25 +1341,7 @@ void main() {
         'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     const workFolderName = 'RJ123456 - 羊娘';
     final task = AsmrDownloadTaskSnapshot(
-      work: AsmrWork(
-        id: 1,
-        title: '羊娘',
-        circleName: 'Circle',
-        sourceId: 'RJ123456',
-        sourceType: 'asmr',
-        sourceUrl: '',
-        coverUrl: '',
-        thumbnailUrl: '',
-        mainCoverUrl: '',
-        releaseDate: null,
-        createDate: null,
-        duration: Duration.zero,
-        dlCount: 0,
-        reviewCount: 0,
-        rating: 0,
-        voiceActors: const <String>[],
-        tags: const <String>[],
-      ),
+      work: _work(title: '羊娘'),
       destinationRoot: destinationRoot,
       workFolderName: workFolderName,
       conflictPolicy: AsmrDownloadConflictPolicy.skip,
@@ -1639,89 +1358,86 @@ void main() {
     expect(task.workRootPath, '$destinationRoot::$workFolderName');
   });
 
-  test(
-    'download progress notifications are throttled but completion is immediate',
-    () async {
-      final manager = _manager();
-      final notifications = <AsmrDownloadTaskSnapshot?>[];
-      final completions = <AsmrDownloadTaskSnapshot>[];
-      manager.completedTasks.listen(completions.add);
-      manager.taskStream(_key(1)).listen((task) {
-        if (task != null) notifications.add(task);
-      });
-      await Future<void>.delayed(Duration.zero);
+  test('download progress notifications are throttled but completion is immediate', () async {
+    final manager = _manager();
+    final notifications = <AsmrDownloadTaskSnapshot?>[];
+    final completions = <AsmrDownloadTaskSnapshot>[];
+    manager.completedTasks.listen(completions.add);
+    manager.taskStream(_key(1)).listen((task) {
+      if (task != null) notifications.add(task);
+    });
+    await Future<void>.delayed(Duration.zero);
 
-      final startedAt = DateTime(2026);
-      final work = _work();
-      manager.debugSetCurrentTaskForTesting(
-        AsmrDownloadTaskSnapshot(
-          work: work,
-          destinationRoot: 'C:\\Downloads',
-          workFolderName: 'RJ123456 - Work',
-          conflictPolicy: AsmrDownloadConflictPolicy.skip,
-          status: AsmrDownloadTaskStatus.downloading,
-          totalFiles: 2,
-          completedFiles: 0,
-          skippedFiles: 0,
-          failedFiles: 0,
-          totalBytes: 1024,
-          downloadedBytes: 0,
-          startedAt: startedAt,
-        ),
-      );
+    final startedAt = DateTime(2026);
+    final work = _work();
+    manager.debugSetCurrentTaskForTesting(
+      AsmrDownloadTaskSnapshot(
+        work: work,
+        destinationRoot: 'C:\\Downloads',
+        workFolderName: 'RJ123456 - Work',
+        conflictPolicy: AsmrDownloadConflictPolicy.skip,
+        status: AsmrDownloadTaskStatus.downloading,
+        totalFiles: 2,
+        completedFiles: 0,
+        skippedFiles: 0,
+        failedFiles: 0,
+        totalBytes: 1024,
+        downloadedBytes: 0,
+        startedAt: startedAt,
+      ),
+    );
 
-      manager.debugSetCurrentTaskForTesting(
-        AsmrDownloadTaskSnapshot(
-          work: work,
-          destinationRoot: 'C:\\Downloads',
-          workFolderName: 'RJ123456 - Work',
-          conflictPolicy: AsmrDownloadConflictPolicy.skip,
-          status: AsmrDownloadTaskStatus.downloading,
-          totalFiles: 2,
-          completedFiles: 0,
-          skippedFiles: 0,
-          failedFiles: 0,
-          totalBytes: 1024,
-          downloadedBytes: 1,
-          startedAt: startedAt,
-        ),
-        progressOnly: true,
-      );
+    manager.debugSetCurrentTaskForTesting(
+      AsmrDownloadTaskSnapshot(
+        work: work,
+        destinationRoot: 'C:\\Downloads',
+        workFolderName: 'RJ123456 - Work',
+        conflictPolicy: AsmrDownloadConflictPolicy.skip,
+        status: AsmrDownloadTaskStatus.downloading,
+        totalFiles: 2,
+        completedFiles: 0,
+        skippedFiles: 0,
+        failedFiles: 0,
+        totalBytes: 1024,
+        downloadedBytes: 1,
+        startedAt: startedAt,
+      ),
+      progressOnly: true,
+    );
 
-      expect(notifications, hasLength(1));
+    expect(notifications, hasLength(1));
 
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(notifications, hasLength(2));
-      expect(notifications.last?.downloadedBytes, 1);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(notifications, hasLength(2));
+    expect(notifications.last?.downloadedBytes, 1);
 
-      manager.debugSetCurrentTaskForTesting(
-        AsmrDownloadTaskSnapshot(
-          work: work,
-          destinationRoot: 'C:\\Downloads',
-          workFolderName: 'RJ123456 - Work',
-          conflictPolicy: AsmrDownloadConflictPolicy.skip,
-          status: AsmrDownloadTaskStatus.completed,
-          totalFiles: 2,
-          completedFiles: 2,
-          skippedFiles: 0,
-          failedFiles: 0,
-          totalBytes: 1024,
-          downloadedBytes: 1024,
-          startedAt: startedAt,
-        ),
-      );
+    manager.debugSetCurrentTaskForTesting(
+      AsmrDownloadTaskSnapshot(
+        work: work,
+        destinationRoot: 'C:\\Downloads',
+        workFolderName: 'RJ123456 - Work',
+        conflictPolicy: AsmrDownloadConflictPolicy.skip,
+        status: AsmrDownloadTaskStatus.completed,
+        totalFiles: 2,
+        completedFiles: 2,
+        skippedFiles: 0,
+        failedFiles: 0,
+        totalBytes: 1024,
+        downloadedBytes: 1024,
+        startedAt: startedAt,
+      ),
+    );
 
-      expect(notifications, hasLength(3));
-      expect(notifications.last?.status, AsmrDownloadTaskStatus.completed);
-      expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.completed,
-      );
-      expect(completions, isEmpty);
-      expect(manager.taskIds, isEmpty);
-      expect(manager.buttonViewState.visible, isFalse);
-      expect(manager.taskShellViewState.hasTask, isFalse);
-      manager.dispose();
-    },
-  );
+    expect(notifications, hasLength(3));
+    expect(notifications.last?.status, AsmrDownloadTaskStatus.completed);
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.completed,
+    );
+    expect(completions, isEmpty);
+    expect(manager.taskIds, isEmpty);
+    expect(manager.buttonViewState.visible, isFalse);
+    expect(manager.taskShellViewState.hasTask, isFalse);
+    manager.dispose();
+  });
 
   test('completed task bytes remain in aggregate progress while active', () {
     final manager = _manager();
@@ -1832,12 +1548,45 @@ void main() {
     }
   });
 
-  test(
-    'download chunks only publish immutable snapshots at the throttle',
-    () async {
-      final manager = _manager();
-      final work = _work();
-      final initial = AsmrDownloadTaskSnapshot(
+  test('download chunks only publish immutable snapshots at the throttle', () async {
+    final manager = _manager();
+    final work = _work();
+    final initial = AsmrDownloadTaskSnapshot(
+      work: work,
+      destinationRoot: 'C:\\Downloads',
+      workFolderName: 'RJ123456 - Work',
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+      status: AsmrDownloadTaskStatus.downloading,
+      totalFiles: 1,
+      completedFiles: 0,
+      skippedFiles: 0,
+      failedFiles: 0,
+      totalBytes: 1024,
+      downloadedBytes: 0,
+      startedAt: DateTime(2026),
+    );
+    manager.debugSetCurrentTaskForTesting(initial);
+    var notifications = 0;
+    manager.taskStream(_key(1)).skip(1).listen((_) => notifications++);
+
+    for (var index = 0; index < 20; index++) {
+      manager.debugRecordDownloadChunkForTesting(_key(1), 'track.mp3', 1, index + 1);
+    }
+
+    expect(identical(manager.getTask(_key(1)), initial), isTrue);
+    expect(notifications, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(notifications, 1);
+    expect(manager.getTask(_key(1))?.downloadedBytes, 20);
+    expect(manager.getTask(_key(1))?.fileDownloadedBytes['track.mp3'], 20);
+    manager.dispose();
+  });
+
+  test('large download chunks cannot bypass the notification interval', () async {
+    final manager = _manager();
+    final work = _work();
+    manager.debugSetCurrentTaskForTesting(
+      AsmrDownloadTaskSnapshot(
         work: work,
         destinationRoot: 'C:\\Downloads',
         workFolderName: 'RJ123456 - Work',
@@ -1847,116 +1596,69 @@ void main() {
         completedFiles: 0,
         skippedFiles: 0,
         failedFiles: 0,
-        totalBytes: 1024,
+        totalBytes: 1024 * 1024,
         downloadedBytes: 0,
         startedAt: DateTime(2026),
+      ),
+    );
+    var notifications = 0;
+    manager.taskStream(_key(1)).skip(1).listen((_) => notifications++);
+
+    for (var index = 0; index < 4; index++) {
+      manager.debugRecordDownloadChunkForTesting(
+        _key(1),
+        'track.mp3',
+        256 * 1024,
+        (index + 1) * 256 * 1024,
       );
-      manager.debugSetCurrentTaskForTesting(initial);
-      var notifications = 0;
-      manager.taskStream(_key(1)).skip(1).listen((_) => notifications++);
+    }
 
-      for (var index = 0; index < 20; index++) {
-        manager.debugRecordDownloadChunkForTesting(
-          _key(1),
-          'track.mp3',
-          1,
-          index + 1,
-        );
-      }
+    expect(notifications, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(notifications, 1);
+    expect(manager.getTask(_key(1))?.downloadedBytes, 1024 * 1024);
+    manager.dispose();
+  });
 
-      expect(identical(manager.getTask(_key(1)), initial), isTrue);
-      expect(notifications, 0);
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(notifications, 1);
-      expect(manager.getTask(_key(1))?.downloadedBytes, 20);
-      expect(manager.getTask(_key(1))?.fileDownloadedBytes['track.mp3'], 20);
-      manager.dispose();
-    },
-  );
-
-  test(
-    'large download chunks cannot bypass the notification interval',
-    () async {
-      final manager = _manager();
-      final work = _work();
+  test('single-task progress does not notify unrelated task or task ids', () async {
+    final manager = _manager();
+    final startedAt = DateTime(2026);
+    for (var workId = 1; workId <= 100; workId++) {
       manager.debugSetCurrentTaskForTesting(
         AsmrDownloadTaskSnapshot(
-          work: work,
+          work: _work(id: workId),
           destinationRoot: 'C:\\Downloads',
-          workFolderName: 'RJ123456 - Work',
+          workFolderName: 'Work $workId',
           conflictPolicy: AsmrDownloadConflictPolicy.skip,
           status: AsmrDownloadTaskStatus.downloading,
           totalFiles: 1,
           completedFiles: 0,
           skippedFiles: 0,
           failedFiles: 0,
-          totalBytes: 1024 * 1024,
+          totalBytes: 1024,
           downloadedBytes: 0,
-          startedAt: DateTime(2026),
+          startedAt: startedAt,
         ),
       );
-      var notifications = 0;
-      manager.taskStream(_key(1)).skip(1).listen((_) => notifications++);
+    }
+    var targetEvents = 0;
+    var unrelatedEvents = 0;
+    var taskIdEvents = 0;
+    manager.taskStream(_key(1)).skip(1).listen((_) => targetEvents++);
+    manager.taskStream(_key(2)).skip(1).listen((_) => unrelatedEvents++);
+    manager.taskIdsStream.skip(1).listen((_) => taskIdEvents++);
 
-      for (var index = 0; index < 4; index++) {
-        manager.debugRecordDownloadChunkForTesting(
-          _key(1),
-          'track.mp3',
-          256 * 1024,
-          (index + 1) * 256 * 1024,
-        );
-      }
+    manager.debugSetCurrentTaskForTesting(
+      manager.getTask(_key(1))!.copyWith(downloadedBytes: 1),
+      progressOnly: true,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 150));
 
-      expect(notifications, 0);
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(notifications, 1);
-      expect(manager.getTask(_key(1))?.downloadedBytes, 1024 * 1024);
-      manager.dispose();
-    },
-  );
-
-  test(
-    'single-task progress does not notify unrelated task or task ids',
-    () async {
-      final manager = _manager();
-      final startedAt = DateTime(2026);
-      for (var workId = 1; workId <= 100; workId++) {
-        manager.debugSetCurrentTaskForTesting(
-          AsmrDownloadTaskSnapshot(
-            work: _work(id: workId),
-            destinationRoot: 'C:\\Downloads',
-            workFolderName: 'Work $workId',
-            conflictPolicy: AsmrDownloadConflictPolicy.skip,
-            status: AsmrDownloadTaskStatus.downloading,
-            totalFiles: 1,
-            completedFiles: 0,
-            skippedFiles: 0,
-            failedFiles: 0,
-            totalBytes: 1024,
-            downloadedBytes: 0,
-            startedAt: startedAt,
-          ),
-        );
-      }
-      var targetEvents = 0;
-      var unrelatedEvents = 0;
-      var taskIdEvents = 0;
-      manager.taskStream(_key(1)).skip(1).listen((_) => targetEvents++);
-      manager.taskStream(_key(2)).skip(1).listen((_) => unrelatedEvents++);
-      manager.taskIdsStream.skip(1).listen((_) => taskIdEvents++);
-
-      manager.debugSetCurrentTaskForTesting(
-        manager.getTask(_key(1))!.copyWith(downloadedBytes: 1),
-        progressOnly: true,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-
-      expect(targetEvents, 1);
-      expect(unrelatedEvents, 0);
-      expect(taskIdEvents, 0);
-      manager.dispose();
-    },
-  );
+    expect(targetEvents, 1);
+    expect(unrelatedEvents, 0);
+    expect(taskIdEvents, 0);
+    manager.dispose();
+  });
 
   test('download progress does not change persisted URI references', () async {
     final manager = _manager();
@@ -1979,14 +1681,10 @@ void main() {
     );
     final initialRevision = manager.persistedUriReferenceRevision;
     final revisions = <int>[];
-    final subscription = manager.persistedUriReferenceRevisions.listen(
-      revisions.add,
-    );
+    final subscription = manager.persistedUriReferenceRevisions.listen(revisions.add);
 
     for (var index = 0; index < 20; index++) {
-      manager.debugRecordDownloadChunkForTesting(
-        _key(1), 'track.mp3', 1, index + 1,
-      );
+      manager.debugRecordDownloadChunkForTesting(_key(1), 'track.mp3', 1, index + 1);
     }
     await Future<void>.delayed(const Duration(milliseconds: 150));
 
@@ -1999,9 +1697,7 @@ void main() {
   test('initialization emits URI readiness even when no tasks exist', () async {
     final manager = _manager();
     final revisions = <int>[];
-    final subscription = manager.persistedUriReferenceRevisions.listen(
-      revisions.add,
-    );
+    final subscription = manager.persistedUriReferenceRevisions.listen(revisions.add);
 
     await manager.initialize();
 
@@ -2012,9 +1708,7 @@ void main() {
   });
 
   test('downloads files from one work with bounded concurrency', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_parallel_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_parallel_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final allRequestsStarted = Completer<void>();
     var requestCount = 0;
@@ -2031,9 +1725,7 @@ void main() {
           allRequestsStarted.complete();
         }
         try {
-          await allRequestsStarted.future.timeout(
-            const Duration(milliseconds: 500),
-          );
+          await allRequestsStarted.future.timeout(const Duration(milliseconds: 500));
         } on TimeoutException {
           // A serial downloader reaches this timeout before starting the next file.
         }
@@ -2044,10 +1736,10 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [
         for (var index = 0; index < 3; index++)
           _file(
             title: 'Track $index.mp3',
@@ -2056,8 +1748,6 @@ void main() {
             size: 256,
           ),
       ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -2066,9 +1756,7 @@ void main() {
   });
 
   test('saves the preferred cover inside the work cover folder', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_cover_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_cover_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     unawaited(
       server.forEach((request) async {
@@ -2084,15 +1772,12 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    _disposeDownload(manager, tempDir, server);
     final baseUrl = 'http://${server.address.host}:${server.port}';
-    await manager.startDownload(
+    await _download(
+      manager, tempDir.path,
+      [_file(downloadUrl: '$baseUrl/track.mp3', size: 3)],
       work: _work(mainCoverUrl: '$baseUrl/cover'),
-      selectedRoots: <AsmrTrackFile>[
-        _file(downloadUrl: '$baseUrl/track.mp3', size: 3),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       saveMetadata: false,
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
@@ -2109,94 +1794,73 @@ void main() {
     expect(await cover.exists(), isFalse);
   });
 
-  test(
-    'failed cover marks the task failed and retry only fetches cover',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_cover_retry_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var audioRequests = 0;
-      var coverRequests = 0;
-      var coverSucceeds = false;
-      unawaited(
-        server.forEach((request) async {
-          if (request.uri.path == '/cover.jpg') {
-            coverRequests++;
-            if (!coverSucceeds) {
-              request.response.statusCode = HttpStatus.serviceUnavailable;
-            } else {
-              request.response.headers.contentType = ContentType(
-                'image',
-                'jpeg',
-              );
-              request.response.contentLength = 2;
-              request.response.add(const <int>[8, 9]);
-            }
+  test('failed cover marks the task failed and retry only fetches cover', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_cover_retry_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var audioRequests = 0;
+    var coverRequests = 0;
+    var coverSucceeds = false;
+    unawaited(
+      server.forEach((request) async {
+        if (request.uri.path == '/cover.jpg') {
+          coverRequests++;
+          if (!coverSucceeds) {
+            request.response.statusCode = HttpStatus.serviceUnavailable;
           } else {
-            audioRequests++;
-            request.response.contentLength = 1;
-            request.response.add(const <int>[7]);
+            request.response.headers.contentType = ContentType('image', 'jpeg');
+            request.response.contentLength = 2;
+            request.response.add(const <int>[8, 9]);
           }
-          await request.response.close();
-        }),
-      );
-      final manager = AsmrDownloadManager(
-        temporaryDirectoryProvider: () async => Directory.systemTemp,
-        automaticFileRetryDelay: Duration.zero,
-        persistTasks: false,
-      );
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      final baseUrl = 'http://${server.address.host}:${server.port}';
-      await manager.startDownload(
-        work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
-        selectedRoots: <AsmrTrackFile>[
-          _file(downloadUrl: '$baseUrl/track.mp3'),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-        automaticFileRetryCount: 3,
-      );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
-      expect(audioRequests, 1);
-      expect(coverRequests, 4);
-      expect(manager.getTask(_key(1))?.failedFiles, 1);
+        } else {
+          audioRequests++;
+          request.response.contentLength = 1;
+          request.response.add(const <int>[7]);
+        }
+        await request.response.close();
+      }),
+    );
+    final manager = AsmrDownloadManager(
+      temporaryDirectoryProvider: () async => Directory.systemTemp,
+      automaticFileRetryDelay: Duration.zero,
+      persistTasks: false,
+    );
+    _disposeDownload(manager, tempDir, server);
+    final baseUrl = 'http://${server.address.host}:${server.port}';
+    await _download(
+      manager, tempDir.path,
+      [_file(downloadUrl: '$baseUrl/track.mp3')],
+      work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
+      saveMetadata: false,
+      automaticFileRetryCount: 3,
+    );
+    await _waitForFailure(manager);
+    expect(audioRequests, 1);
+    expect(coverRequests, 4);
+    expect(manager.getTask(_key(1))?.failedFiles, 1);
 
-      coverSucceeds = true;
-      await manager.startDownload(
-        work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
-        selectedRoots: <AsmrTrackFile>[
-          _file(downloadUrl: '$baseUrl/track.mp3'),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-        automaticFileRetryCount: 3,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    coverSucceeds = true;
+    await _download(
+      manager, tempDir.path,
+      [_file(downloadUrl: '$baseUrl/track.mp3')],
+      work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
+      saveMetadata: false,
+      automaticFileRetryCount: 3,
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-      expect(audioRequests, 1);
-      expect(coverRequests, 5);
-      expect(
-        await File(
-          path.join(manager.getTask(_key(1))!.workRootPath, 'cover', 'cover.jpg',
-          ),
-        ).readAsBytes(),
-        const <int>[8, 9],
-      );
-    },
-  );
+    expect(audioRequests, 1);
+    expect(coverRequests, 5);
+    expect(
+      await File(
+        path.join(manager.getTask(_key(1))!.workRootPath, 'cover', 'cover.jpg',
+        ),
+      ).readAsBytes(),
+      const <int>[8, 9],
+    );
+  });
 
   test('rejects a non-image response even when the URL ends in jpg', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_cover_content_type_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_cover_content_type_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     unawaited(
       server.forEach((request) async {
@@ -2212,23 +1876,15 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    _disposeDownload(manager, tempDir, server);
     final baseUrl = 'http://${server.address.host}:${server.port}';
-    await manager.startDownload(
+    await _download(
+      manager, tempDir.path,
+      [_file(downloadUrl: '$baseUrl/track.mp3')],
       work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
-      selectedRoots: <AsmrTrackFile>[
-        _file(downloadUrl: '$baseUrl/track.mp3'),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       saveMetadata: false,
     );
-    await _waitForTaskStatus(
-      manager,
-      1,
-      AsmrDownloadTaskStatus.failed,
-      allowFailure: true,
-    );
+    await _waitForFailure(manager);
 
     expect(manager.getTask(_key(1))?.failedFiles, 1);
     expect(
@@ -2244,9 +1900,7 @@ void main() {
     const coverBytes = 512 * 1024;
     const responseChunkSize = 16 * 1024;
     const firstResponseBytes = 256 * 1024;
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_cover_resume_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_cover_resume_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final firstCoverStarted = Completer<void>();
     final releaseCover = Completer<void>();
@@ -2309,22 +1963,15 @@ void main() {
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
     });
     final baseUrl = 'http://${server.address.host}:${server.port}';
-    await manager.startDownload(
+    await _download(
+      manager, tempDir.path,
+      [_file(downloadUrl: '$baseUrl/track.mp3')],
       work: _work(mainCoverUrl: '$baseUrl/cover.jpg'),
-      selectedRoots: <AsmrTrackFile>[
-        _file(downloadUrl: '$baseUrl/track.mp3'),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       saveMetadata: false,
     );
     await firstCoverStarted.future.timeout(const Duration(seconds: 5));
     final staging = File(
-      path.join(
-        manager.getTask(_key(1))!.workRootPath,
-        'cover',
-        'cover.cover.doujin.part',
-      ),
+      path.join(manager.getTask(_key(1))!.workRootPath, 'cover', 'cover.cover.doujin.part'),
     );
     await _waitForPartialFile(staging, coverBytes);
     await manager.pauseTask(_key(1));
@@ -2372,13 +2019,10 @@ void main() {
         'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     addTearDown(() async { manager.dispose(); await server.close(force: true); });
     final baseUrl = 'http://${server.address.host}:${server.port}';
-    await manager.startDownload(
+    await _download(
+      manager, destinationRoot,
+      [_file(downloadUrl: '$baseUrl/track.mp3')],
       work: _work(mainCoverUrl: '$baseUrl/cover.png'),
-      selectedRoots: <AsmrTrackFile>[
-        _file(downloadUrl: '$baseUrl/track.mp3'),
-      ],
-      destinationRoot: destinationRoot,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       saveMetadata: false,
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
@@ -2388,16 +2032,11 @@ void main() {
     expect(gateway.ensuredRelativePaths, contains('cover'));
 
     await manager.deleteTask(_key(1));
-    expect(
-      gateway.deletedPaths.any((p) => p.endsWith('cover/cover.png')),
-      isTrue,
-    );
+    expect(gateway.deletedPaths.any((p) => p.endsWith('cover/cover.png')), isTrue);
   });
 
   test('completed tasks retain their roots while persistence drains', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'download_completion_owner_',
-    );
+    final root = await Directory.systemTemp.createTemp('download_completion_owner_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final releaseFirst = Completer<void>();
     final releaseSecond = Completer<void>();
@@ -2433,10 +2072,7 @@ void main() {
     Future<void> start(int id, String title) => manager.startDownload(
       work: _work(id: id, title: title),
       selectedRoots: [
-        _file(
-          downloadUrl: 'http://127.0.0.1:${server.port}/$id',
-          title: '$title.mp3',
-        ),
+        _file(downloadUrl: 'http://127.0.0.1:${server.port}/$id', title: '$title.mp3'),
       ],
       destinationRoot: 'content://downloads/root',
       conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
@@ -2467,87 +2103,68 @@ void main() {
   });
 
   for (final conflictPolicy in AsmrDownloadConflictPolicy.values) {
-    test(
-      'different works cannot share an owned output root ($conflictPolicy)',
-      () async {
-        final root = await Directory.systemTemp.createTemp(
-          'download_root_owner_',
-        );
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        final started = Completer<void>();
-        final release = Completer<void>();
-        var requests = 0;
-        final payload = List<int>.filled(131072, 65);
-        unawaited(
-          server.forEach((request) async {
-            requests++;
-            request.response.contentLength = payload.length;
-            request.response.headers.set(HttpHeaders.etagHeader, '"original"');
-            request.response.add(payload.sublist(0, 65536));
-            await request.response.flush();
-            if (!started.isCompleted) started.complete();
-            await release.future;
-            request.response.add(payload.sublist(65536));
-            await request.response.close().catchError((_) {});
-          }),
-        );
-        final manager = AsmrDownloadManager(
-          persistTasks: false,
-          maxConcurrentDownloads: 2,
-          stagingDirectoryProvider: () async => root,
-        );
-        Future<void> start(int id) => manager.startDownload(
-          work: _work(id: id, title: 'Same title'),
-          selectedRoots: [
-            _file(
-              downloadUrl: 'http://127.0.0.1:${server.port}/$id',
-              size: payload.length,
-            ),
-          ],
-          destinationRoot: root.path,
-          conflictPolicy: conflictPolicy,
-          saveMetadata: false,
-          saveCover: false,
-        );
-        try {
-          await start(1);
-          await started.future.timeout(const Duration(seconds: 5));
-          await expectLater(start(2), throwsA(isA<FileSystemException>()));
-          expect(manager.getTask(_key(2)), isNull);
-          expect(requests, 1);
-          release.complete();
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.completed,
-          );
-          final output = File(path.join(root.path, 'Same title', 'Track.mp3'));
-          expect(await output.readAsBytes(), payload);
-          // Completed records are hidden; a new task releases the old record
-          // while preserving the files and their ordinary conflict policy.
-          while (manager.hasLiveTask) {
-            await Future<void>.delayed(Duration.zero);
-          }
-          await start(2);
-          expect(manager.getTask(_key(1)), isNull);
-          await _waitForTaskStatus(
-            manager,
-            2,
-            AsmrDownloadTaskStatus.completed,
-          );
-          expect(
-            requests,
-            conflictPolicy == AsmrDownloadConflictPolicy.skip ? 1 : 2,
-          );
-          expect(await output.readAsBytes(), payload);
-        } finally {
-          if (!release.isCompleted) release.complete();
-          await manager.shutdown();
-          await server.close(force: true);
-          await root.delete(recursive: true);
+    test('different works cannot share an owned output root ($conflictPolicy)', () async {
+      final root = await Directory.systemTemp.createTemp('download_root_owner_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final started = Completer<void>();
+      final release = Completer<void>();
+      var requests = 0;
+      final payload = List<int>.filled(131072, 65);
+      unawaited(
+        server.forEach((request) async {
+          requests++;
+          request.response.contentLength = payload.length;
+          request.response.headers.set(HttpHeaders.etagHeader, '"original"');
+          request.response.add(payload.sublist(0, 65536));
+          await request.response.flush();
+          if (!started.isCompleted) started.complete();
+          await release.future;
+          request.response.add(payload.sublist(65536));
+          await request.response.close().catchError((_) {});
+        }),
+      );
+      final manager = AsmrDownloadManager(
+        persistTasks: false,
+        maxConcurrentDownloads: 2,
+        stagingDirectoryProvider: () async => root,
+      );
+      Future<void> start(int id) => manager.startDownload(
+        work: _work(id: id, title: 'Same title'),
+        selectedRoots: [
+          _file(downloadUrl: 'http://127.0.0.1:${server.port}/$id', size: payload.length),
+        ],
+        destinationRoot: root.path,
+        conflictPolicy: conflictPolicy,
+        saveMetadata: false,
+        saveCover: false,
+      );
+      try {
+        await start(1);
+        await started.future.timeout(const Duration(seconds: 5));
+        await expectLater(start(2), throwsA(isA<FileSystemException>()));
+        expect(manager.getTask(_key(2)), isNull);
+        expect(requests, 1);
+        release.complete();
+        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+        final output = File(path.join(root.path, 'Same title', 'Track.mp3'));
+        expect(await output.readAsBytes(), payload);
+        // Completed records are hidden; a new task releases the old record
+        // while preserving the files and their ordinary conflict policy.
+        while (manager.hasLiveTask) {
+          await Future<void>.delayed(Duration.zero);
         }
-      },
-    );
+        await start(2);
+        expect(manager.getTask(_key(1)), isNull);
+        await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
+        expect(requests, conflictPolicy == AsmrDownloadConflictPolicy.skip ? 1 : 2);
+        expect(await output.readAsBytes(), payload);
+      } finally {
+        if (!release.isCompleted) release.complete();
+        await manager.shutdown();
+        await server.close(force: true);
+        await root.delete(recursive: true);
+      }
+    });
   }
 
   for (final paths in [
@@ -2590,248 +2207,202 @@ void main() {
       name: 'Work',
     ),
   ]) {
-    test(
-      'download ownership rejects overlapping roots ${paths.candidate}/${paths.name}',
-      () async {
-        final manager = AsmrDownloadManager(persistTasks: false);
-        manager.debugSetCurrentTaskForTesting(
-          AsmrDownloadTaskSnapshot(
-            work: _work(),
-            destinationRoot: paths.root,
-            workFolderName: paths.folder,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-            status: AsmrDownloadTaskStatus.paused,
-            totalFiles: 1,
-            completedFiles: 0,
-            skippedFiles: 0,
-            failedFiles: 0,
-            totalBytes: 1,
-            downloadedBytes: 0,
-            startedAt: DateTime(2026),
-          ),
-        );
-        addTearDown(() async { await manager.shutdown(); });
-        await expectLater(
-          manager.startDownload(
-            work: _work(id: 2),
-            selectedRoots: [
-              _file(downloadUrl: 'https://example.invalid/track'),
-            ],
-            destinationRoot: paths.candidate,
-            customWorkFolderName: paths.name,
-            conflictPolicy: AsmrDownloadConflictPolicy.skip,
-            saveMetadata: false,
-            saveCover: false,
-          ),
-          throwsA(isA<FileSystemException>()),
-        );
-        expect(manager.taskIds, [_key(1)]);
-      },
-    );
+    test('download ownership rejects overlapping roots ${paths.candidate}/${paths.name}', () async {
+      final manager = AsmrDownloadManager(persistTasks: false);
+      manager.debugSetCurrentTaskForTesting(
+        AsmrDownloadTaskSnapshot(
+          work: _work(),
+          destinationRoot: paths.root,
+          workFolderName: paths.folder,
+          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+          status: AsmrDownloadTaskStatus.paused,
+          totalFiles: 1,
+          completedFiles: 0,
+          skippedFiles: 0,
+          failedFiles: 0,
+          totalBytes: 1,
+          downloadedBytes: 0,
+          startedAt: DateTime(2026),
+        ),
+      );
+      addTearDown(() async { await manager.shutdown(); });
+      await expectLater(
+        manager.startDownload(
+          work: _work(id: 2),
+          selectedRoots: [_file(downloadUrl: 'https://example.invalid/track')],
+          destinationRoot: paths.candidate,
+          customWorkFolderName: paths.name,
+          conflictPolicy: AsmrDownloadConflictPolicy.skip,
+          saveMetadata: false,
+          saveCover: false,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(manager.taskIds, [_key(1)]);
+    });
   }
 
   for (final retry in [false, true]) {
-    test(
-      'restored overlapping output reports a task failure (retry=$retry)',
-      () async {
-        final root = await Directory.systemTemp.createTemp(
-          'restored_output_owner_',
+    test('restored overlapping output reports a task failure (retry=$retry)', () async {
+      final root = await Directory.systemTemp.createTemp('restored_output_owner_');
+      final partial = File(path.join(root.path, 'Work', 'Track.mp3.doujin.part'));
+      await partial.parent.create();
+      await partial.writeAsString('retained partial');
+      final manager = AsmrDownloadManager(persistTasks: false);
+      for (var id = 1; id <= 2; id++) {
+        manager.debugSetCurrentTaskForTesting(
+          AsmrDownloadTaskSnapshot(
+            work: _work(id: id),
+            destinationRoot: root.path,
+            workFolderName: 'Work',
+            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+            status: retry
+                ? AsmrDownloadTaskStatus.failed
+                : AsmrDownloadTaskStatus.paused,
+            totalFiles: 1,
+            completedFiles: 0,
+            skippedFiles: 0,
+            failedFiles: retry ? 1 : 0,
+            totalBytes: 1,
+            downloadedBytes: 0,
+            startedAt: DateTime(2026),
+            selectedRoots: [_file(downloadUrl: 'https://example.invalid/track')],
+            failedFilePaths: retry ? {'Track.mp3'} : {},
+            saveMetadata: false,
+          ),
         );
-        final partial = File(
-          path.join(root.path, 'Work', 'Track.mp3.doujin.part'),
-        );
-        await partial.parent.create();
-        await partial.writeAsString('retained partial');
-        final manager = AsmrDownloadManager(persistTasks: false);
-        for (var id = 1; id <= 2; id++) {
-          manager.debugSetCurrentTaskForTesting(
-            AsmrDownloadTaskSnapshot(
-              work: _work(id: id),
-              destinationRoot: root.path,
-              workFolderName: 'Work',
-              conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-              status: retry
-                  ? AsmrDownloadTaskStatus.failed
-                  : AsmrDownloadTaskStatus.paused,
-              totalFiles: 1,
-              completedFiles: 0,
-              skippedFiles: 0,
-              failedFiles: retry ? 1 : 0,
-              totalBytes: 1,
-              downloadedBytes: 0,
-              startedAt: DateTime(2026),
-              selectedRoots: [
-                _file(downloadUrl: 'https://example.invalid/track'),
-              ],
-              failedFilePaths: retry ? {'Track.mp3'} : {},
-              saveMetadata: false,
-            ),
-          );
-        }
-        addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
-        if (retry) {
-          expect(await manager.retryFailedFile(_key(2), 'Track.mp3'), isTrue);
-        } else {
-          await manager.resumeTask(_key(2));
-        }
-        await _waitForTaskStatus(
-          manager,
-          2,
-          AsmrDownloadTaskStatus.failed,
-          allowFailure: true,
-        );
-        expect(
-          manager.getTask(_key(2))!.error,
-          contains('Another download task owns'),
-        );
-        expect(await partial.readAsString(), 'retained partial');
-        expect(
-          manager.getTask(_key(1))!.status,
-          retry
-              ? AsmrDownloadTaskStatus.failed
-              : AsmrDownloadTaskStatus.paused,
-        );
-      },
-    );
+      }
+      addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
+      if (retry) {
+        expect(await manager.retryFailedFile(_key(2), 'Track.mp3'), isTrue);
+      } else {
+        await manager.resumeTask(_key(2));
+      }
+      await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.failed, allowFailure: true);
+      expect(manager.getTask(_key(2))!.error, contains('Another download task owns'));
+      expect(await partial.readAsString(), 'retained partial');
+      expect(
+        manager.getTask(_key(1))!.status,
+        retry
+            ? AsmrDownloadTaskStatus.failed
+            : AsmrDownloadTaskStatus.paused,
+      );
+    });
   }
 
-  test(
-    'updates concurrent work scheduling without canceling active tasks',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_work_concurrency_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final release = Completer<void>();
-      var requests = 0;
-      unawaited(
-        server.forEach((request) async {
-          requests++;
-          await release.future;
-          request.response.contentLength = 1;
-          request.response.add(const <int>[1]);
-          await request.response.close();
-        }),
-      );
-      final manager = AsmrDownloadManager(
-        temporaryDirectoryProvider: () async => Directory.systemTemp,
-        maxConcurrentDownloads: 1,
-        persistTasks: false,
-      );
-      try {
-        final baseUrl = 'http://${server.address.host}:${server.port}';
-        for (var id = 1; id <= 2; id++) {
-          await manager.startDownload(
-            work: _work(id: id),
-            selectedRoots: <AsmrTrackFile>[
-              _file(downloadUrl: '$baseUrl/$id.mp3'),
-            ],
-            destinationRoot: tempDir.path,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-            saveMetadata: false,
-          );
-        }
-        await _waitForRequestCount(() => requests, 1);
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(requests, 1);
-
-        manager.setMaxConcurrentDownloads(2);
-        await _waitForRequestCount(() => requests, 2);
-        manager.setMaxConcurrentDownloads(1);
-        await manager.startDownload(
-          work: _work(id: 3),
-          selectedRoots: <AsmrTrackFile>[_file(downloadUrl: '$baseUrl/3.mp3')],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(requests, 2);
-
-        release.complete();
-        await _waitForRequestCount(() => requests, 3);
-        final outputFiles = <File>[
-          for (var id = 1; id <= 3; id++)
-            File(
-              path.join(
-                tempDir.path,
-                id == 1 ? 'Work' : 'Work $id',
-                'Track.mp3',
-              ),
-            ),
-        ];
-        await _waitForFiles(outputFiles);
-        for (var id = 1; id <= 3; id++) {
-          expect(await outputFiles[id - 1].readAsBytes(), const <int>[1]);
-        }
-        expect(requests, 3);
-      } finally {
-        if (!release.isCompleted) release.complete();
-        manager.dispose();
-        await server.close(force: true);
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
-      }
-    },
-  );
-
-  test(
-    'parallel file completion does not reset aggregate byte progress',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_parallel_progress_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      unawaited(
-        server.forEach((request) async {
-          request.response.headers.contentLength = 1024;
-          for (var chunk = 0; chunk < 4; chunk++) {
-            request.response.add(List<int>.filled(256, chunk));
-            await request.response.flush();
-            await Future<void>.delayed(const Duration(milliseconds: 8));
-          }
-          await request.response.close();
-        }),
-      );
-      final manager = _manager();
-      final observed = <int>[];
-      manager.taskStream(_key(1)).skip(1).listen((task) {
-        if (task != null && task.status == AsmrDownloadTaskStatus.downloading) {
-          observed.add(task.downloadedBytes);
-        }
-      });
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          for (var index = 0; index < 3; index++)
-            _file(
-              title: 'Track $index.mp3',
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track-$index.mp3',
-              size: 1024,
-            ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-
-      expect(observed, isNotEmpty);
-      for (var index = 1; index < observed.length; index++) {
-        expect(
-          observed[index],
-          greaterThanOrEqualTo(observed[index - 1]),
-          reason: 'aggregate progress regressed: $observed',
+  test('updates concurrent work scheduling without canceling active tasks', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_work_concurrency_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final release = Completer<void>();
+    var requests = 0;
+    unawaited(
+      server.forEach((request) async {
+        requests++;
+        await release.future;
+        request.response.contentLength = 1;
+        request.response.add(const <int>[1]);
+        await request.response.close();
+      }),
+    );
+    final manager = AsmrDownloadManager(
+      temporaryDirectoryProvider: () async => Directory.systemTemp,
+      maxConcurrentDownloads: 1,
+      persistTasks: false,
+    );
+    try {
+      final baseUrl = 'http://${server.address.host}:${server.port}';
+      for (var id = 1; id <= 2; id++) {
+        await _download(
+          manager, tempDir.path,
+          [_file(downloadUrl: '$baseUrl/$id.mp3')],
+          work: _work(id: id),
+          saveMetadata: false,
         );
       }
-      expect(manager.getTask(_key(1))?.downloadedBytes, 3072);
-    },
-  );
+      await _waitForRequestCount(() => requests, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(requests, 1);
+
+      manager.setMaxConcurrentDownloads(2);
+      await _waitForRequestCount(() => requests, 2);
+      manager.setMaxConcurrentDownloads(1);
+      await _download(
+        manager, tempDir.path,
+        [_file(downloadUrl: '$baseUrl/3.mp3')],
+        work: _work(id: 3),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(requests, 2);
+
+      release.complete();
+      await _waitForRequestCount(() => requests, 3);
+      final outputFiles = <File>[
+        for (var id = 1; id <= 3; id++)
+          File(path.join(tempDir.path, id == 1 ? 'Work' : 'Work $id', 'Track.mp3')),
+      ];
+      await _waitForFiles(outputFiles);
+      for (var id = 1; id <= 3; id++) {
+        expect(await outputFiles[id - 1].readAsBytes(), const <int>[1]);
+      }
+      expect(requests, 3);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      manager.dispose();
+      await server.close(force: true);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('parallel file completion does not reset aggregate byte progress', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_parallel_progress_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(
+      server.forEach((request) async {
+        request.response.headers.contentLength = 1024;
+        for (var chunk = 0; chunk < 4; chunk++) {
+          request.response.add(List<int>.filled(256, chunk));
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 8));
+        }
+        await request.response.close();
+      }),
+    );
+    final manager = _manager();
+    final observed = <int>[];
+    manager.taskStream(_key(1)).skip(1).listen((task) {
+      if (task != null && task.status == AsmrDownloadTaskStatus.downloading) {
+        observed.add(task.downloadedBytes);
+      }
+    });
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [
+        for (var index = 0; index < 3; index++)
+          _file(
+            title: 'Track $index.mp3',
+            downloadUrl:
+                'http://${server.address.host}:${server.port}/track-$index.mp3',
+            size: 1024,
+          ),
+      ],
+      saveMetadata: false,
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+
+    expect(observed, isNotEmpty);
+    for (var index = 1; index < observed.length; index++) {
+      expect(
+        observed[index],
+        greaterThanOrEqualTo(observed[index - 1]),
+        reason: 'aggregate progress regressed: $observed',
+      );
+    }
+    expect(manager.getTask(_key(1))?.downloadedBytes, 3072);
+  });
 
   test('local downloads stage beside the target without using cache', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_local_stage_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_local_stage_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     unawaited(
       server.forEach((request) async {
@@ -2848,18 +2419,14 @@ void main() {
       },
       persistTasks: false,
     );
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
           downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
+              _url(server, 'track.mp3'),
           size: 256,
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -2875,94 +2442,84 @@ void main() {
     expect(manager.getTask(_key(1))?.progress, 1);
   });
 
-  test(
-    'local library downloads save covers across drives and retry transient files',
-    () async {
-      final tempDir =
-          await (Platform.isWindows ? Directory.current : Directory.systemTemp)
-              .createTemp('asmr_download_library_cover_');
-      const folderName = 'RJ123456 已有作品';
-      final workDir = Directory(path.join(tempDir.path, folderName));
-      await workDir.create();
-      final metadata = File(path.join(workDir.path, 'doujin-audio.json'));
-      const metadataJson = '{"workTitle":"existing metadata"}';
-      await metadata.writeAsString(metadataJson);
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      const coverBytes = <int>[1, 2, 3, 4];
-      const trackBytes = <int>[5, 6, 7];
-      var trackRequests = 0;
-      var coverRequests = 0;
-      server.listen((request) async {
-        if (request.uri.path == '/cover') {
-          coverRequests++;
-          request.response.headers.contentType = ContentType('image', 'png');
-          request.response
-            ..contentLength = coverBytes.length
-            ..add(coverBytes);
+  test('local library downloads save covers across drives and retry transient files', () async {
+    final tempDir =
+        await (Platform.isWindows ? Directory.current : Directory.systemTemp)
+            .createTemp('asmr_download_library_cover_');
+    const folderName = 'RJ123456 已有作品';
+    final workDir = Directory(path.join(tempDir.path, folderName));
+    await workDir.create();
+    final metadata = File(path.join(workDir.path, 'doujin-audio.json'));
+    const metadataJson = '{"workTitle":"existing metadata"}';
+    await metadata.writeAsString(metadataJson);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    const coverBytes = <int>[1, 2, 3, 4];
+    const trackBytes = <int>[5, 6, 7];
+    var trackRequests = 0;
+    var coverRequests = 0;
+    server.listen((request) async {
+      if (request.uri.path == '/cover') {
+        coverRequests++;
+        request.response.headers.contentType = ContentType('image', 'png');
+        request.response
+          ..contentLength = coverBytes.length
+          ..add(coverBytes);
+      } else {
+        trackRequests++;
+        if (trackRequests == 1) {
+          request.response.statusCode = HttpStatus.serviceUnavailable;
         } else {
-          trackRequests++;
-          if (trackRequests == 1) {
-            request.response.statusCode = HttpStatus.serviceUnavailable;
-          } else {
-            request.response
-              ..contentLength = trackBytes.length
-              ..add(trackBytes);
-          }
+          request.response
+            ..contentLength = trackBytes.length
+            ..add(trackBytes);
         }
-        await request.response.close();
-      });
-      var cacheDirectoryRequests = 0;
-      final manager = AsmrDownloadManager(
-        stagingDirectoryProvider: () async {
-          cacheDirectoryRequests++;
-          return Directory.systemTemp;
-        },
-        automaticFileRetryDelay: Duration.zero,
-        persistTasks: false,
-      );
-      addTearDown(() async { await manager.shutdown(); await server.close(force: true); await tempDir.delete(recursive: true); });
-      final baseUrl = 'http://${server.address.host}:${server.port}';
-      await manager.startDownload(
-        work: _work(mainCoverUrl: '$baseUrl/cover'),
-        selectedRoots: [
-          _file(downloadUrl: '$baseUrl/track.mp3', size: trackBytes.length),
-        ],
-        destinationRoot: tempDir.path,
-        customWorkFolderName: folderName,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+      }
+      await request.response.close();
+    });
+    var cacheDirectoryRequests = 0;
+    final manager = AsmrDownloadManager(
+      stagingDirectoryProvider: () async {
+        cacheDirectoryRequests++;
+        return Directory.systemTemp;
+      },
+      automaticFileRetryDelay: Duration.zero,
+      persistTasks: false,
+    );
+    addTearDown(() async { await manager.shutdown(); await server.close(force: true); await tempDir.delete(recursive: true); });
+    final baseUrl = 'http://${server.address.host}:${server.port}';
+    await manager.startDownload(
+      work: _work(mainCoverUrl: '$baseUrl/cover'),
+      selectedRoots: [_file(downloadUrl: '$baseUrl/track.mp3', size: trackBytes.length)],
+      destinationRoot: tempDir.path,
+      customWorkFolderName: folderName,
+      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-      expect(cacheDirectoryRequests, 0);
-      expect(coverRequests, 1);
-      expect(trackRequests, 2);
-      expect(manager.getTask(_key(1))?.failedFiles, 0);
-      expect(manager.getTask(_key(1))?.skippedFiles, 1);
-      expect(await metadata.readAsString(), metadataJson);
-      expect(
-        await File(path.join(workDir.path, 'Track.mp3')).readAsBytes(),
-        trackBytes,
-      );
-      expect(
-        await File(
-          path.join(workDir.path, 'cover', 'cover.png'),
-        ).readAsBytes(),
-        coverBytes,
-      );
-      expect(
-        await workDir
-            .list(recursive: true)
-            .where((entry) => entry.path.endsWith('.doujin.part'))
-            .toList(),
-        isEmpty,
-      );
-    },
-  );
+    expect(cacheDirectoryRequests, 0);
+    expect(coverRequests, 1);
+    expect(trackRequests, 2);
+    expect(manager.getTask(_key(1))?.failedFiles, 0);
+    expect(manager.getTask(_key(1))?.skippedFiles, 1);
+    expect(await metadata.readAsString(), metadataJson);
+    expect(await File(path.join(workDir.path, 'Track.mp3')).readAsBytes(), trackBytes);
+    expect(
+      await File(
+        path.join(workDir.path, 'cover', 'cover.png'),
+      ).readAsBytes(),
+      coverBytes,
+    );
+    expect(
+      await workDir
+          .list(recursive: true)
+          .where((entry) => entry.path.endsWith('.doujin.part'))
+          .toList(),
+      isEmpty,
+    );
+  });
 
   test('failed local replacement restores the previous file', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_replace_failure_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_replace_failure_');
     addTearDown(() async {
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
     });
@@ -2992,73 +2549,57 @@ void main() {
     expect(await staging.exists(), isTrue);
   });
 
-  test(
-    'skip preserves an existing wrong-sized local file without a network request',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_skip_existing_',
-      );
-      final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
-      await workDir.create(recursive: true);
-      final target = File('${workDir.path}${Platform.pathSeparator}Track.mp3');
-      await target.writeAsBytes(<int>[1, 2, 3], flush: true);
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var requestCount = 0;
-      unawaited(
-        server.forEach((request) async {
-          requestCount++;
-          request.response.add(List<int>.filled(256, 7));
-          await request.response.close();
-        }),
-      );
-      final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
-            size: 256,
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.skip,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+  test('skip preserves an existing wrong-sized local file without a network request', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_skip_existing_');
+    final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
+    await workDir.create(recursive: true);
+    final target = File('${workDir.path}${Platform.pathSeparator}Track.mp3');
+    await target.writeAsBytes(<int>[1, 2, 3], flush: true);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requestCount = 0;
+    unawaited(
+      server.forEach((request) async {
+        requestCount++;
+        request.response.add(List<int>.filled(256, 7));
+        await request.response.close();
+      }),
+    );
+    final manager = _manager();
+    _disposeDownload(manager, tempDir, server);
+    await manager.startDownload(
+      work: _work(),
+      selectedRoots: <AsmrTrackFile>[_file(size: 256, downloadUrl: _url(server, 'track.mp3'))],
+      destinationRoot: tempDir.path,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-      final task = manager.getTask(_key(1));
-      expect(requestCount, 0);
-      expect(await target.readAsBytes(), <int>[1, 2, 3]);
-      expect(await File('${target.path}.doujin.part').exists(), isFalse);
-      expect(task?.skippedFiles, 1);
-      expect(task?.fileDownloadedBytes['Track.mp3'], 256);
-      expect(task?.downloadedBytes, task?.totalBytes);
-    },
-  );
+    final task = manager.getTask(_key(1));
+    expect(requestCount, 0);
+    expect(await target.readAsBytes(), <int>[1, 2, 3]);
+    expect(await File('${target.path}.doujin.part').exists(), isFalse);
+    expect(task?.skippedFiles, 1);
+    expect(task?.fileDownloadedBytes['Track.mp3'], 256);
+    expect(task?.downloadedBytes, task?.totalBytes);
+  });
 
-  test(
-    'local replacement recovers an interrupted backup and cleans artifacts',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_replace_recovery_',
-      );
-      addTearDown(() async {
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
-      });
-      final target = File('${tempDir.path}${Platform.pathSeparator}track.mp3');
-      final backup = File('${target.path}.doujin.bak');
-      final staging = File('${target.path}.doujin.part');
-      await backup.writeAsBytes(<int>[1, 2, 3], flush: true);
-      await staging.writeAsBytes(<int>[7, 8, 9], flush: true);
+  test('local replacement recovers an interrupted backup and cleans artifacts', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_replace_recovery_');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final target = File('${tempDir.path}${Platform.pathSeparator}track.mp3');
+    final backup = File('${target.path}.doujin.bak');
+    final staging = File('${target.path}.doujin.part');
+    await backup.writeAsBytes(<int>[1, 2, 3], flush: true);
+    await staging.writeAsBytes(<int>[7, 8, 9], flush: true);
 
-      await commitLocalDownloadedFile(staging: staging, target: target);
+    await commitLocalDownloadedFile(staging: staging, target: target);
 
-      expect(await target.readAsBytes(), <int>[7, 8, 9]);
-      expect(await backup.exists(), isFalse);
-      expect(await staging.exists(), isFalse);
-    },
-  );
+    expect(await target.readAsBytes(), <int>[7, 8, 9]);
+    expect(await backup.exists(), isFalse);
+    expect(await staging.exists(), isFalse);
+  });
 
   for (final saveMetadata in [false, true]) {
     test(
@@ -3098,17 +2639,10 @@ void main() {
         addTearDown(() async { await manager.shutdown(); await server.close(force: true); await tempDir.delete(recursive: true); });
         expect(utf8.encode(longTitle), hasLength(261));
         expect(utf8.encode(actualName), hasLength(255));
-        final work = _work(
-          id: 1716098, title: longTitle, sourceId: 'RJ01716098',
-        );
+        final work = _work(id: 1716098, title: longTitle, sourceId: 'RJ01716098');
         await manager.startDownload(
           work: work,
-          selectedRoots: [
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track.mp3',
-            ),
-          ],
+          selectedRoots: [_serverTrack(server)],
           destinationRoot: destination,
           conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
           saveMetadata: saveMetadata,
@@ -3136,11 +2670,7 @@ void main() {
           expect(metadata['workTitle'], longTitle);
         }
         final restored = downloadTaskFromJson(
-          downloadTaskToJson(
-            task,
-            createdOutputPaths: const {},
-            createdJsonDocuments: const {},
-          ),
+          downloadTaskToJson(task, createdOutputPaths: const {}, createdJsonDocuments: const {}),
         ).task;
         expect(restored.workRootPath, actualRoot);
         expect(restored.requestedWorkFolderName, longTitle);
@@ -3161,9 +2691,7 @@ void main() {
       'metadata commits before files and blocks transfers on write failure '
       '(SAF: $usesSaf)',
       () async {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'asmr_metadata_commit_',
-        );
+        final tempDir = await Directory.systemTemp.createTemp('asmr_metadata_commit_');
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         var requests = 0;
         final metadata = File(path.join(tempDir.path, 'doujin-audio.json'));
@@ -3203,17 +2731,7 @@ void main() {
             ? 'content://downloads/tree/root'
             : tempDir.path;
         try {
-          await manager.startDownload(
-            work: _work(),
-            selectedRoots: [
-              _file(
-                downloadUrl:
-                    'http://${server.address.host}:${server.port}/track.mp3',
-              ),
-            ],
-            destinationRoot: destination,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-          );
+          await _download(manager, destination, [_serverTrack(server)]);
           await documents.writeStarted.future.timeout(
             const Duration(seconds: 5));
           expect(requests, 0);
@@ -3221,32 +2739,17 @@ void main() {
           if (usesSaf) {
             expect(gateway.copiedRelativePaths, isEmpty);
           } else {
-            expect(
-              await File(
-                path.join(tempDir.path, 'Work', 'Track.mp3')).exists(),
-              isFalse,
-            );
+            expect(await File( path.join(tempDir.path, 'Work', 'Track.mp3')).exists(), isFalse);
           }
-          expect(
-            documents.location?.basePath,
-            manager.getTask(_key(1))?.workRootPath,
-          );
+          expect(documents.location?.basePath, manager.getTask(_key(1))?.workRootPath);
           expect(documents.location?.usesSaf, usesSaf);
-          expect(
-            manager.getTask(_key(1))?.status,
-            AsmrDownloadTaskStatus.preparing,
-          );
+          expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.preparing);
           expect(await metadata.exists(), isFalse);
           expect(completions, isEmpty);
 
           documents.rejectWrite = true;
           documents.releaseWrite.complete();
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.failed,
-            allowFailure: true,
-          );
+          await _waitForFailure(manager);
           expect(manager.getTask(_key(1))?.error, contains('metadata_write_failed'),
         );
           expect(manager.getTask(_key(1))?.completedFiles, 0);
@@ -3255,17 +2758,7 @@ void main() {
 
           documents.rejectWrite = false;
           final startedAt = manager.getTask(_key(1))!.startedAt;
-          await manager.startDownload(
-            work: _work(),
-            selectedRoots: [
-              _file(
-                downloadUrl:
-                    'http://${server.address.host}:${server.port}/track.mp3',
-              ),
-            ],
-            destinationRoot: destination,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-          );
+          await _download(manager, destination, [_serverTrack(server)]);
           await _waitForTaskStatus(
             manager,
             1,
@@ -3276,15 +2769,10 @@ void main() {
           expect(titleAtFirstRequest, 'Work');
           expect(manager.getTask(_key(1))!.startedAt, startedAt);
           expect(manager.getTask(_key(1))?.completedFiles, 2);
-          expect(
-            manager.getTask(_key(1))?.downloadedBytes,
-            manager.getTask(_key(1))?.totalBytes,
-          );
+          expect(manager.getTask(_key(1))?.downloadedBytes, manager.getTask(_key(1))?.totalBytes);
           final detail = const AudioDetailJsonCodec().decode(
             await metadata.readAsBytes(),
-            AudioDetailTarget.libraryRootFolder(
-              manager.getTask(_key(1))!.workRootPath,
-            ),
+            AudioDetailTarget.libraryRootFolder(manager.getTask(_key(1))!.workRootPath),
           );
           expect(detail.rjCode, 'RJ123456');
           expect(detail.workTitle, 'Work');
@@ -3310,9 +2798,7 @@ void main() {
     ]) {
       test('metadata committed during $action retains correct ownership '
           '(SAF: $usesSaf)', () async {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'asmr_early_metadata_',
-        );
+        final tempDir = await Directory.systemTemp.createTemp('asmr_early_metadata_');
         final documents = _CompletionMetadataStore(tempDir.path);
         documents.rejectDelete = action == 'delete_failure';
         String? persisted;
@@ -3328,36 +2814,26 @@ void main() {
         try {
           await manager.startDownload(
             work: _work(),
-            selectedRoots: [
-              _file(downloadUrl: 'https://example.invalid/track.mp3'),
-            ],
+            selectedRoots: [_file(downloadUrl: 'https://example.invalid/track.mp3')],
             destinationRoot: usesSaf
                 ? 'content://downloads/tree/root'
                 : tempDir.path,
             conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
           );
-          await documents.writeStarted.future.timeout(
-            const Duration(seconds: 5),
-          );
+          await documents.writeStarted.future.timeout(const Duration(seconds: 5));
           final interrupted = switch (action) {
             'pause' => manager.pauseTask(_key(1)),
             'delete' => manager.deleteTask(_key(1)),
             'delete_failure' => manager.deleteTask(_key(1)),
             'shutdown' => manager.shutdown(),
-            _ => manager.cancelTask(
-              _key(1),
-              deleteDownloaded: action == 'cancel_delete',
-            ),
+            _ => manager.cancelTask(_key(1), deleteDownloaded: action == 'cancel_delete'),
           };
           final checked = action == 'delete_failure'
               ? expectLater(interrupted, throwsA(isA<FileSystemException>()))
               : interrupted;
           documents.releaseWrite.complete();
           await checked.timeout(const Duration(seconds: 5));
-          expect(
-            await metadata.exists(),
-            !['cancel_delete', 'delete'].contains(action),
-          );
+          expect(await metadata.exists(), !['cancel_delete', 'delete'].contains(action));
           if (action == 'shutdown') {
             final restored = AsmrDownloadManager(
               fileCacheGateway: gateway,
@@ -3375,10 +2851,7 @@ void main() {
               await restored.shutdown();
             }
           } else if (action == 'delete_failure') {
-            expect(
-              manager.getTask(_key(1))?.status,
-              AsmrDownloadTaskStatus.failed,
-            );
+            expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.failed);
             documents.rejectDelete = false;
             await manager.deleteTask(_key(1));
             expect(await metadata.exists(), isFalse);
@@ -3405,100 +2878,68 @@ void main() {
     }
   }
 
-  test(
-    'manual file retry saves missing metadata without double counting',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_retry_metadata_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var failDownload = true;
-      server.listen((request) async {
-        if (failDownload) {
-          request.response.statusCode = HttpStatus.serviceUnavailable;
-        } else {
-          request.response
-            ..contentLength = 1
-            ..add([7]);
-        }
-        await request.response.close();
-      });
-      final manager = _manager();
-      final metadata = File(
-        path.join(tempDir.path, 'Work', 'doujin-audio.json'),
-      );
-      final completions = <AsmrDownloadTaskSnapshot>[];
-      final completed = Completer<AsmrDownloadTaskSnapshot>();
-      manager.completedTasks.listen((task) {
-        completions.add(task);
-        if (!completed.isCompleted) completed.complete(task);
-      });
-      addTearDown(() async { await manager.shutdown(); await server.close(force: true); await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: [
-          _file(
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        automaticFileRetryCount: 0,
-      );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
-      expect(await metadata.exists(), isTrue);
-      expect(manager.getTask(_key(1))?.completedFiles, 1);
-      expect(completions, isEmpty);
-      await metadata.delete();
-      failDownload = false;
-      expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isTrue);
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      await completed.future.timeout(const Duration(seconds: 5));
-      expect(completions, hasLength(1));
-      expect(await metadata.exists(), isTrue);
-      expect(manager.getTask(_key(1))?.completedFiles, 2);
-      expect(manager.getTask(_key(1))?.skippedFiles, 0);
-      expect(manager.getTask(_key(1))?.failedFiles, 0);
-    },
-  );
+  test('manual file retry saves missing metadata without double counting', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_retry_metadata_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var failDownload = true;
+    server.listen((request) async {
+      if (failDownload) {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+      } else {
+        request.response
+          ..contentLength = 1
+          ..add([7]);
+      }
+      await request.response.close();
+    });
+    final manager = _manager();
+    final metadata = File(path.join(tempDir.path, 'Work', 'doujin-audio.json'));
+    final completions = <AsmrDownloadTaskSnapshot>[];
+    final completed = Completer<AsmrDownloadTaskSnapshot>();
+    manager.completedTasks.listen((task) {
+      completions.add(task);
+      if (!completed.isCompleted) completed.complete(task);
+    });
+    addTearDown(() async { await manager.shutdown(); await server.close(force: true); await tempDir.delete(recursive: true); });
+    await _download(manager, tempDir.path, [_serverTrack(server)], automaticFileRetryCount: 0);
+    await _waitForFailure(manager);
+    expect(await metadata.exists(), isTrue);
+    expect(manager.getTask(_key(1))?.completedFiles, 1);
+    expect(completions, isEmpty);
+    await metadata.delete();
+    failDownload = false;
+    expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isTrue);
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    await completed.future.timeout(const Duration(seconds: 5));
+    expect(completions, hasLength(1));
+    expect(await metadata.exists(), isTrue);
+    expect(manager.getTask(_key(1))?.completedFiles, 2);
+    expect(manager.getTask(_key(1))?.skippedFiles, 0);
+    expect(manager.getTask(_key(1))?.failedFiles, 0);
+  });
 
-  test(
-    'generated metadata takes priority over a remote file with the same name',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_metadata_name_',
-      );
-      final manager = _manager();
-      addTearDown(() async { await manager.shutdown(); await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: [
-          _file(
-            downloadUrl: 'https://example.invalid/metadata.json',
-            title: 'doujin-audio.json',
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      final workRoot = manager.getTask(_key(1))!.workRootPath;
-      final detail = const AudioDetailJsonCodec().decode(
-        await File(path.join(workRoot, 'doujin-audio.json')).readAsBytes(),
-        AudioDetailTarget.libraryRootFolder(workRoot),
-      );
-      expect(detail.rjCode, 'RJ123456');
-      expect(detail.workTitle, 'Work');
-      expect(manager.getTask(_key(1))?.completedFiles, 1);
-      expect(manager.getTask(_key(1))?.skippedFiles, 1);
-    },
-  );
+  test('generated metadata takes priority over a remote file with the same name', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_metadata_name_');
+    final manager = _manager();
+    addTearDown(() async { await manager.shutdown(); await tempDir.delete(recursive: true); });
+    await _download(
+      manager, tempDir.path,
+      [_file(
+          downloadUrl: 'https://example.invalid/metadata.json',
+          title: 'doujin-audio.json',
+        )],
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    final workRoot = manager.getTask(_key(1))!.workRootPath;
+    final detail = const AudioDetailJsonCodec().decode(
+      await File(path.join(workRoot, 'doujin-audio.json')).readAsBytes(),
+      AudioDetailTarget.libraryRootFolder(workRoot),
+    );
+    expect(detail.rjCode, 'RJ123456');
+    expect(detail.workTitle, 'Work');
+    expect(manager.getTask(_key(1))?.completedFiles, 1);
+    expect(manager.getTask(_key(1))?.skippedFiles, 1);
+  });
 
   group('download metadata lookup', () {
     final preferred = DlsiteMetadata(
@@ -3551,20 +2992,14 @@ void main() {
               dlCount: 1234,
               rating: 3.5,
             ),
-            selectedRoots: [
-              _file(downloadUrl: 'http://127.0.0.1:${server.port}/track.mp3'),
-            ],
+            selectedRoots: [_file(downloadUrl: 'http://127.0.0.1:${server.port}/track.mp3')],
             destinationRoot: usesSaf
                 ? 'content://downloads/tree/root'
                 : root.path,
             conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
             saveCover: false,
           );
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.completed,
-          );
+          await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
           final task = manager.getTask(_key(1))!;
           final bytes = await json.readAsBytes();
           final detail = const AudioDetailJsonCodec().decode(
@@ -3575,15 +3010,9 @@ void main() {
           expect(requests, 1);
           expect(detail.workTitle, fails ? 'Work' : preferred.workTitle);
           expect(detail.circleName, fails ? 'Circle' : preferred.circleName);
-          expect(
-            detail.voiceActors,
-            fails ? ['Catalog actor'] : preferred.voiceActors,
-          );
+          expect(detail.voiceActors, fails ? ['Catalog actor'] : preferred.voiceActors);
           expect(detail.tags, fails ? ['Catalog tag'] : preferred.tags);
-          expect(
-            detail.releaseDate,
-            fails ? DateTime(2024, 5, 6) : preferred.releaseDate,
-          );
+          expect(detail.releaseDate, fails ? DateTime(2024, 5, 6) : preferred.releaseDate);
           expect(detail.rating, fails ? 3.5 : preferred.rating);
           expect(detail.duration, const Duration(minutes: 20));
           expect(detail.salesCount, 1234);
@@ -3595,51 +3024,43 @@ void main() {
     }
 
     for (final missingRj in [false, true]) {
-      test(
-        'skips lookup when ${missingRj ? "RJ is absent" : "metadata is disabled"}',
-        () async {
-          final root = await Directory.systemTemp.createTemp(
-            'lookup_disabled_',
-          );
-          var calls = 0;
-          final manager = _manager(
-            metadataLookup: (code) async {
-              calls++;
-              return preferred;
-            },
-          );
-          final work = _work(sourceId: missingRj ? '' : null);
-          addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
-          await manager.startDownload(
-            work: work,
-            selectedRoots: [
-              AsmrTrackFile.fromJson(const {
-                'type': 'folder',
-                'title': 'Empty',
-                'children': <Object?>[],
-              }),
-            ],
-            destinationRoot: root.path,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-            saveMetadata: missingRj,
-            saveCover: false,
-          );
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.completed,
-            workKey: work.workKey,
-          );
-          expect(calls, 0);
-          final json = File(
-            path.join(
-              manager.getTask(work.workKey)!.workRootPath,
-              'doujin-audio.json',
-            ),
-          );
-          expect(await json.exists(), missingRj);
-        },
-      );
+      test('skips lookup when ${missingRj ? "RJ is absent" : "metadata is disabled"}', () async {
+        final root = await Directory.systemTemp.createTemp('lookup_disabled_');
+        var calls = 0;
+        final manager = _manager(
+          metadataLookup: (code) async {
+            calls++;
+            return preferred;
+          },
+        );
+        final work = _work(sourceId: missingRj ? '' : null);
+        addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
+        await manager.startDownload(
+          work: work,
+          selectedRoots: [
+            AsmrTrackFile.fromJson(const {
+              'type': 'folder',
+              'title': 'Empty',
+              'children': <Object?>[],
+            }),
+          ],
+          destinationRoot: root.path,
+          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+          saveMetadata: missingRj,
+          saveCover: false,
+        );
+        await _waitForTaskStatus(
+          manager,
+          1,
+          AsmrDownloadTaskStatus.completed,
+          workKey: work.workKey,
+        );
+        expect(calls, 0);
+        final json = File(
+          path.join(manager.getTask(work.workKey)!.workRootPath, 'doujin-audio.json'),
+        );
+        expect(await json.exists(), missingRj);
+      });
     }
 
     test('preserves existing JSON despite preferred lookup data', () async {
@@ -3650,17 +3071,15 @@ void main() {
       await json.writeAsString(saved);
       final manager = _manager(metadataLookup: (_) async => preferred);
       addTearDown(() async { await manager.shutdown(); await root.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: [
+      await _download(
+        manager, root.path,
+        [
           AsmrTrackFile.fromJson(const {
             'type': 'folder',
             'title': 'Empty',
             'children': <Object?>[],
           }),
         ],
-        destinationRoot: root.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
         saveCover: false,
       );
       await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
@@ -3671,9 +3090,7 @@ void main() {
       for (final action in ['pause', 'cancel', 'shutdown']) {
         test('$action interrupts lookup before JSON or media '
             '(SAF: $usesSaf)', () async {
-          final root = await Directory.systemTemp.createTemp(
-            'lookup_interrupt_',
-          );
+          final root = await Directory.systemTemp.createTemp('lookup_interrupt_');
           final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
           final documents = _CompletionMetadataStore(root.path)
             ..releaseWrite.complete();
@@ -3702,9 +3119,7 @@ void main() {
           );
           Future<void> start() => manager.startDownload(
             work: _work(),
-            selectedRoots: [
-              _file(downloadUrl: 'http://127.0.0.1:${server.port}/track.mp3'),
-            ],
+            selectedRoots: [_file(downloadUrl: 'http://127.0.0.1:${server.port}/track.mp3')],
             destinationRoot: usesSaf
                 ? 'content://downloads/tree/root'
                 : root.path,
@@ -3732,20 +3147,14 @@ void main() {
             } else {
               await start();
             }
-            await _waitForTaskStatus(
-              manager,
-              1,
-              AsmrDownloadTaskStatus.completed,
-            );
+            await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
             expect(calls, 2);
             expect(requests, 1);
             final detail = const AudioDetailJsonCodec().decode(
               await File(
                 path.join(root.path, 'doujin-audio.json'),
               ).readAsBytes(),
-              AudioDetailTarget.libraryRootFolder(
-                manager.getTask(_key(1))!.workRootPath,
-              ),
+              AudioDetailTarget.libraryRootFolder(manager.getTask(_key(1))!.workRootPath),
             );
             expect(detail.workTitle, preferred.workTitle);
           } finally {
@@ -3760,9 +3169,7 @@ void main() {
   });
 
   test('download backup includes ASMR.ONE extended metadata', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_backup_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_backup_');
     final manager = _manager();
     final work = _work(
       releaseDate: DateTime(2024, 5, 6),
@@ -3773,23 +3180,7 @@ void main() {
     try {
       await manager.startDownload(
         work: work,
-        selectedRoots: <AsmrTrackFile>[
-          AsmrTrackFile(
-            hash: 'folder',
-            title: 'Folder',
-            type: 'folder',
-            streamUrl: null,
-            downloadUrl: null,
-            lowQualityUrl: null,
-            duration: Duration.zero,
-            size: 0,
-            children: const <AsmrTrackFile>[],
-            workId: 1,
-            workTitle: 'Work',
-            sourceId: 'RJ123456',
-            relativePath: 'Folder',
-          ),
-        ],
+        selectedRoots: <AsmrTrackFile>[_emptyFolder()],
         destinationRoot: tempDir.path,
         conflictPolicy: AsmrDownloadConflictPolicy.skip,
       );
@@ -3800,9 +3191,7 @@ void main() {
           '${Platform.pathSeparator}doujin-audio.json';
       final detail = const AudioDetailJsonCodec().decode(
         File(backupPath).readAsBytesSync(),
-        AudioDetailTarget.libraryRootFolder(
-          '${tempDir.path}${Platform.pathSeparator}Work',
-        ),
+        AudioDetailTarget.libraryRootFolder('${tempDir.path}${Platform.pathSeparator}Work'),
       );
       expect(detail.releaseDate, DateTime(2024, 5, 6));
       expect(detail.duration, const Duration(hours: 1, minutes: 2, seconds: 3));
@@ -3816,76 +3205,54 @@ void main() {
     }
   });
 
-  test(
-    'download preserves every existing JSON file for every conflict policy',
-    () async {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var requestCount = 0;
-      server.listen((request) async {
-        requestCount++;
-        request.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentLength = 2
-          ..write('{}');
-        await request.response.close();
-      });
-      addTearDown(() async { await server.close(force: true); });
-      for (final policy in AsmrDownloadConflictPolicy.values) {
-        final tempDir = await Directory.systemTemp.createTemp(
-          'asmr_download_preserve_any_json_',
+  test('download preserves every existing JSON file for every conflict policy', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requestCount = 0;
+    server.listen((request) async {
+      requestCount++;
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentLength = 2
+        ..write('{}');
+      await request.response.close();
+    });
+    addTearDown(() async { await server.close(force: true); });
+    for (final policy in AsmrDownloadConflictPolicy.values) {
+      final tempDir = await Directory.systemTemp.createTemp('asmr_download_preserve_any_json_');
+      final manager = _manager();
+      try {
+        final workFolder = Directory('${tempDir.path}${Platform.pathSeparator}Work');
+        await workFolder.create();
+        final jsonFile = File('${workFolder.path}${Platform.pathSeparator}Metadata.JSON');
+        final backup = File('${workFolder.path}${Platform.pathSeparator}doujin-audio.json');
+        const originalJson = '{\n  "external": true\n}\n';
+        const originalBackup = '{"externalMetadata":true}';
+        await jsonFile.writeAsString(originalJson, flush: true);
+        await backup.writeAsString(originalBackup, flush: true);
+
+        await manager.startDownload(
+          work: _work(),
+          selectedRoots: <AsmrTrackFile>[
+            _file(downloadUrl: _url(server, 'metadata.json'), size: 2, title: 'Metadata.JSON '),
+          ],
+          destinationRoot: tempDir.path,
+          conflictPolicy: policy,
         );
-        final manager = _manager();
-        try {
-          final workFolder = Directory(
-            '${tempDir.path}${Platform.pathSeparator}Work',
-          );
-          await workFolder.create();
-          final jsonFile = File(
-            '${workFolder.path}${Platform.pathSeparator}Metadata.JSON',
-          );
-          final backup = File(
-            '${workFolder.path}${Platform.pathSeparator}doujin-audio.json',
-          );
-          const originalJson = '{\n  "external": true\n}\n';
-          const originalBackup = '{"externalMetadata":true}';
-          await jsonFile.writeAsString(originalJson, flush: true);
-          await backup.writeAsString(originalBackup, flush: true);
+        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-          await manager.startDownload(
-            work: _work(),
-            selectedRoots: <AsmrTrackFile>[
-              _file(
-                downloadUrl:
-                    'http://${server.address.host}:${server.port}/metadata.json',
-                size: 2,
-                title: 'Metadata.JSON ',
-              ),
-            ],
-            destinationRoot: tempDir.path,
-            conflictPolicy: policy,
-          );
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.completed,
-          );
-
-          expect(await jsonFile.readAsString(), originalJson);
-          expect(await backup.readAsString(), originalBackup);
-          expect(manager.getTask(_key(1))?.skippedFiles, 2);
-        } finally {
-          manager.dispose();
-          if (await tempDir.exists()) await tempDir.delete(recursive: true);
-        }
+        expect(await jsonFile.readAsString(), originalJson);
+        expect(await backup.readAsString(), originalBackup);
+        expect(manager.getTask(_key(1))?.skippedFiles, 2);
+      } finally {
+        manager.dispose();
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
       }
-      expect(requestCount, 0);
-    },
-  );
+    }
+    expect(requestCount, 0);
+  });
 
   test('new local JSON download commits through the document store', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_new_json_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_new_json_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     const payload = '{"remote":true}';
     server.listen((request) async {
@@ -3897,19 +3264,17 @@ void main() {
       await request.response.close();
     });
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [
         _file(
           downloadUrl:
-              'http://${server.address.host}:${server.port}/metadata.json',
+              _url(server, 'metadata.json'),
           size: utf8.encode(payload).length,
           title: 'Metadata.JSON',
         ),
       ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       saveMetadata: false,
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
@@ -3934,17 +3299,13 @@ void main() {
     const destinationRoot =
         'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     addTearDown(() => manager.dispose());
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    await _download(
+      manager, destinationRoot,
+      [_file(
           downloadUrl: 'https://example.invalid/Metadata.JSON',
           size: 128,
           title: 'Metadata.JSON',
-        ),
-      ],
-      destinationRoot: destinationRoot,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
       saveMetadata: false,
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
@@ -3963,25 +3324,16 @@ void main() {
     const destinationRoot =
         'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     addTearDown(() => manager.dispose());
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    await _download(
+      manager, destinationRoot,
+      [_file(
           downloadUrl: 'https://example.invalid/track.mp3',
           size: 128,
           title: 'track.mp3',
-        ),
-      ],
-      destinationRoot: destinationRoot,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
       saveMetadata: false,
     );
-    await _waitForTaskStatus(
-      manager,
-      1,
-      AsmrDownloadTaskStatus.failed,
-      allowFailure: true,
-    );
+    await _waitForFailure(manager);
 
     final workRoot = manager.getTask(_key(1))!.workRootPath;
     await manager.cancelTask(_key(1));
@@ -3989,64 +3341,41 @@ void main() {
     expect(gateway.deletedPaths, isNot(contains(workRoot)));
   });
 
-  test(
-    'metadata backup can be disabled without affecting file totals',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_without_metadata_',
-      );
-      final manager = _manager();
-      addTearDown(() async { manager.dispose(); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          AsmrTrackFile(
-            hash: 'folder',
-            title: 'Folder',
-            type: 'folder',
-            streamUrl: null,
-            downloadUrl: null,
-            lowQualityUrl: null,
-            duration: Duration.zero,
-            size: 0,
-            children: const <AsmrTrackFile>[],
-            workId: 1,
-            workTitle: 'Work',
-            sourceId: 'RJ123456',
-            relativePath: 'Folder',
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.skip,
-        saveMetadata: false,
-        folderNameFields: const [
-          AsmrDownloadFolderNameField.rjCode,
-          AsmrDownloadFolderNameField.workTitle,
-        ],
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+  test('metadata backup can be disabled without affecting file totals', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_without_metadata_');
+    final manager = _manager();
+    _disposeDownload(manager, tempDir);
+    await manager.startDownload(
+      work: _work(),
+      selectedRoots: <AsmrTrackFile>[_emptyFolder()],
+      destinationRoot: tempDir.path,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+      saveMetadata: false,
+      folderNameFields: const [
+        AsmrDownloadFolderNameField.rjCode,
+        AsmrDownloadFolderNameField.workTitle,
+      ],
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-      final task = manager.getTask(_key(1))!;
-      expect(task.workFolderName, 'RJ123456 - Work');
-      expect(task.saveMetadata, isFalse);
-      expect(task.totalFiles, 0);
-      expect(task.completedFiles, 0);
-      expect(task.totalBytes, 0);
-      expect(task.downloadedBytes, 0);
-      expect(
-        await File(
-          '${tempDir.path}${Platform.pathSeparator}RJ123456 - Work'
-          '${Platform.pathSeparator}doujin-audio.json',
-        ).exists(),
-        isFalse,
-      );
-    },
-  );
+    final task = manager.getTask(_key(1))!;
+    expect(task.workFolderName, 'RJ123456 - Work');
+    expect(task.saveMetadata, isFalse);
+    expect(task.totalFiles, 0);
+    expect(task.completedFiles, 0);
+    expect(task.totalBytes, 0);
+    expect(task.downloadedBytes, 0);
+    expect(
+      await File(
+        '${tempDir.path}${Platform.pathSeparator}RJ123456 - Work'
+        '${Platform.pathSeparator}doujin-audio.json',
+      ).exists(),
+      isFalse,
+    );
+  });
 
   test('removing a task entry keeps downloaded files', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_remove_entry_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_remove_entry_');
     final downloadedFile = File(
       '${tempDir.path}${Platform.pathSeparator}Work'
       '${Platform.pathSeparator}Track.mp3',
@@ -4056,7 +3385,7 @@ void main() {
     final manager = _manager();
     manager.debugSetCurrentTaskForTesting(_failedTaskSnapshot(tempDir.path));
 
-    addTearDown(() async { manager.dispose(); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    _disposeDownload(manager, tempDir);
     await manager.cancelTask(_key(1), deleteDownloaded: false);
 
     expect(manager.getTask(_key(1)), isNull);
@@ -4064,22 +3393,16 @@ void main() {
   });
 
   test('deleting a task removes downloaded content', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_delete_task_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_delete_task_');
     final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
-    final downloadedFile = File(
-      '${workDir.path}${Platform.pathSeparator}Track.mp3',
-    );
+    final downloadedFile = File('${workDir.path}${Platform.pathSeparator}Track.mp3');
     await downloadedFile.create(recursive: true);
     await downloadedFile.writeAsBytes(const <int>[1, 2, 3]);
     final manager = _manager();
     manager.debugSetCurrentTaskForTesting(_failedTaskSnapshot(tempDir.path));
-    manager.debugRecordCreatedOutputPathForTesting(
-      _key(1), downloadedFile.path,
-    );
+    manager.debugRecordCreatedOutputPathForTesting(_key(1), downloadedFile.path);
 
-    addTearDown(() async { manager.dispose(); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    _disposeDownload(manager, tempDir);
     await manager.deleteTask(_key(1));
 
     expect(manager.getTask(_key(1)), isNull);
@@ -4113,22 +3436,14 @@ void main() {
       work: _work(),
       selectedRoots: [
         for (final name in ['Existing.mp3', 'Missing.mp3'])
-          _file(
-            title: name,
-            downloadUrl: 'http://${server.address.host}:${server.port}/$name',
-          ),
+          _file(title: name, downloadUrl: 'http://${server.address.host}:${server.port}/$name'),
       ],
       destinationRoot: root,
       customWorkFolderName: 'Work',
       conflictPolicy: AsmrDownloadConflictPolicy.skip,
       saveMetadata: false,
     );
-    await _waitForTaskStatus(
-      manager,
-      1,
-      AsmrDownloadTaskStatus.failed,
-      allowFailure: true,
-    );
+    await _waitForFailure(manager);
 
     final task = manager.getTask(_key(1))!;
     expect(task.skippedFiles, 1);
@@ -4138,9 +3453,7 @@ void main() {
   });
 
   test('deleting a task preserves pre-existing skipped media and metadata', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_skip_preserves_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_skip_preserves_');
     final existingFile = File(
       '${tempDir.path}${Platform.pathSeparator}Work'
       '${Platform.pathSeparator}Track.mp3',
@@ -4168,7 +3481,7 @@ void main() {
       ),
     );
 
-    addTearDown(() async { manager.dispose(); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    _disposeDownload(manager, tempDir);
     await manager.deleteTask(_key(1));
 
     expect(manager.getTask(_key(1)), isNull);
@@ -4219,9 +3532,7 @@ void main() {
   test('restored task deletes only files it created before restart', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await AppPreferences.init();
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_restored_delete_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_restored_delete_');
     final createdFile = File(path.join(tempDir.path, 'Work', 'Owned.mp3'));
     final skippedFile = File(path.join(tempDir.path, 'Work', 'Track.mp3'));
     await createdFile.create(recursive: true);
@@ -4238,18 +3549,12 @@ void main() {
           completedFiles: 1,
           skippedFiles: 1,
           selectedRoots: <AsmrTrackFile>[
-            _file(
-              title: 'Owned.mp3',
-              downloadUrl: 'https://example.invalid/owned.mp3',
-            ),
+            _file(title: 'Owned.mp3', downloadUrl: 'https://example.invalid/owned.mp3'),
             _file(downloadUrl: 'https://example.invalid/track.mp3'),
           ],
         ),
       );
-      firstManager.debugRecordCreatedOutputPathForTesting(
-        _key(1),
-        createdFile.path,
-      );
+      firstManager.debugRecordCreatedOutputPathForTesting(_key(1), createdFile.path);
       await firstManager.flushPersistence();
       await firstManager.shutdown();
 
@@ -4270,21 +3575,13 @@ void main() {
   });
 
   test('deleting a task only removes its files and preserves unrelated files in folder', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_delete_preserves_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_delete_preserves_');
     final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
-    final downloadedTrack = File(
-      '${workDir.path}${Platform.pathSeparator}Track.mp3',
-    );
-    final unrelatedFile = File(
-      '${workDir.path}${Platform.pathSeparator}unrelated_user_note.txt',
-    );
+    final downloadedTrack = File('${workDir.path}${Platform.pathSeparator}Track.mp3');
+    final unrelatedFile = File('${workDir.path}${Platform.pathSeparator}unrelated_user_note.txt');
     final subDir = Directory('${workDir.path}${Platform.pathSeparator}SubFolder',
       );
-    final unrelatedSubFile = File(
-      '${subDir.path}${Platform.pathSeparator}other.txt',
-    );
+    final unrelatedSubFile = File('${subDir.path}${Platform.pathSeparator}other.txt');
     await downloadedTrack.create(recursive: true);
     await downloadedTrack.writeAsBytes(const <int>[1, 2, 3]);
     await unrelatedFile.create(recursive: true);
@@ -4299,7 +3596,7 @@ void main() {
         _key(1), downloadedTrack.path,
       );
 
-    addTearDown(() async { manager.dispose(); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    _disposeDownload(manager, tempDir);
     await manager.deleteTask(_key(1));
 
     expect(manager.getTask(_key(1)), isNull);
@@ -4312,261 +3609,204 @@ void main() {
   },
   );
 
-  test(
-    'deleting a task prunes only empty ancestors of its downloaded files',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_prune_sub_',
-      );
-      final workDir = Directory(path.join(tempDir.path, 'Work'));
-      final discDir = Directory(path.join(workDir.path, 'Disc1'));
-      final nestedDir = Directory(path.join(discDir.path, 'Nested'));
-      final trackFile = File(path.join(nestedDir.path, 'Track.mp3'));
-      final userFile = File(path.join(workDir.path, 'user.txt'));
-      final unrelatedEmptyDir = Directory(path.join(workDir.path, 'Empty'));
+  test('deleting a task prunes only empty ancestors of its downloaded files', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_prune_sub_');
+    final workDir = Directory(path.join(tempDir.path, 'Work'));
+    final discDir = Directory(path.join(workDir.path, 'Disc1'));
+    final nestedDir = Directory(path.join(discDir.path, 'Nested'));
+    final trackFile = File(path.join(nestedDir.path, 'Track.mp3'));
+    final userFile = File(path.join(workDir.path, 'user.txt'));
+    final unrelatedEmptyDir = Directory(path.join(workDir.path, 'Empty'));
 
-      await trackFile.create(recursive: true);
-      await trackFile.writeAsBytes(const <int>[1, 2, 3]);
-      await userFile.writeAsString('user content');
-      await unrelatedEmptyDir.create();
+    await trackFile.create(recursive: true);
+    await trackFile.writeAsBytes(const <int>[1, 2, 3]);
+    await userFile.writeAsString('user content');
+    await unrelatedEmptyDir.create();
 
-      final manager = _manager();
-      manager.debugSetCurrentTaskForTesting(
-        _failedTaskSnapshot(
-          tempDir.path,
-          completedFilePaths: const {'Disc1/Nested/Track.mp3'},
-        ),
-      );
-      manager.debugRecordCreatedOutputPathForTesting(_key(1), trackFile.path);
+    final manager = _manager();
+    manager.debugSetCurrentTaskForTesting(
+      _failedTaskSnapshot(tempDir.path, completedFilePaths: const {'Disc1/Nested/Track.mp3'}),
+    );
+    manager.debugRecordCreatedOutputPathForTesting(_key(1), trackFile.path);
 
-      addTearDown(() async { await manager.shutdown(); await tempDir.delete(recursive: true); });
-      await manager.deleteTask(_key(1));
+    addTearDown(() async { await manager.shutdown(); await tempDir.delete(recursive: true); });
+    await manager.deleteTask(_key(1));
 
-      expect(manager.getTask(_key(1)), isNull);
-      expect(await trackFile.exists(), isFalse);
-      expect(await nestedDir.exists(), isFalse);
-      expect(await discDir.exists(), isFalse);
-      expect(await userFile.exists(), isTrue);
-      expect(await unrelatedEmptyDir.exists(), isTrue);
-    },
-  );
+    expect(manager.getTask(_key(1)), isNull);
+    expect(await trackFile.exists(), isFalse);
+    expect(await nestedDir.exists(), isFalse);
+    expect(await discDir.exists(), isFalse);
+    expect(await userFile.exists(), isTrue);
+    expect(await unrelatedEmptyDir.exists(), isTrue);
+  });
 
-  test(
-    'canceling a paused download removes task and downloaded files',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_cancel_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      unawaited(
-        server.forEach((request) async {
-          if (request.uri.path == '/other.mp3') {
-            request.response.headers.contentLength = 3;
-            request.response.add(const <int>[1, 2, 3]);
-            await request.response.close();
-            return;
-          }
-          request.response.statusCode = HttpStatus.ok;
-          request.response.headers.contentLength = 1024 * 1024;
-          final chunk = List<int>.filled(16 * 1024, 7);
-          try {
-            for (var i = 0; i < 64; i++) {
-              request.response.add(chunk);
-              await request.response.flush();
-              await Future<void>.delayed(const Duration(milliseconds: 10));
-            }
-          } catch (_) {
-            // The downloader closes the socket when cancellation is requested.
-          } finally {
-            await request.response.close().catchError((_) {});
-          }
-        }),
-      );
-      final manager = _manager();
-      try {
-        await manager.startDownload(
-          work: _work(id: 2),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/other.mp3',
-              size: 3,
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
-        final otherFile = File(
-          path.join(manager.getTask(_key(2))!.workRootPath, 'Track.mp3'),
-        );
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track.mp3',
-              size: 1024 * 1024,
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-
-        await _waitForLiveTask(manager);
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await manager.pauseTask(_key(1));
-        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.paused);
-        await manager.cancelTask(_key(1)).timeout(const Duration(seconds: 5));
-
-        expect(manager.getTask(_key(1)), isNull);
-        final workDirectory = Directory(
-          '${tempDir.path}${Platform.pathSeparator}Work',
-        );
-        expect(await workDirectory.exists(), isTrue);
-        expect(await workDirectory.list().toList(), isEmpty);
-        expect(await otherFile.readAsBytes(), const <int>[1, 2, 3]);
-      } finally {
-        manager.dispose();
-        await server.close(force: true);
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
+  test('canceling a paused download removes task and downloaded files', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_cancel_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(
+      server.forEach((request) async {
+        if (request.uri.path == '/other.mp3') {
+          request.response.headers.contentLength = 3;
+          request.response.add(const <int>[1, 2, 3]);
+          await request.response.close();
+          return;
         }
-      }
-    },
-  );
-
-  test(
-    'canceling preserves a work directory that existed before the task',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_existing_',
-      );
-      final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
-      await workDir.create(recursive: true);
-      final sentinel = File('${workDir.path}${Platform.pathSeparator}keep.txt');
-      await sentinel.writeAsString('keep');
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      unawaited(
-        server.forEach((request) async {
-          request.response.headers.contentLength = 1024 * 1024;
-          final chunk = List<int>.filled(16 * 1024, 7);
-          try {
-            for (var i = 0; i < 64; i++) {
-              request.response.add(chunk);
-              await request.response.flush();
-              await Future<void>.delayed(const Duration(milliseconds: 10));
-            }
-          } finally {
-            await request.response.close().catchError((_) {});
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentLength = 1024 * 1024;
+        final chunk = List<int>.filled(16 * 1024, 7);
+        try {
+          for (var i = 0; i < 64; i++) {
+            request.response.add(chunk);
+            await request.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 10));
           }
-        }),
-      );
-      final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
-            size: 1024 * 1024,
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-      );
-      await _waitForLiveTask(manager);
-      await Future<void>.delayed(const Duration(milliseconds: 80));
-      await manager.cancelTask(_key(1)).timeout(const Duration(seconds: 5));
-
-      expect(await sentinel.readAsString(), 'keep');
-      expect(
-        await File(
-          '${workDir.path}${Platform.pathSeparator}Track.mp3.doujin.part',
-        ).exists(),
-        isFalse,
-      );
-    },
-  );
-
-  test(
-    'cancel completion allows an immediate retry of the same work',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_retry_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var requestCount = 0;
-      final firstRequestStarted = Completer<void>();
-      unawaited(
-        server.forEach((request) async {
-          requestCount++;
-          if (requestCount == 1 && !firstRequestStarted.isCompleted) {
-            firstRequestStarted.complete();
-          }
-          const chunks = 64;
-          request.response.headers.contentLength = 1024 * 1024;
-          try {
-            for (var i = 0; i < chunks; i++) {
-              request.response.add(List<int>.filled(16 * 1024, 7));
-              await request.response.flush();
-              if (requestCount == 1) {
-                await Future<void>.delayed(const Duration(milliseconds: 10));
-              }
-            }
-          } catch (_) {
-            // The first request is expected to be closed by cancellation.
-          } finally {
-            await request.response.close().catchError((_) {});
-          }
-        }),
-      );
-      final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      final file = _file(
-        downloadUrl: 'http://${server.address.host}:${server.port}/track.mp3',
-        size: 1024 * 1024,
-      );
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[file],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-      );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.downloading,
-      );
-      await firstRequestStarted.future.timeout(const Duration(seconds: 5));
-      await manager.cancelTask(_key(1));
-
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[file],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-
-      expect(requestCount, 2);
-      expect(
-        await File(
-          '${tempDir.path}${Platform.pathSeparator}Work'
-          '${Platform.pathSeparator}Track.mp3',
-        ).length(),
-        1024 * 1024,
-      );
-    },
-  );
-
-  test('rejects download paths that can escape the work directory', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_invalid_path_',
+        } catch (_) {
+          // The downloader closes the socket when cancellation is requested.
+        } finally {
+          await request.response.close().catchError((_) {});
+        }
+      }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
+    try {
+      await _download(
+        manager, tempDir.path,
+        [_file(
+            downloadUrl:
+                _url(server, 'other.mp3'),
+            size: 3,
+          )],
+        work: _work(id: 2),
+      );
+      await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
+      final otherFile = File(path.join(manager.getTask(_key(2))!.workRootPath, 'Track.mp3'));
+      await _download(
+        manager, tempDir.path,
+        [_file(
+            downloadUrl:
+                _url(server, 'track.mp3'),
+            size: 1024 * 1024,
+          )],
+      );
+
+      await _waitForLiveTask(manager);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await manager.pauseTask(_key(1));
+      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.paused);
+      await manager.cancelTask(_key(1)).timeout(const Duration(seconds: 5));
+
+      expect(manager.getTask(_key(1)), isNull);
+      final workDirectory = Directory('${tempDir.path}${Platform.pathSeparator}Work');
+      expect(await workDirectory.exists(), isTrue);
+      expect(await workDirectory.list().toList(), isEmpty);
+      expect(await otherFile.readAsBytes(), const <int>[1, 2, 3]);
+    } finally {
+      manager.dispose();
+      await server.close(force: true);
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('canceling preserves a work directory that existed before the task', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_existing_');
+    final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
+    await workDir.create(recursive: true);
+    final sentinel = File('${workDir.path}${Platform.pathSeparator}keep.txt');
+    await sentinel.writeAsString('keep');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(
+      server.forEach((request) async {
+        request.response.headers.contentLength = 1024 * 1024;
+        final chunk = List<int>.filled(16 * 1024, 7);
+        try {
+          for (var i = 0; i < 64; i++) {
+            request.response.add(chunk);
+            await request.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        } finally {
+          await request.response.close().catchError((_) {});
+        }
+      }),
+    );
+    final manager = _manager();
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
+          downloadUrl:
+              _url(server, 'track.mp3'),
+          size: 1024 * 1024,
+        )],
+    );
+    await _waitForLiveTask(manager);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await manager.cancelTask(_key(1)).timeout(const Duration(seconds: 5));
+
+    expect(await sentinel.readAsString(), 'keep');
+    expect(
+      await File(
+        '${workDir.path}${Platform.pathSeparator}Track.mp3.doujin.part',
+      ).exists(),
+      isFalse,
+    );
+  });
+
+  test('cancel completion allows an immediate retry of the same work', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_retry_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requestCount = 0;
+    final firstRequestStarted = Completer<void>();
+    unawaited(
+      server.forEach((request) async {
+        requestCount++;
+        if (requestCount == 1 && !firstRequestStarted.isCompleted) {
+          firstRequestStarted.complete();
+        }
+        const chunks = 64;
+        request.response.headers.contentLength = 1024 * 1024;
+        try {
+          for (var i = 0; i < chunks; i++) {
+            request.response.add(List<int>.filled(16 * 1024, 7));
+            await request.response.flush();
+            if (requestCount == 1) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+          }
+        } catch (_) {
+          // The first request is expected to be closed by cancellation.
+        } finally {
+          await request.response.close().catchError((_) {});
+        }
+      }),
+    );
+    final manager = _manager();
+    _disposeDownload(manager, tempDir, server);
+    final file = _file(downloadUrl: _url(server, 'track.mp3'), size: 1024 * 1024);
+    await _download(manager, tempDir.path, [file]);
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.downloading);
+    await firstRequestStarted.future.timeout(const Duration(seconds: 5));
+    await manager.cancelTask(_key(1));
+
+    await _download(manager, tempDir.path, [file]);
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+
+    expect(requestCount, 2);
+    expect(
+      await File(
+        '${tempDir.path}${Platform.pathSeparator}Work'
+        '${Platform.pathSeparator}Track.mp3',
+      ).length(),
+      1024 * 1024,
+    );
+  });
+
+  test('rejects download paths that can escape the work directory', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_invalid_path_');
+    final manager = _manager();
+    _disposeDownload(manager, tempDir);
     for (final invalidPath in <String>[
       '../outside.mp3',
       r'..\outside.mp3',
@@ -4590,105 +3830,82 @@ void main() {
       );
     }
 
-    expect(
-      await Directory(
-        '${tempDir.path}${Platform.pathSeparator}Work',
-      ).exists(),
-      isFalse,
-    );
+    expect(await Directory( '${tempDir.path}${Platform.pathSeparator}Work', ).exists(), isFalse);
   });
 
-  test(
-    'a transient file failure retries without blocking sibling downloads',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_file_retry_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      const bytes = <int>[1, 2, 3, 4];
-      final retryResponseStarted = Completer<void>();
-      final releaseRetryResponse = Completer<void>();
-      var retryRequests = 0;
-      var siblingRequests = 0;
-      unawaited(
-        server.forEach((request) async {
-          if (request.uri.path.endsWith('retry.mp3')) {
-            retryRequests++;
-            if (retryRequests == 1) {
-              request.response.statusCode = HttpStatus.serviceUnavailable;
-              await request.response.close();
-              return;
-            }
-            retryResponseStarted.complete();
-            await releaseRetryResponse.future;
-          } else {
-            siblingRequests++;
+  test('a transient file failure retries without blocking sibling downloads', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_file_retry_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    const bytes = <int>[1, 2, 3, 4];
+    final retryResponseStarted = Completer<void>();
+    final releaseRetryResponse = Completer<void>();
+    var retryRequests = 0;
+    var siblingRequests = 0;
+    unawaited(
+      server.forEach((request) async {
+        if (request.uri.path.endsWith('retry.mp3')) {
+          retryRequests++;
+          if (retryRequests == 1) {
+            request.response.statusCode = HttpStatus.serviceUnavailable;
+            await request.response.close();
+            return;
           }
-          request.response.contentLength = bytes.length;
-          request.response.add(bytes);
-          await request.response.close();
-        }),
+          retryResponseStarted.complete();
+          await releaseRetryResponse.future;
+        } else {
+          siblingRequests++;
+        }
+        request.response.contentLength = bytes.length;
+        request.response.add(bytes);
+        await request.response.close();
+      }),
+    );
+    final manager = _manager();
+    var observedRetry = false;
+    manager.taskStream(_key(1)).skip(1).listen((task) {
+      observedRetry = observedRetry || task?.fileRetryAttempts['retry.mp3'] == 1;
+    });
+    try {
+      final baseUrl = 'http://${server.address.host}:${server.port}';
+      await _download(
+        manager, tempDir.path,
+        [
+          _file(title: 'retry.mp3', downloadUrl: '$baseUrl/retry.mp3', size: bytes.length),
+          _file(title: 'sibling.mp3', downloadUrl: '$baseUrl/sibling.mp3', size: bytes.length),
+        ],
       );
-      final manager = _manager();
-      var observedRetry = false;
-      manager.taskStream(_key(1)).skip(1).listen((task) {
-        observedRetry =
-            observedRetry || task?.fileRetryAttempts['retry.mp3'] == 1;
-      });
-      try {
-        final baseUrl = 'http://${server.address.host}:${server.port}';
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              title: 'retry.mp3',
-              downloadUrl: '$baseUrl/retry.mp3',
-              size: bytes.length,
-            ),
-            _file(
-              title: 'sibling.mp3',
-              downloadUrl: '$baseUrl/sibling.mp3',
-              size: bytes.length,
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        await _waitForFileRetryAttempt(manager, 1, 'retry.mp3', 1);
-        await retryResponseStarted.future.timeout(const Duration(seconds: 5));
+      await _waitForFileRetryAttempt(manager, 1, 'retry.mp3', 1);
+      await retryResponseStarted.future.timeout(const Duration(seconds: 5));
 
-        final retryingTask = manager.getTask(_key(1));
-        expect(retryingTask?.status, AsmrDownloadTaskStatus.downloading);
-        expect(retryingTask?.fileRetryAttempts, isEmpty);
+      final retryingTask = manager.getTask(_key(1));
+      expect(retryingTask?.status, AsmrDownloadTaskStatus.downloading);
+      expect(retryingTask?.fileRetryAttempts, isEmpty);
 
-        releaseRetryResponse.complete();
-        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+      releaseRetryResponse.complete();
+      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-        expect(retryRequests, 2);
-        expect(siblingRequests, 1);
-        expect(observedRetry, isTrue);
-        expect(manager.getTask(_key(1))?.failedFiles, 0);
-        expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
-        expect(
-          await File(
-            '${tempDir.path}${Platform.pathSeparator}Work'
-            '${Platform.pathSeparator}retry.mp3',
-          ).readAsBytes(),
-          bytes,
-        );
-      } finally {
-        if (!releaseRetryResponse.isCompleted) releaseRetryResponse.complete();
-        manager.dispose();
-        await server.close(force: true);
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
-      }
-    },
-  );
+      expect(retryRequests, 2);
+      expect(siblingRequests, 1);
+      expect(observedRetry, isTrue);
+      expect(manager.getTask(_key(1))?.failedFiles, 0);
+      expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
+      expect(
+        await File(
+          '${tempDir.path}${Platform.pathSeparator}Work'
+          '${Platform.pathSeparator}retry.mp3',
+        ).readAsBytes(),
+        bytes,
+      );
+    } finally {
+      if (!releaseRetryResponse.isCompleted) releaseRetryResponse.complete();
+      manager.dispose();
+      await server.close(force: true);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    }
+  });
 
   test('a truncated file resumes from its partial staging file', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_truncated_retry_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_truncated_retry_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final bytes = List<int>.generate(1024, (index) => index % 251);
     final rangeStarts = <int>[];
@@ -4700,9 +3917,7 @@ void main() {
           rangeStarts.add(0);
           request.response.add(bytes.take(128).toList());
         } else {
-          final start = int.parse(
-            RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!,
-          );
+          final start = int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
           rangeStarts.add(start);
           request.response.statusCode = HttpStatus.partialContent;
           request.response.headers.set(
@@ -4717,27 +3932,20 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
           title: 'track.mp3',
           downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
+              _url(server, 'track.mp3'),
           size: bytes.length,
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
     expect(rangeStarts, <int>[0, 128]);
-    expect(
-      manager.getTask(_key(1))?.downloadedBytes,
-      manager.getTask(_key(1))?.totalBytes,
-    );
+    expect(manager.getTask(_key(1))?.downloadedBytes, manager.getTask(_key(1))?.totalBytes);
     expect(
       await File(
         '${tempDir.path}${Platform.pathSeparator}Work'
@@ -4750,9 +3958,7 @@ void main() {
   test(
     'changed entity restarts instead of mixing staging bytes',
     () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_changed_entity_',
-      );
+      final tempDir = await Directory.systemTemp.createTemp('asmr_download_changed_entity_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final firstBytes = List<int>.filled(1024, 1);
       final replacementBytes = List<int>.filled(1024, 2);
@@ -4789,19 +3995,15 @@ void main() {
         }),
       );
       final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
+      _disposeDownload(manager, tempDir, server);
+      await _download(
+        manager, tempDir.path,
+        [_file(
             title: 'changed.mp3',
             downloadUrl:
-                'http://${server.address.host}:${server.port}/changed.mp3',
+                _url(server, 'changed.mp3'),
             size: replacementBytes.length,
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+          )],
       );
       await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -4817,9 +4019,7 @@ void main() {
     });
 
   test('a ranged request receiving 200 overwrites the partial file', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_range_200_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_range_200_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final oldBytes = List<int>.filled(1024, 1);
     final currentBytes = List<int>.filled(1024, 2);
@@ -4843,19 +4043,15 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
           title: 'range-200.mp3',
           downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
+              _url(server, 'track.mp3'),
           size: currentBytes.length,
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -4871,9 +4067,7 @@ void main() {
   });
 
   test('a 206 response without a validator restarts the download', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_206_no_validator_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_206_no_validator_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final bytes = List<int>.generate(1024, (index) => index % 233);
     final ranges = <String?>[];
@@ -4903,19 +4097,15 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
           title: 'missing-validator.mp3',
           downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
+              _url(server, 'track.mp3'),
           size: bytes.length,
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -4938,9 +4128,7 @@ void main() {
     test(
       'invalid resumed response restarts from zero ($invalidRange)',
       () async {
-        final temp = await Directory.systemTemp.createTemp(
-          'asmr_invalid_range_',
-        );
+        final temp = await Directory.systemTemp.createTemp('asmr_invalid_range_');
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         final bytes = List<int>.generate(1024, (index) => index % 227);
         final ranges = <String?>[];
@@ -4950,22 +4138,13 @@ void main() {
           if (ranges.length == 1) {
             request.response.add(bytes.sublist(0, 128));
           } else if (ranges.length == 2) {
-            expect(
-              request.headers.value(HttpHeaders.ifRangeHeader),
-              '"stable"',
-            );
+            expect(request.headers.value(HttpHeaders.ifRangeHeader), '"stable"');
             request.response.statusCode = HttpStatus.partialContent;
             final total = invalidRange == 'unknown-total' ? '*' : '1024';
             final end = invalidRange == 'early-end' ? 511 : 1023;
-            request.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes 128-$end/$total',
-            );
+            request.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes 128-$end/$total');
             if (invalidRange == 'weak-tag') {
-              request.response.headers.set(
-                HttpHeaders.etagHeader,
-                'W/"stable"',
-              );
+              request.response.headers.set(HttpHeaders.etagHeader, 'W/"stable"');
             }
             final body = invalidRange == 'wrong-length'
                 ? bytes.sublist(128, 512)
@@ -4982,27 +4161,14 @@ void main() {
         addTearDown(() async { await manager.shutdown(); await server.close(force: true); await temp.delete(recursive: true); });
         await manager.startDownload(
           work: _work(),
-          selectedRoots: [
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track',
-              size: bytes.length,
-            ),
-          ],
+          selectedRoots: [_file(downloadUrl: _url(server, 'track'), size: bytes.length)],
           destinationRoot: temp.path,
           saveMetadata: false,
           conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
         );
-        await _waitForTaskStatus(
-          manager,
-          1,
-          AsmrDownloadTaskStatus.completed,
-        );
+        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
         expect(ranges, [null, 'bytes=128-', null]);
-        expect(
-          await File(path.join(temp.path, 'Work', 'Track.mp3')).readAsBytes(),
-          bytes,
-        );
+        expect(await File(path.join(temp.path, 'Work', 'Track.mp3')).readAsBytes(), bytes);
         expect(manager.getTask(_key(1))?.downloadedBytes, bytes.length);
         expect(manager.getTask(_key(1))?.fileEntityTags, isEmpty);
       },
@@ -5010,9 +4176,7 @@ void main() {
   }
 
   test('weak ETags restart without Range or Last-Modified fallback', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_last_modified_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_last_modified_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final bytes = List<int>.generate(1024, (index) => index % 227);
     const lastModified = 'Wed, 21 Oct 2015 07:28:00 GMT';
@@ -5037,19 +4201,15 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
           title: 'last-modified.mp3',
           downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
+              _url(server, 'track.mp3'),
           size: bytes.length,
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
     );
     await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -5059,9 +4219,7 @@ void main() {
   test(
     'partial file without a validator restarts without a range request',
     () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_no_validator_',
-      );
+      final tempDir = await Directory.systemTemp.createTemp('asmr_download_no_validator_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final bytes = List<int>.generate(1024, (index) => index % 239);
       final ranges = <String?>[];
@@ -5080,19 +4238,15 @@ void main() {
         }),
       );
       final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
+      _disposeDownload(manager, tempDir, server);
+      await _download(
+        manager, tempDir.path,
+        [_file(
             title: 'no-validator.mp3',
             downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
+                _url(server, 'track.mp3'),
             size: bytes.length,
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+          )],
       );
       await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -5110,9 +4264,7 @@ void main() {
   test(
     'an equal-sized legacy staging file is downloaded again',
     () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_complete_staging_',
-      );
+      final tempDir = await Directory.systemTemp.createTemp('asmr_download_complete_staging_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final bytes = List<int>.filled(1024, 9);
       final ranges = <String?>[];
@@ -5132,18 +4284,14 @@ void main() {
         List<int>.filled(bytes.length, 1),
         flush: true);
       final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
+      _disposeDownload(manager, tempDir, server);
+      await _download(
+        manager, tempDir.path,
+        [_file(
             downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
+                _url(server, 'track.mp3'),
             size: bytes.length,
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+          )],
       );
       await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
@@ -5156,9 +4304,7 @@ void main() {
   test(
     'transient failures exhaust configured retries and count one failure',
     () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_retry_exhausted_',
-      );
+      final tempDir = await Directory.systemTemp.createTemp('asmr_download_retry_exhausted_');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       var requests = 0;
       unawaited(
@@ -5169,25 +4315,9 @@ void main() {
         }),
       );
       final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        automaticFileRetryCount: 3,
-      );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
+      _disposeDownload(manager, tempDir, server);
+      await _download(manager, tempDir.path, [_serverTrack(server)], automaticFileRetryCount: 3);
+      await _waitForFailure(manager);
 
       expect(requests, 4);
       expect(manager.getTask(_key(1))?.automaticFileRetryCount, 3);
@@ -5198,169 +4328,131 @@ void main() {
     },
   );
 
-  test(
-    'manual file retry resets attempts and retries only the failed file',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_manual_file_retry_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var requests = 0;
-      var manualRetryStarted = false;
-      unawaited(
-        server.forEach((request) async {
-          requests++;
-          if (!manualRetryStarted || requests < 8) {
+  test('manual file retry resets attempts and retries only the failed file', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_manual_file_retry_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requests = 0;
+    var manualRetryStarted = false;
+    unawaited(
+      server.forEach((request) async {
+        requests++;
+        if (!manualRetryStarted || requests < 8) {
+          request.response.statusCode = HttpStatus.serviceUnavailable;
+        } else {
+          request.response.contentLength = 1;
+          request.response.add(const <int>[7]);
+        }
+        await request.response.close();
+      }),
+    );
+    final manager = _manager();
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_serverTrack(server)],
+      saveMetadata: false,
+      automaticFileRetryCount: 3,
+    );
+    await _waitForFailure(manager);
+
+    expect(requests, 4);
+    expect(manager.getTask(_key(1))?.failedFilePaths, <String>{'Track.mp3',
+    });
+    manualRetryStarted = true;
+    expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isTrue);
+    expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
+    expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isFalse);
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      await _waitForFileRetryAttempt(manager, 1, 'Track.mp3', attempt);
+      expect(requests, 4 + attempt);
+    }
+    expect(manager.getTask(_key(1))?.manuallyRetryingFilePaths, contains('Track.mp3'));
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+
+    final completed = manager.getTask(_key(1));
+    expect(requests, 8);
+    expect(completed?.automaticFileRetryCount, 3);
+    expect(completed?.fileRetryAttempts, isEmpty);
+    expect(completed?.failedFiles, 0);
+    expect(completed?.failedFilePaths, isEmpty);
+    expect(completed?.manuallyRetryingFilePaths, isEmpty);
+    expect(completed?.completedFilePaths, contains('Track.mp3'));
+  });
+
+  test('manual file retry resets its full retry budget while a sibling downloads', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_manual_retry_active_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final retryStarted = Completer<void>();
+    final releaseRetry = Completer<void>();
+    final releaseSlow = Completer<void>();
+    var failedRequests = 0;
+    var slowRequests = 0;
+    unawaited(
+      server.forEach((request) async {
+        if (request.uri.path.endsWith('failed.mp3')) {
+          failedRequests++;
+          if (failedRequests < 8) {
             request.response.statusCode = HttpStatus.serviceUnavailable;
           } else {
+            retryStarted.complete();
+            await releaseRetry.future;
             request.response.contentLength = 1;
-            request.response.add(const <int>[7]);
+            request.response.add(const <int>[1]);
           }
-          await request.response.close();
-        }),
-      );
-      final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
-          ),
+        } else {
+          slowRequests++;
+          await releaseSlow.future;
+          request.response.contentLength = 1;
+          request.response.add(const <int>[2]);
+        }
+        await request.response.close();
+      }),
+    );
+    final manager = _manager();
+    try {
+      await _download(
+        manager, tempDir.path,
+        [
+          _file(downloadUrl: _url(server, 'failed.mp3'), title: 'Failed.mp3'),
+          _file(downloadUrl: _url(server, 'slow.mp3'), title: 'Slow.mp3'),
         ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
         saveMetadata: false,
         automaticFileRetryCount: 3,
       );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
+      await _waitForFailedFilePath(manager, 1, 'Failed.mp3');
 
-      expect(requests, 4);
-      expect(manager.getTask(_key(1))?.failedFilePaths, <String>{'Track.mp3',
-      });
-      manualRetryStarted = true;
-      expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isTrue);
+      expect(failedRequests, 4);
+      expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.downloading,
+      );
+      expect(await manager.retryFailedFile(_key(1), 'Failed.mp3'), isTrue);
       expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
-      expect(await manager.retryFailedFile(_key(1), 'Track.mp3'), isFalse);
+      expect(await manager.retryFailedFile(_key(1), 'Failed.mp3'), isFalse);
       for (var attempt = 1; attempt <= 3; attempt++) {
-        await _waitForFileRetryAttempt(manager, 1, 'Track.mp3', attempt);
-        expect(requests, 4 + attempt);
+        await _waitForFileRetryAttempt(manager, 1, 'Failed.mp3', attempt);
+        expect(failedRequests, 4 + attempt);
       }
-      expect(
-        manager.getTask(_key(1))?.manuallyRetryingFilePaths,
-        contains('Track.mp3'),
-      );
+      await retryStarted.future.timeout(const Duration(seconds: 5));
+      expect(releaseSlow.isCompleted, isFalse);
+      expect(manager.getTask(_key(1))?.manuallyRetryingFilePaths, contains('Failed.mp3'));
+
+      releaseRetry.complete();
+      releaseSlow.complete();
       await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-
-      final completed = manager.getTask(_key(1));
-      expect(requests, 8);
-      expect(completed?.automaticFileRetryCount, 3);
-      expect(completed?.fileRetryAttempts, isEmpty);
-      expect(completed?.failedFiles, 0);
-      expect(completed?.failedFilePaths, isEmpty);
-      expect(completed?.manuallyRetryingFilePaths, isEmpty);
-      expect(completed?.completedFilePaths, contains('Track.mp3'));
-    },
-  );
-
-  test(
-    'manual file retry resets its full retry budget while a sibling downloads',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_manual_retry_active_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final retryStarted = Completer<void>();
-      final releaseRetry = Completer<void>();
-      final releaseSlow = Completer<void>();
-      var failedRequests = 0;
-      var slowRequests = 0;
-      unawaited(
-        server.forEach((request) async {
-          if (request.uri.path.endsWith('failed.mp3')) {
-            failedRequests++;
-            if (failedRequests < 8) {
-              request.response.statusCode = HttpStatus.serviceUnavailable;
-            } else {
-              retryStarted.complete();
-              await releaseRetry.future;
-              request.response.contentLength = 1;
-              request.response.add(const <int>[1]);
-            }
-          } else {
-            slowRequests++;
-            await releaseSlow.future;
-            request.response.contentLength = 1;
-            request.response.add(const <int>[2]);
-          }
-          await request.response.close();
-        }),
-      );
-      final manager = _manager();
-      try {
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/failed.mp3',
-              title: 'Failed.mp3',
-            ),
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/slow.mp3',
-              title: 'Slow.mp3',
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-          saveMetadata: false,
-          automaticFileRetryCount: 3,
-        );
-        await _waitForFailedFilePath(manager, 1, 'Failed.mp3');
-
-        expect(failedRequests, 4);
-        expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.downloading,
-        );
-        expect(await manager.retryFailedFile(_key(1), 'Failed.mp3'), isTrue);
-        expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
-        expect(await manager.retryFailedFile(_key(1), 'Failed.mp3'), isFalse);
-        for (var attempt = 1; attempt <= 3; attempt++) {
-          await _waitForFileRetryAttempt(manager, 1, 'Failed.mp3', attempt);
-          expect(failedRequests, 4 + attempt);
-        }
-        await retryStarted.future.timeout(const Duration(seconds: 5));
-        expect(releaseSlow.isCompleted, isFalse);
-        expect(
-          manager.getTask(_key(1))?.manuallyRetryingFilePaths,
-          contains('Failed.mp3'),
-        );
-
-        releaseRetry.complete();
-        releaseSlow.complete();
-        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-        expect(failedRequests, 8);
-        expect(slowRequests, 1);
-        expect(manager.getTask(_key(1))?.automaticFileRetryCount, 3);
-        expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
-        expect(manager.getTask(_key(1))?.failedFiles, 0);
-        expect(manager.getTask(_key(1))?.completedFiles, 2);
-        expect(manager.getTask(_key(1))?.manuallyRetryingFilePaths, isEmpty);
-      } finally {
-        if (!releaseRetry.isCompleted) releaseRetry.complete();
-        if (!releaseSlow.isCompleted) releaseSlow.complete();
-        manager.dispose();
-        await server.close(force: true);
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
-      }
-    },
-  );
+      expect(failedRequests, 8);
+      expect(slowRequests, 1);
+      expect(manager.getTask(_key(1))?.automaticFileRetryCount, 3);
+      expect(manager.getTask(_key(1))?.fileRetryAttempts, isEmpty);
+      expect(manager.getTask(_key(1))?.failedFiles, 0);
+      expect(manager.getTask(_key(1))?.completedFiles, 2);
+      expect(manager.getTask(_key(1))?.manuallyRetryingFilePaths, isEmpty);
+    } finally {
+      if (!releaseRetry.isCompleted) releaseRetry.complete();
+      if (!releaseSlow.isCompleted) releaseSlow.complete();
+      manager.dispose();
+      await server.close(force: true);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    }
+  });
 
   test('manual file retry leaves unrelated failures untouched', () async {
     final tempDir = await Directory.systemTemp.createTemp(
@@ -5388,35 +4480,17 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
-          downloadUrl:
-              'http://${server.address.host}:${server.port}/first.mp3',
-          title: 'First.mp3',
-        ),
-        _file(
-          downloadUrl:
-              'http://${server.address.host}:${server.port}/second.mp3',
-          title: 'Second.mp3',
-        ),
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [
+        _file(downloadUrl: _url(server, 'first.mp3'), title: 'First.mp3'),
+        _file(downloadUrl: _url(server, 'second.mp3'), title: 'Second.mp3'),
       ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       saveMetadata: false,
     );
-    await _waitForTaskStatus(
-      manager,
-      1,
-      AsmrDownloadTaskStatus.failed,
-      allowFailure: true,
-    );
-    expect(manager.getTask(_key(1))?.failedFilePaths, <String>{
-      'First.mp3',
-      'Second.mp3',
-    });
+    await _waitForFailure(manager);
+    expect(manager.getTask(_key(1))?.failedFilePaths, <String>{'First.mp3', 'Second.mp3'});
 
     retryFirstFile = true;
     expect(await manager.retryFailedFile(_key(1), 'First.mp3'), isTrue);
@@ -5431,109 +4505,81 @@ void main() {
     expect(task?.manuallyRetryingFilePaths, isEmpty);
   });
 
-  test(
-    'pausing a queued manual retry task clears retry-only state before resume',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_queued_retry_pause_',
+  test('pausing a queued manual retry task clears retry-only state before resume', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_queued_retry_pause_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final blockerStarted = Completer<void>();
+    final releaseBlocker = Completer<void>();
+    var fixSecondTask = false;
+    unawaited(
+      server.forEach((request) async {
+        if (request.uri.path.endsWith('blocker.mp3')) {
+          if (!blockerStarted.isCompleted) blockerStarted.complete();
+          await releaseBlocker.future;
+          request.response.contentLength = 1;
+          request.response.add(const <int>[1]);
+        } else if (fixSecondTask) {
+          request.response.contentLength = 1;
+          request.response.add(const <int>[2]);
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      }),
+    );
+    final manager = AsmrDownloadManager(
+      maxConcurrentDownloads: 1,
+      temporaryDirectoryProvider: () async => Directory.systemTemp,
+      automaticFileRetryDelay: const Duration(milliseconds: 200),
+      persistTasks: false,
+    );
+    try {
+      await _download(
+        manager, tempDir.path,
+        [
+          _file(downloadUrl: _url(server, 'first.mp3'), title: 'First.mp3'),
+          _file(downloadUrl: _url(server, 'second.mp3'), title: 'Second.mp3'),
+        ],
+        work: _work(id: 2),
       );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final blockerStarted = Completer<void>();
-      final releaseBlocker = Completer<void>();
-      var fixSecondTask = false;
-      unawaited(
-        server.forEach((request) async {
-          if (request.uri.path.endsWith('blocker.mp3')) {
-            if (!blockerStarted.isCompleted) blockerStarted.complete();
-            await releaseBlocker.future;
-            request.response.contentLength = 1;
-            request.response.add(const <int>[1]);
-          } else if (fixSecondTask) {
-            request.response.contentLength = 1;
-            request.response.add(const <int>[2]);
-          } else {
-            request.response.statusCode = HttpStatus.notFound;
-          }
-          await request.response.close();
-        }),
+      await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.failed, allowFailure: true);
+
+      await _download(
+        manager, tempDir.path,
+        [_file(
+            downloadUrl:
+                _url(server, 'blocker.mp3'),
+            title: 'Blocker.mp3',
+          )],
       );
-      final manager = AsmrDownloadManager(
-        maxConcurrentDownloads: 1,
-        temporaryDirectoryProvider: () async => Directory.systemTemp,
-        automaticFileRetryDelay: const Duration(milliseconds: 200),
-        persistTasks: false,
-      );
-      try {
-        await manager.startDownload(
-          work: _work(id: 2),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/first.mp3',
-              title: 'First.mp3',
-            ),
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/second.mp3',
-              title: 'Second.mp3',
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        await _waitForTaskStatus(
-          manager,
-          2,
-          AsmrDownloadTaskStatus.failed,
-          allowFailure: true,
-        );
+      await blockerStarted.future;
 
-        await manager.startDownload(
-          work: _work(),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/blocker.mp3',
-              title: 'Blocker.mp3',
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        await blockerStarted.future;
+      fixSecondTask = true;
+      expect(await manager.retryFailedFile(_key(2), 'First.mp3'), isTrue);
+      expect(manager.getTask(_key(2))?.status, AsmrDownloadTaskStatus.idle);
 
-        fixSecondTask = true;
-        expect(await manager.retryFailedFile(_key(2), 'First.mp3'), isTrue);
-        expect(manager.getTask(_key(2))?.status, AsmrDownloadTaskStatus.idle);
+      await manager.pauseTask(_key(2));
+      expect(manager.getTask(_key(2))?.status, AsmrDownloadTaskStatus.paused);
 
-        await manager.pauseTask(_key(2));
-        expect(manager.getTask(_key(2))?.status, AsmrDownloadTaskStatus.paused);
+      releaseBlocker.complete();
+      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
 
-        releaseBlocker.complete();
-        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+      await manager.resumeTask(_key(2));
+      await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
 
-        await manager.resumeTask(_key(2));
-        await _waitForTaskStatus(manager, 2, AsmrDownloadTaskStatus.completed);
-
-        final completed = manager.getTask(_key(2));
-        expect(
-          completed?.completedFilePaths,
-          containsAll(<String>['First.mp3', 'Second.mp3']),
-        );
-        expect(completed?.failedFiles, 0);
-      } finally {
-        if (!releaseBlocker.isCompleted) releaseBlocker.complete();
-        manager.dispose();
-        await server.close(force: true);
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
-      }
-    },
-  );
+      final completed = manager.getTask(_key(2));
+      expect(completed?.completedFilePaths, containsAll(<String>['First.mp3', 'Second.mp3']));
+      expect(completed?.failedFiles, 0);
+    } finally {
+      if (!releaseBlocker.isCompleted) releaseBlocker.complete();
+      manager.dispose();
+      await server.close(force: true);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    }
+  });
 
   test('a permanent HTTP failure is not retried', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_no_retry_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_no_retry_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     var requests = 0;
     unawaited(
@@ -5544,33 +4590,16 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
-          downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-    );
-    await _waitForTaskStatus(
-      manager,
-      1,
-      AsmrDownloadTaskStatus.failed,
-      allowFailure: true,
-    );
+    _disposeDownload(manager, tempDir, server);
+    await _download(manager, tempDir.path, [_serverTrack(server)]);
+    await _waitForFailure(manager);
 
     expect(requests, 1);
     expect(manager.getTask(_key(1))?.failedFiles, 1);
   });
 
   test('pausing during retry backoff prevents another request', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'asmr_download_retry_pause_',
-    );
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_retry_pause_');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     var requests = 0;
     unawaited(
@@ -5581,18 +4610,8 @@ void main() {
       }),
     );
     final manager = _manager();
-    addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
-          downloadUrl:
-              'http://${server.address.host}:${server.port}/track.mp3',
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-    );
+    _disposeDownload(manager, tempDir, server);
+    await _download(manager, tempDir.path, [_serverTrack(server)]);
     await _waitForFileRetryAttempt(manager, 1, 'Track.mp3', 1);
     await manager.pauseTask(_key(1));
 
@@ -5687,26 +4706,16 @@ void main() {
           } else {
             expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.paused,
             );
-            expect(
-              manager.getTask(_key(1))?.completedFilePaths,
-              contains('Copy.mp3'),
-            );
+            expect(manager.getTask(_key(1))?.completedFilePaths, contains('Copy.mp3'));
           }
           restarting = true;
           await start();
-          await _waitForTaskStatus(
-            manager,
-            1,
-            AsmrDownloadTaskStatus.completed,
-          );
+          await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
           await completed.future.timeout(const Duration(seconds: 5));
           expect(completions, hasLength(1));
           expect(retryRequests, 2);
           expect(manager.getTask(_key(1))?.completedFiles, 3);
-          expect(
-            gateway.copiedRelativePaths.where((p) => p == 'Copy.mp3').length,
-            cancel ? 2 : 1,
-          );
+          expect(gateway.copiedRelativePaths.where((p) => p == 'Copy.mp3').length, cancel ? 2 : 1);
         } finally {
           if (!releaseCopy.isCompleted) releaseCopy.complete();
           await manager.shutdown();
@@ -5716,51 +4725,37 @@ void main() {
     );
   }
 
-  test(
-    'truncated responses fail without committing the final media file',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_truncated_',
-      );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      unawaited(
-        server.forEach((request) async {
-          request.response.add(List<int>.filled(128, 3));
-          await request.response.close();
-        }),
-      );
-      final manager = _manager();
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: <AsmrTrackFile>[
-          _file(
-            downloadUrl:
-                'http://${server.address.host}:${server.port}/track.mp3',
-            size: 1024,
-          ),
-        ],
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-      );
-      await _waitForTaskStatus(
-        manager,
-        1,
-        AsmrDownloadTaskStatus.failed,
-        allowFailure: true,
-      );
+  test('truncated responses fail without committing the final media file', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_truncated_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(
+      server.forEach((request) async {
+        request.response.add(List<int>.filled(128, 3));
+        await request.response.close();
+      }),
+    );
+    final manager = _manager();
+    _disposeDownload(manager, tempDir, server);
+    await _download(
+      manager, tempDir.path,
+      [_file(
+          downloadUrl:
+              _url(server, 'track.mp3'),
+          size: 1024,
+        )],
+    );
+    await _waitForFailure(manager);
 
-      final output = File(
-        '${tempDir.path}${Platform.pathSeparator}Work'
-        '${Platform.pathSeparator}track.mp3',
-      );
-      expect(await output.exists(), isFalse);
-      final task = manager.getTask(_key(1));
-      expect(task?.failedFiles, 1);
-      expect(task?.downloadedBytes, lessThan(task!.totalBytes));
-      expect(task.progress, lessThan(1));
-    },
-  );
+    final output = File(
+      '${tempDir.path}${Platform.pathSeparator}Work'
+      '${Platform.pathSeparator}track.mp3',
+    );
+    expect(await output.exists(), isFalse);
+    final task = manager.getTask(_key(1));
+    expect(task?.failedFiles, 1);
+    expect(task?.downloadedBytes, lessThan(task!.totalBytes));
+    expect(task.progress, lessThan(1));
+  });
 
   test('v0.18 accepts an unknown-size empty audio response', () async {
     final result = await _downloadUnknownSizeResponse(
@@ -5797,290 +4792,219 @@ void main() {
     expect(result.outputBytes, isEmpty);
   });
 
-  test(
-    'pausing preserves completed files and their recorded progress',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_pause_progress_',
-      );
-      const fastBytes = 1024;
-      const slowBytes = 256 * 1024;
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var fastRequests = 0;
-      unawaited(
-        server.forEach((request) async {
-          final isFast = request.uri.path.endsWith('/fast.mp3');
-          if (isFast) {
-            fastRequests++;
-            request.response.contentLength = fastBytes;
-            request.response.add(List<int>.filled(fastBytes, 3));
-            await request.response.close();
-            return;
-          }
-
-          final range = request.headers.value(HttpHeaders.rangeHeader);
-          final start = range == null
-              ? 0
-              : int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
-          if (start > 0) {
-            request.response.statusCode = HttpStatus.partialContent;
-            request.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes $start-${slowBytes - 1}/$slowBytes',
-            );
-          }
-          request.response.contentLength = slowBytes - start;
-          try {
-            for (var offset = start; offset < slowBytes; offset += 8192) {
-              final length = (slowBytes - offset).clamp(0, 8192);
-              request.response.add(List<int>.filled(length, 7));
-              await request.response.flush();
-              await Future<void>.delayed(const Duration(milliseconds: 4));
-            }
-          } catch (_) {
-            // Pausing closes the active response while retaining its progress.
-          } finally {
-            await request.response.close().catchError((_) {});
-          }
-        }),
-      );
-
-      final manager = _manager();
-      final selectedRoots = <AsmrTrackFile>[
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/fast.mp3',
-          size: fastBytes,
-          title: 'Fast.mp3',
-        ),
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/slow.mp3',
-          size: slowBytes,
-          title: 'Slow.mp3',
-        ),
-      ];
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: selectedRoots,
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-      );
-
-      final workDir = Directory(
-        '${tempDir.path}${Platform.pathSeparator}Work',
-      );
-      final fastFile = File(
-        '${workDir.path}${Platform.pathSeparator}Fast.mp3',
-      );
-      final slowPart = File(
-        '${workDir.path}${Platform.pathSeparator}Slow.mp3.doujin.part',
-      );
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while ((!await fastFile.exists() ||
-              !await slowPart.exists() ||
-              await slowPart.length() < 32768) &&
-          DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-
-      await manager.pauseTask(_key(1));
-      final paused = manager.getTask(_key(1));
-      expect(paused?.status, AsmrDownloadTaskStatus.paused);
-      expect(paused?.completedFiles, 1);
-      expect(paused?.completedFilePaths, contains('Fast.mp3'));
-      expect(paused?.fileDownloadedBytes['Fast.mp3'], fastBytes);
-      expect(paused?.downloadedBytes, greaterThan(fastBytes));
-      expect(await fastFile.length(), fastBytes);
-
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: selectedRoots,
-        destinationRoot: tempDir.path,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      final completed = manager.getTask(_key(1));
-      expect(completed?.completedFiles, 2);
-      expect(completed?.skippedFiles, 0);
-      expect(fastRequests, 1);
-    },
-  );
-
-  test(
-    'SAF download pausing and resuming does not re-download completed files',
-    () async {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var fastRequests = 0;
-      var slowRequests = 0;
-      const fastBytes = 4096;
-      const slowBytes = 65536;
-      unawaited(
-        server.forEach((request) async {
-          if (request.uri.path == '/fast.mp3') {
-            fastRequests++;
-            request.response.contentLength = fastBytes;
-            request.response.add(List<int>.filled(fastBytes, 1));
-            await request.response.close();
-            return;
-          }
-          if (request.uri.path == '/slow.mp3') {
-            slowRequests++;
-            request.response.contentLength = slowBytes;
-            for (var offset = 0; offset < slowBytes; offset += 4096) {
-              request.response.add(List<int>.filled(4096, 2));
-              await request.response.flush();
-              await Future<void>.delayed(const Duration(milliseconds: 20));
-            }
-            await request.response.close();
-            return;
-          }
-          request.response.statusCode = HttpStatus.notFound;
+  test('pausing preserves completed files and their recorded progress', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_pause_progress_');
+    const fastBytes = 1024;
+    const slowBytes = 256 * 1024;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var fastRequests = 0;
+    unawaited(
+      server.forEach((request) async {
+        final isFast = request.uri.path.endsWith('/fast.mp3');
+        if (isFast) {
+          fastRequests++;
+          request.response.contentLength = fastBytes;
+          request.response.add(List<int>.filled(fastBytes, 3));
           await request.response.close();
-        }),
-      );
+          return;
+        }
 
-      final gateway = _StatefulSafGateway();
-      final manager = AsmrDownloadManager(
-        fileCacheGateway: gateway,
-        temporaryDirectoryProvider: () async => Directory.systemTemp,
-        automaticFileRetryDelay: Duration.zero,
-        persistTasks: false,
-      );
-      const destinationRoot =
-          'content://com.android.externalstorage.documents/tree/primary%3ADownload';
-      final selectedRoots = <AsmrTrackFile>[
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/fast.mp3',
-          size: fastBytes,
-          title: 'Fast.mp3',
-        ),
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/slow.mp3',
-          size: slowBytes,
-          title: 'Slow.mp3',
-        ),
-      ];
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        final start = range == null
+            ? 0
+            : int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
+        if (start > 0) {
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-${slowBytes - 1}/$slowBytes',
+          );
+        }
+        request.response.contentLength = slowBytes - start;
+        try {
+          for (var offset = start; offset < slowBytes; offset += 8192) {
+            final length = (slowBytes - offset).clamp(0, 8192);
+            request.response.add(List<int>.filled(length, 7));
+            await request.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 4));
+          }
+        } catch (_) {
+          // Pausing closes the active response while retaining its progress.
+        } finally {
+          await request.response.close().catchError((_) {});
+        }
+      }),
+    );
 
-      addTearDown(() async { manager.dispose(); await server.close(force: true); });
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: selectedRoots,
-        destinationRoot: destinationRoot,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-      );
+    final manager = _manager();
+    final selectedRoots = <AsmrTrackFile>[
+      _file(downloadUrl: _url(server, 'fast.mp3'), size: fastBytes, title: 'Fast.mp3'),
+      _file(downloadUrl: _url(server, 'slow.mp3'), size: slowBytes, title: 'Slow.mp3'),
+    ];
+    _disposeDownload(manager, tempDir, server);
+    await _download(manager, tempDir.path, selectedRoots, saveMetadata: false);
 
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!gateway.copiedRelativePaths.contains('Fast.mp3') &&
-          DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+    final workDir = Directory('${tempDir.path}${Platform.pathSeparator}Work');
+    final fastFile = File('${workDir.path}${Platform.pathSeparator}Fast.mp3');
+    final slowPart = File('${workDir.path}${Platform.pathSeparator}Slow.mp3.doujin.part');
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while ((!await fastFile.exists() ||
+            !await slowPart.exists() ||
+            await slowPart.length() < 32768) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
 
-      await manager.pauseTask(_key(1));
-      final paused = manager.getTask(_key(1));
-      expect(paused?.status, AsmrDownloadTaskStatus.paused);
-      expect(paused?.completedFiles, 1);
-      expect(paused?.completedFilePaths, contains('Fast.mp3'));
-      expect(
-        gateway.copiedRelativePaths.where((p) => p == 'Fast.mp3').length,
-        1,
-      );
+    await manager.pauseTask(_key(1));
+    final paused = manager.getTask(_key(1));
+    expect(paused?.status, AsmrDownloadTaskStatus.paused);
+    expect(paused?.completedFiles, 1);
+    expect(paused?.completedFilePaths, contains('Fast.mp3'));
+    expect(paused?.fileDownloadedBytes['Fast.mp3'], fastBytes);
+    expect(paused?.downloadedBytes, greaterThan(fastBytes));
+    expect(await fastFile.length(), fastBytes);
 
-      // Resume download
-      await manager.startDownload(
-        work: _work(),
-        selectedRoots: selectedRoots,
-        destinationRoot: destinationRoot,
-        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        saveMetadata: false,
-      );
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
-      final completed = manager.getTask(_key(1));
-      expect(completed?.completedFiles, 2);
-      expect(completed?.skippedFiles, 0);
-      // Fast.mp3 must NOT have been requested again
-      expect(fastRequests, 1);
-      expect(slowRequests, greaterThanOrEqualTo(1));
-      // Fast.mp3 must NOT have been copied again
-      expect(
-        gateway.copiedRelativePaths.where((p) => p == 'Fast.mp3').length,
-        1,
-      );
-      // Downloaded bytes must match total bytes
-      expect(completed!.downloadedBytes, completed.totalBytes);
-      // Ensure no path checked had multiple ::
-      expect(
-        gateway.checkedPaths.any((p) => RegExp(r'::.*::').hasMatch(p)),
-        isFalse,
-      );
-    },
-  );
+    await _download(manager, tempDir.path, selectedRoots, saveMetadata: false);
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    final completed = manager.getTask(_key(1));
+    expect(completed?.completedFiles, 2);
+    expect(completed?.skippedFiles, 0);
+    expect(fastRequests, 1);
+  });
 
-  test(
-    'v0.18 redownloads a local file when completed-path state is stale',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_resume_completed_',
-      );
-      const fileBytes = 4096;
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var requestCount = 0;
-      unawaited(
-        server.forEach((request) async {
-          requestCount++;
-          request.response.contentLength = fileBytes;
-          request.response.add(List<int>.filled(fileBytes, 9));
+  test('SAF download pausing and resuming does not re-download completed files', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var fastRequests = 0;
+    var slowRequests = 0;
+    const fastBytes = 4096;
+    const slowBytes = 65536;
+    unawaited(
+      server.forEach((request) async {
+        if (request.uri.path == '/fast.mp3') {
+          fastRequests++;
+          request.response.contentLength = fastBytes;
+          request.response.add(List<int>.filled(fastBytes, 1));
           await request.response.close();
-        }),
-      );
-      final selectedRoots = <AsmrTrackFile>[
-        _file(
-          downloadUrl: 'http://${server.address.host}:${server.port}/track.mp3',
-          size: fileBytes,
-        ),
-      ];
-      final target = File(
-        '${tempDir.path}${Platform.pathSeparator}Work [1]'
-        '${Platform.pathSeparator}Track.mp3',
-      );
-      await target.parent.create(recursive: true);
-      await target.writeAsBytes(List<int>.filled(fileBytes, 7), flush: true);
-      final manager = _manager();
-      manager.debugSetCurrentTaskForTesting(
-        AsmrDownloadTaskSnapshot(
-          work: _work(),
-          destinationRoot: tempDir.path,
-          workFolderName: 'Work [1]',
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-          saveMetadata: false,
-          status: AsmrDownloadTaskStatus.paused,
-          totalFiles: 1,
-          completedFiles: 0,
-          skippedFiles: 0,
-          failedFiles: 0,
-          totalBytes: fileBytes,
-          downloadedBytes: fileBytes,
-          startedAt: DateTime(2026),
-          fileDownloadedBytes: const <String, int>{'Track.mp3': fileBytes},
-          fileTotalBytes: const <String, int>{'Track.mp3': fileBytes},
-          selectedRoots: selectedRoots,
-        ),
-      );
+          return;
+        }
+        if (request.uri.path == '/slow.mp3') {
+          slowRequests++;
+          request.response.contentLength = slowBytes;
+          for (var offset = 0; offset < slowBytes; offset += 4096) {
+            request.response.add(List<int>.filled(4096, 2));
+            await request.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      }),
+    );
 
-      addTearDown(() async { manager.dispose(); await server.close(force: true); if (await tempDir.exists()) await tempDir.delete(recursive: true); });
-      await manager.resumeTask(_key(1));
-      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    final gateway = _StatefulSafGateway();
+    final manager = AsmrDownloadManager(
+      fileCacheGateway: gateway,
+      temporaryDirectoryProvider: () async => Directory.systemTemp,
+      automaticFileRetryDelay: Duration.zero,
+      persistTasks: false,
+    );
+    const destinationRoot =
+        'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    final selectedRoots = <AsmrTrackFile>[
+      _file(downloadUrl: _url(server, 'fast.mp3'), size: fastBytes, title: 'Fast.mp3'),
+      _file(downloadUrl: _url(server, 'slow.mp3'), size: slowBytes, title: 'Slow.mp3'),
+    ];
 
-      expect(requestCount, 1);
-      expect(manager.getTask(_key(1))?.completedFiles, 1);
-      expect(manager.getTask(_key(1))?.skippedFiles, 0);
-      expect(manager.getTask(_key(1))?.completedFilePaths, contains('Track.mp3'),
-      );
-      expect(await target.readAsBytes(), List<int>.filled(fileBytes, 9));
-    },
-  );
+    addTearDown(() async { manager.dispose(); await server.close(force: true); });
+    await _download(manager, destinationRoot, selectedRoots, saveMetadata: false);
+
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!gateway.copiedRelativePaths.contains('Fast.mp3') &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    await manager.pauseTask(_key(1));
+    final paused = manager.getTask(_key(1));
+    expect(paused?.status, AsmrDownloadTaskStatus.paused);
+    expect(paused?.completedFiles, 1);
+    expect(paused?.completedFilePaths, contains('Fast.mp3'));
+    expect(gateway.copiedRelativePaths.where((p) => p == 'Fast.mp3').length, 1);
+
+    // Resume download
+    await _download(manager, destinationRoot, selectedRoots, saveMetadata: false);
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    final completed = manager.getTask(_key(1));
+    expect(completed?.completedFiles, 2);
+    expect(completed?.skippedFiles, 0);
+    // Fast.mp3 must NOT have been requested again
+    expect(fastRequests, 1);
+    expect(slowRequests, greaterThanOrEqualTo(1));
+    // Fast.mp3 must NOT have been copied again
+    expect(gateway.copiedRelativePaths.where((p) => p == 'Fast.mp3').length, 1);
+    // Downloaded bytes must match total bytes
+    expect(completed!.downloadedBytes, completed.totalBytes);
+    // Ensure no path checked had multiple ::
+    expect(gateway.checkedPaths.any((p) => RegExp(r'::.*::').hasMatch(p)), isFalse);
+  });
+
+  test('v0.18 redownloads a local file when completed-path state is stale', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_resume_completed_');
+    const fileBytes = 4096;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requestCount = 0;
+    unawaited(
+      server.forEach((request) async {
+        requestCount++;
+        request.response.contentLength = fileBytes;
+        request.response.add(List<int>.filled(fileBytes, 9));
+        await request.response.close();
+      }),
+    );
+    final selectedRoots = <AsmrTrackFile>[
+      _file(downloadUrl: _url(server, 'track.mp3'), size: fileBytes),
+    ];
+    final target = File(
+      '${tempDir.path}${Platform.pathSeparator}Work [1]'
+      '${Platform.pathSeparator}Track.mp3',
+    );
+    await target.parent.create(recursive: true);
+    await target.writeAsBytes(List<int>.filled(fileBytes, 7), flush: true);
+    final manager = _manager();
+    manager.debugSetCurrentTaskForTesting(
+      AsmrDownloadTaskSnapshot(
+        work: _work(),
+        destinationRoot: tempDir.path,
+        workFolderName: 'Work [1]',
+        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        saveMetadata: false,
+        status: AsmrDownloadTaskStatus.paused,
+        totalFiles: 1,
+        completedFiles: 0,
+        skippedFiles: 0,
+        failedFiles: 0,
+        totalBytes: fileBytes,
+        downloadedBytes: fileBytes,
+        startedAt: DateTime(2026),
+        fileDownloadedBytes: const <String, int>{'Track.mp3': fileBytes},
+        fileTotalBytes: const <String, int>{'Track.mp3': fileBytes},
+        selectedRoots: selectedRoots,
+      ),
+    );
+
+    _disposeDownload(manager, tempDir, server);
+    await manager.resumeTask(_key(1));
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+
+    expect(requestCount, 1);
+    expect(manager.getTask(_key(1))?.completedFiles, 1);
+    expect(manager.getTask(_key(1))?.skippedFiles, 0);
+    expect(manager.getTask(_key(1))?.completedFilePaths, contains('Track.mp3'),
+    );
+    expect(await target.readAsBytes(), List<int>.filled(fileBytes, 9));
+  });
 
   test('legacy task with resume validators restores safely', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -6099,9 +5023,7 @@ void main() {
           'downloadedBytes': 128,
           'startedAt': DateTime(2026).toIso8601String(),
           'fileDownloadedBytes': <String, int>{'Track.mp3': 128},
-          'fileResumeValidators': <String, String>{
-            'Track.mp3': '"legacy-etag"',
-          },
+          'fileResumeValidators': <String, String>{'Track.mp3': '"legacy-etag"'},
           'fileTotalBytes': <String, int>{'Track.mp3': 1024},
           'completedFilePaths': <String>[],
           'selectedRoots': <Object?>[
@@ -6119,10 +5041,7 @@ void main() {
         },
       ],
     });
-    await AppPreferences.setString(
-      AppPreferences.asmrDownloadTasksKey,
-      payload,
-    );
+    await AppPreferences.setString(AppPreferences.asmrDownloadTasksKey, payload);
     final manager = AsmrDownloadManager();
     final completions = <AsmrDownloadTaskSnapshot>[];
     manager.completedTasks.listen(completions.add);
@@ -6135,14 +5054,8 @@ void main() {
       expect(manager.getTask(_key(1))?.workFolderName, 'Work');
       expect(manager.getTask(_key(1))?.saveCover, isFalse);
       expect(manager.getTask(_key(1))?.failedFilePaths, isEmpty);
-      expect(
-        manager.getTask(_key(1))?.automaticFileRetryCount,
-        kMaxAsmrDownloadRetryCount,
-      );
-      expect(
-        manager.getTask(_key(1))?.workRootPath,
-        path.join(Directory.systemTemp.path, 'Work'),
-      );
+      expect(manager.getTask(_key(1))?.automaticFileRetryCount, kMaxAsmrDownloadRetryCount);
+      expect(manager.getTask(_key(1))?.workRootPath, path.join(Directory.systemTemp.path, 'Work'));
       await manager.flushPersistence();
       final rewritten =
           jsonDecode(
@@ -6152,9 +5065,7 @@ void main() {
               )
               as Map<String, dynamic>;
       expect(
-        ((rewritten['tasks'] as List).single as Map).containsKey(
-          'fileResumeValidators',
-        ),
+        ((rewritten['tasks'] as List).single as Map).containsKey('fileResumeValidators'),
         isFalse,
       );
     } finally {
@@ -6166,9 +5077,7 @@ void main() {
   test('failed file paths persist while manual retry state does not', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await AppPreferences.init();
-    final selectedRoots = <AsmrTrackFile>[
-      _file(downloadUrl: 'https://example.invalid/track.mp3'),
-    ];
+    final selectedRoots = <AsmrTrackFile>[_file(downloadUrl: 'https://example.invalid/track.mp3')];
     final manager = AsmrDownloadManager();
     AsmrDownloadManager? restoredManager;
     try {
@@ -6209,9 +5118,7 @@ void main() {
       await manager.shutdown();
       restoredManager = AsmrDownloadManager();
       await restoredManager.initialize();
-      expect(restoredManager.getTask(_key(1))?.failedFilePaths, <String>{
-        'Track.mp3',
-      });
+      expect(restoredManager.getTask(_key(1))?.failedFilePaths, <String>{'Track.mp3'});
       expect(restoredManager.getTask(_key(1))?.manuallyRetryingFilePaths, isEmpty,
       );
     } finally {
@@ -6221,213 +5128,183 @@ void main() {
     }
   });
 
-  test(
-    'paused download survives restart and resumes its partial file',
-    () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      await AppPreferences.init();
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_resume_',
-      );
-      const totalBytes = 512 * 1024;
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final rangeStarts = <int>[];
-      var rejectedRange = false;
-      unawaited(
-        server.forEach((request) async {
-          final range = request.headers.value(HttpHeaders.rangeHeader);
-          final start = range == null
-              ? 0
-              : int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
-          rangeStarts.add(start);
-          request.response.headers.set(HttpHeaders.etagHeader, '"resume"');
-          if (start > 0 && !rejectedRange) {
-            rejectedRange = true;
-            request.response.statusCode =
-                HttpStatus.requestedRangeNotSatisfiable;
-            request.response.contentLength = 0;
-            await request.response.close();
-            return;
+  test('paused download survives restart and resumes its partial file', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await AppPreferences.init();
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_resume_');
+    const totalBytes = 512 * 1024;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final rangeStarts = <int>[];
+    var rejectedRange = false;
+    unawaited(
+      server.forEach((request) async {
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        final start = range == null
+            ? 0
+            : int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
+        rangeStarts.add(start);
+        request.response.headers.set(HttpHeaders.etagHeader, '"resume"');
+        if (start > 0 && !rejectedRange) {
+          rejectedRange = true;
+          request.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+          request.response.contentLength = 0;
+          await request.response.close();
+          return;
+        }
+        if (start > 0) {
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-${totalBytes - 1}/$totalBytes',
+          );
+        }
+        request.response.contentLength = totalBytes - start;
+        try {
+          for (var offset = start; offset < totalBytes; offset += 8192) {
+            final length = (totalBytes - offset).clamp(0, 8192);
+            request.response.add(List<int>.filled(length, 7));
+            await request.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 4));
           }
-          if (start > 0) {
-            request.response.statusCode = HttpStatus.partialContent;
-            request.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes $start-${totalBytes - 1}/$totalBytes',
-            );
-          }
-          request.response.contentLength = totalBytes - start;
-          try {
-            for (var offset = start; offset < totalBytes; offset += 8192) {
-              final length = (totalBytes - offset).clamp(0, 8192);
-              request.response.add(List<int>.filled(length, 7));
-              await request.response.flush();
-              await Future<void>.delayed(const Duration(milliseconds: 4));
-            }
-          } catch (_) {
-            // Pausing closes the first request while retaining its staging file.
-          } finally {
-            await request.response.close().catchError((_) {});
-          }
-        }),
-      );
+        } catch (_) {
+          // Pausing closes the first request while retaining its staging file.
+        } finally {
+          await request.response.close().catchError((_) {});
+        }
+      }),
+    );
 
-      final firstManager = AsmrDownloadManager(
+    final firstManager = AsmrDownloadManager(
+      temporaryDirectoryProvider: () async => Directory.systemTemp,
+    );
+    AsmrDownloadManager? restoredManager;
+    try {
+      final target = File(
+        '${tempDir.path}${Platform.pathSeparator}Work'
+        '${Platform.pathSeparator}Track.mp3',
+      );
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(const <int>[1, 2, 3], flush: true);
+      await firstManager.startDownload(
+        work: _work(),
+        selectedRoots: <AsmrTrackFile>[
+          _file(downloadUrl: _url(server, 'track.mp3'), size: totalBytes),
+        ],
+        destinationRoot: tempDir.path,
+        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+      );
+      final part = File(
+        '${tempDir.path}${Platform.pathSeparator}Work'
+        '${Platform.pathSeparator}Track.mp3.doujin.part',
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while ((!await part.exists() || await part.length() < 32768) &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await firstManager.pauseAllTasks();
+      await _waitForTaskStatus(firstManager, 1, AsmrDownloadTaskStatus.paused);
+      final pausedBytes = await part.length();
+      expect(pausedBytes, greaterThan(0));
+      expect(pausedBytes, lessThan(totalBytes));
+
+      final persistDeadline = DateTime.now().add(const Duration(seconds: 5));
+      while ((await AppPreferences.getString(
+                AppPreferences.asmrDownloadTasksKey,
+              )) ==
+              null &&
+          DateTime.now().isBefore(persistDeadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      restoredManager = AsmrDownloadManager(
         temporaryDirectoryProvider: () async => Directory.systemTemp,
       );
-      AsmrDownloadManager? restoredManager;
-      try {
-        final target = File(
-          '${tempDir.path}${Platform.pathSeparator}Work'
-          '${Platform.pathSeparator}Track.mp3',
-        );
-        await target.parent.create(recursive: true);
-        await target.writeAsBytes(const <int>[1, 2, 3], flush: true);
-        await firstManager.startDownload(
-          work: _work(),
-          selectedRoots: <AsmrTrackFile>[
-            _file(
-              downloadUrl:
-                  'http://${server.address.host}:${server.port}/track.mp3',
-              size: totalBytes,
-            ),
-          ],
-          destinationRoot: tempDir.path,
-          conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-        );
-        final part = File(
-          '${tempDir.path}${Platform.pathSeparator}Work'
-          '${Platform.pathSeparator}Track.mp3.doujin.part',
-        );
-        final deadline = DateTime.now().add(const Duration(seconds: 5));
-        while ((!await part.exists() || await part.length() < 32768) &&
-            DateTime.now().isBefore(deadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-        await firstManager.pauseAllTasks();
-        await _waitForTaskStatus(
-          firstManager,
-          1,
-          AsmrDownloadTaskStatus.paused,
-        );
-        final pausedBytes = await part.length();
-        expect(pausedBytes, greaterThan(0));
-        expect(pausedBytes, lessThan(totalBytes));
-
-        final persistDeadline = DateTime.now().add(const Duration(seconds: 5));
-        while ((await AppPreferences.getString(
-                  AppPreferences.asmrDownloadTasksKey,
-                )) ==
-                null &&
-            DateTime.now().isBefore(persistDeadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-        restoredManager = AsmrDownloadManager(
-          temporaryDirectoryProvider: () async => Directory.systemTemp,
-        );
-        await restoredManager.initialize();
-        final restoredTask = restoredManager.getTask(_key(1));
-        expect(restoredTask?.fileEntityTags['Track.mp3'], '"resume"');
-        expect(restoredTask?.status, AsmrDownloadTaskStatus.paused);
-        expect(restoredManager.taskIds, [_key(1)]);
-        expect(restoredManager.buttonViewState.visible, isTrue);
-        expect(
-          restoredTask?.fileDownloadedBytes['Track.mp3'],
-          greaterThanOrEqualTo(pausedBytes),
-        );
-        await restoredManager.resumeTask(_key(1));
-        await _waitForTaskStatus(
-          restoredManager,
-          1,
-          AsmrDownloadTaskStatus.completed,
-        );
-        expect(rangeStarts, contains(pausedBytes));
-        expect(rangeStarts.last, 0);
-        expect(await target.length(), totalBytes);
-        expect(
-          restoredManager.getTask(_key(1))?.downloadedBytes,
-          restoredManager.getTask(_key(1))?.totalBytes,
-        );
-      } finally {
-        firstManager.dispose();
-        restoredManager?.dispose();
-        await server.close(force: true);
-        await AppPreferences.remove(AppPreferences.asmrDownloadTasksKey);
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
-      }
-    },
-  );
-
-  test(
-    'dispose cancels active downloads and does not start queued work',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'asmr_download_dispose_',
+      await restoredManager.initialize();
+      final restoredTask = restoredManager.getTask(_key(1));
+      expect(restoredTask?.fileEntityTags['Track.mp3'], '"resume"');
+      expect(restoredTask?.status, AsmrDownloadTaskStatus.paused);
+      expect(restoredManager.taskIds, [_key(1)]);
+      expect(restoredManager.buttonViewState.visible, isTrue);
+      expect(restoredTask?.fileDownloadedBytes['Track.mp3'], greaterThanOrEqualTo(pausedBytes));
+      await restoredManager.resumeTask(_key(1));
+      await _waitForTaskStatus(restoredManager, 1, AsmrDownloadTaskStatus.completed);
+      expect(rangeStarts, contains(pausedBytes));
+      expect(rangeStarts.last, 0);
+      expect(await target.length(), totalBytes);
+      expect(
+        restoredManager.getTask(_key(1))?.downloadedBytes,
+        restoredManager.getTask(_key(1))?.totalBytes,
       );
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final releaseResponses = Completer<void>();
-      var requestCount = 0;
-      unawaited(
-        server.forEach((request) async {
-          requestCount++;
-          request.response.contentLength = 1024;
-          request.response.add(List<int>.filled(128, requestCount));
-          try {
-            await releaseResponses.future;
-            await request.response.close();
-          } catch (_) {
-            // Forced client shutdown is the behavior under test.
-          }
-        }),
-      );
-      final manager = _manager();
-      var notificationCount = 0;
-      manager.taskIdsStream.skip(1).listen((_) => notificationCount++);
-      final completions = <AsmrDownloadTaskSnapshot>[];
-      manager.completedTasks.listen(completions.add);
-      try {
-        final downloadUrl =
-            'http://${server.address.host}:${server.port}/track.mp3';
-        for (var workId = 1; workId <= 4; workId++) {
-          await manager.startDownload(
-            work: _work(id: workId),
-            selectedRoots: <AsmrTrackFile>[
-              _file(downloadUrl: downloadUrl, size: 1024),
-            ],
-            destinationRoot: tempDir.path,
-            conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
-          );
-        }
-        final deadline = DateTime.now().add(const Duration(seconds: 5));
-        while (requestCount < 3 && DateTime.now().isBefore(deadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-        expect(requestCount, 3);
+    } finally {
+      firstManager.dispose();
+      restoredManager?.dispose();
+      await server.close(force: true);
+      await AppPreferences.remove(AppPreferences.asmrDownloadTasksKey);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    }
+  });
 
-        manager.dispose();
-        final notificationsAtDispose = notificationCount;
-        releaseResponses.complete();
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-
-        expect(requestCount, 3);
-        expect(notificationCount, notificationsAtDispose);
-        await manager.shutdown();
-        expect(completions, isEmpty);
-        for (var workId = 1; workId <= 4; workId++) {
-          final title = workId == 1 ? 'Work' : 'Work $workId';
-          final output = File(
-            '${tempDir.path}${Platform.pathSeparator}$title'
-            '${Platform.pathSeparator}track.mp3',
-          );
-          expect(await output.exists(), isFalse);
+  test('dispose cancels active downloads and does not start queued work', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_dispose_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final releaseResponses = Completer<void>();
+    var requestCount = 0;
+    unawaited(
+      server.forEach((request) async {
+        requestCount++;
+        request.response.contentLength = 1024;
+        request.response.add(List<int>.filled(128, requestCount));
+        try {
+          await releaseResponses.future;
+          await request.response.close();
+        } catch (_) {
+          // Forced client shutdown is the behavior under test.
         }
-      } finally {
-        if (!releaseResponses.isCompleted) releaseResponses.complete();
-        await server.close(force: true);
-        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      }),
+    );
+    final manager = _manager();
+    var notificationCount = 0;
+    manager.taskIdsStream.skip(1).listen((_) => notificationCount++);
+    final completions = <AsmrDownloadTaskSnapshot>[];
+    manager.completedTasks.listen(completions.add);
+    try {
+      final downloadUrl = _url(server, 'track.mp3');
+      for (var workId = 1; workId <= 4; workId++) {
+        await _download(
+          manager, tempDir.path,
+          [_file(downloadUrl: downloadUrl, size: 1024)],
+          work: _work(id: workId),
+        );
       }
-    },
-  );
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (requestCount < 3 && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(requestCount, 3);
+
+      manager.dispose();
+      final notificationsAtDispose = notificationCount;
+      releaseResponses.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(requestCount, 3);
+      expect(notificationCount, notificationsAtDispose);
+      await manager.shutdown();
+      expect(completions, isEmpty);
+      for (var workId = 1; workId <= 4; workId++) {
+        final title = workId == 1 ? 'Work' : 'Work $workId';
+        final output = File(
+          '${tempDir.path}${Platform.pathSeparator}$title'
+          '${Platform.pathSeparator}track.mp3',
+        );
+        expect(await output.exists(), isFalse);
+      }
+    } finally {
+      if (!releaseResponses.isCompleted) releaseResponses.complete();
+      await server.close(force: true);
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    }
+  });
 
   test(
     'startDownload respects customWorkFolderName instead of default title-based folder name',
@@ -6435,14 +5312,10 @@ void main() {
       final manager = _manager();
       addTearDown(manager.dispose);
 
-      final work = _work(
-        id: 777, title: 'Remote Work Title', sourceId: 'RJ777777',
-      );
+      final work = _work(id: 777, title: 'Remote Work Title', sourceId: 'RJ777777');
       await manager.startDownload(
         work: work,
-        selectedRoots: <AsmrTrackFile>[
-          _file(downloadUrl: 'https://example.invalid/track.mp3'),
-        ],
+        selectedRoots: <AsmrTrackFile>[_file(downloadUrl: 'https://example.invalid/track.mp3')],
         destinationRoot: 'E:\\Audio\\Works',
         conflictPolicy: AsmrDownloadConflictPolicy.skip,
         saveMetadata: false,
@@ -6453,22 +5326,13 @@ void main() {
       expect(task, isNotNull);
       expect(task!.workFolderName, 'MyCustomLocalFolder');
       expect(task.destinationRoot, 'E:\\Audio\\Works');
-      expect(
-        task.workRootPath,
-        path.join('E:\\Audio\\Works', 'MyCustomLocalFolder'),
-      );
+      expect(task.workRootPath, path.join('E:\\Audio\\Works', 'MyCustomLocalFolder'));
     },
   );
 }
 
 Future<
-  ({
-    int requests,
-    int? failedFiles,
-    bool outputExists,
-    bool stagingExists,
-    List<int> outputBytes,
-  })
+  ({int requests, int? failedFiles, bool outputExists, bool stagingExists, List<int> outputBytes})
 >
 _downloadUnknownSizeResponse({
   required List<int> responseBytes,
@@ -6476,9 +5340,7 @@ _downloadUnknownSizeResponse({
   String title = 'Track.mp3',
   String type = 'audio',
 }) async {
-  final tempDir = await Directory.systemTemp.createTemp(
-    'asmr_download_unknown_size_',
-  );
+  final tempDir = await Directory.systemTemp.createTemp('asmr_download_unknown_size_');
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   var requests = 0;
   unawaited(
@@ -6495,18 +5357,14 @@ _downloadUnknownSizeResponse({
     persistTasks: false,
   );
   try {
-    await manager.startDownload(
-      work: _work(),
-      selectedRoots: <AsmrTrackFile>[
-        _file(
+    await _download(
+      manager, tempDir.path,
+      [_file(
           downloadUrl: 'http://${server.address.host}:${server.port}/$title',
           size: 0,
           title: title,
           type: type,
-        ),
-      ],
-      destinationRoot: tempDir.path,
-      conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        )],
     );
     await _waitForTaskStatus(
       manager,
@@ -6976,3 +5834,58 @@ AsmrTrackFile _file({
 }
 
 String _key(int id) => _work(id: id).workKey;
+
+void _disposeDownload(
+  AsmrDownloadManager manager,
+  Directory directory, [
+  HttpServer? server,
+]) {
+  addTearDown(() async {
+    manager.dispose();
+    if (server != null) await server.close(force: true);
+    if (await directory.exists()) await directory.delete(recursive: true);
+  });
+}
+
+String _url(HttpServer server, String file) =>
+    'http://${server.address.host}:${server.port}/$file';
+
+AsmrTrackFile _emptyFolder() => AsmrTrackFile(
+  hash: 'folder',
+  title: 'Folder',
+  type: 'folder',
+  streamUrl: null,
+  downloadUrl: null,
+  lowQualityUrl: null,
+  duration: Duration.zero,
+  size: 0,
+  children: const <AsmrTrackFile>[],
+  workId: 1,
+  workTitle: 'Work',
+  sourceId: 'RJ123456',
+  relativePath: 'Folder',
+);
+
+Future<void> _download(
+  AsmrDownloadManager manager,
+  String destination,
+  List<AsmrTrackFile> roots, {
+  AsmrWork? work,
+  bool saveMetadata = true,
+  bool saveCover = true,
+  int automaticFileRetryCount = kDefaultAsmrDownloadRetryCount,
+}) => manager.startDownload(
+  work: work ?? _work(),
+  selectedRoots: roots,
+  destinationRoot: destination,
+  conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+  saveMetadata: saveMetadata,
+  saveCover: saveCover,
+  automaticFileRetryCount: automaticFileRetryCount,
+);
+
+AsmrTrackFile _serverTrack(HttpServer server) =>
+    _file(downloadUrl: _url(server, 'track.mp3'));
+
+Future<void> _waitForFailure(AsmrDownloadManager manager) =>
+    _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.failed, allowFailure: true);

@@ -48,6 +48,25 @@ const _queueEntryPageSize = 128;
 const _queueChildRowMinHeight = 48.0;
 const _inlineQueueTreeTrackLimit = 64;
 
+({int? coverCacheWidth, WorkNameDisplay workNameDisplay}) _queueRowSettings(
+  BuildContext context,
+  WidgetRef ref,
+) {
+  final coverCacheWidth = coverThumbnailCacheWidth(
+    logicalWidth: 40,
+    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+    resolution: ref.watch(coverImageResolutionProvider),
+  );
+  final workNameDisplay = ref.watch(
+    settingsStateProvider.select(
+      (state) =>
+          state.value?.workNameDisplay ??
+          ref.read(settingsRepositoryProvider).slice.state.workNameDisplay,
+    ),
+  );
+  return (coverCacheWidth: coverCacheWidth, workNameDisplay: workNameDisplay);
+}
+
 class PlaybackQueueAudioEditPage extends ConsumerStatefulWidget {
   const PlaybackQueueAudioEditPage({
     super.key,
@@ -400,7 +419,7 @@ class _PlaybackQueueAudioEditPageState
         return _QueueEditorTree.fromFolderNode(loadedFolder, entry: entry);
       }
     }
-    final preparedRoot = await compute(_buildQueueEditorRootOffIsolate, (
+    final preparedRoot = await compute(_buildQueueEditorRoot, (
       tracks: entry.tracks,
       workRoot: root,
     ));
@@ -527,17 +546,9 @@ class _PlaybackQueueAudioEditPageState
     ).read(appLanguageProviderInstanceProvider);
     final language = i18n.language;
     if (queue == null) return const SizedBox.shrink();
-    final coverCacheWidth = coverThumbnailCacheWidth(
-      logicalWidth: 40,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      resolution: ref.watch(coverImageResolutionProvider),
-    );
-    final workNameDisplay = ref.watch(
-      settingsStateProvider.select(
-        (state) =>
-            state.value?.workNameDisplay ??
-            ref.read(settingsRepositoryProvider).slice.state.workNameDisplay,
-      ),
+    final (:coverCacheWidth, :workNameDisplay) = _queueRowSettings(
+      context,
+      ref,
     );
     final pagedQueue = requiresLoad ? queue : null;
     if (!identical(_pagedQueue, pagedQueue)) {
@@ -1462,9 +1473,7 @@ class _QueueExpansionMotion {
 
 typedef _QueueTreeBuildRequest = ({List<MusicTrack> tracks, String? workRoot});
 
-SessionSwitcherNode _buildQueueEditorRootOffIsolate(
-  _QueueTreeBuildRequest request,
-) {
+SessionSwitcherNode _buildQueueEditorRoot(_QueueTreeBuildRequest request) {
   final root = SessionSwitcherNode.folder('');
   for (var i = 0; i < request.tracks.length; i++) {
     final track = request.tracks[i];
@@ -1505,22 +1514,7 @@ class _QueueEditorTree {
     Set<String>? expanded,
   }) : sourceFolder = null,
        expanded = expanded ?? <String>{},
-       root = SessionSwitcherNode.folder('') {
-    for (var i = 0; i < tracks.length; i++) {
-      final track = tracks[i];
-      root
-          .folderForTrack(track, workRoot: workRoot)
-          .children
-          .add(
-            SessionSwitcherNode.track(
-              track,
-              selected: false,
-              queueIndex: i,
-              sourceIndex: i,
-            ),
-          );
-    }
-    root.sortChildrenNaturally();
+       root = _buildQueueEditorRoot((tracks: tracks, workRoot: workRoot)) {
     _count(root, null);
   }
 
@@ -1536,9 +1530,7 @@ class _QueueEditorTree {
     while (pending.isNotEmpty) {
       final node = pending.removeLast();
       if (node.isFolder) {
-        for (final child in node.children) {
-          pending.add(child);
-        }
+        pending.addAll(node.children);
       } else if (node.sourceIndex >= 0 && node.sourceIndex < tracks.length) {
         node.track = tracks[node.sourceIndex];
       }
@@ -1710,18 +1702,9 @@ class _QueueEditorRows {
     List<int>? expandedRoots,
   }) {
     if (children == null) return;
-    if (expandedRoots != null) {
-      for (final root in expandedRoots) {
-        final rows = children(root);
-        if (rows.isEmpty) continue;
-        _groups.add(
-          _QueueRowGroup(root: root, first: root + 1 + _childCount, rows: rows),
-        );
-        _childCount += rows.length;
-      }
-      return;
-    }
-    for (var root = 0; root < rootCount; root++) {
+    final count = expandedRoots?.length ?? rootCount;
+    for (var i = 0; i < count; i++) {
+      final root = expandedRoots?[i] ?? i;
       final rows = children(root);
       if (rows.isEmpty) continue;
       _groups.add(
@@ -1777,8 +1760,7 @@ class _QueueEditorRows {
     return null;
   }
 
-  int _flatRootIndex(int root) {
-    if (_groups.isEmpty) return root;
+  int _lowerBoundRoot(int root) {
     var low = 0;
     var high = _groups.length;
     while (low < high) {
@@ -1789,23 +1771,18 @@ class _QueueEditorRows {
         high = middle;
       }
     }
+    return low;
+  }
+
+  int _flatRootIndex(int root) {
+    final low = _lowerBoundRoot(root);
     if (low == 0) return root;
     final group = _groups[low - 1];
     return root + (group.first - group.root - 1) + group.rows.length;
   }
 
   _QueueRowGroup? _groupForRoot(int root) {
-    if (_groups.isEmpty) return null;
-    var low = 0;
-    var high = _groups.length;
-    while (low < high) {
-      final middle = (low + high) ~/ 2;
-      if (_groups[middle].root < root) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
+    final low = _lowerBoundRoot(root);
     if (low < _groups.length && _groups[low].root == root) {
       return _groups[low];
     }
@@ -2341,7 +2318,7 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
       if (tracks.length <= _inlineQueueTreeTrackLimit) {
         tree = _QueueEditorTree(tracks, root, expanded: existingExpanded);
       } else {
-        final preparedRoot = await compute(_buildQueueEditorRootOffIsolate, (
+        final preparedRoot = await compute(_buildQueueEditorRoot, (
           tracks: tracks,
           workRoot: root,
         ));
@@ -2447,17 +2424,9 @@ class _QueueAudioSourceListState extends ConsumerState<_QueueAudioSourceList>
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final language = ref.read(appLanguageProviderInstanceProvider).language;
-    final coverCacheWidth = coverThumbnailCacheWidth(
-      logicalWidth: 40,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      resolution: ref.watch(coverImageResolutionProvider),
-    );
-    final workNameDisplay = ref.watch(
-      settingsStateProvider.select(
-        (state) =>
-            state.value?.workNameDisplay ??
-            ref.read(settingsRepositoryProvider).slice.state.workNameDisplay,
-      ),
+    final (:coverCacheWidth, :workNameDisplay) = _queueRowSettings(
+      context,
+      ref,
     );
     final paths = ref.read(audioPathCoordinatorProvider);
     final showLibrary = widget.showLibrary;

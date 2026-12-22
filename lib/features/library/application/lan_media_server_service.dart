@@ -841,11 +841,8 @@ class LanMediaServerService extends ChangeNotifier {
     if (!_ensureEditEnabled(request.response)) return null;
     final body = await _readJsonBody(request);
     if (body == null) return null;
-    final workIds = (body['workIds'] as List? ?? const [])
-        .map((e) => e.toString().trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
-    if (workIds.isEmpty) {
+    final workIds = _tryParseNonEmptyStrings(body['workIds']);
+    if (workIds == null || workIds.isEmpty) {
       _writeError(request.response, HttpStatus.badRequest, 'invalid_argument');
       return null;
     }
@@ -883,6 +880,17 @@ class LanMediaServerService extends ChangeNotifier {
 
     final newFolderName = body['newFolderName']?.toString().trim() ?? '';
     if (!_ensureEditEnabled(request.response, metadataOnly: newFolderName.isEmpty)) {
+      return;
+    }
+    final parsedVoiceActors = body.containsKey('voiceActors')
+        ? _tryParseNonEmptyStrings(body['voiceActors'])
+        : null;
+    final parsedTags = body.containsKey('tags')
+        ? _tryParseNonEmptyStrings(body['tags'])
+        : null;
+    if ((body.containsKey('voiceActors') && parsedVoiceActors == null) ||
+        (body.containsKey('tags') && parsedTags == null)) {
+      _writeError(request.response, HttpStatus.badRequest, 'invalid_argument');
       return;
     }
     final currentName = path.basename(detail.target.targetPath);
@@ -971,18 +979,8 @@ class LanMediaServerService extends ChangeNotifier {
     final workTitle = body['title']?.toString().trim() ?? detail.workTitle;
     final circleName =
         body['circleName']?.toString().trim() ?? detail.circleName;
-    final voiceActors = body.containsKey('voiceActors')
-        ? (body['voiceActors'] as List? ?? const [])
-              .map((e) => e.toString().trim())
-              .where((e) => e.isNotEmpty)
-              .toList(growable: false)
-        : detail.voiceActors;
-    final tags = body.containsKey('tags')
-        ? (body['tags'] as List? ?? const [])
-              .map((e) => e.toString().trim())
-              .where((e) => e.isNotEmpty)
-              .toList(growable: false)
-        : detail.tags;
+    final voiceActors = parsedVoiceActors ?? detail.voiceActors;
+    final tags = parsedTags ?? detail.tags;
     final releaseDate = body.containsKey('releaseDateMs')
         ? (body['releaseDateMs'] == null
               ? null
@@ -1389,11 +1387,44 @@ class LanMediaServerService extends ChangeNotifier {
     };
   }
 
+  Future<void> _writeNotFound(HttpResponse response) async {
+    response.statusCode = HttpStatus.notFound;
+    await response.close();
+  }
+
+  Future<void> _serveExistingFileOrNotFound(
+    HttpRequest request,
+    String filePath,
+  ) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      await _writeNotFound(request.response);
+      return;
+    }
+    await _serveFileWithRange(request, file);
+  }
+
+  void _registerIfAllowed(String rawPath) {
+    final normalized = PathMatcher.normalize(rawPath);
+    if (PathMatcher.isContentUri(normalized) ||
+        _library.isActiveAllowedFileSystemPath(normalized)) {
+      _registerAllowedFile(normalized);
+    }
+  }
+
+  static List<String>? _tryParseNonEmptyStrings(Object? raw) {
+    if (raw == null) return const <String>[];
+    if (raw is! List) return null;
+    return raw
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+  }
+
   Future<void> _handleCover(HttpRequest request, String workId) async {
     final groupKey = _resolveActiveGroupKey(workId);
     if (groupKey == null) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
+      await _writeNotFound(request.response);
       return;
     }
     final tracks = _workTracks(groupKey);
@@ -1435,17 +1466,10 @@ class LanMediaServerService extends ChangeNotifier {
         coverPath.isEmpty ||
         PathMatcher.isRemoteUri(coverPath) ||
         PathMatcher.isContentUri(coverPath)) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
+      await _writeNotFound(request.response);
       return;
     }
-    final file = File(coverPath);
-    if (!await file.exists()) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
-      return;
-    }
-    await _serveFileWithRange(request, file);
+    await _serveExistingFileOrNotFound(request, coverPath);
   }
 
   Future<void> _handleStreamFile(HttpRequest request, String fileId) async {
@@ -1461,17 +1485,10 @@ class LanMediaServerService extends ChangeNotifier {
       return;
     }
     if (filePath == null || !_library.isActiveAllowedFileSystemPath(filePath)) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
+      await _writeNotFound(request.response);
       return;
     }
-    final file = File(filePath);
-    if (!await file.exists()) {
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
-      return;
-    }
-    await _serveFileWithRange(request, file);
+    await _serveExistingFileOrNotFound(request, filePath);
   }
 
   Future<String?> _recoverAllowedFileById(String fileId) {
@@ -1498,18 +1515,10 @@ class LanMediaServerService extends ChangeNotifier {
   Future<String?> _runRecoverAllowedFileById(String fileId) async {
     for (final track in _library.library) {
       if (track.isRemoteMedia) continue;
-      final normalizedTrackPath = PathMatcher.normalize(track.path);
-      if (PathMatcher.isContentUri(normalizedTrackPath) ||
-          _library.isActiveAllowedFileSystemPath(normalizedTrackPath)) {
-        _registerAllowedFile(normalizedTrackPath);
-      }
+      _registerIfAllowed(track.path);
       final lyricsPath = track.lyricsPath?.trim();
       if (lyricsPath != null && lyricsPath.isNotEmpty) {
-        final normalizedLyrics = PathMatcher.normalize(lyricsPath);
-        if (PathMatcher.isContentUri(normalizedLyrics) ||
-            _library.isActiveAllowedFileSystemPath(normalizedLyrics)) {
-          _registerAllowedFile(normalizedLyrics);
-        }
+        _registerIfAllowed(lyricsPath);
       }
       final hit = _filePathByFileId[fileId];
       if (hit != null) return hit;

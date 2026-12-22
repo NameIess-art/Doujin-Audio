@@ -216,31 +216,23 @@ extension AppDatabaseBackup on AppDatabase {
           if (table == 'listening_history'
               ? keepLocalHistory
               : keepLocalActivity) {
-            await txn.rawDelete('DELETE FROM main.$table');
-            await txn.execute(
-              'INSERT INTO main.$table ($columns) '
-              'SELECT $columns FROM local_restore.$table',
-            );
+            await _replaceTableFromLocalRestore(txn, table, columns);
           }
         }
         if (keepLocalActivity) {
+          const ledgerTables = <String, String>{
+            'sync_listening_day_ledger': 'device_id, date, milliseconds',
+            'sync_listening_work_ledger':
+                'device_id, date, work_key, milliseconds',
+          };
           final localLedgerTables = (await txn.rawQuery(
             "SELECT name FROM local_restore.sqlite_master WHERE type = 'table' "
             "AND name IN ('sync_listening_day_ledger', 'sync_listening_work_ledger')",
           )).map((row) => row['name'] as String).toSet();
-          if (localLedgerTables.contains('sync_listening_day_ledger')) {
-            await txn.rawDelete('DELETE FROM main.sync_listening_day_ledger');
-            await txn.execute(
-              'INSERT INTO main.sync_listening_day_ledger (device_id, date, milliseconds) '
-              'SELECT device_id, date, milliseconds FROM local_restore.sync_listening_day_ledger',
-            );
-          }
-          if (localLedgerTables.contains('sync_listening_work_ledger')) {
-            await txn.rawDelete('DELETE FROM main.sync_listening_work_ledger');
-            await txn.execute(
-              'INSERT INTO main.sync_listening_work_ledger (device_id, date, work_key, milliseconds) '
-              'SELECT device_id, date, work_key, milliseconds FROM local_restore.sync_listening_work_ledger',
-            );
+          for (final MapEntry(key: table, value: columns)
+              in ledgerTables.entries) {
+            if (!localLedgerTables.contains(table)) continue;
+            await _replaceTableFromLocalRestore(txn, table, columns);
           }
         }
         if (keepLocalHistory) {
@@ -250,12 +242,12 @@ extension AppDatabaseBackup on AppDatabase {
             "AND name = 'sync_listening_history_edits'",
           );
           if (editsTable.isNotEmpty) {
-            await txn.execute('''
-              INSERT INTO main.sync_listening_history_edits
-                (work_key, updated_at_ms, deleted)
-              SELECT work_key, updated_at_ms, deleted
-              FROM local_restore.sync_listening_history_edits
-            ''');
+            await txn.execute(
+              'INSERT INTO main.sync_listening_history_edits '
+              '(work_key, updated_at_ms, deleted) '
+              'SELECT work_key, updated_at_ms, deleted '
+              'FROM local_restore.sync_listening_history_edits',
+            );
           }
         }
         final localSettings = [
@@ -444,25 +436,7 @@ extension AppDatabaseBackup on AppDatabase {
 
   Future<void> ensureSyncDeviceIdWhenListeningPresent() =>
       _runDatabaseWrite((db) async {
-        await db.transaction((txn) async {
-          final idRows = await txn.query(
-            'app_kv_settings',
-            columns: const ['value'],
-            where: 'key = ?',
-            whereArgs: const [_crossPlatformSyncDeviceIdKey],
-            limit: 1,
-          );
-          final existing = (idRows.firstOrNull?['value'] as String?)?.trim();
-          if (existing != null && existing.isNotEmpty) return;
-          final hasListening =
-              (await txn.query('listening_days', limit: 1)).isNotEmpty ||
-              (await txn.query('listening_work_days', limit: 1)).isNotEmpty;
-          if (!hasListening) return;
-          await txn.insert('app_kv_settings', <String, Object?>{
-            'key': _crossPlatformSyncDeviceIdKey,
-            'value': _generateSnapshotLedgerUuidV4(),
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        });
+        await db.transaction(_ensureSyncDeviceIdWhenListeningInTxn);
       });
 }
 
@@ -507,30 +481,30 @@ Future<void> _ensureDistinctDatabaseFiles(
   }
 }
 
+Future<void> _replaceTableFromLocalRestore(
+  Transaction txn,
+  String table,
+  String columns,
+) async {
+  await txn.rawDelete('DELETE FROM main.$table');
+  await txn.execute(
+    'INSERT INTO main.$table ($columns) '
+    'SELECT $columns FROM local_restore.$table',
+  );
+}
+
+Future<String?> _ensureSyncDeviceIdWhenListeningInTxn(Transaction txn) async {
+  final hasListening =
+      (await txn.query('listening_days', limit: 1)).isNotEmpty ||
+      (await txn.query('listening_work_days', limit: 1)).isNotEmpty;
+  if (!hasListening) return null;
+  return _ensureSyncDeviceIdInTxn(txn, _generateSnapshotLedgerUuidV4);
+}
+
 Future<void> _materializeSnapshotSyncLedgers(Database target) =>
     target.transaction((txn) async {
-      final idRows = await txn.query(
-        'app_kv_settings',
-        columns: const ['value'],
-        where: 'key = ?',
-        whereArgs: const [_crossPlatformSyncDeviceIdKey],
-        limit: 1,
-      );
-      final existingId = (idRows.firstOrNull?['value'] as String?)?.trim();
-      var deviceId = (existingId != null && existingId.isNotEmpty)
-          ? existingId
-          : null;
-      if (deviceId == null) {
-        final hasDays =
-            (await txn.query('listening_days', limit: 1)).isNotEmpty ||
-            (await txn.query('listening_work_days', limit: 1)).isNotEmpty;
-        if (!hasDays) return;
-        deviceId = _generateSnapshotLedgerUuidV4();
-        await txn.insert('app_kv_settings', <String, Object?>{
-          'key': _crossPlatformSyncDeviceIdKey,
-          'value': deviceId,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
+      final deviceId = await _ensureSyncDeviceIdWhenListeningInTxn(txn);
+      if (deviceId == null) return;
       await _snapshotDayLedgerInTxn(txn, deviceId);
       await _snapshotWorkDayLedgerInTxn(txn, deviceId);
     });

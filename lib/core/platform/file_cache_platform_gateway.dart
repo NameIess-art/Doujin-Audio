@@ -163,43 +163,77 @@ class FileCachePlatformGateway {
     return NativeScanResult.notSupported();
   }
 
+  Future<T?> _invokeAndroid<T>(
+    String method, {
+    Map<String, Object?>? arguments,
+    required T Function(Object? value) decode,
+    bool logFailure = false,
+    bool throwOnFailure = false,
+    bool requireAndroid = false,
+    String unsupportedMessage = 'SAF requires Android',
+  }) async {
+    if (!_isAndroid()) {
+      if (requireAndroid) throw UnsupportedError(unsupportedMessage);
+      return null;
+    }
+    final result = await _client.invoke<T>(
+      method,
+      arguments: arguments,
+      decode: decode,
+    );
+    if (result case NativeFailure<T>()) {
+      if (logFailure) _logOptionalFailure(method, result);
+      if (throwOnFailure) {
+        throw PlatformException(
+          code: result.code,
+          message: result.message,
+          details: result.details,
+        );
+      }
+      return null;
+    }
+    return result.valueOrNull;
+  }
+
+  static Map<String, Object?>? _decodeOptionalMap(Object? value) =>
+      value == null ? null : Map<String, Object?>.from(value as Map);
+
+  static List<Object?> _decodeObjectList(Object? value) =>
+      (value as List).cast<Object?>();
+
+  static String? _decodeOptionalString(Object? value) => value as String?;
+
+  static bool _decodeBool(Object? value) => value == true;
+
+  bool get _isWindowsOnly => _isWindows() && !_isAndroid();
+
   Future<List<String>?> listChildFolders(String folderPath) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<List<Object?>>(
+    final value = await _invokeAndroid<List<Object?>>(
       FileCacheMethod.listChildFolders,
       arguments: <String, Object?>{'folder': folderPath},
-      decode: (value) => (value as List).cast<Object?>(),
+      decode: _decodeObjectList,
+      logFailure: true,
     );
-    if (result case NativeSuccess<List<Object?>>(:final value)) {
-      return value
-          ?.map((item) => item?.toString().trim() ?? '')
-          .where((item) => item.isNotEmpty)
-          .toList(growable: false);
-    }
-    _logOptionalFailure(FileCacheMethod.listChildFolders, result);
-    return null;
+    return value
+        ?.map((item) => item?.toString().trim() ?? '')
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
   }
 
   Future<String?> pickAudioFolder() async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
+    final raw = await _invokeAndroid<Map<String, Object?>?>(
       FileCacheMethod.pickAudioFolder,
-      decode: (value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
+      decode: _decodeOptionalMap,
     );
-    final raw = result.valueOrNull;
     final pathValue = raw?['path']?.toString().trim();
     return pathValue == null || pathValue.isEmpty ? null : pathValue;
   }
 
   Future<List<PickedAudioFile>?> pickAudioFiles() async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
+    final raw = await _invokeAndroid<Map<String, Object?>?>(
       FileCacheMethod.pickAudioFiles,
-      decode: (value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
+      decode: _decodeOptionalMap,
     );
-    final raw = result.valueOrNull;
     final items = raw?['files'];
     if (items is! List) return null;
     final files = <PickedAudioFile>[];
@@ -230,53 +264,37 @@ class FileCachePlatformGateway {
     required String uri,
     required String name,
     required int index,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<String?>(
-      FileCacheMethod.cacheFromUri,
-      arguments: <String, Object?>{'uri': uri, 'name': name, 'index': index},
-      decode: (value) => value as String?,
-    );
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<String?>(
+    FileCacheMethod.cacheFromUri,
+    arguments: <String, Object?>{'uri': uri, 'name': name, 'index': index},
+    decode: _decodeOptionalString,
+  );
 
   Future<Map<String, Object?>?> renameDocument({
     required String path,
     required String name,
     bool preserveExtension = false,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
-      FileCacheMethod.renameDocument,
-      arguments: <String, Object?>{
-        'path': path,
-        'name': name,
-        'preserveExtension': preserveExtension,
-      },
-      decode: (value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
-    );
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<Map<String, Object?>?>(
+    FileCacheMethod.renameDocument,
+    arguments: <String, Object?>{
+      'path': path,
+      'name': name,
+      'preserveExtension': preserveExtension,
+    },
+    decode: _decodeOptionalMap,
+  );
 
   Future<PersistedUriPermissionReconcileResult?>
   reconcilePersistedUriPermissions(Iterable<String> retainedUris) async {
     if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>>(
+    final value = await _invokeAndroid<Map<String, Object?>>(
       FileCacheMethod.reconcilePersistedUriPermissions,
       arguments: <String, Object?>{
         'retainedUris': retainedUris.toSet().toList(growable: false),
       },
       decode: (value) => Map<String, Object?>.from(value as Map),
+      logFailure: true,
     );
-    if (result case NativeFailure<Map<String, Object?>>()) {
-      _logOptionalFailure(
-        FileCacheMethod.reconcilePersistedUriPermissions,
-        result,
-      );
-      return null;
-    }
-    final value = result.valueOrNull;
     if (value == null) return null;
     return PersistedUriPermissionReconcileResult(
       retainedCount: (value['retainedCount'] as num?)?.toInt() ?? 0,
@@ -297,7 +315,7 @@ class FileCachePlatformGateway {
     bool recursive = true,
     bool preferredOnly = false,
   }) async {
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       // File-system overrides are scoped to the calling isolate.
       return (await _runWindowsDiscovery(
         () => _discoverWindowsFilesSync(
@@ -311,8 +329,7 @@ class FileCachePlatformGateway {
         debugName: 'windows_image_discovery',
       )).images;
     }
-    if (!_isAndroid()) return const <CoverImageReference>[];
-    final result = await _client.invoke<List<Object?>>(
+    final raw = await _invokeAndroid<List<Object?>>(
       FileCacheMethod.discoverRootImages,
       arguments: <String, Object?>{
         'path': path,
@@ -321,17 +338,10 @@ class FileCachePlatformGateway {
         'recursive': recursive,
         'preferredOnly': preferredOnly,
       },
-      decode: (value) => (value as List).cast<Object?>(),
+      decode: _decodeObjectList,
+      logFailure: true,
+      throwOnFailure: true,
     );
-    if (result is NativeFailure<List<Object?>>) {
-      _logOptionalFailure(FileCacheMethod.discoverRootImages, result);
-      throw PlatformException(
-        code: result.code,
-        message: result.message,
-        details: result.details,
-      );
-    }
-    final raw = result.valueOrNull;
     return raw
             ?.map(CoverImageReference.fromPlatformValue)
             .whereType<CoverImageReference>()
@@ -340,7 +350,7 @@ class FileCachePlatformGateway {
   }
 
   Future<List<Map<String, String>>> discoverWorkTexts(String folderPath) async {
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       try {
         return (await _runWindowsDiscovery(
           () => _discoverWindowsFilesSync(
@@ -362,21 +372,13 @@ class FileCachePlatformGateway {
         rethrow;
       }
     }
-    if (!_isAndroid()) return const <Map<String, String>>[];
-    final result = await _client.invoke<List<Object?>>(
+    final raw = await _invokeAndroid<List<Object?>>(
       FileCacheMethod.discoverWorkTexts,
       arguments: <String, Object?>{'folder': folderPath},
-      decode: (value) => (value as List).cast<Object?>(),
+      decode: _decodeObjectList,
+      logFailure: true,
+      throwOnFailure: true,
     );
-    if (result is NativeFailure<List<Object?>>) {
-      _logOptionalFailure(FileCacheMethod.discoverWorkTexts, result);
-      throw PlatformException(
-        code: result.code,
-        message: result.message,
-        details: result.details,
-      );
-    }
-    final raw = result.valueOrNull;
     return raw
             ?.map((item) {
               if (item is! Map) return null;
@@ -391,7 +393,7 @@ class FileCachePlatformGateway {
 
   Future<({List<Map<String, String>> texts, List<CoverImageReference> images})>
   discoverWindowsWorkFiles(String folderPath, {bool strict = false}) async {
-    if (!_isWindows() || _isAndroid()) {
+    if (!_isWindowsOnly) {
       throw UnsupportedError(
         'Combined local work file discovery is only supported on Windows.',
       );
@@ -640,15 +642,13 @@ class FileCachePlatformGateway {
         return null;
       }
     }
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Uint8List?>(
+    return _invokeAndroid<Uint8List?>(
       FileCacheMethod.readDocumentBytes,
       arguments: <String, Object?>{'path': filePath},
       decode: (value) => value is Uint8List
           ? value
           : (value is List ? Uint8List.fromList(value.cast<int>()) : null),
     );
-    return result.valueOrNull;
   }
 
   static Uint8List? _readLocalFileBytesSync(String filePath) {
@@ -660,25 +660,20 @@ class FileCachePlatformGateway {
   static String _sha256HexSync(Uint8List bytes) =>
       sha256.convert(bytes).toString();
 
-  Future<bool> stageWorkPdf(String source, String destination) async {
-    if (!_isAndroid()) return false;
-    final result = await _client.invoke<bool>(
-      FileCacheMethod.stageWorkPdf,
-      arguments: <String, Object?>{'path': source, 'destination': destination},
-      decode: (value) => value == true,
-    );
-    return result.valueOrNull ?? false;
-  }
+  Future<bool> stageWorkPdf(String source, String destination) async =>
+      await _invokeAndroid<bool>(
+        FileCacheMethod.stageWorkPdf,
+        arguments: <String, Object?>{'path': source, 'destination': destination},
+        decode: _decodeBool,
+      ) ??
+      false;
 
-  Future<void> cancelWorkPdf(String destination) async {
-    if (!_isAndroid()) return;
-    final result = await _client.invoke<void>(
-      FileCacheMethod.cancelWorkPdf,
-      arguments: {'destination': destination},
-      decode: (_) {},
-    );
-    _logOptionalFailure(FileCacheMethod.cancelWorkPdf, result);
-  }
+  Future<void> cancelWorkPdf(String destination) => _invokeAndroid<void>(
+    FileCacheMethod.cancelWorkPdf,
+    arguments: {'destination': destination},
+    decode: (_) {},
+    logFailure: true,
+  );
 
   Future<String?> resolveTrackCover({
     required String path,
@@ -686,48 +681,33 @@ class FileCachePlatformGateway {
     String? rootFolder,
     bool propagateFailure = false,
   }) async {
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       return WindowsMediaTools.instance.extractImage(
         path,
         videoFrame: false,
         propagateFailure: propagateFailure,
       );
     }
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<String?>(
+    return _invokeAndroid<String?>(
       FileCacheMethod.resolveTrackCover,
       arguments: <String, Object?>{
         'path': path,
         'groupKey': groupKey,
         'rootFolder': rootFolder,
       },
-      decode: (value) => value as String?,
+      decode: _decodeOptionalString,
+      logFailure: !propagateFailure,
+      throwOnFailure: propagateFailure,
     );
-    if (result is NativeFailure<String?>) {
-      if (propagateFailure) {
-        throw PlatformException(
-          code: result.code,
-          message: result.message,
-          details: result.details,
-        );
-      }
-      _logOptionalFailure(FileCacheMethod.resolveTrackCover, result);
-    }
-    return result.valueOrNull;
   }
 
-  Future<String?> cacheWorkImage(String folder, String source) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<String?>(
-      FileCacheMethod.cacheWorkImage,
-      arguments: {'folder': folder, 'path': source},
-      decode: (value) => value as String?,
-    );
-    if (result is NativeFailure<String?>) {
-      _logOptionalFailure(FileCacheMethod.cacheWorkImage, result);
-    }
-    return result.valueOrNull;
-  }
+  Future<String?> cacheWorkImage(String folder, String source) =>
+      _invokeAndroid<String?>(
+        FileCacheMethod.cacheWorkImage,
+        arguments: {'folder': folder, 'path': source},
+        decode: _decodeOptionalString,
+        logFailure: true,
+      );
 
   /// Writes one bounded, aspect-preserving thumbnail outside the UI isolate.
   Future<bool> createImageThumbnail({
@@ -744,7 +724,7 @@ class FileCachePlatformGateway {
         quality > 100) {
       throw ArgumentError('Invalid thumbnail arguments.');
     }
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       final createdByWic = await WindowsDesktopService.instance
           .createImageThumbnail(
             source: source,
@@ -760,75 +740,56 @@ class FileCachePlatformGateway {
         quality: quality,
       );
     }
-    if (!_isAndroid()) return false;
-    final result = await _client.invoke<bool>(
-      FileCacheMethod.createImageThumbnail,
-      arguments: {
-        'path': source,
-        'destination': destination,
-        'maxEdge': maxEdge,
-        'quality': quality,
-      },
-      decode: (value) => value == true,
-    );
-    if (result is NativeFailure<bool>) {
-      throw PlatformException(
-        code: result.code,
-        message: result.message,
-        details: result.details,
-      );
-    }
-    return result.valueOrNull ?? false;
+    return await _invokeAndroid<bool>(
+          FileCacheMethod.createImageThumbnail,
+          arguments: {
+            'path': source,
+            'destination': destination,
+            'maxEdge': maxEdge,
+            'quality': quality,
+          },
+          decode: _decodeBool,
+          throwOnFailure: true,
+        ) ??
+        false;
   }
 
   /// Display paths cannot establish parenthood for opaque SAF document IDs.
   Future<List<Map<String, Object?>>> discoverWorkSourcePaths(
     String folder,
-  ) async {
-    if (!_isAndroid()) {
-      throw UnsupportedError('SAF source mapping requires Android.');
-    }
-    final result = await _client.invoke<List<Map<String, Object?>>>(
-      FileCacheMethod.discoverWorkSourcePaths,
-      arguments: {'folder': folder},
-      decode: (value) => (value as List)
-          .map((row) => Map<String, Object?>.from(row as Map))
-          .toList(),
-    );
-    if (result is NativeFailure<List<Map<String, Object?>>>) {
-      throw PlatformException(
-        code: result.code,
-        message: result.message,
-        details: result.details,
-      );
-    }
-    return result.valueOrNull ?? const [];
-  }
+  ) async =>
+      await _invokeAndroid<List<Map<String, Object?>>>(
+        FileCacheMethod.discoverWorkSourcePaths,
+        arguments: {'folder': folder},
+        decode: (value) => (value as List)
+            .map((row) => Map<String, Object?>.from(row as Map))
+            .toList(),
+        requireAndroid: true,
+        unsupportedMessage: 'SAF source mapping requires Android.',
+        throwOnFailure: true,
+      ) ??
+      const [];
 
   Future<String?> resolveVideoFrame({
     required String path,
     int? modifiedAtMs,
   }) async {
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       return WindowsMediaTools.instance.extractImage(path, videoFrame: true);
     }
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<String?>(
+    return _invokeAndroid<String?>(
       FileCacheMethod.resolveVideoFrame,
       arguments: <String, Object?>{'path': path, 'modifiedAtMs': ?modifiedAtMs},
-      decode: (value) => value as String?,
+      decode: _decodeOptionalString,
+      logFailure: true,
     );
-    if (result is NativeFailure<String?>) {
-      _logOptionalFailure(FileCacheMethod.resolveVideoFrame, result);
-    }
-    return result.valueOrNull;
   }
 
   Future<Duration?> resolveMediaDuration(
     String mediaPath, {
     bool background = false,
   }) async {
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       return WindowsMediaTools.instance.readDuration(mediaPath);
     }
     if (!_isAndroid()) return null;
@@ -864,7 +825,7 @@ class FileCachePlatformGateway {
     bool background = false,
   }) async {
     if (mediaPaths.isEmpty) return const <String, Duration>{};
-    if (_isWindows() && !_isAndroid()) {
+    if (_isWindowsOnly) {
       return WindowsMediaTools.instance.readHeaderDurationsBatch(mediaPaths);
     }
     if (!_isAndroid()) return const <String, Duration>{};
@@ -905,19 +866,12 @@ class FileCachePlatformGateway {
   Future<Map<String, Object?>?> resolveTrackSubtitle({
     required String path,
     String? groupKey,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<Map<String, Object?>?>(
-      FileCacheMethod.resolveTrackSubtitle,
-      arguments: <String, Object?>{'path': path, 'groupKey': groupKey},
-      decode: (value) =>
-          value == null ? null : Map<String, Object?>.from(value as Map),
-    );
-    if (result is NativeFailure<Map<String, Object?>?>) {
-      _logOptionalFailure(FileCacheMethod.resolveTrackSubtitle, result);
-    }
-    return result.valueOrNull;
-  }
+  }) => _invokeAndroid<Map<String, Object?>?>(
+    FileCacheMethod.resolveTrackSubtitle,
+    arguments: <String, Object?>{'path': path, 'groupKey': groupKey},
+    decode: _decodeOptionalMap,
+    logFailure: true,
+  );
 
   Future<String> writeTrackSubtitle({
     required String trackPath,
@@ -925,45 +879,35 @@ class FileCachePlatformGateway {
     required String path,
     required Uint8List bytes,
     required String expectedRevision,
-  }) async {
-    if (!_isAndroid()) throw UnsupportedError('SAF requires Android');
-    final result = await _client.invoke<String>(
-      FileCacheMethod.writeTrackSubtitle,
-      arguments: <String, Object?>{
-        'trackPath': trackPath,
-        'groupKey': ?groupKey,
-        'path': path,
-        'bytes': bytes,
-        'expectedRevision': expectedRevision,
-      },
-      decode: (value) => value as String,
-    );
-    if (result is NativeFailure<String>) {
-      throw PlatformException(
-        code: result.code,
-        message: result.message,
-        details: result.details,
-      );
-    }
-    return result.valueOrNull!;
-  }
+  }) async =>
+      (await _invokeAndroid<String>(
+        FileCacheMethod.writeTrackSubtitle,
+        arguments: <String, Object?>{
+          'trackPath': trackPath,
+          'groupKey': ?groupKey,
+          'path': path,
+          'bytes': bytes,
+          'expectedRevision': expectedRevision,
+        },
+        decode: (value) => value as String,
+        requireAndroid: true,
+        throwOnFailure: true,
+      ))!;
 
   Future<Set<String>> checkTrackSubtitles(
     Map<String, String?> groupKeys,
   ) async {
     if (!_isAndroid() || groupKeys.isEmpty) return const {};
-    final result = await _client.invoke<List<String>>(
+    final value = await _invokeAndroid<List<String>>(
       FileCacheMethod.checkTrackSubtitles,
       arguments: <String, Object?>{
         'paths': groupKeys.keys.toList(growable: false),
         'groupKeys': groupKeys.values.map((key) => key ?? '').toList(),
       },
       decode: (value) => List<String>.from(value as List),
+      logFailure: true,
     );
-    if (result is NativeFailure<List<String>>) {
-      _logOptionalFailure(FileCacheMethod.checkTrackSubtitles, result);
-    }
-    return result.valueOrNull?.toSet() ?? const {};
+    return value?.toSet() ?? const {};
   }
 
   Future<List<({String sourcePath, String name})>> listTrackSubtitles({
@@ -981,9 +925,7 @@ class FileCachePlatformGateway {
           )
           .toList(growable: false);
     }
-    if (!_isAndroid()) throw UnsupportedError('SAF requires Android');
-    final result = await _client
-        .invoke<List<({String sourcePath, String name})>>(
+    return await _invokeAndroid<List<({String sourcePath, String name})>>(
           FileCacheMethod.listTrackSubtitles,
           arguments: {'trackPath': trackPath, 'groupKey': ?groupKey},
           decode: (value) => (value as List)
@@ -995,15 +937,10 @@ class FileCachePlatformGateway {
                 );
               })
               .toList(growable: false),
-        );
-    if (result is NativeFailure<List<({String sourcePath, String name})>>) {
-      throw PlatformException(
-        code: result.code,
-        message: result.message,
-        details: result.details,
-      );
-    }
-    return result.valueOrNull ?? const [];
+          requireAndroid: true,
+          throwOnFailure: true,
+        ) ??
+        const [];
   }
 
   static Future<String> saveNewSubtitleFile({
@@ -1081,8 +1018,7 @@ class FileCachePlatformGateway {
     required PrimarySubtitleRevision expected,
   }) async {
     if (trackPath.startsWith('content://')) {
-      if (!_isAndroid()) throw UnsupportedError('SAF requires Android');
-      final result = await _client.invoke<String>(
+      return (await _invokeAndroid<String>(
         FileCacheMethod.writeTrackSubtitle,
         arguments: {
           'trackPath': trackPath,
@@ -1094,11 +1030,9 @@ class FileCachePlatformGateway {
           'primaryRevision': ?expected.revision,
         },
         decode: (value) => value as String,
-      );
-      if (result is NativeFailure<String>) {
-        throw PlatformException(code: result.code, message: result.message);
-      }
-      return result.valueOrNull!;
+        requireAndroid: true,
+        throwOnFailure: true,
+      ))!;
     }
     if (!await File(trackPath).exists()) {
       throw FileSystemException('Audio file is unavailable', trackPath);
@@ -1194,8 +1128,7 @@ class FileCachePlatformGateway {
     }
     if (trackPath.startsWith('content://') ||
         sourcePath?.startsWith('content://') == true) {
-      if (!_isAndroid()) throw UnsupportedError('SAF requires Android');
-      final result = await _client.invoke<String>(
+      return _invokeAndroid<String>(
         FileCacheMethod.writeTrackSubtitle,
         arguments: {
           'trackPath': trackPath,
@@ -1208,15 +1141,9 @@ class FileCachePlatformGateway {
           'fileNameSuffix': ?fileNameSuffix,
         },
         decode: (value) => value as String,
+        requireAndroid: true,
+        throwOnFailure: true,
       );
-      if (result is NativeFailure<String>) {
-        throw PlatformException(
-          code: result.code,
-          message: result.message,
-          details: result.details,
-        );
-      }
-      return result.valueOrNull;
     }
     if (!await File(trackPath).exists()) {
       throw FileSystemException('Audio file is unavailable', trackPath);
@@ -1312,37 +1239,16 @@ class FileCachePlatformGateway {
     required String name,
     required Uint8List bytes,
     String? mimeType,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<CoverImageReference?>(
-      FileCacheMethod.writeFileBytesToFolder,
-      arguments: <String, Object?>{
-        'folder': folder,
-        'name': name,
-        'bytes': bytes,
-        'mimeType': mimeType,
-      },
-      decode: CoverImageReference.fromPlatformValue,
-    );
-    return result.valueOrNull;
-  }
-
-  Future<T?> _invokeAndroid<T>(
-    String method, {
-    Map<String, Object?>? arguments,
-    required T Function(Object? value) decode,
-  }) async {
-    if (!_isAndroid()) return null;
-    final result = await _client.invoke<T>(
-      method,
-      arguments: arguments,
-      decode: decode,
-    );
-    return result.valueOrNull;
-  }
-
-  static Map<String, Object?>? _decodeOptionalMap(Object? value) =>
-      value == null ? null : Map<String, Object?>.from(value as Map);
+  }) => _invokeAndroid<CoverImageReference?>(
+    FileCacheMethod.writeFileBytesToFolder,
+    arguments: <String, Object?>{
+      'folder': folder,
+      'name': name,
+      'bytes': bytes,
+      'mimeType': mimeType,
+    },
+    decode: CoverImageReference.fromPlatformValue,
+  );
 
   Future<bool?> documentPathExistence(String path) => _invokeAndroid<bool>(
     FileCacheMethod.documentPathExists,
@@ -1354,7 +1260,7 @@ class FileCachePlatformGateway {
       (await documentPathExistence(path)) ?? false;
 
   Future<bool> openContainingFolder(String targetPath) async {
-    if (!_isWindows() || _isAndroid()) return false;
+    if (!_isWindowsOnly) return false;
     final result = await _client.invoke<bool>(
       FileCacheMethod.openContainingFolder,
       arguments: <String, Object?>{'path': targetPath},

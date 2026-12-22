@@ -202,6 +202,22 @@ class PlaylistLoadingSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    Widget circle(double size) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        shape: BoxShape.circle,
+      ),
+    );
+    Widget bar(double height, double radius, {double? width}) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final contentHeight = max(
@@ -226,71 +242,30 @@ class PlaylistLoadingSkeleton extends StatelessWidget {
                 key: ValueKey<String>('playlist_skeleton_card_$index'),
                 height: playlistRowHeight,
                 padding: playlistRowPadding,
-                child: Row(
-                  children: [
-                    Container(
-                      width: playlistCoverSize,
-                      height: playlistCoverSize,
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHigh,
-                        shape: BoxShape.circle,
+                child: _playlistRowContent(
+                  cover: circle(playlistCoverSize),
+                  labels: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      bar(
+                        11,
+                        4,
+                        width: const [96.0, 114.0, 84.0, 104.0][index % 4],
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: switch (index % 4) {
-                              0 => 96.0,
-                              1 => 114.0,
-                              2 => 84.0,
-                              _ => 104.0,
-                            },
-                            height: 11,
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: switch (index % 4) {
-                              0 => 0.82,
-                              1 => 0.68,
-                              2 => 0.90,
-                              _ => 0.74,
-                            },
-                            child: Container(
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHigh,
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 4),
+                      FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: const [0.82, 0.68, 0.90, 0.74][index % 4],
+                        child: bar(14, 5),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.xxs),
-                    SizedBox(
-                      width: playlistActionContainerWidth,
-                      height: playlistCoverSize,
-                      child: Center(
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHigh,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  actions: SizedBox(
+                    width: playlistActionContainerWidth,
+                    height: playlistCoverSize,
+                    child: Center(child: circle(36)),
+                  ),
                 ),
               ),
             ),
@@ -433,17 +408,23 @@ class PlaylistAudioRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     key: contentKey,
     padding: playlistRowPadding,
-    child: Row(
-      children: [
-        cover,
-        const SizedBox(width: AppSpacing.xs),
-        Expanded(child: labels),
-        const SizedBox(width: AppSpacing.xxs),
-        actions,
-      ],
-    ),
+    child: _playlistRowContent(cover: cover, labels: labels, actions: actions),
   );
 }
+
+Widget _playlistRowContent({
+  required Widget cover,
+  required Widget labels,
+  required Widget actions,
+}) => Row(
+  children: [
+    cover,
+    const SizedBox(width: AppSpacing.xs),
+    Expanded(child: labels),
+    const SizedBox(width: AppSpacing.xxs),
+    actions,
+  ],
+);
 
 class PlaylistAudioLabels extends StatelessWidget {
   const PlaylistAudioLabels({
@@ -739,6 +720,15 @@ class PlaylistSessionCardFrame extends StatelessWidget {
       ),
     );
 
+    bool selectionModeOf(BuildContext context) =>
+        PlaylistSelectionScope.maybeIsSelectionModeOf(context) ??
+        isSelectionMode;
+    bool selectedOf(BuildContext context) =>
+        PlaylistSelectionScope.maybeIsSelectedOf(context, sessionId) ??
+        isSelected;
+    bool pinnedOf(BuildContext context) =>
+        PlaylistPinnedScope.maybeIsPinnedOf(context, sessionId) ?? isPinned;
+
     final cardBody = MarqueePauseScope(
       isPaused: false,
       hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
@@ -791,12 +781,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
                     child: Builder(
                       builder: (badgeContext) => PlaylistSelectionIndicator(
                         sessionId: sessionId,
-                        isSelected:
-                            PlaylistSelectionScope.maybeIsSelectedOf(
-                              badgeContext,
-                              sessionId,
-                            ) ??
-                            isSelected,
+                        isSelected: selectedOf(badgeContext),
                       ),
                     ),
                   ),
@@ -806,12 +791,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
                       right: -2,
                       child: Builder(
                         builder: (badgeContext) => PlaylistPinnedIndicator(
-                          isPinned:
-                              PlaylistPinnedScope.maybeIsPinnedOf(
-                                badgeContext,
-                                sessionId,
-                              ) ??
-                              isPinned,
+                          isPinned: pinnedOf(badgeContext),
                           sessionId: sessionId,
                         ),
                       ),
@@ -820,17 +800,9 @@ class PlaylistSessionCardFrame extends StatelessWidget {
               ),
               labels: Builder(
                 builder: (semanticsContext) {
-                  final selectionMode =
-                      PlaylistSelectionScope.maybeIsSelectionModeOf(
-                        semanticsContext,
-                      ) ??
-                      isSelectionMode;
+                  final selectionMode = selectionModeOf(semanticsContext);
                   final selected = selectionMode
-                      ? (PlaylistSelectionScope.maybeIsSelectedOf(
-                              semanticsContext,
-                              sessionId,
-                            ) ??
-                            isSelected)
+                      ? selectedOf(semanticsContext)
                       : null;
                   return Semantics(
                     button: true,
@@ -852,12 +824,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
               ),
               actions: Builder(
                 builder: (actionContext) {
-                  final selectionMode =
-                      PlaylistSelectionScope.maybeIsSelectionModeOf(
-                        actionContext,
-                      ) ??
-                      isSelectionMode;
-                  if (!selectionMode) return badgeStack;
+                  if (!selectionModeOf(actionContext)) return badgeStack;
                   return IgnorePointer(
                     child: ExcludeSemantics(
                       child: Opacity(opacity: 0.45, child: badgeStack),
@@ -875,13 +842,8 @@ class PlaylistSessionCardFrame extends StatelessWidget {
       hidden: isHidden,
       child: Builder(
         builder: (swipeContext) {
-          final selectionMode =
-              PlaylistSelectionScope.maybeIsSelectionModeOf(swipeContext) ??
-              isSelectionMode;
-          final pinned =
-              showPinnedBadge &&
-              (PlaylistPinnedScope.maybeIsPinnedOf(swipeContext, sessionId) ??
-                  isPinned);
+          final selectionMode = selectionModeOf(swipeContext);
+          final pinned = showPinnedBadge && pinnedOf(swipeContext);
           return SwipeRevealCard(
             key: ValueKey(sessionId),
             buildMenu: buildItemMenu == null

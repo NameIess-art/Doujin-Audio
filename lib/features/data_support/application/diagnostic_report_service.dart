@@ -7,7 +7,7 @@ import 'package:archive/archive.dart';
 import '../../../core/cache/app_cache_service.dart';
 import '../../../core/persistence/app_database.dart';
 import '../../../core/logging/app_log_service.dart';
-import '../../settings/application/app_update_service.dart';
+import '../../../core/platform/update_platform_service.dart';
 import '../../settings/application/permission_status_service.dart';
 import '../../../core/platform/power_platform_service.dart';
 
@@ -15,7 +15,6 @@ class DiagnosticReportService {
   DiagnosticReportService({
     PermissionStatusService? permissionStatusService,
     Future<AppVersionInfo> Function()? appVersionProvider,
-    AppUpdateService? appUpdateService,
     Future<int> Function()? cacheBytesProvider,
     Future<List<File>> Function()? logFilesProvider,
     Future<BackgroundRunDiagnostics?> Function()?
@@ -23,11 +22,9 @@ class DiagnosticReportService {
     String? platformName,
     String? platformVersion,
   }) : _permissionStatusService =
-           permissionStatusService ??
-           PermissionStatusService(appUpdateService: appUpdateService),
+           permissionStatusService ?? PermissionStatusService(),
        _appVersionProvider =
-           appVersionProvider ??
-           (appUpdateService ?? AppUpdateService()).currentAppVersion,
+           appVersionProvider ?? UpdatePlatformService().readCurrentAppVersion,
        _cacheBytesProvider =
            cacheBytesProvider ?? AppCacheService.estimateCacheBytes,
        _logFilesProvider = logFilesProvider ?? _defaultLogFiles,

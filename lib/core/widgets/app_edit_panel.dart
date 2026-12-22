@@ -221,6 +221,7 @@ class _AppEditInputState extends State<AppEditInput> {
   Widget build(BuildContext context) {
     return AppEditPanelForm(
       height: widget.height,
+      scrollable: false,
       header: widget.header,
       fields: TextField(
         contextMenuBuilder: buildAppEditableTextMenu,
@@ -244,6 +245,7 @@ class AppEditPanelForm extends StatelessWidget {
   const AppEditPanelForm({
     super.key,
     this.height,
+    this.scrollable = true,
     required this.header,
     required this.fields,
     required this.cancelLabel,
@@ -253,6 +255,7 @@ class AppEditPanelForm extends StatelessWidget {
   });
 
   final double? height;
+  final bool scrollable;
   final AppEditPanelHeader header;
   final Widget fields;
   final String cancelLabel;
@@ -262,27 +265,46 @@ class AppEditPanelForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        SizedBox(height: scrollable ? AppSpacing.md : AppSpacing.sm),
+        fields,
+        SizedBox(height: scrollable ? AppSpacing.lg : AppSpacing.sm),
+        AppBottomSheetActions(
+          cancelLabel: cancelLabel,
+          confirmLabel: submitLabel,
+          onCancel: onCancel,
+          onConfirm: onSubmit,
+        ),
+      ],
+    );
     return SizedBox(
       width: double.infinity,
       height: height,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            const SizedBox(height: AppSpacing.md),
-            fields,
-            const SizedBox(height: AppSpacing.lg),
-            AppBottomSheetActions(
-              cancelLabel: cancelLabel,
-              confirmLabel: submitLabel,
-              onCancel: onCancel,
-              onConfirm: onSubmit,
+      child: scrollable
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: content,
+            ).withWindowsSmoothScroll()
+          : LayoutBuilder(
+              // Keep the complete form visible even above a tall keyboard.
+              builder: (context, constraints) => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(
+                  width: constraints.maxWidth,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg,
+                      vertical: AppSpacing.sm,
+                    ),
+                    child: content,
+                  ),
+                ),
+              ),
             ),
-          ],
-        ),
-      ).withWindowsSmoothScroll(),
     );
   }
 }

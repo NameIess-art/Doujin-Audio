@@ -60,198 +60,161 @@ void main() {
     'C:/library',
     'content://provider/tree/primary%3ALibrary',
   ]) {
-    test(
-      'empty work reconciliation persists without losing exclusions ($root)',
-      () async {
-        final library = runtimeGraph.library;
-        library.configurePersistence(enabled: true);
-        final prefix = root.startsWith('content://') ? '$root::' : '$root/';
-        final deleted = '${prefix}Deleted';
-        final kept = '${prefix}Kept';
-        final excluded = '${prefix}Excluded';
-        final media = root.startsWith('content://')
-            ? '$root/document/opaque-id'
-            : '$kept/01.mp3';
-        final track = MusicTrack(
-          path: media,
-          displayName: '01',
-          groupKey: kept,
-          groupTitle: 'Kept',
-          groupSubtitle: kept,
-          isSingle: false,
-        );
-        library.addWatchedLibrary(root, notify: false);
-        for (final folder in [deleted, kept, excluded]) {
-          library.addWatchedFolder(folder, notify: false);
-        }
-        library.addTracks([track]);
-        library.recordLibraryEntriesForTracks(
-          root,
-          [track],
-          folderPaths: [deleted, kept, excluded],
-        );
-        library.setLibraryFolderExcluded(root, excluded, true);
-        await library.flushPendingPersistence();
-        library.reconcileLibraryDiskSnapshot(
-          root,
-          LibraryEntryDiskSnapshot(
-            audioFilePaths: [],
-            scannedFolderPaths: {},
-            authoritative: false,
-          ),
-        );
-        expect(library.childFoldersForLibrary(root), contains(deleted));
-        final snapshot = LibraryEntryDiskSnapshot(
-          audioFilePaths: [media],
-          scannedFolderPaths: {deleted, kept, excluded},
-          trackParentPaths: {PathMatcher.normalize(media): kept},
-          authoritative: true,
-        );
-        final generation = library.tryBeginScan(source: root);
-        library.reconcileLibraryDiskSnapshot(root, snapshot);
-        expect(library.childFoldersForLibrary(root), contains(deleted));
-        library.finishScan(generation);
-        final retained = library.reconcileLibraryDiskSnapshot(root, snapshot);
-        expect(retained, isNot(contains(deleted)));
-        expect(
-          retained,
-          containsAll([kept, excluded].map(PathMatcher.normalize)),
-        );
-        await library.flushPendingPersistence();
-        await library.loadPersistedState();
-        expect(library.childFoldersForLibrary(root), isNot(contains(deleted)));
-        expect(library.trackByPath(media), isNotNull);
-        expect(
-          library.isLibraryFolderExplicitlyExcluded(root, excluded),
-          isTrue,
-        );
-        expect(
-          library
-              .libraryEntriesForLibrary(root)
-              .any(
-                (entry) => PathMatcher.equalsNormalized(entry.path, deleted),
-              ),
-          isFalse,
-        );
-      },
-    );
+    test('empty work reconciliation persists without losing exclusions ($root)', () async {
+      final library = runtimeGraph.library;
+      library.configurePersistence(enabled: true);
+      final prefix = root.startsWith('content://') ? '$root::' : '$root/';
+      final deleted = '${prefix}Deleted';
+      final kept = '${prefix}Kept';
+      final excluded = '${prefix}Excluded';
+      final media = root.startsWith('content://')
+          ? '$root/document/opaque-id'
+          : '$kept/01.mp3';
+      final track = _track(media, '01', group: kept, title: 'Kept');
+      library.addWatchedLibrary(root, notify: false);
+      for (final folder in [deleted, kept, excluded]) {
+        library.addWatchedFolder(folder, notify: false);
+      }
+      library.addTracks([track]);
+      library.recordLibraryEntriesForTracks(
+        root,
+        [track],
+        folderPaths: [deleted, kept, excluded],
+      );
+      library.setLibraryFolderExcluded(root, excluded, true);
+      await library.flushPendingPersistence();
+      library.reconcileLibraryDiskSnapshot(
+        root,
+        LibraryEntryDiskSnapshot(
+          audioFilePaths: [],
+          scannedFolderPaths: {},
+          authoritative: false,
+        ),
+      );
+      expect(library.childFoldersForLibrary(root), contains(deleted));
+      final snapshot = LibraryEntryDiskSnapshot(
+        audioFilePaths: [media],
+        scannedFolderPaths: {deleted, kept, excluded},
+        trackParentPaths: {PathMatcher.normalize(media): kept},
+        authoritative: true,
+      );
+      final generation = library.tryBeginScan(source: root);
+      library.reconcileLibraryDiskSnapshot(root, snapshot);
+      expect(library.childFoldersForLibrary(root), contains(deleted));
+      library.finishScan(generation);
+      final retained = library.reconcileLibraryDiskSnapshot(root, snapshot);
+      expect(retained, isNot(contains(deleted)));
+      expect(retained, containsAll([kept, excluded].map(PathMatcher.normalize)));
+      await library.flushPendingPersistence();
+      await library.loadPersistedState();
+      expect(library.childFoldersForLibrary(root), isNot(contains(deleted)));
+      expect(library.trackByPath(media), isNotNull);
+      expect(library.isLibraryFolderExplicitlyExcluded(root, excluded), isTrue);
+      expect(
+        library
+            .libraryEntriesForLibrary(root)
+            .any((entry) => PathMatcher.equalsNormalized(entry.path, deleted)),
+        isFalse,
+      );
+    });
   }
 
   for (final restore in ['track', 'folder', 'all']) {
-    test(
-      'recoverable exclusion retains user state with $restore restore',
-      () async {
-        final library = runtimeGraph.library;
-        final repository = library.databaseRepository;
-        const root = '/retained-library';
-        const folder = '$root/work';
-        final original = MusicTrack(
-          path: path.normalize('$folder/01.mp3'),
-          displayName: '01',
-          groupKey: path.normalize(folder),
-          groupTitle: 'work',
-          groupSubtitle: folder,
-          isSingle: false,
-          isFavorite: true,
-          tags: const ['user-tag'],
-          duration: const Duration(minutes: 5),
-          lastPlayedPosition: const Duration(seconds: 42),
-          lastPlayedAt: DateTime(2026, 10, 25),
-          manualCoverPath: '$folder/manual.jpg',
-          lyricsPath: '$folder/01.lrc',
-        );
-        library.configurePersistence(enabled: true);
-        library.addWatchedLibrary(root);
-        library.addTracks([original]);
-        await library.flushPendingPersistence();
-        await repository.insertTracks([original]);
-
-        if (restore == 'track') {
-          library.setLibraryTrackExcluded(root, original.path, true);
-        } else {
-          library.setLibraryFolderExcluded(root, folder, true);
-        }
-        await pumpEventQueue();
-        await library.flushPendingPersistence();
-        expect(library.trackByPath(original.path), isNull);
-        expect(
-          (await repository.loadTrackDetail(original.path))?.isFavorite,
-          true,
-        );
-
-        await library.resetPersistedState();
-        await library.loadPersistedState();
-        expect(library.trackByPath(original.path), isNull);
-        if (restore == 'track') {
-          library.setLibraryTrackExcluded(root, original.path, false);
-        } else if (restore == 'folder') {
-          library.setLibraryFolderExcluded(root, folder, false);
-        } else {
-          await library.clearLibraryExclusions(root);
-        }
-        for (
-          var i = 0;
-          i < 100 && library.trackByPath(original.path) == null;
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        await library.flushPendingPersistence();
-        final restored = library.trackByPath(original.path)!;
-        expect(restored.isFavorite, true);
-        expect(restored.tags, original.tags);
-        expect(restored.lastPlayedPosition, original.lastPlayedPosition);
-        expect(restored.lastPlayedAt, original.lastPlayedAt);
-        expect(restored.duration, original.duration);
-        expect(restored.manualCoverPath, original.manualCoverPath);
-        expect(restored.lyricsPath, original.lyricsPath);
-        expect(
-          (await repository.loadTrackDetail(original.path))?.tags,
-          original.tags,
-        );
-      },
-    );
-  }
-
-  test(
-    'stale destination index rejects a rename before moving the file',
-    () async {
-      final root = await createTempTestDir('stale_rename_');
-      final source = await File(
-        path.join(root.path, 'A.mp3'),
-      ).writeAsString('audio');
-      final destination = path.join(root.path, 'B.mp3');
+    test('recoverable exclusion retains user state with $restore restore', () async {
       final library = runtimeGraph.library;
       final repository = library.databaseRepository;
-      library.configurePersistence(enabled: true);
-      await repository.insertTracks([
-        for (final file in [source.path, destination])
-          MusicTrack(
-            path: file,
-            displayName: path.basename(file),
-            groupKey: root.path,
-            groupTitle: 'Work',
-            groupSubtitle: root.path,
-            isSingle: false,
-          ),
-      ]);
-
-      await expectLater(
-        library.renameWorkEntryToName(
-          libraryRootPath: root.path,
-          entryPath: source.path,
-          targetName: 'B',
-          isMedia: true,
-          isDirectory: false,
-        ),
-        throwsA(isA<AudioDetailRenameException>()),
+      const root = '/retained-library';
+      const folder = '$root/work';
+      final original = MusicTrack(
+        path: path.normalize('$folder/01.mp3'),
+        displayName: '01',
+        groupKey: path.normalize(folder),
+        groupTitle: 'work',
+        groupSubtitle: folder,
+        isSingle: false,
+        isFavorite: true,
+        tags: const ['user-tag'],
+        duration: const Duration(minutes: 5),
+        lastPlayedPosition: const Duration(seconds: 42),
+        lastPlayedAt: DateTime(2026, 10, 25),
+        manualCoverPath: '$folder/manual.jpg',
+        lyricsPath: '$folder/01.lrc',
       );
-      expect(await source.readAsString(), 'audio');
-      expect(await File(destination).exists(), isFalse);
-      expect(await repository.loadTrackDetail(source.path), isNotNull);
-      expect(await repository.loadTrackDetail(destination), isNotNull);
-    },
-  );
+      library.configurePersistence(enabled: true);
+      library.addWatchedLibrary(root);
+      library.addTracks([original]);
+      await library.flushPendingPersistence();
+      await repository.insertTracks([original]);
+
+      if (restore == 'track') {
+        library.setLibraryTrackExcluded(root, original.path, true);
+      } else {
+        library.setLibraryFolderExcluded(root, folder, true);
+      }
+      await pumpEventQueue();
+      await library.flushPendingPersistence();
+      expect(library.trackByPath(original.path), isNull);
+      expect((await repository.loadTrackDetail(original.path))?.isFavorite, true);
+
+      await library.resetPersistedState();
+      await library.loadPersistedState();
+      expect(library.trackByPath(original.path), isNull);
+      if (restore == 'track') {
+        library.setLibraryTrackExcluded(root, original.path, false);
+      } else if (restore == 'folder') {
+        library.setLibraryFolderExcluded(root, folder, false);
+      } else {
+        await library.clearLibraryExclusions(root);
+      }
+      for (
+        var i = 0;
+        i < 100 && library.trackByPath(original.path) == null;
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await library.flushPendingPersistence();
+      final restored = library.trackByPath(original.path)!;
+      expect(restored.isFavorite, true);
+      expect(restored.tags, original.tags);
+      expect(restored.lastPlayedPosition, original.lastPlayedPosition);
+      expect(restored.lastPlayedAt, original.lastPlayedAt);
+      expect(restored.duration, original.duration);
+      expect(restored.manualCoverPath, original.manualCoverPath);
+      expect(restored.lyricsPath, original.lyricsPath);
+      expect((await repository.loadTrackDetail(original.path))?.tags, original.tags);
+    });
+  }
+
+  test('stale destination index rejects a rename before moving the file', () async {
+    final root = await createTempTestDir('stale_rename_');
+    final source = await File(
+      path.join(root.path, 'A.mp3'),
+    ).writeAsString('audio');
+    final destination = path.join(root.path, 'B.mp3');
+    final library = runtimeGraph.library;
+    final repository = library.databaseRepository;
+    library.configurePersistence(enabled: true);
+    await repository.insertTracks([
+      for (final file in [source.path, destination])
+        _track(file, path.basename(file), group: root.path, title: 'Work'),
+    ]);
+
+    await expectLater(
+      library.renameWorkEntryToName(
+        libraryRootPath: root.path,
+        entryPath: source.path,
+        targetName: 'B',
+        isMedia: true,
+        isDirectory: false,
+      ),
+      throwsA(isA<AudioDetailRenameException>()),
+    );
+    expect(await source.readAsString(), 'audio');
+    expect(await File(destination).exists(), isFalse);
+    expect(await repository.loadTrackDetail(source.path), isNotNull);
+    expect(await repository.loadTrackDetail(destination), isNotNull);
+  });
 
   test(
     'Windows case-only rename updates disk and the library index',
@@ -260,13 +223,9 @@ void main() {
       final source = await File(path.join(root.path, 'Track.mp3')).create();
       final library = runtimeGraph.library;
       final repository = library.databaseRepository;
-      final original = MusicTrack(
-        path: source.path,
-        displayName: 'Track',
-        groupKey: root.path,
-        groupTitle: 'Work',
-        groupSubtitle: root.path,
-        isSingle: false,
+      final original = _track(
+        source.path, 'Track',
+        group: root.path, title: 'Work',
         isFavorite: true,
       );
       library.configurePersistence(enabled: true);
@@ -280,10 +239,7 @@ void main() {
         isMedia: true,
         isDirectory: false,
       );
-      expect(
-        await root.list().map((file) => path.basename(file.path)).single,
-        'TRACK.mp3',
-      );
+      expect(await root.list().map((file) => path.basename(file.path)).single, 'TRACK.mp3');
       expect(library.trackByPath(renamed)?.path, renamed);
       expect((await repository.loadTrackDetail(renamed))?.isFavorite, isTrue);
       expect(await repository.loadTrackDetail(source.path), isNull);
@@ -350,13 +306,10 @@ void main() {
         final library = runtimeGraph.library;
         final repository = library.databaseRepository;
         const root = '/excluded-cleanup';
-        final audio = MusicTrack(
-          path: path.normalize('$root/work/01.mp3'),
-          displayName: '01',
-          groupKey: path.normalize('$root/work'),
-          groupTitle: 'work',
-          groupSubtitle: root,
-          isSingle: false,
+        final audio = _track(
+          path.normalize('$root/work/01.mp3'), '01',
+          group: path.normalize('$root/work'), title: 'work',
+          subtitle: root,
           isFavorite: true,
         );
         library.configurePersistence(enabled: true);
@@ -394,10 +347,7 @@ void main() {
       'pending folder restore respects $action',
       () async {
         final repository = _BlockingRestoreRepository(AppDatabase.test(db));
-        final library = LibraryFacade.create(
-          databaseRepository: repository,
-          jsonDocumentStore: TestJsonDocumentStore(),
-        );
+        final library = _library(repository);
         addTearDown(library.dispose);
         addTearDown(() {
           if (!repository.release.isCompleted) repository.release.complete();
@@ -406,13 +356,10 @@ void main() {
         const folder = '$root/work';
         final tracks = [
           for (final name in ['a', 'b'])
-            MusicTrack(
-              path: path.normalize('$folder/$name.mp3'),
-              displayName: name,
-              groupKey: path.normalize(folder),
-              groupTitle: 'work',
-              groupSubtitle: folder,
-              isSingle: false,
+            _track(
+              path.normalize('$folder/$name.mp3'), name,
+              group: path.normalize(folder), title: 'work',
+              subtitle: folder,
               isFavorite: true,
             ),
         ];
@@ -452,13 +399,10 @@ void main() {
   test('opaque SAF rescan prunes only tracks from the confirmed root', () {
     const root = 'content://provider/tree/root';
     const other = 'content://provider/tree/other';
-    MusicTrack track(String grant, String id) => MusicTrack(
-      path: '$grant/document/$id',
-      displayName: id,
-      groupKey: '$grant::Work',
-      groupTitle: 'Work',
-      groupSubtitle: 'Work',
-      isSingle: false,
+    MusicTrack track(String grant, String id) => _track(
+      '$grant/document/$id', id,
+      group: '$grant::Work', title: 'Work',
+      subtitle: 'Work',
     );
     runtimeGraph.library.addTracks([
       track(root, 'kept'),
@@ -478,9 +422,7 @@ void main() {
     'startup maintenance waits for foreground and interaction idle',
     () async {
       final library = runtimeGraph.library;
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
+      final repository = TestPersistenceRepository(database: AppDatabase.test(db));
       const migration = 'audio_detail_document_read_only_import_v3';
       // Keep this lifecycle test away from the host's legacy artwork caches.
       await repository.saveAppSetting('cover_artwork_cache_migration_v1', '1');
@@ -503,120 +445,100 @@ void main() {
     final library = runtimeGraph.library;
     library.setBackgroundMode(true);
     library.schedulePostStartupMaintenance();
-    await library.prepareForPersistedStateReset().timeout(
-      const Duration(seconds: 1),
+    await library.prepareForPersistedStateReset().timeout(const Duration(seconds: 1));
+  });
+
+  test('duration backfill waits for foreground and pauses between batches', () async {
+    final root = await createTempTestDir('duration_idle_');
+    final library = runtimeGraph.library;
+    library.addWatchedFolder(root.path, notify: false);
+    final tracks = List.generate(
+      backgroundProbeConcurrency + 1,
+      (index) => _localDurationTrack(root.path, filename: '$index.mp3'),
+    );
+    library.addTracks(tracks, persist: false);
+    library.setBackgroundMode(true);
+    final firstBatch = Completer<void>();
+    final requestedPaths = <String>[];
+    final backfill = library.backfillMissingLibraryDurations(
+      durationReader: (trackPath) async {
+        requestedPaths.add(trackPath);
+        if (requestedPaths.length == backgroundProbeConcurrency) {
+          library.setInteractionPaused(true);
+          firstBatch.complete();
+        }
+        return const Duration(seconds: 25);
+      },
+    );
+    await pumpEventQueue();
+    expect(requestedPaths, isEmpty);
+
+    library.setBackgroundMode(false);
+    await firstBatch.future;
+    await pumpEventQueue();
+    expect(requestedPaths, hasLength(backgroundProbeConcurrency));
+
+    library.setInteractionPaused(false);
+    await backfill;
+    expect(requestedPaths, tracks.map((track) => track.path));
+    expect(
+      library.library.map((track) => track.duration),
+      everyElement(const Duration(seconds: 25)),
     );
   });
 
-  test(
-    'duration backfill waits for foreground and pauses between batches',
-    () async {
-      final root = await createTempTestDir('duration_idle_');
-      final library = runtimeGraph.library;
-      library.addWatchedFolder(root.path, notify: false);
-      final tracks = List.generate(
-        backgroundProbeConcurrency + 1,
-        (index) => _localDurationTrack(root.path, filename: '$index.mp3'),
-      );
-      library.addTracks(tracks, persist: false);
-      library.setBackgroundMode(true);
-      final firstBatch = Completer<void>();
-      final requestedPaths = <String>[];
-      final backfill = library.backfillMissingLibraryDurations(
-        durationReader: (trackPath) async {
-          requestedPaths.add(trackPath);
-          if (requestedPaths.length == backgroundProbeConcurrency) {
-            library.setInteractionPaused(true);
-            firstBatch.complete();
-          }
-          return const Duration(seconds: 25);
-        },
-      );
-      await pumpEventQueue();
-      expect(requestedPaths, isEmpty);
-
-      library.setBackgroundMode(false);
-      await firstBatch.future;
-      await pumpEventQueue();
-      expect(requestedPaths, hasLength(backgroundProbeConcurrency));
-
-      library.setInteractionPaused(false);
-      await backfill;
-      expect(requestedPaths, tracks.map((track) => track.path));
-      expect(
-        library.library.map((track) => track.duration),
-        everyElement(const Duration(seconds: 25)),
-      );
-    },
-  );
-
   for (final chunkApplied in [false, true]) {
-    test(
-      'folder removal waits for refresh rollback (chunkApplied=$chunkApplied)',
-      () async {
-        final root = await createTempTestDir('scan_remove_');
-        final library = runtimeGraph.library;
-        library.configurePersistence(enabled: true);
-        final original = _localDurationTrack(root.path, filename: 'old.mp3');
-        final discoveredPath = path.join(root.path, 'new.mp3');
-        library.addWatchedFolder(root.path);
-        library.addTracks([original]);
-        await library.flushPendingPersistence();
-        final started = Completer<void>();
-        final release = Completer<void>();
-        Future<void> blockScan() async {
-          started.complete();
-          await release.future;
-        }
+    test('folder removal waits for refresh rollback (chunkApplied=$chunkApplied)', () async {
+      final root = await createTempTestDir('scan_remove_');
+      final library = runtimeGraph.library;
+      library.configurePersistence(enabled: true);
+      final original = _localDurationTrack(root.path, filename: 'old.mp3');
+      final discoveredPath = path.join(root.path, 'new.mp3');
+      library.addWatchedFolder(root.path);
+      library.addTracks([original]);
+      await library.flushPendingPersistence();
+      final started = Completer<void>();
+      final release = Completer<void>();
+      Future<void> blockScan() async {
+        started.complete();
+        await release.future;
+      }
 
-        final source = _JsonPreservationScanDataSource()
-          ..configure(
-            selectedPath: root.path,
-            tracks: [_scannedTrackForPath(discoveredPath)],
-            beforeChunk: chunkApplied ? null : blockScan,
-            afterChunk: chunkApplied ? blockScan : null,
-          );
-        final scan = LibraryScannerService(dataSource: source)
-            .refreshWatchedFolders(
-              provider: library,
-              labels: const LibraryScanLabels(
-                chooseMusicFolder: '',
-                chooseLibraryFolder: '',
-                chooseAudioFiles: '',
-                importedFiles: '',
-                manuallySelectedFiles: '',
-              ),
-            );
-        await started.future;
-        expect(
-          library.trackByPath(discoveredPath),
-          chunkApplied ? isNotNull : isNull,
+      final source = _JsonPreservationScanDataSource()
+        ..configure(
+          selectedPath: root.path,
+          tracks: [_scannedTrackForPath(discoveredPath)],
+          beforeChunk: chunkApplied ? null : blockScan,
+          afterChunk: chunkApplied ? blockScan : null,
         );
-        final removal = library.removeFolder(root.path);
-        var removed = false;
-        unawaited(removal.then((_) => removed = true));
-        await Future<void>.delayed(Duration.zero);
-        expect(library.isScanning, isFalse);
-        expect(removed, isFalse);
-        expect(library.tryBeginScan(source: root.path), 0);
+      final scan = LibraryScannerService(dataSource: source)
+          .refreshWatchedFolders(provider: library, labels: _emptyLabels);
+      await started.future;
+      expect(library.trackByPath(discoveredPath), chunkApplied ? isNotNull : isNull);
+      final removal = library.removeFolder(root.path);
+      var removed = false;
+      unawaited(removal.then((_) => removed = true));
+      await Future<void>.delayed(Duration.zero);
+      expect(library.isScanning, isFalse);
+      expect(removed, isFalse);
+      expect(library.tryBeginScan(source: root.path), 0);
 
-        release.complete();
-        expect((await scan).code, LibraryScanOutcomeCode.cancelled);
-        expect(await removal, LibraryRemovalKind.standaloneFolderPermanent);
-        await library.flushPendingPersistence();
-        expect(library.library, isEmpty);
-        expect(library.watchedFolders, isEmpty);
-        expect(library.libraryEntriesForLibrary(root.path), isEmpty);
-        expect(await library.databaseRepository.loadAllTracks(), isEmpty);
-        await library.loadPersistedState();
-        expect(library.library, isEmpty);
-        expect(library.watchedFolders, isEmpty);
-        expect(library.libraryEntriesForLibrary(root.path), isEmpty);
-        final nextGeneration = library.tryBeginScan(source: root.path);
-        expect(nextGeneration, greaterThan(0));
-        library.finishScan(nextGeneration);
-      },
-    );
+      release.complete();
+      expect((await scan).code, LibraryScanOutcomeCode.cancelled);
+      expect(await removal, LibraryRemovalKind.standaloneFolderPermanent);
+      await library.flushPendingPersistence();
+      expect(library.library, isEmpty);
+      expect(library.watchedFolders, isEmpty);
+      expect(library.libraryEntriesForLibrary(root.path), isEmpty);
+      expect(await library.databaseRepository.loadAllTracks(), isEmpty);
+      await library.loadPersistedState();
+      expect(library.library, isEmpty);
+      expect(library.watchedFolders, isEmpty);
+      expect(library.libraryEntriesForLibrary(root.path), isEmpty);
+      final nextGeneration = library.tryBeginScan(source: root.path);
+      expect(nextGeneration, greaterThan(0));
+      library.finishScan(nextGeneration);
+    });
   }
 
   for (final kind in ['media', 'folder', 'detail']) {
@@ -628,9 +550,7 @@ void main() {
       ).writeAsString('audio');
       final library = runtimeGraph.library;
       library.addWatchedLibrary(root.path);
-      library.addTracks([
-        _localDurationTrack(folder.path, filename: 'old.mp3'),
-      ]);
+      library.addTracks([_localDurationTrack(folder.path, filename: 'old.mp3')]);
       final started = Completer<void>();
       final release = Completer<void>();
       final source = _JsonPreservationScanDataSource()
@@ -643,23 +563,12 @@ void main() {
           },
         );
       final scan = LibraryScannerService(dataSource: source)
-          .refreshWatchedFolders(
-            provider: library,
-            labels: const LibraryScanLabels(
-              chooseMusicFolder: '',
-              chooseLibraryFolder: '',
-              chooseAudioFiles: '',
-              importedFiles: '',
-              manuallySelectedFiles: '',
-            ),
-          );
+          .refreshWatchedFolders(provider: library, labels: _emptyLabels);
       await started.future;
       final rename = kind == 'detail'
           ? library
                 .renameAudioDetailTargetToName(
-                  AudioDetail.empty(
-                    AudioDetailTarget.singleAudioFile(file.path),
-                  ),
+                  AudioDetail.empty(AudioDetailTarget.singleAudioFile(file.path)),
                   'new',
                 )
                 .then((result) => result.detail.target.targetPath)
@@ -718,13 +627,7 @@ void main() {
             );
           await LibraryScannerService(dataSource: source).refreshWatchedFolders(
             provider: library,
-            labels: const LibraryScanLabels(
-              chooseMusicFolder: '',
-              chooseLibraryFolder: '',
-              chooseAudioFiles: '',
-              importedFiles: '',
-              manuallySelectedFiles: '',
-            ),
+            labels: _emptyLabels,
           );
           expect(library.isLibraryPathExcluded(root, track.path), !undo);
           expect(library.trackByPath(track.path), undo ? isNotNull : isNull);
@@ -744,184 +647,145 @@ void main() {
   }
 
   for (final disposed in [false, true]) {
-    test(
-      'rename releases scan exclusion after failure (disposed=$disposed)',
-      () async {
-        final library = LibraryFacade.create(
-          databaseRepository: TestPersistenceRepository(
-            database: AppDatabase.test(db),
-          ),
-          jsonDocumentStore: TestJsonDocumentStore(),
-        );
-        if (!disposed) addTearDown(library.dispose);
-        final generation = library.tryBeginScan(source: '/missing');
-        final rename = library.renameWorkEntryToName(
-          libraryRootPath: '/missing',
-          entryPath: '/missing/file.mp3',
-          targetName: 'new',
-          isMedia: true,
-          isDirectory: false,
-        );
-        final failure = expectLater(
-          rename,
-          disposed ? throwsStateError : throwsA(isA<FileSystemException>()),
-        );
-        if (disposed) await library.dispose();
-        library.finishScan(generation);
-        await failure;
-        final nextGeneration = library.tryBeginScan(source: '/missing');
-        expect(nextGeneration, disposed ? 0 : greaterThan(0));
-        if (nextGeneration != 0) library.finishScan(nextGeneration);
-      },
-    );
+    test('rename releases scan exclusion after failure (disposed=$disposed)', () async {
+      final library = LibraryFacade.create(
+        databaseRepository: TestPersistenceRepository(database: AppDatabase.test(db)),
+        jsonDocumentStore: TestJsonDocumentStore(),
+      );
+      if (!disposed) addTearDown(library.dispose);
+      final generation = library.tryBeginScan(source: '/missing');
+      final rename = library.renameWorkEntryToName(
+        libraryRootPath: '/missing',
+        entryPath: '/missing/file.mp3',
+        targetName: 'new',
+        isMedia: true,
+        isDirectory: false,
+      );
+      final failure = expectLater(
+        rename,
+        disposed ? throwsStateError : throwsA(isA<FileSystemException>()),
+      );
+      if (disposed) await library.dispose();
+      library.finishScan(generation);
+      await failure;
+      final nextGeneration = library.tryBeginScan(source: '/missing');
+      expect(nextGeneration, disposed ? 0 : greaterThan(0));
+      if (nextGeneration != 0) library.finishScan(nextGeneration);
+    });
   }
 
   for (final undo in [false, true]) {
-    test(
-      'cancelled refresh preserves current exclusion state (undo=$undo)',
-      () async {
-        const root = 'C:/library';
-        final track = _localDurationTrack(root);
-        final library = runtimeGraph.library;
-        library.addWatchedLibrary(root);
-        library.addTracks([track]);
-        if (undo) library.setLibraryTrackExcluded(root, track.path, true);
-        final exclusions = library.libraryExclusionMatcherForLibrary(root);
-        final entries = library.libraryEntrySnapshotForLibrary(root);
-        await library.beginStagedLibraryRefresh();
-        library.setLibraryTrackExcluded(root, track.path, !undo);
-        await Future<void>.delayed(Duration.zero);
-        library.applyStagedLibraryRefreshChunk(
-          sourceFolderPath: root,
-          libraryRoot: root,
-          tracks: undo ? const [] : [track],
-          entryTracks: [track],
-          exclusionMatcher: exclusions,
-          entrySnapshot: entries,
-        );
-        await library.finishStagedLibraryRefresh(commit: false);
-        expect(library.isLibraryPathExcluded(root, track.path), !undo);
-        expect(library.trackByPath(track.path), undo ? isNotNull : isNull);
-        expect(
-          library
-              .libraryEntriesForLibrary(root)
-              .singleWhere((entry) => entry.path == track.path)
-              .isExcluded,
-          !undo,
-        );
-      },
-    );
+    test('cancelled refresh preserves current exclusion state (undo=$undo)', () async {
+      const root = 'C:/library';
+      final track = _localDurationTrack(root);
+      final library = runtimeGraph.library;
+      library.addWatchedLibrary(root);
+      library.addTracks([track]);
+      if (undo) library.setLibraryTrackExcluded(root, track.path, true);
+      final exclusions = library.libraryExclusionMatcherForLibrary(root);
+      final entries = library.libraryEntrySnapshotForLibrary(root);
+      await library.beginStagedLibraryRefresh();
+      library.setLibraryTrackExcluded(root, track.path, !undo);
+      await Future<void>.delayed(Duration.zero);
+      library.applyStagedLibraryRefreshChunk(
+        sourceFolderPath: root,
+        libraryRoot: root,
+        tracks: undo ? const [] : [track],
+        entryTracks: [track],
+        exclusionMatcher: exclusions,
+        entrySnapshot: entries,
+      );
+      await library.finishStagedLibraryRefresh(commit: false);
+      expect(library.isLibraryPathExcluded(root, track.path), !undo);
+      expect(library.trackByPath(track.path), undo ? isNotNull : isNull);
+      expect(
+        library
+            .libraryEntriesForLibrary(root)
+            .singleWhere((entry) => entry.path == track.path)
+            .isExcluded,
+        !undo,
+      );
+    });
   }
 
-  test(
-    'reset rejects a pending restore without cancelling its replacement',
-    () async {
-      final repository = _BlockingStartupRepository(AppDatabase.test(db));
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      final oldTrack = _localDurationTrack('/library/old');
-      final newTrack = _localDurationTrack('/library/new');
-      final oldRestore = library.loadPersistedState();
-      expect(repository.requests, hasLength(1));
-      await library.resetPersistedState();
-      final newRestore = library.loadPersistedState();
-      expect(newRestore, isNot(same(oldRestore)));
-      expect(repository.requests, hasLength(2));
-      expect(library.loadPersistedState(), same(newRestore));
+  test('reset rejects a pending restore without cancelling its replacement', () async {
+    final repository = _BlockingStartupRepository(AppDatabase.test(db));
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    final oldTrack = _localDurationTrack('/library/old');
+    final newTrack = _localDurationTrack('/library/new');
+    final oldRestore = library.loadPersistedState();
+    expect(repository.requests, hasLength(1));
+    await library.resetPersistedState();
+    final newRestore = library.loadPersistedState();
+    expect(newRestore, isNot(same(oldRestore)));
+    expect(repository.requests, hasLength(2));
+    expect(library.loadPersistedState(), same(newRestore));
 
-      repository.requests[0].complete([oldTrack]);
-      await oldRestore;
-      expect(library.library, isEmpty);
-      expect(library.state.isInitialized, false);
-      expect(library.loadPersistedState(), same(newRestore));
-      expect(repository.requests, hasLength(2));
-      repository.requests[1].complete([newTrack]);
-      await newRestore;
-      final revision = library.structureRevision;
+    repository.requests[0].complete([oldTrack]);
+    await oldRestore;
+    expect(library.library, isEmpty);
+    expect(library.state.isInitialized, false);
+    expect(library.loadPersistedState(), same(newRestore));
+    expect(repository.requests, hasLength(2));
+    repository.requests[1].complete([newTrack]);
+    await newRestore;
+    final revision = library.structureRevision;
 
-      expect(library.state.isInitialized, true);
-      expect(library.library.single.path, newTrack.path);
-      expect(library.trackByPath(oldTrack.path), isNull);
-      expect(library.structureRevision, revision);
-      expect(library.snapshotCacheService.cardSnapshotRevision, revision);
-    },
-  );
+    expect(library.state.isInitialized, true);
+    expect(library.library.single.path, newTrack.path);
+    expect(library.trackByPath(oldTrack.path), isNull);
+    expect(library.structureRevision, revision);
+    expect(library.snapshotCacheService.cardSnapshotRevision, revision);
+  });
 
-  test(
-    'reset skips a late catalog migration from the replaced persisted load',
-    () async {
-      final repository = _BlockingMigrationRepository(AppDatabase.test(db));
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      final oldRestore = library.loadPersistedState();
-      expect(repository.oldCatalogReads, hasLength(3));
-      await library.resetPersistedState();
-      final newTrack = _localDurationTrack('/library/new');
-      await repository.upsertTracks([newTrack]);
-      await repository.saveAppSetting(
-        'group_order_v1',
-        jsonEncode([newTrack.groupKey]),
-      );
-      await repository.saveAppSetting('watched_folders_v1', '[]');
-      final newLibraries = jsonEncode(['/library/new']);
-      await repository.saveAppSetting('watched_libraries_v1', newLibraries);
-      repository.blockOldRead = false;
-      await library.loadPersistedState();
+  test('reset skips a late catalog migration from the replaced persisted load', () async {
+    final repository = _BlockingMigrationRepository(AppDatabase.test(db));
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    final oldRestore = library.loadPersistedState();
+    expect(repository.oldCatalogReads, hasLength(3));
+    await library.resetPersistedState();
+    final newTrack = _localDurationTrack('/library/new');
+    await repository.upsertTracks([newTrack]);
+    await repository.saveAppSetting('group_order_v1', jsonEncode([newTrack.groupKey]));
+    await repository.saveAppSetting('watched_folders_v1', '[]');
+    final newLibraries = jsonEncode(['/library/new']);
+    await repository.saveAppSetting('watched_libraries_v1', newLibraries);
+    repository.blockOldRead = false;
+    await library.loadPersistedState();
 
-      for (final read in repository.oldCatalogReads.values) {
-        read.complete(null);
-      }
-      repository.oldTracks.complete([_localDurationTrack('/library/old')]);
-      await oldRestore;
+    for (final read in repository.oldCatalogReads.values) {
+      read.complete(null);
+    }
+    repository.oldTracks.complete([_localDurationTrack('/library/old')]);
+    await oldRestore;
 
-      expect(repository.catalogCommitCount, 0);
-      expect(
-        await repository.loadAppSetting('watched_libraries_v1'),
-        newLibraries,
-      );
-      expect(library.watchedLibraries, ['/library/new']);
-      expect(library.library.single.path, newTrack.path);
-    },
-  );
+    expect(repository.catalogCommitCount, 0);
+    expect(await repository.loadAppSetting('watched_libraries_v1'), newLibraries);
+    expect(library.watchedLibraries, ['/library/new']);
+    expect(library.library.single.path, newTrack.path);
+  });
 
-  test(
-    'disposed library never publishes a pending persisted restore',
-    () async {
-      final repository = _BlockingStartupRepository(AppDatabase.test(db));
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      final published = <bool>[];
-      final subscription = library.states.listen(
-        (state) => published.add(state.isInitialized),
-      );
-      addTearDown(subscription.cancel);
-      final restore = library.loadPersistedState();
-      await library.dispose();
-      repository.requests.single.complete([
-        _localDurationTrack('/library/old'),
-      ]);
-      await restore;
+  test('disposed library never publishes a pending persisted restore', () async {
+    final repository = _BlockingStartupRepository(AppDatabase.test(db));
+    final library = _library(repository);
+    final published = <bool>[];
+    final subscription = library.states.listen((state) => published.add(state.isInitialized));
+    addTearDown(subscription.cancel);
+    final restore = library.loadPersistedState();
+    await library.dispose();
+    repository.requests.single.complete([_localDurationTrack('/library/old')]);
+    await restore;
 
-      expect(library.state.isInitialized, false);
-      expect(library.library, isEmpty);
-      expect(published, isNot(contains(true)));
-    },
-  );
+    expect(library.state.isInitialized, false);
+    expect(library.library, isEmpty);
+    expect(published, isNot(contains(true)));
+  });
 
   test('disposed library never commits a late catalog migration', () async {
     final repository = _BlockingMigrationRepository(AppDatabase.test(db));
-    final library = LibraryFacade.create(
-      databaseRepository: repository,
-      jsonDocumentStore: TestJsonDocumentStore(),
-    );
+    final library = _library(repository);
     final restore = library.loadPersistedState();
     await library.dispose();
     const currentLibraries = '["/library/current"]';
@@ -934,142 +798,109 @@ void main() {
     repository.blockOldRead = false;
 
     expect(repository.catalogCommitCount, 0);
-    expect(
-      await repository.loadAppSetting('watched_libraries_v1'),
-      currentLibraries,
-    );
+    expect(await repository.loadAppSetting('watched_libraries_v1'), currentLibraries);
     expect(library.library, isEmpty);
     expect(library.state.isInitialized, false);
   });
 
-  test(
-    'disposed library invalidates a pending card snapshot publication',
-    () async {
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
-      final track = _localDurationTrack('/library/old');
-      final service = LibraryService()
-        ..library.add(track)
-        ..addWatchedFolder(track.groupKey);
-      final details = AudioDetailCacheService(
-        repository: AudioDetailRepository(databaseRepository: repository),
-      );
-      final result = Completer<LibraryTreeSnapshot>();
-      final snapshots = LibrarySnapshotCacheService(
-        libraryService: service,
-        detailCacheService: details,
-        cardSnapshotBuilder: (_) => result.future,
-      );
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        service: service,
-        detailCacheService: details,
-        snapshotCacheService: snapshots,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      var commits = 0;
-      final snapshot = snapshots.cardSnapshot(onCommitted: () => commits++);
-      await library.dispose();
-      result.complete(
-        const LibraryOrganizer().buildCardTree(
-          tracks: [track],
-          watchedFolders: [track.groupKey],
+  test('disposed library invalidates a pending card snapshot publication', () async {
+    final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+    final track = _localDurationTrack('/library/old');
+    final service = LibraryService()
+      ..library.add(track)
+      ..addWatchedFolder(track.groupKey);
+    final details = AudioDetailCacheService(
+      repository: AudioDetailRepository(databaseRepository: repository),
+    );
+    final result = Completer<LibraryTreeSnapshot>();
+    final snapshots = LibrarySnapshotCacheService(
+      libraryService: service,
+      detailCacheService: details,
+      cardSnapshotBuilder: (_) => result.future,
+    );
+    final library = LibraryFacade.create(
+      databaseRepository: repository,
+      service: service,
+      detailCacheService: details,
+      snapshotCacheService: snapshots,
+      jsonDocumentStore: TestJsonDocumentStore(),
+    );
+    var commits = 0;
+    final snapshot = snapshots.cardSnapshot(onCommitted: () => commits++);
+    await library.dispose();
+    result.complete(
+      const LibraryOrganizer().buildCardTree(tracks: [track], watchedFolders: [track.groupKey]),
+    );
+    await snapshot;
+
+    expect(snapshots.cards, isEmpty);
+    expect(snapshots.cardSnapshotRevision, -1);
+    expect(commits, 0);
+  });
+
+  test('startup restores the catalog without writing directory settings', () async {
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final track = _localDurationTrack('/library/作品 A');
+    await repository.upsertTracks([track]);
+    await repository.commitLibraryBatch(
+      tracks: const [],
+      entries: [
+        LibraryEntry.track(
+          libraryPath: '/library',
+          track: track,
+          state: LibraryEntryState.active,
         ),
-      );
-      await snapshot;
+      ],
+      catalogSettings: {
+        'group_order_v1': jsonEncode([track.groupKey]),
+        'watched_folders_v1': '[]',
+        'watched_libraries_v1': jsonEncode(['/library']),
+      },
+    );
+    repository.catalogCommitCount = 0;
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    final first = library.loadPersistedState();
+    expect(identical(first, library.loadPersistedState()), true);
+    await first;
+    expect(library.state.isInitialized, true);
+    expect(library.trackByPath(track.path), isNotNull);
+    expect(library.libraryEntriesForLibrary('/library'), hasLength(1));
+    expect(library.snapshotCacheService.cardSnapshotRevision, library.structureRevision);
+    expect(repository.catalogCommitCount, 0);
+    await library.loadPersistedState();
+    expect(library.library, hasLength(1));
+    expect(repository.catalogCommitCount, 0);
+  });
 
-      expect(snapshots.cards, isEmpty);
-      expect(snapshots.cardSnapshotRevision, -1);
-      expect(commits, 0);
-    },
-  );
-
-  test(
-    'startup restores the catalog without writing directory settings',
-    () async {
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final track = _localDurationTrack('/library/作品 A');
-      await repository.upsertTracks([track]);
-      await repository.commitLibraryBatch(
-        tracks: const [],
-        entries: [
-          LibraryEntry.track(
-            libraryPath: '/library',
-            track: track,
-            state: LibraryEntryState.active,
-          ),
-        ],
-        catalogSettings: {
-          'group_order_v1': jsonEncode([track.groupKey]),
-          'watched_folders_v1': '[]',
-          'watched_libraries_v1': jsonEncode(['/library']),
-        },
-      );
-      repository.catalogCommitCount = 0;
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      final first = library.loadPersistedState();
-      expect(identical(first, library.loadPersistedState()), true);
-      await first;
-      expect(library.state.isInitialized, true);
-      expect(library.trackByPath(track.path), isNotNull);
-      expect(library.libraryEntriesForLibrary('/library'), hasLength(1));
-      expect(
-        library.snapshotCacheService.cardSnapshotRevision,
-        library.structureRevision,
-      );
-      expect(repository.catalogCommitCount, 0);
-      await library.loadPersistedState();
-      expect(library.library, hasLength(1));
-      expect(repository.catalogCommitCount, 0);
-    },
-  );
-
-  test(
-    'startup exclusions filter memory without deleting persisted tracks',
-    () async {
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final track = _localDurationTrack('/library/作品 A');
-      await repository.upsertTracks([track]);
-      await repository.commitLibraryBatch(
-        tracks: const [],
-        entries: [
-          LibraryEntry.track(
-            libraryPath: '/library',
-            track: track,
-            state: LibraryEntryState.excluded,
-          ),
-        ],
-        catalogSettings: {
-          'group_order_v1': '[]',
-          'watched_folders_v1': '[]',
-          'watched_libraries_v1': jsonEncode(['/library']),
-        },
-      );
-      repository.catalogCommitCount = 0;
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      await library.loadPersistedState();
-      expect(library.library, isEmpty);
-      expect(
-        library.isLibraryTrackExplicitlyExcluded('/library', track.path),
-        true,
-      );
-      expect(await repository.loadTrackDetail(track.path), isNotNull);
-      expect(repository.catalogCommitCount, 0);
-    },
-  );
+  test('startup exclusions filter memory without deleting persisted tracks', () async {
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final track = _localDurationTrack('/library/作品 A');
+    await repository.upsertTracks([track]);
+    await repository.commitLibraryBatch(
+      tracks: const [],
+      entries: [
+        LibraryEntry.track(
+          libraryPath: '/library',
+          track: track,
+          state: LibraryEntryState.excluded,
+        ),
+      ],
+      catalogSettings: {
+        'group_order_v1': '[]',
+        'watched_folders_v1': '[]',
+        'watched_libraries_v1': jsonEncode(['/library']),
+      },
+    );
+    repository.catalogCommitCount = 0;
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    await library.loadPersistedState();
+    expect(library.library, isEmpty);
+    expect(library.isLibraryTrackExplicitlyExcluded('/library', track.path), true);
+    expect(await repository.loadTrackDetail(track.path), isNotNull);
+    expect(repository.catalogCommitCount, 0);
+  });
 
   test('folder rename writes only the changed catalog lists once', () async {
     await runtimeGraph.runtime.dispose();
@@ -1114,121 +945,99 @@ void main() {
     expect(repository.catalogCommitCount, 1);
   });
 
-  test(
-    'cold startup duration writes preserve tags and raw remote JSON',
-    () async {
-      final root = await createTempTestDir('startup_duration_write_');
-      final database = AppDatabase.test(db);
-      final repository = TestPersistenceRepository(database: database);
-      final tracks =
-          [
-                _localDurationTrack(root.path, filename: 'backfill.mp3'),
-                _localDurationTrack(root.path, filename: 'native.mp3'),
-              ]
-              .map(
-                (track) => track.copyWith(
-                  tags: ['ordered', 'tags'],
-                  remoteMetadata: {'id': 7},
-                  remoteMetadataKind: 'asmr.one',
-                ),
-              )
-              .toList();
-      await repository.upsertTracks(tracks);
-      const rawJson = ' { "id" : 7 } ';
-      await db.update('track_remote_metadata', {
-        'remote_metadata_json': rawJson,
-      });
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      await library.loadPersistedState();
-      library.addWatchedFolder(root.path, notify: false);
-      expect(
-        library.library.every(
-          (track) => track.tags.isEmpty && track.remoteMetadata == null,
-        ),
-        isTrue,
-      );
-      library.updateTrackDuration(
-        tracks.last.path,
-        const Duration(seconds: 15),
-      );
-      await library.backfillMissingLibraryDurations(
-        durationReader: (_) async => const Duration(seconds: 25),
-      );
-      final complete = await repository.loadAllTracks();
-      expect(complete.map((track) => track.duration), [
-        const Duration(seconds: 25),
-        const Duration(seconds: 15),
-      ]);
-      expect(
-        complete.every((track) => track.tags.join(',') == 'ordered,tags'),
-        isTrue,
-      );
-      expect(
-        (await db.query(
-          'track_remote_metadata',
-        )).map((row) => row['remote_metadata_json']),
-        [rawJson, rawJson],
-      );
-    },
-  );
-
-  test(
-    'duration commit retains edits and deletions while persistence is pending',
-    () async {
-      final root = await createTempTestDir('duration_commit_race_');
-      final repository = _BlockingDurationRepository(AppDatabase.test(db));
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      addTearDown(() {
-        if (!repository.release.isCompleted) repository.release.complete();
-      });
-      final tracks = [
-        _localDurationTrack(root.path, filename: 'edited.mp3'),
-        _localDurationTrack(root.path, filename: 'deleted.mp3'),
-      ];
-      await repository.upsertTracks(tracks);
-      library.addWatchedFolder(root.path, notify: false);
-      library.addTracks(tracks, persist: false);
-      final backfill = library.backfillMissingLibraryDurations(
-        durationReader: (_) async => const Duration(seconds: 25),
-      );
-      await repository.started.future;
-      library.addOrReplaceTracks(
+  test('cold startup duration writes preserve tags and raw remote JSON', () async {
+    final root = await createTempTestDir('startup_duration_write_');
+    final database = AppDatabase.test(db);
+    final repository = TestPersistenceRepository(database: database);
+    final tracks =
         [
-          tracks.first.copyWith(
-            isFavorite: true,
-            tags: ['new edit'],
-            manualCoverPath: '/covers/new.jpg',
-          ),
-        ],
-        persist: false,
-        mergeExistingState: false,
-      );
-      await library.removeTrack(tracks.last.path);
-      repository.release.complete();
-      await backfill;
-      final edited = library.trackByPath(tracks.first.path)!;
-      expect(edited.duration, const Duration(seconds: 25));
-      expect(edited.isFavorite, isTrue);
-      expect(edited.tags, ['new edit']);
-      expect(edited.manualCoverPath, '/covers/new.jpg');
-      expect(library.trackByPath(tracks.last.path), isNull);
-      expect(await repository.loadTrackDetail(tracks.last.path), isNull);
-    },
-  );
+              _localDurationTrack(root.path, filename: 'backfill.mp3'),
+              _localDurationTrack(root.path, filename: 'native.mp3'),
+            ]
+            .map(
+              (track) => track.copyWith(
+                tags: ['ordered', 'tags'],
+                remoteMetadata: {'id': 7},
+                remoteMetadataKind: 'asmr.one',
+              ),
+            )
+            .toList();
+    await repository.upsertTracks(tracks);
+    const rawJson = ' { "id" : 7 } ';
+    await db.update('track_remote_metadata', {
+      'remote_metadata_json': rawJson,
+    });
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    await library.loadPersistedState();
+    library.addWatchedFolder(root.path, notify: false);
+    expect(
+      library.library.every((track) => track.tags.isEmpty && track.remoteMetadata == null),
+      isTrue,
+    );
+    library.updateTrackDuration(tracks.last.path, const Duration(seconds: 15));
+    await library.backfillMissingLibraryDurations(
+      durationReader: (_) async => const Duration(seconds: 25),
+    );
+    final complete = await repository.loadAllTracks();
+    expect(complete.map((track) => track.duration), [
+      const Duration(seconds: 25),
+      const Duration(seconds: 15),
+    ]);
+    expect(complete.every((track) => track.tags.join(',') == 'ordered,tags'), isTrue);
+    expect(
+      (await db.query(
+        'track_remote_metadata',
+      )).map((row) => row['remote_metadata_json']),
+      [rawJson, rawJson],
+    );
+  });
+
+  test('duration commit retains edits and deletions while persistence is pending', () async {
+    final root = await createTempTestDir('duration_commit_race_');
+    final repository = _BlockingDurationRepository(AppDatabase.test(db));
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    addTearDown(() {
+      if (!repository.release.isCompleted) repository.release.complete();
+    });
+    final tracks = [
+      _localDurationTrack(root.path, filename: 'edited.mp3'),
+      _localDurationTrack(root.path, filename: 'deleted.mp3'),
+    ];
+    await repository.upsertTracks(tracks);
+    library.addWatchedFolder(root.path, notify: false);
+    library.addTracks(tracks, persist: false);
+    final backfill = library.backfillMissingLibraryDurations(
+      durationReader: (_) async => const Duration(seconds: 25),
+    );
+    await repository.started.future;
+    library.addOrReplaceTracks(
+      [
+        tracks.first.copyWith(
+          isFavorite: true,
+          tags: ['new edit'],
+          manualCoverPath: '/covers/new.jpg',
+        ),
+      ],
+      persist: false,
+      mergeExistingState: false,
+    );
+    await library.removeTrack(tracks.last.path);
+    repository.release.complete();
+    await backfill;
+    final edited = library.trackByPath(tracks.first.path)!;
+    expect(edited.duration, const Duration(seconds: 25));
+    expect(edited.isFavorite, isTrue);
+    expect(edited.tags, ['new edit']);
+    expect(edited.manualCoverPath, '/covers/new.jpg');
+    expect(library.trackByPath(tracks.last.path), isNull);
+    expect(await repository.loadTrackDetail(tracks.last.path), isNull);
+  });
 
   test('native duration snapshot keeps cold startup deferred data', () async {
     await runtimeGraph.runtime.dispose();
-    final repository = TestPersistenceRepository(
-      database: AppDatabase.test(db),
-    );
+    final repository = TestPersistenceRepository(database: AppDatabase.test(db));
     final complete = _localDurationTrack(
       '/library/native',
     ).copyWith(tags: ['second', 'first'], remoteMetadata: {'id': 9});
@@ -1263,87 +1072,76 @@ void main() {
     // Serialize a read after the snapshot's field-scoped write.
     final stored = (await repository.loadAllTracks()).single;
     expect(stored.duration, const Duration(seconds: 31));
-    expect(
-      runtimeGraph.library.trackByPath(track.path)!.duration,
-      stored.duration,
-    );
+    expect(runtimeGraph.library.trackByPath(track.path)!.duration, stored.duration);
     expect(stored.tags, ['second', 'first']);
-    expect(
-      (await db.query('track_remote_metadata')).single['remote_metadata_json'],
-      rawJson,
-    );
+    expect((await db.query('track_remote_metadata')).single['remote_metadata_json'], rawJson);
   });
 
   for (final single in [false, true]) {
-    test(
-      'cold startup file rename preserves deferred data ($single)',
-      () async {
-        final directory = await createTempTestDir('startup_rename_');
-        final folder = await Directory(
-          path.join(directory.path, 'Old'),
-        ).create();
-        final audio = await File(
-          path.join(folder.path, 'old.mp3'),
-        ).writeAsBytes([1]);
-        final original = MusicTrack(
-          path: audio.path,
-          displayName: 'Old',
-          groupKey: folder.path,
-          groupTitle: 'Old',
-          groupSubtitle: folder.path,
-          isSingle: single,
-          tags: ['ordered', 'tags'],
-          remoteMetadata: {'id': 9},
-          duration: const Duration(seconds: 40),
-          isFavorite: true,
-        );
-        await runtimeGraph.runtime.dispose();
-        final repository = TestPersistenceRepository(
-          database: AppDatabase.test(db),
-        );
-        await repository.upsertTracks([original]);
-        const rawJson = ' { "id" : 9 } ';
-        await db.update('track_remote_metadata', {
-          'remote_metadata_json': rawJson,
-        });
-        runtimeGraph = createTestRuntimeGraph(
-          notificationService: notificationService,
-          persistenceRepository: repository,
-          jsonDocumentStore: TestJsonDocumentStore(),
-          skipPersistence: false,
-        );
-        await runtimeGraph.library.loadPersistedState();
-        if (!single) {
-          runtimeGraph.library.addWatchedFolder(folder.path, notify: false);
-        }
-        final light = runtimeGraph.library.library.single;
-        expect(light.tags, isEmpty);
-        final result =
-            await AudioPathCoordinator(
-              library: runtimeGraph.library,
-              playback: runtimeGraph.playback,
-            ).renameAudioDetailTargetToName(
-              AudioDetail.empty(
-                single
-                    ? AudioDetailTarget.singleAudioFile(audio.path)
-                    : AudioDetailTarget.libraryRootFolder(folder.path),
-              ),
-              'New',
-            );
-        expect(result.renamed, isTrue);
-        final stored = (await repository.loadAllTracks()).single;
-        expect(await File(stored.path).exists(), isTrue);
-        expect(stored.tags, ['ordered', 'tags']);
-        expect(stored.duration, const Duration(seconds: 40));
-        expect(stored.isFavorite, isTrue);
-        expect(
-          (await db.query(
-            'track_remote_metadata',
-          )).single['remote_metadata_json'],
-          rawJson,
-        );
-      },
-    );
+    test('cold startup file rename preserves deferred data ($single)', () async {
+      final directory = await createTempTestDir('startup_rename_');
+      final folder = await Directory(
+        path.join(directory.path, 'Old'),
+      ).create();
+      final audio = await File(
+        path.join(folder.path, 'old.mp3'),
+      ).writeAsBytes([1]);
+      final original = MusicTrack(
+        path: audio.path,
+        displayName: 'Old',
+        groupKey: folder.path,
+        groupTitle: 'Old',
+        groupSubtitle: folder.path,
+        isSingle: single,
+        tags: ['ordered', 'tags'],
+        remoteMetadata: {'id': 9},
+        duration: const Duration(seconds: 40),
+        isFavorite: true,
+      );
+      await runtimeGraph.runtime.dispose();
+      final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+      await repository.upsertTracks([original]);
+      const rawJson = ' { "id" : 9 } ';
+      await db.update('track_remote_metadata', {
+        'remote_metadata_json': rawJson,
+      });
+      runtimeGraph = createTestRuntimeGraph(
+        notificationService: notificationService,
+        persistenceRepository: repository,
+        jsonDocumentStore: TestJsonDocumentStore(),
+        skipPersistence: false,
+      );
+      await runtimeGraph.library.loadPersistedState();
+      if (!single) {
+        runtimeGraph.library.addWatchedFolder(folder.path, notify: false);
+      }
+      final light = runtimeGraph.library.library.single;
+      expect(light.tags, isEmpty);
+      final result =
+          await AudioPathCoordinator(
+            library: runtimeGraph.library,
+            playback: runtimeGraph.playback,
+          ).renameAudioDetailTargetToName(
+            AudioDetail.empty(
+              single
+                  ? AudioDetailTarget.singleAudioFile(audio.path)
+                  : AudioDetailTarget.libraryRootFolder(folder.path),
+            ),
+            'New',
+          );
+      expect(result.renamed, isTrue);
+      final stored = (await repository.loadAllTracks()).single;
+      expect(await File(stored.path).exists(), isTrue);
+      expect(stored.tags, ['ordered', 'tags']);
+      expect(stored.duration, const Duration(seconds: 40));
+      expect(stored.isFavorite, isTrue);
+      expect(
+        (await db.query(
+          'track_remote_metadata',
+        )).single['remote_metadata_json'],
+        rawJson,
+      );
+    });
   }
 
   for (final excludedBeforeRename in [false, true]) {
@@ -1354,17 +1152,8 @@ void main() {
         final audio = await File(
           path.join(directory.path, 'old.mp3'),
         ).writeAsBytes([1]);
-        final track = MusicTrack(
-          path: audio.path,
-          displayName: 'old',
-          groupKey: directory.path,
-          groupTitle: 'Work',
-          groupSubtitle: directory.path,
-          isSingle: false,
-        );
-        final repository = TestPersistenceRepository(
-          database: AppDatabase.test(db),
-        );
+        final track = _track(audio.path, 'old', group: directory.path, title: 'Work');
+        final repository = TestPersistenceRepository(database: AppDatabase.test(db));
         await runtimeGraph.runtime.dispose();
         runtimeGraph = createTestRuntimeGraph(
           notificationService: notificationService,
@@ -1399,14 +1188,9 @@ void main() {
         expect(library.isLibraryPathExcluded(directory.path, newPath), isTrue);
         final entries = library.libraryEntriesForLibrary(directory.path);
         expect(entries.where((entry) => entry.path == audio.path), isEmpty);
-        expect(
-          entries.singleWhere((entry) => entry.path == newPath).isExcluded,
-          isTrue,
-        );
+        expect(entries.singleWhere((entry) => entry.path == newPath).isExcluded, isTrue);
         expect(library.trackByPath(newPath), isNull);
-        final persistedEntries = await repository.loadLibraryEntries(
-          directory.path,
-        );
+        final persistedEntries = await repository.loadLibraryEntries(directory.path);
         expect(persistedEntries.single.path, newPath);
         expect(persistedEntries.single.isExcluded, isTrue);
       },
@@ -1420,13 +1204,8 @@ void main() {
         const root = 'C:/library';
         const excludedFolder = '$root/excluded';
         const excludedPath = '$excludedFolder/new.mp3';
-        final repository = TestPersistenceRepository(
-          database: AppDatabase.test(db),
-        );
-        final library = LibraryFacade.create(
-          databaseRepository: repository,
-          jsonDocumentStore: TestJsonDocumentStore(),
-        );
+        final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+        final library = _library(repository);
         addTearDown(library.dispose);
         library.addWatchedLibrary(root, notify: false);
         library.setLibraryFolderExcluded(root, excludedFolder, true);
@@ -1436,9 +1215,7 @@ void main() {
           folderPaths: [excludedFolder],
           persist: false,
         );
-        await repository.upsertLibraryEntries(
-          library.libraryEntriesForLibrary(root),
-        );
+        await repository.upsertLibraryEntries(library.libraryEntriesForLibrary(root));
         final entriesBefore = library.libraryEntriesForLibrary(root).toList();
         final source = _JsonPreservationScanDataSource()
           ..configure(
@@ -1449,20 +1226,11 @@ void main() {
           );
         await LibraryScannerService(dataSource: source).refreshWatchedFolders(
           provider: library,
-          labels: const LibraryScanLabels(
-            chooseMusicFolder: 'folder',
-            chooseLibraryFolder: 'library',
-            chooseAudioFiles: 'files',
-            importedFiles: 'imported',
-            manuallySelectedFiles: 'selected',
-          ),
+          labels: _scanLabels,
         );
         final entries = library.libraryEntriesForLibrary(root);
         if (cancelled) {
-          expect(
-            entries.map((entry) => entry.path),
-            entriesBefore.map((entry) => entry.path),
-          );
+          expect(entries.map((entry) => entry.path), entriesBefore.map((entry) => entry.path));
           expect(
             (await repository.loadLibraryEntries(
               root,
@@ -1490,81 +1258,62 @@ void main() {
     );
   }
 
-  test(
-    'cancelled refresh preserves a native duration and concurrent deletion',
-    () async {
-      await runtimeGraph.runtime.dispose();
-      const root = 'C:/library/cancel';
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
-      final tracks = [
-        _localDurationTrack(root, filename: 'existing.mp3'),
-        _localDurationTrack(root, filename: 'deleted.mp3'),
-      ];
-      await repository.upsertTracks(tracks);
-      runtimeGraph = createTestRuntimeGraph(
-        notificationService: notificationService,
-        persistenceRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-        skipPersistence: false,
-      );
-      final library = runtimeGraph.library;
-      await library.loadPersistedState();
-      library.addWatchedFolder(root, notify: false);
-      final session = runtimeGraph.playback.createTrackSession(
-        library.library.first,
-      );
-      late final Future<LibraryRemovalKind?> deletion;
-      final source = _JsonPreservationScanDataSource()
-        ..configure(
-          selectedPath: root,
-          tracks: tracks
-              .map((track) => _scannedTrackForPath(track.path))
-              .toList(),
-          afterChunk: () {
-            runtimeGraph.playbackCommands.handleNativeSnapshot(
-              NativePlaybackSnapshot(
-                sessionId: session.id,
-                path: tracks.first.path,
-                playing: false,
-                playWhenReady: false,
-                processingState: 'ready',
-                position: Duration.zero,
-                bufferedPosition: Duration.zero,
-                volume: 1,
-                boostGain: 1,
-                channelSwapEnabled: false,
-                duration: const Duration(seconds: 31),
-              ),
-            );
-            deletion = library.removeTrack(tracks.last.path);
-          },
-        );
-      final outcome = await LibraryScannerService(dataSource: source)
-          .refreshWatchedFolders(
-            provider: library,
-            labels: const LibraryScanLabels(
-              chooseMusicFolder: 'folder',
-              chooseLibraryFolder: 'library',
-              chooseAudioFiles: 'files',
-              importedFiles: 'imported',
-              manuallySelectedFiles: 'selected',
+  test('cancelled refresh preserves a native duration and concurrent deletion', () async {
+    await runtimeGraph.runtime.dispose();
+    const root = 'C:/library/cancel';
+    final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+    final tracks = [
+      _localDurationTrack(root, filename: 'existing.mp3'),
+      _localDurationTrack(root, filename: 'deleted.mp3'),
+    ];
+    await repository.upsertTracks(tracks);
+    runtimeGraph = createTestRuntimeGraph(
+      notificationService: notificationService,
+      persistenceRepository: repository,
+      jsonDocumentStore: TestJsonDocumentStore(),
+      skipPersistence: false,
+    );
+    final library = runtimeGraph.library;
+    await library.loadPersistedState();
+    library.addWatchedFolder(root, notify: false);
+    final session = runtimeGraph.playback.createTrackSession(library.library.first);
+    late final Future<LibraryRemovalKind?> deletion;
+    final source = _JsonPreservationScanDataSource()
+      ..configure(
+        selectedPath: root,
+        tracks: tracks
+            .map((track) => _scannedTrackForPath(track.path))
+            .toList(),
+        afterChunk: () {
+          runtimeGraph.playbackCommands.handleNativeSnapshot(
+            NativePlaybackSnapshot(
+              sessionId: session.id,
+              path: tracks.first.path,
+              playing: false,
+              playWhenReady: false,
+              processingState: 'ready',
+              position: Duration.zero,
+              bufferedPosition: Duration.zero,
+              volume: 1,
+              boostGain: 1,
+              channelSwapEnabled: false,
+              duration: const Duration(seconds: 31),
             ),
           );
-      expect(outcome.code, LibraryScanOutcomeCode.cancelled);
-      expect(await deletion, LibraryRemovalKind.folderAudioPermanent);
-      final current = library.trackByPath(tracks.first.path)!;
-      expect(current.displayName, tracks.first.displayName);
-      expect(current.duration, const Duration(seconds: 31));
-      expect(
-        (await repository.loadTrackDetail(tracks.first.path))!.duration,
-        current.duration,
+          deletion = library.removeTrack(tracks.last.path);
+        },
       );
-      expect(library.trackByPath(tracks.last.path), isNull);
-      expect(await repository.loadTrackDetail(tracks.last.path), isNull);
-    },
-  );
+    final outcome = await LibraryScannerService(dataSource: source)
+        .refreshWatchedFolders(provider: library, labels: _scanLabels);
+    expect(outcome.code, LibraryScanOutcomeCode.cancelled);
+    expect(await deletion, LibraryRemovalKind.folderAudioPermanent);
+    final current = library.trackByPath(tracks.first.path)!;
+    expect(current.displayName, tracks.first.displayName);
+    expect(current.duration, const Duration(seconds: 31));
+    expect((await repository.loadTrackDetail(tracks.first.path))!.duration, current.duration);
+    expect(library.trackByPath(tracks.last.path), isNull);
+    expect(await repository.loadTrackDetail(tracks.last.path), isNull);
+  });
 
   test(
     'failed standalone folder reimport retains exclusions without adding tracks',
@@ -1579,15 +1328,9 @@ void main() {
       library.addTracks([excluded]);
       library.recordLibraryEntriesForTracks(root, [excluded]);
       await library.flushPendingPersistence();
-      expect(
-        await library.removeTrack(excluded.path),
-        LibraryRemovalKind.folderAudioPermanent,
-      );
+      expect(await library.removeTrack(excluded.path), LibraryRemovalKind.folderAudioPermanent);
       expect(library.trackByPath(excluded.path), isNull);
-      final scanned = [
-        _scannedTrackForPath(excluded.path),
-        _scannedTrackForPath(added.path),
-      ];
+      final scanned = [_scannedTrackForPath(excluded.path), _scannedTrackForPath(added.path)];
       const labels = LibraryScanLabels(
         chooseMusicFolder: 'folder',
         chooseLibraryFolder: 'library',
@@ -1600,14 +1343,8 @@ void main() {
           selectedPath: root,
           tracks: scanned,
           beforeChunk: () async {
-            final entries = await library.databaseRepository.loadLibraryEntries(
-              root,
-            );
-            expect(
-              entries.singleWhere((entry) => entry.path == excluded.path)
-                  .isExcluded,
-              isTrue,
-            );
+            final entries = await library.databaseRepository.loadLibraryEntries(root);
+            expect(entries.singleWhere((entry) => entry.path == excluded.path) .isExcluded, isTrue);
           },
           afterChunk: () => db.execute('''
             CREATE TRIGGER reject_reimport BEFORE INSERT ON app_kv_settings
@@ -1625,28 +1362,16 @@ void main() {
       expect(library.trackByPath(excluded.path), isNull);
       expect(library.trackByPath(added.path), isNull);
       final stored = await library.databaseRepository.loadLibraryEntries(root);
-      expect(
-        stored.singleWhere((entry) => entry.path == excluded.path).isExcluded,
-        isTrue,
-      );
-      expect(
-        await library.databaseRepository.loadTrackDetail(excluded.path),
-        isNull,
-      );
-      expect(
-        await library.databaseRepository.loadTrackDetail(added.path),
-        isNull,
-      );
+      expect(stored.singleWhere((entry) => entry.path == excluded.path).isExcluded, isTrue);
+      expect(await library.databaseRepository.loadTrackDetail(excluded.path), isNull);
+      expect(await library.databaseRepository.loadTrackDetail(added.path), isNull);
       await db.execute('DROP TRIGGER reject_reimport');
       source.configure(selectedPath: root, tracks: scanned);
       final retry = await scanner.addFolder(provider: library, labels: labels);
       expect(retry?.code, LibraryScanOutcomeCode.importAdded);
       expect(library.hasLibraryExclusions(root), isFalse);
       expect(library.trackByPath(excluded.path), isNotNull);
-      expect(
-        await library.databaseRepository.loadTrackDetail(added.path),
-        isNotNull,
-      );
+      expect(await library.databaseRepository.loadTrackDetail(added.path), isNotNull);
     },
   );
 
@@ -1654,13 +1379,8 @@ void main() {
     'failed refresh restores scan removals while retaining a duration write',
     () async {
       const root = 'C:/library/failure';
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
+      final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+      final library = _library(repository);
       addTearDown(library.dispose);
       final kept = _localDurationTrack(root, filename: 'kept.mp3');
       final missing = _localDurationTrack(root, filename: 'missing.mp3');
@@ -1671,9 +1391,7 @@ void main() {
         kept,
         missing,
       ], persist: false);
-      await repository.upsertLibraryEntries(
-        library.libraryEntriesForLibrary(root),
-      );
+      await repository.upsertLibraryEntries(library.libraryEntriesForLibrary(root));
       await repository.loadAppSetting('watched_folders_v1');
       await db.execute('''
       CREATE TRIGGER reject_refresh AFTER DELETE ON tracks
@@ -1684,157 +1402,113 @@ void main() {
         ..configure(
           selectedPath: root,
           tracks: [_scannedTrackForPath(kept.path)],
-          afterChunk: () => library.updateTrackDuration(
-            kept.path,
-            const Duration(seconds: 31),
-          ),
+          afterChunk: () => library.updateTrackDuration(kept.path, const Duration(seconds: 31)),
         );
       await expectLater(
         LibraryScannerService(dataSource: source).refreshWatchedFolders(
           provider: library,
-          labels: const LibraryScanLabels(
-            chooseMusicFolder: 'folder',
-            chooseLibraryFolder: 'library',
-            chooseAudioFiles: 'files',
-            importedFiles: 'imported',
-            manuallySelectedFiles: 'selected',
-          ),
+          labels: _scanLabels,
         ),
         throwsA(isA<DatabaseException>()),
       );
       expect(library.trackByPath(kept.path)!.displayName, kept.displayName);
-      expect(
-        library.trackByPath(kept.path)!.duration,
-        const Duration(seconds: 31),
-      );
+      expect(library.trackByPath(kept.path)!.duration, const Duration(seconds: 31));
       expect(library.trackByPath(missing.path), isNotNull);
-      expect(
-        library.libraryEntriesForLibrary(root).where((entry) => entry.isTrack),
-        hasLength(2),
-      );
+      expect(library.libraryEntriesForLibrary(root).where((entry) => entry.isTrack), hasLength(2));
       final durable = await repository.loadTrackDetail(kept.path);
       expect(durable!.duration, const Duration(seconds: 31));
       expect(await repository.loadTrackDetail(missing.path), isNotNull);
     },
   );
 
-  test(
-    'staged refresh keeps group order and persists mixed track deltas',
-    () async {
-      const root = '/library/delta';
-      final first = _localDurationTrack('$root/first', filename: 'one.mp3');
-      final second = _localDurationTrack('$root/first', filename: 'two.mp3');
-      final missing = _localDurationTrack('$root/removed', filename: 'one.mp3');
-      final added = _localDurationTrack('$root/new', filename: 'one.mp3');
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      await library.loadPersistedState();
-      await repository.upsertTracks([first, second, missing]);
-      library.addTracks([first, second, missing], persist: false);
-      final removed = <String>[];
-      library.attachTrackRemovalHandler(removed.addAll);
+  test('staged refresh keeps group order and persists mixed track deltas', () async {
+    const root = '/library/delta';
+    final first = _localDurationTrack('$root/first', filename: 'one.mp3');
+    final second = _localDurationTrack('$root/first', filename: 'two.mp3');
+    final missing = _localDurationTrack('$root/removed', filename: 'one.mp3');
+    final added = _localDurationTrack('$root/new', filename: 'one.mp3');
+    final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    await library.loadPersistedState();
+    await repository.upsertTracks([first, second, missing]);
+    library.addTracks([first, second, missing], persist: false);
+    final removed = <String>[];
+    library.attachTrackRemovalHandler(removed.addAll);
 
-      await library.beginStagedLibraryRefresh();
-      library.applyStagedLibraryRefreshChunk(
-        sourceFolderPath: root,
-        libraryRoot: root,
-        tracks: [added],
-        removeTrackPaths: [first.path, missing.path],
-      );
-      library.updateTrackDuration(second.path, const Duration(seconds: 12));
-      await library.finishStagedLibraryRefresh();
+    await library.beginStagedLibraryRefresh();
+    library.applyStagedLibraryRefreshChunk(
+      sourceFolderPath: root,
+      libraryRoot: root,
+      tracks: [added],
+      removeTrackPaths: [first.path, missing.path],
+    );
+    library.updateTrackDuration(second.path, const Duration(seconds: 12));
+    await library.finishStagedLibraryRefresh();
 
-      expect(library.activeGroupKeys, [second.groupKey, added.groupKey]);
-      expect(removed, unorderedEquals([first.path, missing.path]));
-      expect(await repository.loadTrackDetail(first.path), isNull);
-      expect(await repository.loadTrackDetail(missing.path), isNull);
-      expect(await repository.loadTrackDetail(added.path), isNotNull);
-      expect(
-        (await repository.loadTrackDetail(second.path))?.duration,
-        const Duration(seconds: 12),
-      );
-    },
-  );
+    expect(library.activeGroupKeys, [second.groupKey, added.groupKey]);
+    expect(removed, unorderedEquals([first.path, missing.path]));
+    expect(await repository.loadTrackDetail(first.path), isNull);
+    expect(await repository.loadTrackDetail(missing.path), isNull);
+    expect(await repository.loadTrackDetail(added.path), isNotNull);
+    expect(
+      (await repository.loadTrackDetail(second.path))?.duration,
+      const Duration(seconds: 12),
+    );
+  });
 
-  test(
-    'cross-source cancellation restores scan removals and watched folders',
-    () async {
-      const root = 'C:/library/cross_source';
-      const oldFolder = '$root/old';
-      const newFolder = '$root/new';
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
-      final kept = _localDurationTrack(oldFolder, filename: 'kept.mp3');
-      final missing = _localDurationTrack(oldFolder, filename: 'missing.mp3');
-      final added = _localDurationTrack(newFolder, filename: 'added.mp3');
-      await repository.upsertTracks([kept, missing]);
-      final library = LibraryFacade.create(
-        databaseRepository: repository,
-        jsonDocumentStore: TestJsonDocumentStore(),
-      );
-      addTearDown(library.dispose);
-      await library.loadPersistedState();
-      library.addWatchedFolder(oldFolder, notify: false);
-      library.recordLibraryEntriesForTracks(root, [
-        kept,
-        missing,
-      ], persist: false);
-      await repository.upsertLibraryEntries(
-        library.libraryEntriesForLibrary(root),
-      );
-      await library.beginStagedLibraryRefresh();
-      library.applyStagedLibraryRefreshChunk(
-        sourceFolderPath: oldFolder,
-        libraryRoot: root,
-        tracks: [kept],
-        removeTrackPaths: [missing.path],
-        removeEntryPaths: [missing.path],
-        removeWatchedFolders: [oldFolder],
-        addWatchedFolders: [newFolder],
-      );
-      library.updateTrackDuration(kept.path, const Duration(seconds: 31));
-      library.applyStagedLibraryRefreshChunk(
-        sourceFolderPath: newFolder,
-        libraryRoot: root,
-        tracks: [added],
-        entryTracks: [added],
-        folderPaths: [newFolder],
-      );
-      await library.finishStagedLibraryRefresh(commit: false);
-      expect(library.watchedFolders.map(PathMatcher.normalize), [
-        PathMatcher.normalize(oldFolder),
-      ]);
-      expect(
-        library.trackByPath(kept.path)!.duration,
-        const Duration(seconds: 31),
-      );
-      expect(library.trackByPath(missing.path), isNotNull);
-      expect(library.trackByPath(added.path), isNull);
-      expect(
-        library
-            .libraryEntriesForLibrary(root)
-            .where((entry) => entry.isTrack)
-            .map((entry) => PathMatcher.normalize(entry.path)),
-        unorderedEquals([
-          PathMatcher.normalize(kept.path),
-          PathMatcher.normalize(missing.path),
-        ]),
-      );
-      expect(
-        (await repository.loadTrackDetail(kept.path))!.duration,
-        const Duration(seconds: 31),
-      );
-      expect(await repository.loadTrackDetail(missing.path), isNotNull);
-      expect(await repository.loadTrackDetail(added.path), isNull);
-    },
-  );
+  test('cross-source cancellation restores scan removals and watched folders', () async {
+    const root = 'C:/library/cross_source';
+    const oldFolder = '$root/old';
+    const newFolder = '$root/new';
+    final repository = TestPersistenceRepository(database: AppDatabase.test(db));
+    final kept = _localDurationTrack(oldFolder, filename: 'kept.mp3');
+    final missing = _localDurationTrack(oldFolder, filename: 'missing.mp3');
+    final added = _localDurationTrack(newFolder, filename: 'added.mp3');
+    await repository.upsertTracks([kept, missing]);
+    final library = _library(repository);
+    addTearDown(library.dispose);
+    await library.loadPersistedState();
+    library.addWatchedFolder(oldFolder, notify: false);
+    library.recordLibraryEntriesForTracks(root, [
+      kept,
+      missing,
+    ], persist: false);
+    await repository.upsertLibraryEntries(library.libraryEntriesForLibrary(root));
+    await library.beginStagedLibraryRefresh();
+    library.applyStagedLibraryRefreshChunk(
+      sourceFolderPath: oldFolder,
+      libraryRoot: root,
+      tracks: [kept],
+      removeTrackPaths: [missing.path],
+      removeEntryPaths: [missing.path],
+      removeWatchedFolders: [oldFolder],
+      addWatchedFolders: [newFolder],
+    );
+    library.updateTrackDuration(kept.path, const Duration(seconds: 31));
+    library.applyStagedLibraryRefreshChunk(
+      sourceFolderPath: newFolder,
+      libraryRoot: root,
+      tracks: [added],
+      entryTracks: [added],
+      folderPaths: [newFolder],
+    );
+    await library.finishStagedLibraryRefresh(commit: false);
+    expect(library.watchedFolders.map(PathMatcher.normalize), [PathMatcher.normalize(oldFolder)]);
+    expect(library.trackByPath(kept.path)!.duration, const Duration(seconds: 31));
+    expect(library.trackByPath(missing.path), isNotNull);
+    expect(library.trackByPath(added.path), isNull);
+    expect(
+      library
+          .libraryEntriesForLibrary(root)
+          .where((entry) => entry.isTrack)
+          .map((entry) => PathMatcher.normalize(entry.path)),
+      unorderedEquals([PathMatcher.normalize(kept.path), PathMatcher.normalize(missing.path)]),
+    );
+    expect((await repository.loadTrackDetail(kept.path))!.duration, const Duration(seconds: 31));
+    expect(await repository.loadTrackDetail(missing.path), isNotNull);
+    expect(await repository.loadTrackDetail(added.path), isNull);
+  });
 
   for (final retryUnreadable in [false, true]) {
     test(
@@ -1858,22 +1532,12 @@ void main() {
           updatedAt: DateTime.parse('2024-01-03T00:00:00.000Z'),
         );
         final bytes = const AudioDetailJsonCodec().encodeNew(source);
-        await file.writeAsBytes(
-          retryUnreadable ? utf8.encode('{truncated') : bytes,
-        );
+        await file.writeAsBytes(retryUnreadable ? utf8.encode('{truncated') : bytes);
         final repository = fixture.library.databaseRepository;
-        final detailStore = TestPersistenceRepository(
-          database: AppDatabase.test(db),
-        );
-        await repository.saveAppSetting(
-          'audio_detail_document_read_only_import_v2',
-          '1',
-        );
+        final detailStore = TestPersistenceRepository(database: AppDatabase.test(db));
+        await repository.saveAppSetting('audio_detail_document_read_only_import_v2', '1');
         // Cover cache migration is unrelated and must not inspect user caches.
-        await repository.saveAppSetting(
-          'cover_artwork_cache_migration_v1',
-          '1',
-        );
+        await repository.saveAppSetting('cover_artwork_cache_migration_v1', '1');
         final oldCover = path.join(work.path, 'existing-cover.png');
         await detailStore.upsert(
           AudioDetail.empty(target).copyWith(
@@ -1884,13 +1548,9 @@ void main() {
         fixture.library.addWatchedFolder(work.path, notify: false);
         fixture.library.addTracks(
           [
-            MusicTrack(
-              path: path.join(work.path, 'track.mp3'),
-              displayName: 'Track',
-              groupKey: work.path,
-              groupTitle: 'Work',
-              groupSubtitle: work.path,
-              isSingle: false,
+            _track(
+              path.join(work.path, 'track.mp3'), 'Track',
+              group: work.path, title: 'Work',
               duration: const Duration(seconds: 45),
             ),
           ],
@@ -1900,16 +1560,10 @@ void main() {
         fixture.library.schedulePostStartupMaintenance();
 
         if (retryUnreadable) {
-          await _waitForLibrarySetting(
-            repository,
-            'backup_restore_authoritative_v1',
-            '0',
-          );
+          await _waitForLibrarySetting(repository, 'backup_restore_authoritative_v1', '0');
           await Future<void>.delayed(const Duration(milliseconds: 100));
           expect(
-            await repository.loadAppSetting(
-              'audio_detail_document_read_only_import_v3',
-            ),
+            await repository.loadAppSetting('audio_detail_document_read_only_import_v3'),
             isNull,
           );
           expect(await file.readAsString(), '{truncated');
@@ -1918,11 +1572,7 @@ void main() {
           // A subsequent startup maintenance run must retry the unmarked import.
           fixture.library.schedulePostStartupMaintenance();
         }
-        await _waitForLibrarySetting(
-          repository,
-          'audio_detail_document_read_only_import_v3',
-          '1',
-        );
+        await _waitForLibrarySetting(repository, 'audio_detail_document_read_only_import_v3', '1');
         for (final detail in [
           (await detailStore.load(target))!,
           (await fixture.library.loadAudioDetail(target)).detail,
@@ -1952,9 +1602,7 @@ void main() {
   test(
     'import persistence failure restores catalog and permits retry',
     () async {
-      final repository = TestPersistenceRepository(
-        database: AppDatabase.test(db),
-      );
+      final repository = TestPersistenceRepository(database: AppDatabase.test(db));
       final library = LibraryFacade.create(databaseRepository: repository);
       addTearDown(library.dispose);
       final source = _JsonPreservationScanDataSource()
@@ -1989,156 +1637,126 @@ void main() {
       expect(await db.query('library_entries'), isEmpty);
       expect(await repository.loadAppSetting('watched_libraries_v1'), isNull);
       await db.execute('DROP TRIGGER reject_import_catalog');
-      final outcome = await scanner.addLibrary(
-        provider: library,
-        labels: labels,
-      );
+      final outcome = await scanner.addLibrary(provider: library, labels: labels);
       expect(outcome?.code, LibraryScanOutcomeCode.libraryImported);
       final restored = LibraryFacade.create(databaseRepository: repository);
       addTearDown(restored.dispose);
       await restored.loadPersistedState();
       expect(restored.library, hasLength(1));
-      expect(restored.watchedLibraries, [
-        PathMatcher.normalize('/new-library'),
-      ]);
+      expect(restored.watchedLibraries, [PathMatcher.normalize('/new-library')]);
       expect(restored.watchedFolders, ['/new-library/work']);
     },
   );
 
-  test(
-    'adding folders and libraries preserves every JSON file byte-for-byte',
-    () async {
-      const labels = LibraryScanLabels(
-        chooseMusicFolder: 'folder',
-        chooseLibraryFolder: 'library',
-        chooseAudioFiles: 'files',
-        importedFiles: 'imported',
-        manuallySelectedFiles: 'selected',
-      );
-      final root = await Directory.systemTemp.createTemp(
-        'library_scan_json_preservation_',
-      );
-      addTearDown(() async {
-        if (await root.exists()) await root.delete(recursive: true);
-      });
-      final standalone = await Directory(
-        path.join(root.path, 'standalone'),
-      ).create();
-      final library = await Directory(path.join(root.path, 'library')).create();
-      final work = await Directory(
-        path.join(library.path, 'RJ123456 work'),
-      ).create();
-      final dataSource = _JsonPreservationScanDataSource();
-      final coordinator = LibraryScanCoordinator(
-        scanner: LibraryScannerService(dataSource: dataSource),
-      );
-      addTearDown(coordinator.dispose);
+  test('adding folders and libraries preserves every JSON file byte-for-byte', () async {
+    const labels = LibraryScanLabels(
+      chooseMusicFolder: 'folder',
+      chooseLibraryFolder: 'library',
+      chooseAudioFiles: 'files',
+      importedFiles: 'imported',
+      manuallySelectedFiles: 'selected',
+    );
+    final root = await createTempTestDir('library_scan_json_preservation_');
+    final standalone = await Directory(
+      path.join(root.path, 'standalone'),
+    ).create();
+    final library = await Directory(path.join(root.path, 'library')).create();
+    final work = await Directory(
+      path.join(library.path, 'RJ123456 work'),
+    ).create();
+    final dataSource = _JsonPreservationScanDataSource();
+    final coordinator = LibraryScanCoordinator(
+      scanner: LibraryScannerService(dataSource: dataSource),
+    );
+    addTearDown(coordinator.dispose);
 
-      Future<Map<File, List<int>>> seedJsonFiles(Directory folder) async {
-        final target = AudioDetailTarget.libraryRootFolder(folder.path);
-        final files = <File, List<int>>{
-          File(
-            path.join(folder.path, audioDetailDocumentName),
-          ): const AudioDetailJsonCodec().encodeNew(
-            AudioDetail.empty(target).copyWith(
-              workTitle: 'Original metadata',
-              voiceActors: const <String>['Original voice'],
-              tags: const <String>['Original tag'],
-            ),
+    Future<Map<File, List<int>>> seedJsonFiles(Directory folder) async {
+      final target = AudioDetailTarget.libraryRootFolder(folder.path);
+      final files = <File, List<int>>{
+        File(
+          path.join(folder.path, audioDetailDocumentName),
+        ): const AudioDetailJsonCodec().encodeNew(
+          AudioDetail.empty(target).copyWith(
+            workTitle: 'Original metadata',
+            voiceActors: const <String>['Original voice'],
+            tags: const <String>['Original tag'],
           ),
-          File(path.join(folder.path, 'third-party.JSON')): utf8.encode(
-            '{\r\n  "preserve": true\r\n}\r\n',
-          ),
-        };
-        for (final entry in files.entries) {
-          await entry.key.writeAsBytes(entry.value, flush: true);
-        }
-        return files;
-      }
-
-      Future<void> expectUnchanged(Map<File, List<int>> files) async {
-        for (final entry in files.entries) {
-          expect(await entry.key.readAsBytes(), entry.value);
-        }
-      }
-
-      final standaloneJson = await seedJsonFiles(standalone);
-      dataSource.configure(
-        selectedPath: standalone.path,
-        tracks: <ScannedTrack>[
-          _scannedTrackForPath(path.join(standalone.path, 'track.mp3')),
-        ],
-      );
-      await coordinator.importFolder(
-        catalog: runtimeGraph.library,
-        labels: labels,
-      );
-      await pumpEventQueue();
-      await expectUnchanged(standaloneJson);
-
-      final workJson = await seedJsonFiles(work);
-      dataSource.configure(
-        selectedPath: library.path,
-        childFolders: <String>[work.path],
-        tracks: <ScannedTrack>[
-          _scannedTrackForPath(path.join(work.path, 'track.mp3')),
-        ],
-      );
-      await coordinator.importLibrary(
-        catalog: runtimeGraph.library,
-        labels: labels,
-      );
-      await pumpEventQueue();
-      await expectUnchanged(workJson);
-      final imported = await runtimeGraph.library.loadAudioDetail(
-        AudioDetailTarget.libraryRootFolder(work.path),
-      );
-      expect(imported.detail.workTitle, 'Original metadata');
-      expect(imported.detail.voiceActors, <String>['Original voice']);
-      expect(imported.detail.tags, <String>['Original tag']);
-    },
-  );
-
-  test(
-    'cancelled editor duration probe leaves track and detail unchanged',
-    () async {
-      final folder = await createTempTestDir('cancelled_editor_duration_');
-      final trackPath = path.join(folder.path, 'track.mp3');
-      final library = runtimeGraph.library;
-      library.addTracks([
-        MusicTrack(
-          path: trackPath,
-          displayName: 'track',
-          groupKey: trackPath,
-          groupTitle: 'track',
-          groupSubtitle: folder.path,
-          isSingle: true,
         ),
-      ], persist: false);
-      final probeStarted = Completer<void>();
-      final probeDuration = Completer<Duration>();
-      var editorClosed = false;
-      final result = library.calculateMissingLibraryDuration(
-        trackPath,
-        shouldCancel: () => editorClosed,
-        durationReader: (requestedPath) {
-          expect(requestedPath, trackPath);
-          probeStarted.complete();
-          return probeDuration.future;
-        },
-      );
-      await probeStarted.future;
-      editorClosed = true;
-      probeDuration.complete(const Duration(minutes: 1));
+        File(path.join(folder.path, 'third-party.JSON')): utf8.encode(
+          '{\r\n  "preserve": true\r\n}\r\n',
+        ),
+      };
+      for (final entry in files.entries) {
+        await entry.key.writeAsBytes(entry.value, flush: true);
+      }
+      return files;
+    }
 
-      expect(await result, isNull);
-      expect(library.trackByPath(trackPath)?.duration, Duration.zero);
-      final detail = await library.loadAudioDetail(
-        AudioDetailTarget.singleAudioFile(trackPath),
-      );
-      expect(detail.detail.duration, isNull);
-    },
-  );
+    Future<void> expectUnchanged(Map<File, List<int>> files) async {
+      for (final entry in files.entries) {
+        expect(await entry.key.readAsBytes(), entry.value);
+      }
+    }
+
+    final standaloneJson = await seedJsonFiles(standalone);
+    dataSource.configure(
+      selectedPath: standalone.path,
+      tracks: <ScannedTrack>[_scannedTrackForPath(path.join(standalone.path, 'track.mp3'))],
+    );
+    await coordinator.importFolder(catalog: runtimeGraph.library, labels: labels);
+    await pumpEventQueue();
+    await expectUnchanged(standaloneJson);
+
+    final workJson = await seedJsonFiles(work);
+    dataSource.configure(
+      selectedPath: library.path,
+      childFolders: <String>[work.path],
+      tracks: <ScannedTrack>[_scannedTrackForPath(path.join(work.path, 'track.mp3'))],
+    );
+    await coordinator.importLibrary(catalog: runtimeGraph.library, labels: labels);
+    await pumpEventQueue();
+    await expectUnchanged(workJson);
+    final imported = await runtimeGraph.library.loadAudioDetail(
+      AudioDetailTarget.libraryRootFolder(work.path),
+    );
+    expect(imported.detail.workTitle, 'Original metadata');
+    expect(imported.detail.voiceActors, <String>['Original voice']);
+    expect(imported.detail.tags, <String>['Original tag']);
+  });
+
+  test('cancelled editor duration probe leaves track and detail unchanged', () async {
+    final folder = await createTempTestDir('cancelled_editor_duration_');
+    final trackPath = path.join(folder.path, 'track.mp3');
+    final library = runtimeGraph.library;
+    library.addTracks([
+      _track(
+        trackPath, 'track',
+        group: trackPath, title: 'track',
+        subtitle: folder.path,
+        single: true,
+      ),
+    ], persist: false);
+    final probeStarted = Completer<void>();
+    final probeDuration = Completer<Duration>();
+    var editorClosed = false;
+    final result = library.calculateMissingLibraryDuration(
+      trackPath,
+      shouldCancel: () => editorClosed,
+      durationReader: (requestedPath) {
+        expect(requestedPath, trackPath);
+        probeStarted.complete();
+        return probeDuration.future;
+      },
+    );
+    await probeStarted.future;
+    editorClosed = true;
+    probeDuration.complete(const Duration(minutes: 1));
+
+    expect(await result, isNull);
+    expect(library.trackByPath(trackPath)?.duration, Duration.zero);
+    final detail = await library.loadAudioDetail(AudioDetailTarget.singleAudioFile(trackPath));
+    expect(detail.detail.duration, isNull);
+  });
 
   test('missing folder durations include every audio track', () async {
     final folder = await createTempTestDir('folder_duration_sum_');
@@ -2148,32 +1766,13 @@ void main() {
     final secondPath = path.join(secondFolder, '02.flac');
     final thirdPath = path.join(thirdFolder, '03.mp4');
     final tracks = <MusicTrack>[
-      MusicTrack(
-        path: firstPath,
-        displayName: '01',
-        groupKey: folder.path,
-        groupTitle: 'Work',
-        groupSubtitle: folder.path,
-        isSingle: false,
+      _track(
+        firstPath, '01',
+        group: folder.path, title: 'Work',
         duration: const Duration(minutes: 1),
       ),
-      MusicTrack(
-        path: secondPath,
-        displayName: '02',
-        groupKey: secondFolder,
-        groupTitle: 'disc-1',
-        groupSubtitle: secondFolder,
-        isSingle: false,
-      ),
-      MusicTrack(
-        path: thirdPath,
-        displayName: '03',
-        groupKey: thirdFolder,
-        groupTitle: 'bonus',
-        groupSubtitle: thirdFolder,
-        isSingle: false,
-        isVideo: true,
-      ),
+      _track(secondPath, '02', group: secondFolder, title: 'disc-1'),
+      _track(thirdPath, '03', group: thirdFolder, title: 'bonus', isVideo: true),
     ];
     runtimeGraph.library.addWatchedFolder(folder.path, notify: false);
     runtimeGraph.library.addTracks(tracks, persist: false);
@@ -2200,27 +1799,12 @@ void main() {
     expect(requestedPaths, <String>[secondPath, thirdPath]);
     expect(peakDurationReads, 2);
     expect(duration, const Duration(minutes: 6));
-    expect(
-      runtimeGraph.library.trackByPath(secondPath)?.duration,
-      const Duration(minutes: 2),
-    );
-    expect(
-      runtimeGraph.library.trackByPath(thirdPath)?.duration,
-      const Duration(minutes: 3),
-    );
+    expect(runtimeGraph.library.trackByPath(secondPath)?.duration, const Duration(minutes: 2));
+    expect(runtimeGraph.library.trackByPath(thirdPath)?.duration, const Duration(minutes: 3));
 
     final unreadablePath = path.join(thirdFolder, '04.ogg');
     runtimeGraph.library.addTracks(
-      <MusicTrack>[
-        MusicTrack(
-          path: unreadablePath,
-          displayName: '04',
-          groupKey: thirdFolder,
-          groupTitle: 'bonus',
-          groupSubtitle: thirdFolder,
-          isSingle: false,
-        ),
-      ],
+      <MusicTrack>[_track(unreadablePath, '04', group: thirdFolder, title: 'bonus')],
       persist: false,
     );
     final retryPaths = <String>[];
@@ -2243,13 +1827,10 @@ void main() {
     runtimeGraph.library.addWatchedFolder(contentRoot, notify: false);
     runtimeGraph.library.addTracks(
       <MusicTrack>[
-        MusicTrack(
-          path: contentTrackPath,
-          displayName: '05',
-          groupKey: '$contentRoot/Disc',
-          groupTitle: 'Disc',
-          groupSubtitle: 'Work/Disc',
-          isSingle: false,
+        _track(
+          contentTrackPath, '05',
+          group: '$contentRoot/Disc', title: 'Disc',
+          subtitle: 'Work/Disc',
         ),
       ],
       persist: false,
@@ -2263,83 +1844,64 @@ void main() {
     expect(contentDuration, const Duration(minutes: 5));
   });
 
-  test(
-    'duration backfill only adds duration to a richer local detail backup',
-    () async {
-      final workFolder = await createTempTestDir('detail_duration_backup_race_');
-      final trackPath = path.join(workFolder.path, '01.mp3');
-      final target = AudioDetailTarget.libraryRootFolder(workFolder.path);
-      runtimeGraph.library.addWatchedFolder(workFolder.path, notify: false);
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: workFolder.path,
-            groupTitle: 'Work',
-            groupSubtitle: workFolder.path,
-            isSingle: false,
+  test('duration backfill only adds duration to a richer local detail backup', () async {
+    final workFolder = await createTempTestDir('detail_duration_backup_race_');
+    final trackPath = path.join(workFolder.path, '01.mp3');
+    final target = AudioDetailTarget.libraryRootFolder(workFolder.path);
+    runtimeGraph.library.addWatchedFolder(workFolder.path, notify: false);
+    runtimeGraph.library.addTracks(
+      <MusicTrack>[_track(trackPath, '01', group: workFolder.path, title: 'Work')],
+      persist: false,
+    );
+
+    await runtimeGraph.library.saveAudioDetail(
+      AudioDetail.empty(target).copyWith(
+        rjCode: 'RJ123456',
+        workTitle: 'Original title',
+        circleName: 'Original circle',
+      ),
+    );
+    final backupFile = File(path.join(workFolder.path, audioDetailDocumentName));
+    final originalBackup = await backupFile.readAsString();
+    final thirdPartyJson = File(path.join(workFolder.path, 'third-party.json'));
+    const originalThirdPartyJson = '{"keep":"this exact content"}\n';
+    await thirdPartyJson.writeAsString(originalThirdPartyJson, flush: true);
+    await db.delete('audio_details');
+    await (runtimeGraph.library.databaseRepository as AudioDetailStore)
+        .upsert(
+          AudioDetail.empty(target).copyWith(
+            createdAt: DateTime.utc(2026, 7, 26, 10),
+            updatedAt: DateTime.utc(2026, 7, 26, 10, 1),
           ),
-        ],
-        persist: false,
-      );
+        );
+    runtimeGraph.library.detailCacheService.clear();
 
-      await runtimeGraph.library.saveAudioDetail(
-        AudioDetail.empty(target).copyWith(
-          rjCode: 'RJ123456',
-          workTitle: 'Original title',
-          circleName: 'Original circle',
-        ),
-      );
-      final backupFile = File(
-        path.join(workFolder.path, audioDetailDocumentName),
-      );
-      final originalBackup = await backupFile.readAsString();
-      final thirdPartyJson = File(
-        path.join(workFolder.path, 'third-party.json'),
-      );
-      const originalThirdPartyJson = '{"keep":"this exact content"}\n';
-      await thirdPartyJson.writeAsString(originalThirdPartyJson, flush: true);
-      await db.delete('audio_details');
-      await (runtimeGraph.library.databaseRepository as AudioDetailStore)
-          .upsert(
-            AudioDetail.empty(target).copyWith(
-              createdAt: DateTime.utc(2026, 7, 26, 10),
-              updatedAt: DateTime.utc(2026, 7, 26, 10, 1),
-            ),
-          );
-      runtimeGraph.library.detailCacheService.clear();
+    await runtimeGraph.library.backfillMissingLibraryDurations(
+      durationReader: (_) async => const Duration(minutes: 2),
+    );
 
-      await runtimeGraph.library.backfillMissingLibraryDurations(
-        durationReader: (_) async => const Duration(minutes: 2),
-      );
-
-      expect(jsonDecode(await backupFile.readAsString()), {
-        ...jsonDecode(originalBackup) as Map<String, dynamic>,
-        'durationMs': const Duration(minutes: 2).inMilliseconds,
-      });
-      expect(await thirdPartyJson.readAsString(), originalThirdPartyJson);
-      expect(
-        (await (runtimeGraph.library.databaseRepository as AudioDetailStore)
-                .load(target))
-            ?.duration,
-        const Duration(minutes: 2),
-      );
-    },
-  );
+    expect(jsonDecode(await backupFile.readAsString()), {
+      ...jsonDecode(originalBackup) as Map<String, dynamic>,
+      'durationMs': const Duration(minutes: 2).inMilliseconds,
+    });
+    expect(await thirdPartyJson.readAsString(), originalThirdPartyJson);
+    expect(
+      (await (runtimeGraph.library.databaseRepository as AudioDetailStore)
+              .load(target))
+          ?.duration,
+      const Duration(minutes: 2),
+    );
+  });
 
   test('missing duration is resolved for a single video file', () async {
     final directory = await createTempTestDir('single_video_duration_');
     final videoPath = path.join(directory.path, 'standalone-video.mp4');
     runtimeGraph.library.addTracks(
       <MusicTrack>[
-        MusicTrack(
-          path: videoPath,
-          displayName: 'standalone-video',
-          groupKey: directory.path,
-          groupTitle: 'standalone-video',
-          groupSubtitle: directory.path,
-          isSingle: true,
+        _track(
+          videoPath, 'standalone-video',
+          group: directory.path, title: 'standalone-video',
+          single: true,
           isVideo: true,
         ),
       ],
@@ -2366,10 +1928,7 @@ void main() {
       const Duration(minutes: 7, seconds: 12),
     );
     final target = AudioDetailTarget.singleAudioFile(videoPath);
-    expect(
-      (await runtimeGraph.library.loadAudioDetail(target)).detail.duration,
-      duration,
-    );
+    expect((await runtimeGraph.library.loadAudioDetail(target)).detail.duration, duration);
     expect(
       const AudioDetailJsonCodec()
           .decode(
@@ -2383,663 +1942,536 @@ void main() {
     );
   });
 
-  test(
-    'library duration backfill persists work and single details to database and JSON',
-    () async {
-      final root = await Directory.systemTemp.createTemp(
-        'library_duration_backfill_',
-      );
-      addTearDown(() async {
-        if (await root.exists()) await root.delete(recursive: true);
-      });
-      final workDir = await Directory(path.join(root.path, 'work')).create();
-      final singlesDir = await Directory(
-        path.join(root.path, 'singles'),
+  test('library duration backfill persists work and single details to database and JSON', () async {
+    final root = await createTempTestDir('library_duration_backfill_');
+    final workDir = await Directory(path.join(root.path, 'work')).create();
+    final singlesDir = await Directory(
+      path.join(root.path, 'singles'),
+    ).create();
+    final firstPath = path.join(workDir.path, '01.mp3');
+    final secondPath = path.join(workDir.path, '02.flac');
+    final singlePath = path.join(singlesDir.path, 'standalone.m4a');
+    runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
+    runtimeGraph.library.addTracks(
+      <MusicTrack>[
+        _track(firstPath, '01', group: workDir.path, title: 'Work'),
+        _track(secondPath, '02', group: workDir.path, title: 'Work'),
+        _track(
+          singlePath, 'standalone',
+          group: singlesDir.path, title: 'standalone',
+          single: true,
+        ),
+      ],
+      persist: false,
+    );
+
+    await runtimeGraph.library.backfillMissingLibraryDurations(
+      durationReader: (trackPath) async => switch (trackPath) {
+        final value when value == firstPath => const Duration(minutes: 1),
+        final value when value == secondPath => const Duration(minutes: 2),
+        final value when value == singlePath => const Duration(seconds: 45),
+        _ => null,
+      },
+    );
+
+    final workTarget = AudioDetailTarget.libraryRootFolder(workDir.path);
+    final singleTarget = AudioDetailTarget.singleAudioFile(singlePath);
+    expect(
+      (await runtimeGraph.library.loadAudioDetail(
+        workTarget,
+      )).detail.duration,
+      const Duration(minutes: 3),
+    );
+    expect(
+      (await runtimeGraph.library.loadAudioDetail(
+        singleTarget,
+      )).detail.duration,
+      const Duration(seconds: 45),
+    );
+
+    final databaseRows = await db.query(
+      'audio_details',
+      columns: <String>['target_path', 'duration_ms'],
+    );
+    expect(
+      databaseRows,
+      contains(
+        isA<Map<String, Object?>>()
+            .having((row) => row['target_path'], 'target path', workDir.path)
+            .having(
+              (row) => row['duration_ms'],
+              'duration',
+              const Duration(minutes: 3).inMilliseconds,
+            ),
+      ),
+    );
+    expect(
+      databaseRows,
+      contains(
+        isA<Map<String, Object?>>()
+            .having((row) => row['target_path'], 'target path', singlePath)
+            .having(
+              (row) => row['duration_ms'],
+              'duration',
+              const Duration(seconds: 45).inMilliseconds,
+            ),
+      ),
+    );
+
+    const codec = AudioDetailJsonCodec();
+    expect(
+      codec
+          .decode(
+            await File(
+              path.join(workDir.path, audioDetailDocumentName),
+            ).readAsBytes(),
+            workTarget,
+          )
+          .duration,
+      const Duration(minutes: 3),
+    );
+    expect(
+      codec
+          .decode(
+            await File(
+              path.join(singlesDir.path, audioDetailDocumentName),
+            ).readAsBytes(),
+            singleTarget,
+          )
+          .duration,
+      const Duration(seconds: 45),
+    );
+    runtimeGraph.library.detailCacheService.clear();
+    expect(
+      (await runtimeGraph.library.loadAudioDetail(
+        singleTarget,
+      )).detail.duration,
+      const Duration(seconds: 45),
+    );
+  });
+
+  test('duration backfill persists bounded batches before probing later works', () async {
+    final root = await createTempTestDir('duration_batch_');
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final library = LibraryFacade.create(databaseRepository: repository)
+      ..configurePersistence(enabled: false);
+    addTearDown(library.dispose);
+    final tracks = <MusicTrack>[];
+    for (var index = 0; index < 70; index++) {
+      final work = await Directory(
+        path.join(root.path, 'work_$index'),
       ).create();
-      final firstPath = path.join(workDir.path, '01.mp3');
-      final secondPath = path.join(workDir.path, '02.flac');
-      final singlePath = path.join(singlesDir.path, 'standalone.m4a');
-      runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[
-          MusicTrack(
-            path: firstPath,
-            displayName: '01',
-            groupKey: workDir.path,
-            groupTitle: 'Work',
-            groupSubtitle: workDir.path,
-            isSingle: false,
-          ),
-          MusicTrack(
-            path: secondPath,
-            displayName: '02',
-            groupKey: workDir.path,
-            groupTitle: 'Work',
-            groupSubtitle: workDir.path,
-            isSingle: false,
-          ),
-          MusicTrack(
-            path: singlePath,
-            displayName: 'standalone',
-            groupKey: singlesDir.path,
-            groupTitle: 'standalone',
-            groupSubtitle: singlesDir.path,
-            isSingle: true,
-          ),
-        ],
-        persist: false,
-      );
+      library.addWatchedFolder(work.path, notify: false);
+      tracks.add(_localDurationTrack(work.path));
+    }
+    library.addTracks(tracks, persist: false);
+    final beforeRevision = library.structureRevision;
+    var publications = 0;
+    final subscription = library.states.listen((_) => publications++);
+    addTearDown(subscription.cancel);
+    await Future<void>.delayed(Duration.zero);
+    publications = 0;
+    var active = 0;
+    var peak = 0;
+    var probes = 0;
+    int? persistedBeforeNextBatch;
 
-      await runtimeGraph.library.backfillMissingLibraryDurations(
-        durationReader: (trackPath) async => switch (trackPath) {
-          final value when value == firstPath => const Duration(minutes: 1),
-          final value when value == secondPath => const Duration(minutes: 2),
-          final value when value == singlePath => const Duration(seconds: 45),
-          _ => null,
-        },
-      );
+    await library.backfillMissingLibraryDurations(
+      durationReader: (_) async {
+        probes++;
+        if (probes == 65) {
+          persistedBeforeNextBatch = repository.updatedDurationTrackPaths.length;
+        }
+        active++;
+        if (active > peak) peak = active;
+        await Future<void>.delayed(Duration.zero);
+        active--;
+        return const Duration(minutes: 2);
+      },
+    );
+    await Future<void>.delayed(Duration.zero);
 
-      final workTarget = AudioDetailTarget.libraryRootFolder(workDir.path);
-      final singleTarget = AudioDetailTarget.singleAudioFile(singlePath);
-      expect(
-        (await runtimeGraph.library.loadAudioDetail(
-          workTarget,
-        )).detail.duration,
-        const Duration(minutes: 3),
-      );
-      expect(
-        (await runtimeGraph.library.loadAudioDetail(
-          singleTarget,
-        )).detail.duration,
-        const Duration(seconds: 45),
-      );
+    expect(probes, 70);
+    expect(peak, backgroundProbeConcurrency);
+    expect(persistedBeforeNextBatch, 64);
+    expect(repository.updateDurationsCallCount, 2);
+    expect(repository.updatedDurationTrackPaths, tracks.map((track) => track.path));
+    expect(library.structureRevision, beforeRevision + 1);
+    expect(publications, 1);
+    expect(library.state.detailRevision, library.detailCacheService.revision);
+    for (final track in tracks) {
+      final target = library.audioDetailTargetForTrack(track);
+      expect((await repository.load(target))?.duration, const Duration(minutes: 2));
+    }
+  });
 
-      final databaseRows = await db.query(
-        'audio_details',
-        columns: <String>['target_path', 'duration_ms'],
-      );
-      expect(
-        databaseRows,
-        contains(
-          isA<Map<String, Object?>>()
-              .having((row) => row['target_path'], 'target path', workDir.path)
-              .having(
-                (row) => row['duration_ms'],
-                'duration',
-                const Duration(minutes: 3).inMilliseconds,
-              ),
-        ),
-      );
-      expect(
-        databaseRows,
-        contains(
-          isA<Map<String, Object?>>()
-              .having((row) => row['target_path'], 'target path', singlePath)
-              .having(
-                (row) => row['duration_ms'],
-                'duration',
-                const Duration(seconds: 45).inMilliseconds,
-              ),
-        ),
-      );
+  test('duration backfill retains edits and deletions and isolates probe failures', () async {
+    final root = await createTempTestDir('duration_live_');
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final library = LibraryFacade.create(databaseRepository: repository)
+      ..configurePersistence(enabled: false);
+    addTearDown(library.dispose);
+    final tracks = <MusicTrack>[];
+    for (final name in ['edited', 'deleted', 'resolved', 'failed']) {
+      final work = await Directory(path.join(root.path, name)).create();
+      library.addWatchedFolder(work.path, notify: false);
+      tracks.add(_localDurationTrack(work.path));
+    }
+    library.addTracks(
+      [
+        ...tracks,
+        _localDurationTrack(
+          tracks.first.groupKey,
+          filename: 'known.mp3',
+        ).copyWith(duration: const Duration(minutes: 1)),
+      ],
+      persist: false,
+    );
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final backfill = library.backfillMissingLibraryDurations(
+      durationReader: (trackPath) async {
+        if (trackPath == tracks.first.path) started.complete();
+        await release.future;
+        if (trackPath == tracks.last.path) {
+          throw StateError('unreadable media');
+        }
+        return const Duration(minutes: 2);
+      },
+    );
+    await started.future;
+    library.addOrReplaceTracks(
+      [tracks.first.copyWith(isFavorite: true, duration: const Duration(minutes: 9))],
+      persist: false,
+      mergeExistingState: false,
+    );
+    library.removeTracksByPath([tracks[1].path]);
+    release.complete();
+    await backfill;
 
-      const codec = AudioDetailJsonCodec();
-      expect(
-        codec
-            .decode(
-              await File(
-                path.join(workDir.path, audioDetailDocumentName),
-              ).readAsBytes(),
-              workTarget,
-            )
-            .duration,
-        const Duration(minutes: 3),
-      );
-      expect(
-        codec
-            .decode(
-              await File(
-                path.join(singlesDir.path, audioDetailDocumentName),
-              ).readAsBytes(),
-              singleTarget,
-            )
-            .duration,
-        const Duration(seconds: 45),
-      );
-      runtimeGraph.library.detailCacheService.clear();
-      expect(
-        (await runtimeGraph.library.loadAudioDetail(
-          singleTarget,
-        )).detail.duration,
-        const Duration(seconds: 45),
-      );
-    },
-  );
-
-  test(
-    'duration backfill persists bounded batches before probing later works',
-    () async {
-      final root = await createTempTestDir('duration_batch_');
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final library = LibraryFacade.create(databaseRepository: repository)
-        ..configurePersistence(enabled: false);
-      addTearDown(library.dispose);
-      final tracks = <MusicTrack>[];
-      for (var index = 0; index < 70; index++) {
-        final work = await Directory(
-          path.join(root.path, 'work_$index'),
-        ).create();
-        library.addWatchedFolder(work.path, notify: false);
-        tracks.add(_localDurationTrack(work.path));
-      }
-      library.addTracks(tracks, persist: false);
-      final beforeRevision = library.structureRevision;
-      var publications = 0;
-      final subscription = library.states.listen((_) => publications++);
-      addTearDown(subscription.cancel);
-      await Future<void>.delayed(Duration.zero);
-      publications = 0;
-      var active = 0;
-      var peak = 0;
-      var probes = 0;
-      int? persistedBeforeNextBatch;
-
-      await library.backfillMissingLibraryDurations(
-        durationReader: (_) async {
-          probes++;
-          if (probes == 65) {
-            persistedBeforeNextBatch =
-                repository.updatedDurationTrackPaths.length;
-          }
-          active++;
-          if (active > peak) peak = active;
-          await Future<void>.delayed(Duration.zero);
-          active--;
-          return const Duration(minutes: 2);
-        },
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(probes, 70);
-      expect(peak, backgroundProbeConcurrency);
-      expect(persistedBeforeNextBatch, 64);
-      expect(repository.updateDurationsCallCount, 2);
-      expect(
-        repository.updatedDurationTrackPaths,
-        tracks.map((track) => track.path),
-      );
-      expect(library.structureRevision, beforeRevision + 1);
-      expect(publications, 1);
-      expect(library.state.detailRevision, library.detailCacheService.revision);
-      for (final track in tracks) {
-        final target = library.audioDetailTargetForTrack(track);
-        expect(
-          (await repository.load(target))?.duration,
-          const Duration(minutes: 2),
-        );
-      }
-    },
-  );
-
-  test(
-    'duration backfill retains edits and deletions and isolates probe failures',
-    () async {
-      final root = await createTempTestDir('duration_live_');
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final library = LibraryFacade.create(databaseRepository: repository)
-        ..configurePersistence(enabled: false);
-      addTearDown(library.dispose);
-      final tracks = <MusicTrack>[];
-      for (final name in ['edited', 'deleted', 'resolved', 'failed']) {
-        final work = await Directory(path.join(root.path, name)).create();
-        library.addWatchedFolder(work.path, notify: false);
-        tracks.add(_localDurationTrack(work.path));
-      }
-      library.addTracks(
-        [
-          ...tracks,
-          _localDurationTrack(
-            tracks.first.groupKey,
-            filename: 'known.mp3',
-          ).copyWith(duration: const Duration(minutes: 1)),
-        ],
-        persist: false,
-      );
-      final started = Completer<void>();
-      final release = Completer<void>();
-      final backfill = library.backfillMissingLibraryDurations(
-        durationReader: (trackPath) async {
-          if (trackPath == tracks.first.path) started.complete();
-          await release.future;
-          if (trackPath == tracks.last.path) {
-            throw StateError('unreadable media');
-          }
-          return const Duration(minutes: 2);
-        },
-      );
-      await started.future;
-      library.addOrReplaceTracks(
-        [
-          tracks.first.copyWith(
-            isFavorite: true,
-            duration: const Duration(minutes: 9),
-          ),
-        ],
-        persist: false,
-        mergeExistingState: false,
-      );
-      library.removeTracksByPath([tracks[1].path]);
-      release.complete();
-      await backfill;
-
-      expect(library.trackByPath(tracks.first.path)?.isFavorite, isTrue);
-      expect(
-        library.trackByPath(tracks.first.path)?.duration,
-        const Duration(minutes: 9),
-      );
-      expect(library.trackByPath(tracks[1].path), isNull);
-      expect(repository.updatedDurationTrackPaths, [tracks[2].path]);
+    expect(library.trackByPath(tracks.first.path)?.isFavorite, isTrue);
+    expect(library.trackByPath(tracks.first.path)?.duration, const Duration(minutes: 9));
+    expect(library.trackByPath(tracks[1].path), isNull);
+    expect(repository.updatedDurationTrackPaths, [tracks[2].path]);
+    expect(
+      (await repository.load(
+        library.audioDetailTargetForTrack(tracks.first),
+      ))?.duration,
+      const Duration(minutes: 10),
+    );
+    expect(
+      (await repository.load(
+        library.audioDetailTargetForTrack(tracks[2]),
+      ))?.duration,
+      const Duration(minutes: 2),
+    );
+    for (final track in [tracks[1], tracks[3]]) {
       expect(
         (await repository.load(
-          library.audioDetailTargetForTrack(tracks.first),
-        ))?.duration,
-        const Duration(minutes: 10),
-      );
-      expect(
-        (await repository.load(
-          library.audioDetailTargetForTrack(tracks[2]),
-        ))?.duration,
-        const Duration(minutes: 2),
-      );
-      for (final track in [tracks[1], tracks[3]]) {
-        expect(
-          (await repository.load(
-            library.audioDetailTargetForTrack(track),
-          ))?.duration,
-          isNull,
-        );
-        expect(
-          await File(
-            path.join(track.groupKey, audioDetailDocumentName),
-          ).exists(),
-          isFalse,
-        );
-      }
-    },
-  );
-
-  test(
-    'duration backfill publishes completed details after a later save fails',
-    () async {
-      final root = await createTempTestDir('duration_partial_');
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final library = LibraryFacade.create(databaseRepository: repository)
-        ..configurePersistence(enabled: false);
-      addTearDown(library.dispose);
-      final tracks = <MusicTrack>[];
-      for (var index = 0; index < 2; index++) {
-        final work = await Directory(
-          path.join(root.path, 'work_$index'),
-        ).create();
-        library.addWatchedFolder(work.path, notify: false);
-        tracks.add(_localDurationTrack(work.path));
-      }
-      library.addTracks(tracks, persist: false);
-      repository.failingDetailPath = tracks.last.groupKey;
-      final beforeRevision = library.structureRevision;
-      var publications = 0;
-      final subscription = library.states.listen((_) => publications++);
-      addTearDown(subscription.cancel);
-      await Future<void>.delayed(Duration.zero);
-      publications = 0;
-
-      await expectLater(
-        library.backfillMissingLibraryDurations(
-          durationReader: (_) async => const Duration(minutes: 2),
-        ),
-        throwsStateError,
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      expect(repository.updateDurationsCallCount, 1);
-      expect(library.state.structureRevision, beforeRevision + 1);
-      expect(library.state.detailRevision, 1);
-      expect(publications, 1);
-      expect(
-        (await repository.load(
-          library.audioDetailTargetForTrack(tracks.first),
-        ))?.duration,
-        const Duration(minutes: 2),
-      );
-      expect(
-        (await repository.load(
-          library.audioDetailTargetForTrack(tracks.last),
+          library.audioDetailTargetForTrack(track),
         ))?.duration,
         isNull,
       );
-    },
-  );
+      expect(await File( path.join(track.groupKey, audioDetailDocumentName), ).exists(), isFalse);
+    }
+  });
 
-  test(
-    'duration backfill repeats when a new work is added during probing',
-    () async {
-      final root = await createTempTestDir('duration_repeat_');
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final library = LibraryFacade.create(databaseRepository: repository)
-        ..configurePersistence(enabled: false);
-      addTearDown(library.dispose);
-      final first = await Directory(path.join(root.path, 'first')).create();
-      final later = await Directory(path.join(root.path, 'later')).create();
-      library.addWatchedFolder(first.path, notify: false);
-      library.addWatchedFolder(later.path, notify: false);
-      final firstTrack = _localDurationTrack(first.path);
-      final laterTrack = _localDurationTrack(later.path);
-      library.addTracks([firstTrack], persist: false);
-      final started = Completer<void>();
-      final release = Completer<void>();
-      final requestedPaths = <String>[];
-      final backfill = library.backfillMissingLibraryDurations(
-        durationReader: (trackPath) async {
-          requestedPaths.add(trackPath);
-          if (trackPath == firstTrack.path) {
-            started.complete();
-            await release.future;
-          }
-          return const Duration(minutes: 2);
-        },
-      );
-      await started.future;
-      library.addTracks([laterTrack], persist: false);
-      final repeated = library.backfillMissingLibraryDurations(
-        durationReader: (_) async =>
-            throw StateError('must use in-flight reader'),
-      );
-      expect(identical(repeated, backfill), isTrue);
-      release.complete();
-      await backfill;
+  test('duration backfill publishes completed details after a later save fails', () async {
+    final root = await createTempTestDir('duration_partial_');
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final library = LibraryFacade.create(databaseRepository: repository)
+      ..configurePersistence(enabled: false);
+    addTearDown(library.dispose);
+    final tracks = <MusicTrack>[];
+    for (var index = 0; index < 2; index++) {
+      final work = await Directory(
+        path.join(root.path, 'work_$index'),
+      ).create();
+      library.addWatchedFolder(work.path, notify: false);
+      tracks.add(_localDurationTrack(work.path));
+    }
+    library.addTracks(tracks, persist: false);
+    repository.failingDetailPath = tracks.last.groupKey;
+    final beforeRevision = library.structureRevision;
+    var publications = 0;
+    final subscription = library.states.listen((_) => publications++);
+    addTearDown(subscription.cancel);
+    await Future<void>.delayed(Duration.zero);
+    publications = 0;
 
-      expect(requestedPaths, [firstTrack.path, laterTrack.path]);
-      expect(repository.updateDurationsCallCount, 2);
-      for (final track in [firstTrack, laterTrack]) {
-        expect(
-          (await repository.load(
-            library.audioDetailTargetForTrack(track),
-          ))?.duration,
-          const Duration(minutes: 2),
-        );
-      }
-    },
-  );
+    await expectLater(
+      library.backfillMissingLibraryDurations(
+        durationReader: (_) async => const Duration(minutes: 2),
+      ),
+      throwsStateError,
+    );
+    await Future<void>.delayed(Duration.zero);
 
-  test(
-    'duration backfill fills track data without overwriting work duration',
-    () async {
-      final workDir = await Directory.systemTemp.createTemp(
-        'library_duration_existing_detail_',
-      );
-      addTearDown(() async {
-        if (await workDir.exists()) await workDir.delete(recursive: true);
-      });
-      final trackPath = path.join(workDir.path, '01.mp3');
-      runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: workDir.path,
-            groupTitle: 'Work',
-            groupSubtitle: workDir.path,
-            isSingle: false,
-          ),
-        ],
-        persist: false,
-      );
-      final target = AudioDetailTarget.libraryRootFolder(workDir.path);
-      await runtimeGraph.library.saveAudioDetail(
-        AudioDetail.empty(
-          target,
-        ).copyWith(duration: const Duration(minutes: 9)),
-      );
+    expect(repository.updateDurationsCallCount, 1);
+    expect(library.state.structureRevision, beforeRevision + 1);
+    expect(library.state.detailRevision, 1);
+    expect(publications, 1);
+    expect(
+      (await repository.load(
+        library.audioDetailTargetForTrack(tracks.first),
+      ))?.duration,
+      const Duration(minutes: 2),
+    );
+    expect(
+      (await repository.load(
+        library.audioDetailTargetForTrack(tracks.last),
+      ))?.duration,
+      isNull,
+    );
+  });
 
-      final requestedPaths = <String>[];
-      await runtimeGraph.library.backfillMissingLibraryDurations(
-        durationReader: (path) async {
-          requestedPaths.add(path);
-          return const Duration(minutes: 2);
-        },
-      );
+  test('duration backfill repeats when a new work is added during probing', () async {
+    final root = await createTempTestDir('duration_repeat_');
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final library = LibraryFacade.create(databaseRepository: repository)
+      ..configurePersistence(enabled: false);
+    addTearDown(library.dispose);
+    final first = await Directory(path.join(root.path, 'first')).create();
+    final later = await Directory(path.join(root.path, 'later')).create();
+    library.addWatchedFolder(first.path, notify: false);
+    library.addWatchedFolder(later.path, notify: false);
+    final firstTrack = _localDurationTrack(first.path);
+    final laterTrack = _localDurationTrack(later.path);
+    library.addTracks([firstTrack], persist: false);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final requestedPaths = <String>[];
+    final backfill = library.backfillMissingLibraryDurations(
+      durationReader: (trackPath) async {
+        requestedPaths.add(trackPath);
+        if (trackPath == firstTrack.path) {
+          started.complete();
+          await release.future;
+        }
+        return const Duration(minutes: 2);
+      },
+    );
+    await started.future;
+    library.addTracks([laterTrack], persist: false);
+    final repeated = library.backfillMissingLibraryDurations(
+      durationReader: (_) async =>
+          throw StateError('must use in-flight reader'),
+    );
+    expect(identical(repeated, backfill), isTrue);
+    release.complete();
+    await backfill;
 
-      expect(requestedPaths, <String>[trackPath]);
+    expect(requestedPaths, [firstTrack.path, laterTrack.path]);
+    expect(repository.updateDurationsCallCount, 2);
+    for (final track in [firstTrack, laterTrack]) {
       expect(
-        runtimeGraph.library.trackByPath(trackPath)?.duration,
+        (await repository.load(
+          library.audioDetailTargetForTrack(track),
+        ))?.duration,
         const Duration(minutes: 2),
       );
-      expect(
-        (await runtimeGraph.library.loadAudioDetail(target)).detail.duration,
-        const Duration(minutes: 9),
-      );
-    },
-  );
+    }
+  });
 
-  test(
-    'known database duration creates missing JSON without probing again',
-    () async {
-      final work = await createTempTestDir('known_duration_json_');
-      final target = AudioDetailTarget.libraryRootFolder(work.path);
-      runtimeGraph.library.addWatchedFolder(work.path, notify: false);
-      runtimeGraph.library.addTracks(
-        [
-          MusicTrack(
-            path: path.join(work.path, 'audio.mp3'),
-            displayName: 'Audio',
-            groupKey: work.path,
-            groupTitle: 'Work',
-            groupSubtitle: '',
-            isSingle: false,
-            duration: const Duration(minutes: 2),
-          ),
-        ],
-        persist: false,
-      );
-      await (runtimeGraph.library.databaseRepository as AudioDetailStore)
-          .upsert(
-            AudioDetail.empty(
-              target,
-            ).copyWith(duration: const Duration(minutes: 9)),
-          );
-      var probes = 0;
-      Future<Duration?> readDuration(String _) async {
-        probes++;
+  test('duration backfill fills track data without overwriting work duration', () async {
+    final workDir = await createTempTestDir('library_duration_existing_detail_');
+    final trackPath = path.join(workDir.path, '01.mp3');
+    runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
+    runtimeGraph.library.addTracks(
+      <MusicTrack>[_track(trackPath, '01', group: workDir.path, title: 'Work')],
+      persist: false,
+    );
+    final target = AudioDetailTarget.libraryRootFolder(workDir.path);
+    await runtimeGraph.library.saveAudioDetail(
+      AudioDetail.empty(
+        target,
+      ).copyWith(duration: const Duration(minutes: 9)),
+    );
+
+    final requestedPaths = <String>[];
+    await runtimeGraph.library.backfillMissingLibraryDurations(
+      durationReader: (path) async {
+        requestedPaths.add(path);
         return const Duration(minutes: 2);
-      }
+      },
+    );
 
-      await runtimeGraph.library.backfillMissingLibraryDurations(
-        durationReader: readDuration,
-      );
-      final file = File(path.join(work.path, audioDetailDocumentName));
-      final bytes = await file.readAsBytes();
-      expect(
-        const AudioDetailJsonCodec().decode(bytes, target).duration,
-        const Duration(minutes: 9),
-      );
-      final revision = runtimeGraph.library.detailCacheService.revision;
-      final structureRevision = runtimeGraph.library.structureRevision;
-      var publications = 0;
-      final subscription = runtimeGraph.library.states.listen(
-        (_) => publications++,
-      );
-      addTearDown(subscription.cancel);
-      await Future<void>.delayed(Duration.zero);
-      publications = 0;
-      await runtimeGraph.library.backfillMissingLibraryDurations(
-        durationReader: readDuration,
-      );
-      await Future<void>.delayed(Duration.zero);
-      expect(probes, 0);
-      expect(await file.readAsBytes(), bytes);
-      expect(runtimeGraph.library.detailCacheService.revision, revision);
-      expect(runtimeGraph.library.structureRevision, structureRevision);
-      expect(publications, 0);
-    },
-  );
+    expect(requestedPaths, <String>[trackPath]);
+    expect(runtimeGraph.library.trackByPath(trackPath)?.duration, const Duration(minutes: 2));
+    expect(
+      (await runtimeGraph.library.loadAudioDetail(target)).detail.duration,
+      const Duration(minutes: 9),
+    );
+  });
 
-  test(
-    'duration backfill reuses synchronized documents after reopening the library',
-    () async {
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final documents = _CountingJsonDocumentStore();
-      const folder = '/library/complete';
-      final track = _localDurationTrack(
-        folder,
-      ).copyWith(duration: const Duration(minutes: 2));
-      final target = AudioDetailTarget.libraryRootFolder(folder);
-      LibraryFacade openLibrary() {
-        final library = LibraryFacade.create(
-          databaseRepository: repository,
-          jsonDocumentStore: documents,
-        )..configurePersistence(enabled: false);
-        addTearDown(library.dispose);
-        library.addWatchedFolder(folder, notify: false);
-        library.addTracks([track], persist: false);
-        return library;
-      }
+  test('known database duration creates missing JSON without probing again', () async {
+    final work = await createTempTestDir('known_duration_json_');
+    final target = AudioDetailTarget.libraryRootFolder(work.path);
+    runtimeGraph.library.addWatchedFolder(work.path, notify: false);
+    runtimeGraph.library.addTracks(
+      [
+        _track(
+          path.join(work.path, 'audio.mp3'), 'Audio',
+          group: work.path, title: 'Work',
+          subtitle: '',
+          duration: const Duration(minutes: 2),
+        ),
+      ],
+      persist: false,
+    );
+    await (runtimeGraph.library.databaseRepository as AudioDetailStore)
+        .upsert(AudioDetail.empty( target, ).copyWith(duration: const Duration(minutes: 9)));
+    var probes = 0;
+    Future<Duration?> readDuration(String _) async {
+      probes++;
+      return const Duration(minutes: 2);
+    }
 
-      await repository.upsert(
-        AudioDetail.empty(
-          target,
-        ).copyWith(duration: const Duration(minutes: 3)),
-      );
-      final library = openLibrary();
-      expect(library.audioDetailTargetForTrack(track), target);
-      await library.backfillMissingLibraryDurations();
-      expect(repository.detailBatchLoadCount, 1);
-      expect(repository.detailLoadCount, 1);
-      expect(repository.labelLoadCount, 1);
-      expect(documents.readCount, 1);
-      expect(documents.writeCount, 1);
+    await runtimeGraph.library.backfillMissingLibraryDurations(durationReader: readDuration);
+    final file = File(path.join(work.path, audioDetailDocumentName));
+    final bytes = await file.readAsBytes();
+    expect(
+      const AudioDetailJsonCodec().decode(bytes, target).duration,
+      const Duration(minutes: 9),
+    );
+    final revision = runtimeGraph.library.detailCacheService.revision;
+    final structureRevision = runtimeGraph.library.structureRevision;
+    var publications = 0;
+    final subscription = runtimeGraph.library.states.listen((_) => publications++);
+    addTearDown(subscription.cancel);
+    await Future<void>.delayed(Duration.zero);
+    publications = 0;
+    await runtimeGraph.library.backfillMissingLibraryDurations(durationReader: readDuration);
+    await Future<void>.delayed(Duration.zero);
+    expect(probes, 0);
+    expect(await file.readAsBytes(), bytes);
+    expect(runtimeGraph.library.detailCacheService.revision, revision);
+    expect(runtimeGraph.library.structureRevision, structureRevision);
+    expect(publications, 0);
+  });
 
-      await library.backfillMissingLibraryDurations();
-      expect(repository.detailBatchLoadCount, 1);
-      expect(repository.detailLoadCount, 1);
-      expect(repository.labelLoadCount, 1);
-      expect(documents.readCount, 1);
-      expect(documents.writeCount, 1);
+  test('duration backfill reuses synchronized documents after reopening the library', () async {
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final documents = _CountingJsonDocumentStore();
+    const folder = '/library/complete';
+    final track = _localDurationTrack(
+      folder,
+    ).copyWith(duration: const Duration(minutes: 2));
+    final target = AudioDetailTarget.libraryRootFolder(folder);
+    LibraryFacade openLibrary() {
+      final library = LibraryFacade.create(
+        databaseRepository: repository,
+        jsonDocumentStore: documents,
+      )..configurePersistence(enabled: false);
+      addTearDown(library.dispose);
+      library.addWatchedFolder(folder, notify: false);
+      library.addTracks([track], persist: false);
+      return library;
+    }
 
-      final reopened = openLibrary();
-      await reopened.backfillMissingLibraryDurations();
-      expect(repository.detailBatchLoadCount, 2);
-      expect(repository.detailLoadCount, 1);
-      expect(repository.labelLoadCount, 1);
-      expect(documents.readCount, 1);
-      expect(documents.writeCount, 1);
-    },
-  );
+    await repository.upsert(
+      AudioDetail.empty(
+        target,
+      ).copyWith(duration: const Duration(minutes: 3)),
+    );
+    final library = openLibrary();
+    expect(library.audioDetailTargetForTrack(track), target);
+    await library.backfillMissingLibraryDurations();
+    expect(repository.detailBatchLoadCount, 1);
+    expect(repository.detailLoadCount, 1);
+    expect(repository.labelLoadCount, 1);
+    expect(documents.readCount, 1);
+    expect(documents.writeCount, 1);
 
-  test(
-    'duration backfill negative-caches unresolved probes by file fingerprint',
-    () async {
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      const folder = '/negative-cache-work';
-      const trackPath = '$folder/broken.mp3';
-      final initialTime = DateTime.utc(2026);
-      final updatedTime = DateTime.utc(2026, 2);
+    await library.backfillMissingLibraryDurations();
+    expect(repository.detailBatchLoadCount, 1);
+    expect(repository.detailLoadCount, 1);
+    expect(repository.labelLoadCount, 1);
+    expect(documents.readCount, 1);
+    expect(documents.writeCount, 1);
 
-      LibraryFacade openLibrary(MusicTrack track) {
-        final library = LibraryFacade.create(
-          databaseRepository: repository,
-          jsonDocumentStore: TestJsonDocumentStore(),
-        );
-        addTearDown(library.dispose);
-        library.addWatchedFolder(folder, notify: false);
-        library.addTracks([track], persist: false);
-        return library;
-      }
+    final reopened = openLibrary();
+    await reopened.backfillMissingLibraryDurations();
+    expect(repository.detailBatchLoadCount, 2);
+    expect(repository.detailLoadCount, 1);
+    expect(repository.labelLoadCount, 1);
+    expect(documents.readCount, 1);
+    expect(documents.writeCount, 1);
+  });
 
-      var probeCalls = 0;
-      final firstTrack = MusicTrack(
-        path: trackPath,
-        displayName: 'broken',
-        groupKey: folder,
-        groupTitle: 'negative-cache-work',
-        groupSubtitle: folder,
-        isSingle: false,
-        fileSizeBytes: 1024,
-        modifiedAt: initialTime,
-      );
-      final library = openLibrary(firstTrack);
-      await library.backfillMissingLibraryDurations(
-        durationReader: (_) async {
-          probeCalls++;
-          return null;
-        },
-      );
-      expect(probeCalls, 1);
+  test('duration backfill negative-caches unresolved probes by file fingerprint', () async {
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    const folder = '/negative-cache-work';
+    const trackPath = '$folder/broken.mp3';
+    final initialTime = DateTime.utc(2026);
+    final updatedTime = DateTime.utc(2026, 2);
 
-      // Re-running with unchanged file fingerprint skips probing.
-      await library.backfillMissingLibraryDurations(
-        durationReader: (_) async {
-          probeCalls++;
-          return const Duration(seconds: 30);
-        },
-      );
-      expect(probeCalls, 1);
+    LibraryFacade openLibrary(MusicTrack track) {
+      final library = _library(repository);
+      addTearDown(library.dispose);
+      library.addWatchedFolder(folder, notify: false);
+      library.addTracks([track], persist: false);
+      return library;
+    }
 
-      // Reopening with the same fingerprint still skips probing.
-      final reopened = openLibrary(firstTrack);
-      await reopened.backfillMissingLibraryDurations(
-        durationReader: (_) async {
-          probeCalls++;
-          return const Duration(seconds: 30);
-        },
-      );
-      expect(probeCalls, 1);
+    var probeCalls = 0;
+    final firstTrack = _track(
+      trackPath, 'broken',
+      group: folder, title: 'negative-cache-work',
+      fileSizeBytes: 1024,
+      modifiedAt: initialTime,
+    );
+    final library = openLibrary(firstTrack);
+    await library.backfillMissingLibraryDurations(
+      durationReader: (_) async {
+        probeCalls++;
+        return null;
+      },
+    );
+    expect(probeCalls, 1);
 
-      // When the file changes on disk (size/mtime), backfill probes again.
-      final modifiedTrack = MusicTrack(
-        path: trackPath,
-        displayName: 'broken',
-        groupKey: folder,
-        groupTitle: 'negative-cache-work',
-        groupSubtitle: folder,
-        isSingle: false,
-        fileSizeBytes: 2048,
-        modifiedAt: updatedTime,
-      );
-      final afterModify = openLibrary(modifiedTrack);
-      await afterModify.backfillMissingLibraryDurations(
-        durationReader: (_) async {
-          probeCalls++;
-          return const Duration(seconds: 45);
-        },
-      );
-      expect(probeCalls, 2);
-      expect(
-        afterModify.trackByPath(trackPath)?.duration,
-        const Duration(seconds: 45),
-      );
-    },
-  );
+    // Re-running with unchanged file fingerprint skips probing.
+    await library.backfillMissingLibraryDurations(
+      durationReader: (_) async {
+        probeCalls++;
+        return const Duration(seconds: 30);
+      },
+    );
+    expect(probeCalls, 1);
+
+    // Reopening with the same fingerprint still skips probing.
+    final reopened = openLibrary(firstTrack);
+    await reopened.backfillMissingLibraryDurations(
+      durationReader: (_) async {
+        probeCalls++;
+        return const Duration(seconds: 30);
+      },
+    );
+    expect(probeCalls, 1);
+
+    // When the file changes on disk (size/mtime), backfill probes again.
+    final modifiedTrack = _track(
+      trackPath, 'broken',
+      group: folder, title: 'negative-cache-work',
+      fileSizeBytes: 2048,
+      modifiedAt: updatedTime,
+    );
+    final afterModify = openLibrary(modifiedTrack);
+    await afterModify.backfillMissingLibraryDurations(
+      durationReader: (_) async {
+        probeCalls++;
+        return const Duration(seconds: 45);
+      },
+    );
+    expect(probeCalls, 2);
+    expect(afterModify.trackByPath(trackPath)?.duration, const Duration(seconds: 45));
+  });
 
   for (final authoritative in [false, true]) {
     test(
       'duration backfill reuses snapshots beyond LRU capacity when authoritative=$authoritative',
       () async {
-        final repository = _CountingTestPersistenceRepository(
-          AppDatabase.test(db),
-        );
+        final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
         final documents = _CountingJsonDocumentStore();
         final detailCache = AudioDetailCacheService(
           repository: AudioDetailRepository(
@@ -3082,103 +2514,82 @@ void main() {
           );
         }
 
-        await library.backfillMissingLibraryDurations(
-          durationReader: (_) async => null,
-        );
+        await library.backfillMissingLibraryDurations(durationReader: (_) async => null);
 
         expect(repository.detailBatchLoadCount, authoritative ? 1 : 2);
         expect(repository.detailLoadCount, 0);
         expect(documents.readCount, authoritative ? 0 : 6);
         final imported = await repository.load(importedTarget);
         expect(imported?.workTitle, authoritative ? null : 'Imported work');
-        expect(
-          imported?.duration,
-          authoritative ? null : const Duration(minutes: 7),
-        );
+        expect(imported?.duration, authoritative ? null : const Duration(minutes: 7));
         for (final track in tracks.skip(1)) {
-          expect(
-            await repository.load(library.audioDetailTargetForTrack(track)),
-            isNull,
-          );
+          expect(await repository.load(library.audioDetailTargetForTrack(track)), isNull);
         }
       },
     );
   }
 
-  test(
-    'duration backfill preserves a concurrent edit after snapshot cache eviction',
-    () async {
-      final repository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
-      final documents = _CountingJsonDocumentStore();
-      final detailCache = AudioDetailCacheService(
-        repository: AudioDetailRepository(
-          databaseRepository: repository,
-          jsonDocumentStore: documents,
-        ),
-        maxResolvedEntries: 1,
-      );
-      final library = LibraryFacade.create(
+  test('duration backfill preserves a concurrent edit after snapshot cache eviction', () async {
+    final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
+    final documents = _CountingJsonDocumentStore();
+    final detailCache = AudioDetailCacheService(
+      repository: AudioDetailRepository(
         databaseRepository: repository,
-        detailCacheService: detailCache,
-      )..configurePersistence(enabled: false);
-      addTearDown(library.dispose);
-      final tracks = [
-        for (var index = 0; index < 3; index++)
-          _localDurationTrack('/library/evicted_edit_$index'),
-      ];
-      for (final track in tracks) {
-        library.addWatchedFolder(track.groupKey, notify: false);
-      }
-      library.addTracks(tracks, persist: false);
-      await repository.saveAppSetting('backup_restore_authoritative_v1', '1');
-      final started = Completer<void>();
-      final release = Completer<void>();
-      final backfill = library.backfillMissingLibraryDurations(
-        durationReader: (_) async {
-          if (!started.isCompleted) started.complete();
-          await release.future;
-          return const Duration(minutes: 2);
-        },
-      );
-      await started.future;
-      final target = library.audioDetailTargetForTrack(tracks.first);
-      await library.saveAudioDetail(
-        AudioDetail.empty(target).copyWith(
-          workTitle: 'Concurrent edit',
-          duration: const Duration(minutes: 9),
-        ),
-      );
-      detailCache.clear();
-      release.complete();
-      await backfill;
+        jsonDocumentStore: documents,
+      ),
+      maxResolvedEntries: 1,
+    );
+    final library = LibraryFacade.create(
+      databaseRepository: repository,
+      detailCacheService: detailCache,
+    )..configurePersistence(enabled: false);
+    addTearDown(library.dispose);
+    final tracks = [
+      for (var index = 0; index < 3; index++)
+        _localDurationTrack('/library/evicted_edit_$index'),
+    ];
+    for (final track in tracks) {
+      library.addWatchedFolder(track.groupKey, notify: false);
+    }
+    library.addTracks(tracks, persist: false);
+    await repository.saveAppSetting('backup_restore_authoritative_v1', '1');
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final backfill = library.backfillMissingLibraryDurations(
+      durationReader: (_) async {
+        if (!started.isCompleted) started.complete();
+        await release.future;
+        return const Duration(minutes: 2);
+      },
+    );
+    await started.future;
+    final target = library.audioDetailTargetForTrack(tracks.first);
+    await library.saveAudioDetail(
+      AudioDetail.empty(target).copyWith(
+        workTitle: 'Concurrent edit',
+        duration: const Duration(minutes: 9),
+      ),
+    );
+    detailCache.clear();
+    release.complete();
+    await backfill;
 
-      final saved = await repository.load(target);
-      expect(saved?.workTitle, 'Concurrent edit');
-      expect(saved?.duration, const Duration(minutes: 9));
-      final document = await documents.read(
-        JsonDocumentLocation.folderChild(
-          folder: target.targetPath,
-          name: audioDetailDocumentName,
-        ),
-      );
-      final exported = const AudioDetailJsonCodec().decode(
-        document.snapshot!.bytes,
-        target,
-      );
-      expect(exported.workTitle, 'Concurrent edit');
-      expect(exported.duration, const Duration(minutes: 9));
-    },
-  );
+    final saved = await repository.load(target);
+    expect(saved?.workTitle, 'Concurrent edit');
+    expect(saved?.duration, const Duration(minutes: 9));
+    final document = await documents.read(
+      JsonDocumentLocation.folderChild(folder: target.targetPath, name: audioDetailDocumentName),
+    );
+    final exported = const AudioDetailJsonCodec().decode(document.snapshot!.bytes, target);
+    expect(exported.workTitle, 'Concurrent edit');
+    expect(exported.duration, const Duration(minutes: 9));
+  });
 
   for (final importing in [false, true]) {
     test(
       'duration maintenance yields between ${importing ? 'import batches' : 'documents'}',
       () async {
-        final repository = _CountingTestPersistenceRepository(
-          AppDatabase.test(db),
-        );
+        final repository = _CountingTestPersistenceRepository(AppDatabase.test(db));
         final documents = _CountingJsonDocumentStore();
         final service = LibraryService();
         final library = LibraryFacade.create(
@@ -3232,119 +2643,67 @@ void main() {
         await operation;
         expect(documents.readCount, expectedReads);
         if (importing) {
-          expect(
-            await repository.loadAppSetting('backup_restore_authoritative_v1'),
-            isNull,
-          );
+          expect(await repository.loadAppSetting('backup_restore_authoritative_v1'), isNull);
         }
       },
     );
   }
 
-  test(
-    'missing-only detail import skips JSON when database detail exists',
-    () async {
-      final workDir = await Directory.systemTemp.createTemp(
-        'library_detail_import_skip_',
-      );
-      addTearDown(() async {
-        if (await workDir.exists()) await workDir.delete(recursive: true);
-      });
-      final trackPath = path.join(workDir.path, '01.mp3');
-      final target = AudioDetailTarget.libraryRootFolder(workDir.path);
-      runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: workDir.path,
-            groupTitle: 'Work',
-            groupSubtitle: workDir.path,
-            isSingle: false,
-          ),
-        ],
-        persist: false,
-      );
-      await runtimeGraph.library.saveAudioDetail(
-        AudioDetail.empty(target).copyWith(workTitle: 'Database title'),
-      );
-      await File(
-        path.join(workDir.path, audioDetailDocumentName),
-      ).writeAsString('{invalid json');
-      runtimeGraph.library.detailCacheService.clear();
+  test('missing-only detail import skips JSON when database detail exists', () async {
+    final workDir = await createTempTestDir('library_detail_import_skip_');
+    final trackPath = path.join(workDir.path, '01.mp3');
+    final target = AudioDetailTarget.libraryRootFolder(workDir.path);
+    runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
+    runtimeGraph.library.addTracks(
+      <MusicTrack>[_track(trackPath, '01', group: workDir.path, title: 'Work')],
+      persist: false,
+    );
+    await runtimeGraph.library.saveAudioDetail(
+      AudioDetail.empty(target).copyWith(workTitle: 'Database title'),
+    );
+    await File(
+      path.join(workDir.path, audioDetailDocumentName),
+    ).writeAsString('{invalid json');
+    runtimeGraph.library.detailCacheService.clear();
 
-      final result = await runtimeGraph.library.importAudioDetailBackups(
-        onlyMissing: true,
-      );
+    final result = await runtimeGraph.library.importAudioDetailBackups(onlyMissing: true);
 
-      expect(result.importedCount, 0);
-      expect(result.failureCount, 0);
-      expect(
-        (await runtimeGraph.library.loadAudioDetail(target)).detail.workTitle,
-        'Database title',
-      );
-    },
-  );
+    expect(result.importedCount, 0);
+    expect(result.failureCount, 0);
+    expect(
+      (await runtimeGraph.library.loadAudioDetail(target)).detail.workTitle,
+      'Database title',
+    );
+  });
 
-  test(
-    'missing-only detail import restores an absent database detail',
-    () async {
-      final workDir = await Directory.systemTemp.createTemp(
-        'library_detail_import_missing_',
-      );
-      addTearDown(() async {
-        if (await workDir.exists()) await workDir.delete(recursive: true);
-      });
-      final trackPath = path.join(workDir.path, '01.mp3');
-      final target = AudioDetailTarget.libraryRootFolder(workDir.path);
-      runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: workDir.path,
-            groupTitle: 'Work',
-            groupSubtitle: workDir.path,
-            isSingle: false,
-          ),
-        ],
-        persist: false,
-      );
-      await runtimeGraph.library.saveAudioDetail(
-        AudioDetail.empty(target).copyWith(workTitle: 'Backup title'),
-      );
-      await db.delete('audio_details');
-      runtimeGraph.library.detailCacheService.clear();
+  test('missing-only detail import restores an absent database detail', () async {
+    final workDir = await createTempTestDir('library_detail_import_missing_');
+    final trackPath = path.join(workDir.path, '01.mp3');
+    final target = AudioDetailTarget.libraryRootFolder(workDir.path);
+    runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
+    runtimeGraph.library.addTracks(
+      <MusicTrack>[_track(trackPath, '01', group: workDir.path, title: 'Work')],
+      persist: false,
+    );
+    await runtimeGraph.library.saveAudioDetail(
+      AudioDetail.empty(target).copyWith(workTitle: 'Backup title'),
+    );
+    await db.delete('audio_details');
+    runtimeGraph.library.detailCacheService.clear();
 
-      final result = await runtimeGraph.library.importAudioDetailBackups(
-        onlyMissing: true,
-      );
+    final result = await runtimeGraph.library.importAudioDetailBackups(onlyMissing: true);
 
-      expect(result.importedCount, 1);
-      expect(
-        (await runtimeGraph.library.loadAudioDetail(target)).detail.workTitle,
-        'Backup title',
-      );
-    },
-  );
+    expect(result.importedCount, 1);
+    expect((await runtimeGraph.library.loadAudioDetail(target)).detail.workTitle, 'Backup title');
+  });
 
   test('persisted state reset clears cached audio details', () async {
-    final workDir = await Directory.systemTemp.createTemp(
-      'library_detail_restore_cache_',
-    );
-    addTearDown(() async {
-      if (await workDir.exists()) await workDir.delete(recursive: true);
-    });
+    final workDir = await createTempTestDir('library_detail_restore_cache_');
     final target = AudioDetailTarget.libraryRootFolder(workDir.path);
     await runtimeGraph.library.saveAudioDetail(
       AudioDetail.empty(target).copyWith(workTitle: 'Before restore'),
     );
-    expect(
-      (await runtimeGraph.library.loadAudioDetail(target)).detail.workTitle,
-      'Before restore',
-    );
+    expect((await runtimeGraph.library.loadAudioDetail(target)).detail.workTitle, 'Before restore');
     await (runtimeGraph.library.databaseRepository as AudioDetailStore).upsert(
       AudioDetail.empty(target).copyWith(
         workTitle: 'Restored database title',
@@ -3360,25 +2719,16 @@ void main() {
   });
 
   test('persisted state reset cancels stale duration detail writes', () async {
-    final workDir = await Directory.systemTemp.createTemp(
-      'library_detail_restore_race_',
-    );
-    addTearDown(() async {
-      if (await workDir.exists()) await workDir.delete(recursive: true);
-    });
+    final workDir = await createTempTestDir('library_detail_restore_race_');
     final target = AudioDetailTarget.libraryRootFolder(workDir.path);
     final trackPath = path.join(workDir.path, '01.mp3');
     runtimeGraph.library.addWatchedFolder(workDir.path, notify: false);
     runtimeGraph.library.addTracks(
       List<MusicTrack>.generate(
         backgroundProbeConcurrency + 3,
-        (index) => MusicTrack(
-          path: path.join(workDir.path, '0${index + 1}.mp3'),
-          displayName: '0${index + 1}',
-          groupKey: workDir.path,
-          groupTitle: 'Work',
-          groupSubtitle: workDir.path,
-          isSingle: false,
+        (index) => _track(
+          path.join(workDir.path, '0${index + 1}.mp3'), '0${index + 1}',
+          group: workDir.path, title: 'Work',
         ),
       ),
       persist: false,
@@ -3431,27 +2781,24 @@ void main() {
   // 鈹€鈹€ multi-session playback stability 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
   group('library folder restore', () {
-    test(
-      'scanIdle waits for cancelled scan cleanup and ignores stale completion',
-      () async {
-        final facade = runtimeGraph.library;
-        await facade.scanIdle;
-        final generation = facade.tryBeginScan(source: '/music/pending');
-        var released = false;
-        final idle = facade.scanIdle.then((_) => released = true);
+    test('scanIdle waits for cancelled scan cleanup and ignores stale completion', () async {
+      final facade = runtimeGraph.library;
+      await facade.scanIdle;
+      final generation = facade.tryBeginScan(source: '/music/pending');
+      var released = false;
+      final idle = facade.scanIdle.then((_) => released = true);
 
-        facade.cancelScan();
-        facade.finishScan(generation + 1);
-        await Future<void>.delayed(Duration.zero);
-        expect(facade.isScanning, isFalse);
-        expect(released, isFalse);
+      facade.cancelScan();
+      facade.finishScan(generation + 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(facade.isScanning, isFalse);
+      expect(released, isFalse);
 
-        facade.finishScan(generation);
-        await idle;
-        expect(released, isTrue);
-        await facade.scanIdle;
-      },
-    );
+      facade.finishScan(generation);
+      await idle;
+      expect(released, isTrue);
+      await facade.scanIdle;
+    });
 
     test('scan generations reject stale progress and stale completion', () {
       final first = runtimeGraph.library.tryBeginScan(source: '/music/first');
@@ -3477,150 +2824,103 @@ void main() {
       expect(runtimeGraph.library.isScanning, isFalse);
     });
 
-    test(
-      'background scan progress does not notify visible library UI',
-      () async {
-        final facade = runtimeGraph.library;
-        var stateCount = 0;
-        final subscription = facade.states.listen((_) => stateCount++);
-        addTearDown(subscription.cancel);
+    test('background scan progress does not notify visible library UI', () async {
+      final facade = runtimeGraph.library;
+      var stateCount = 0;
+      final subscription = facade.states.listen((_) => stateCount++);
+      addTearDown(subscription.cancel);
 
-        final backgroundGeneration = facade.tryBeginScan(
-          source: 'background-folder',
-          background: true,
-        );
-        await Future<void>.delayed(Duration.zero);
-        final afterBackgroundStart = stateCount;
+      final backgroundGeneration = facade.tryBeginScan(
+        source: 'background-folder',
+        background: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      final afterBackgroundStart = stateCount;
 
-        facade.setScanProgress(
-          generation: backgroundGeneration,
-          currentFolder: 'background-folder',
-          foundCount: 1,
-          duplicateCount: 2,
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 180));
+      facade.setScanProgress(
+        generation: backgroundGeneration,
+        currentFolder: 'background-folder',
+        foundCount: 1,
+        duplicateCount: 2,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 180));
 
-        expect(stateCount, afterBackgroundStart);
+      expect(stateCount, afterBackgroundStart);
 
-        facade.finishScan(backgroundGeneration);
-        final foregroundGeneration = facade.tryBeginScan(
-          source: 'foreground-folder',
-        );
-        await Future<void>.delayed(Duration.zero);
-        final afterForegroundStart = stateCount;
+      facade.finishScan(backgroundGeneration);
+      final foregroundGeneration = facade.tryBeginScan(source: 'foreground-folder');
+      await Future<void>.delayed(Duration.zero);
+      final afterForegroundStart = stateCount;
 
-        final foregroundProgress = facade.states.firstWhere(
-          (state) => state.scanFoundCount == 3,
-        );
-        facade.setScanProgress(
-          generation: foregroundGeneration,
-          currentFolder: 'foreground-folder',
-          foundCount: 3,
-        );
-        await foregroundProgress.timeout(const Duration(seconds: 3));
+      final foregroundProgress = facade.states.firstWhere((state) => state.scanFoundCount == 3);
+      facade.setScanProgress(
+        generation: foregroundGeneration,
+        currentFolder: 'foreground-folder',
+        foundCount: 3,
+      );
+      await foregroundProgress.timeout(const Duration(seconds: 3));
 
-        expect(stateCount, greaterThan(afterForegroundStart));
+      expect(stateCount, greaterThan(afterForegroundStart));
 
-        facade.finishScan(foregroundGeneration);
-      },
-    );
+      facade.finishScan(foregroundGeneration);
+    });
 
-    test(
-      'background refresh commits changed tracks once after batch',
-      () async {
-        var notificationCount = 0;
-        final subscription = runtimeGraph.library.states.listen((_) {
-          notificationCount++;
-        });
-        addTearDown(subscription.cancel);
+    test('background refresh commits changed tracks once after batch', () async {
+      var notificationCount = 0;
+      final subscription = runtimeGraph.library.states.listen((_) {
+        notificationCount++;
+      });
+      addTearDown(subscription.cancel);
 
-        final generation = runtimeGraph.library.tryBeginScan(
-          source: 'background-folder',
-          background: true,
-        );
-        await Future<void>.delayed(Duration.zero);
-        final afterScanStart = notificationCount;
-        await runtimeGraph.library.beginLibraryBatch();
-        runtimeGraph.library.addOrReplaceTracks(
-          <MusicTrack>[
-            MusicTrack(
-              path: '/library/work/new.mp3',
-              displayName: 'new',
-              groupKey: '/library/work',
-              groupTitle: 'work',
-              groupSubtitle: '/library/work',
-              isSingle: false,
-            ),
-          ],
-          persist: false,
-        );
-        runtimeGraph.library.setScanProgress(
-          currentFolder: 'background-folder',
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 180));
+      final generation = runtimeGraph.library.tryBeginScan(
+        source: 'background-folder',
+        background: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      final afterScanStart = notificationCount;
+      await runtimeGraph.library.beginLibraryBatch();
+      runtimeGraph.library.addOrReplaceTracks(
+        <MusicTrack>[
+          _track('/library/work/new.mp3', 'new', group: '/library/work', title: 'work'),
+        ],
+        persist: false,
+      );
+      runtimeGraph.library.setScanProgress(currentFolder: 'background-folder');
+      await Future<void>.delayed(const Duration(milliseconds: 180));
 
-        expect(notificationCount, afterScanStart);
+      expect(notificationCount, afterScanStart);
 
-        await runtimeGraph.library.endLibraryBatch();
-        await Future<void>.delayed(Duration.zero);
-        runtimeGraph.library.finishScan(generation);
+      await runtimeGraph.library.endLibraryBatch();
+      await Future<void>.delayed(Duration.zero);
+      runtimeGraph.library.finishScan(generation);
 
-        expect(notificationCount, greaterThan(afterScanStart));
-      },
-    );
+      expect(notificationCount, greaterThan(afterScanStart));
+    });
 
-    test(
-      'rolled back batch additions do not return after database reload',
-      () async {
-        await runtimeGraph.runtime.dispose();
-        runtimeGraph = createTestRuntimeGraph(
-          notificationService: notificationService,
-          persistenceRepository: TestPersistenceRepository(
-            database: AppDatabase.test(db),
-          ),
-          skipPersistence: false,
-        );
-        const root = '/library/cancelled';
-        final track = MusicTrack(
-          path: '$root/01.mp3',
-          displayName: '01',
-          groupKey: root,
-          groupTitle: 'cancelled',
-          groupSubtitle: root,
-          isSingle: false,
-        );
-        await runtimeGraph.library.beginLibraryBatch();
-        runtimeGraph.library.recordLibraryEntriesForTracks(root, <MusicTrack>[
-          track,
-        ]);
-        runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[
-          track,
-        ]);
-        runtimeGraph.library.removeTracksByPath(<String>[track.path]);
-        runtimeGraph.library.removeLibraryEntriesByPaths(root, <String>[
-          track.path,
-        ]);
-        await runtimeGraph.library.endLibraryBatch();
+    test('rolled back batch additions do not return after database reload', () async {
+      await runtimeGraph.runtime.dispose();
+      runtimeGraph = createTestRuntimeGraph(
+        notificationService: notificationService,
+        persistenceRepository: TestPersistenceRepository(database: AppDatabase.test(db)),
+        skipPersistence: false,
+      );
+      const root = '/library/cancelled';
+      final track = _track('$root/01.mp3', '01', group: root, title: 'cancelled');
+      await runtimeGraph.library.beginLibraryBatch();
+      runtimeGraph.library.recordLibraryEntriesForTracks(root, <MusicTrack>[track]);
+      runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[track]);
+      runtimeGraph.library.removeTracksByPath(<String>[track.path]);
+      runtimeGraph.library.removeLibraryEntriesByPaths(root, <String>[track.path]);
+      await runtimeGraph.library.endLibraryBatch();
 
-        expect(runtimeGraph.library.library, isEmpty);
-        expect(
-          await runtimeGraph.library.databaseRepository.loadAllTracks(),
-          isEmpty,
-        );
-        expect(
-          await runtimeGraph.library.databaseRepository.loadLibraryEntries(
-            root,
-          ),
-          isEmpty,
-        );
-      },
-    );
+      expect(runtimeGraph.library.library, isEmpty);
+      expect(await runtimeGraph.library.databaseRepository.loadAllTracks(), isEmpty);
+      expect(await runtimeGraph.library.databaseRepository.loadLibraryEntries(root), isEmpty);
+    });
 
     test('library entry persistence is deferred until batch close', () async {
       await runtimeGraph.runtime.dispose();
-      final countingRepository = _CountingTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
+      final countingRepository = _CountingTestPersistenceRepository(AppDatabase.test(db));
       runtimeGraph = createTestRuntimeGraph(
         notificationService: notificationService,
         persistenceRepository: countingRepository,
@@ -3629,39 +2929,22 @@ void main() {
 
       const libraryPath = '/library/root';
       const trackPath = '/library/root/work/01.mp3';
-      final firstTrack = MusicTrack(
-        path: trackPath,
-        displayName: '01',
-        groupKey: '/library/root/work',
-        groupTitle: 'work',
-        groupSubtitle: '/library/root/work',
-        isSingle: false,
+      final firstTrack = _track(
+        trackPath, '01',
+        group: '/library/root/work', title: 'work',
         scannedAt: DateTime.fromMillisecondsSinceEpoch(1000),
       );
-      final renamedTrack = MusicTrack(
-        path: trackPath,
-        displayName: '01 renamed',
-        groupKey: '/library/root/work',
-        groupTitle: 'work',
-        groupSubtitle: '/library/root/work',
-        isSingle: false,
+      final renamedTrack = _track(
+        trackPath, '01 renamed',
+        group: '/library/root/work', title: 'work',
         scannedAt: DateTime.fromMillisecondsSinceEpoch(2000),
       );
 
       await runtimeGraph.library.beginLibraryBatch();
-      runtimeGraph.library.recordLibraryEntriesForTracks(
-        libraryPath,
-        <MusicTrack>[firstTrack],
-      );
-      runtimeGraph.library.recordLibraryEntriesForTracks(
-        libraryPath,
-        <MusicTrack>[renamedTrack],
-      );
+      runtimeGraph.library.recordLibraryEntriesForTracks(libraryPath, <MusicTrack>[firstTrack]);
+      runtimeGraph.library.recordLibraryEntriesForTracks(libraryPath, <MusicTrack>[renamedTrack]);
 
-      expect(
-        runtimeGraph.library.libraryEntriesForLibrary(libraryPath),
-        isNotEmpty,
-      );
+      expect(runtimeGraph.library.libraryEntriesForLibrary(libraryPath), isNotEmpty);
       expect(countingRepository.upsertLibraryEntriesCallCount, 0);
       expect(await db.query('library_entries'), isEmpty);
 
@@ -3684,28 +2967,20 @@ void main() {
           await runtimeGraph.runtime.dispose();
           runtimeGraph = createTestRuntimeGraph(
             notificationService: notificationService,
-            persistenceRepository: TestPersistenceRepository(
-              database: AppDatabase.test(db),
-            ),
+            persistenceRepository: TestPersistenceRepository(database: AppDatabase.test(db)),
             skipPersistence: false,
           );
           final root = PathMatcher.normalize(sourceRoot);
           final trackPath = PathMatcher.normalize('$sourceRoot/existing.mp3');
-          final original = MusicTrack(
-            path: trackPath,
-            displayName: 'Original track',
-            groupKey: root,
-            groupTitle: 'Original folder',
-            groupSubtitle: root,
-            isSingle: false,
+          final original = _track(
+            trackPath, 'Original track',
+            group: root, title: 'Original folder',
             isFavorite: true,
             tags: const <String>['keep'],
           );
           await runtimeGraph.library.beginLibraryBatch();
           runtimeGraph.library.addWatchedFolder(root, notify: false);
-          runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[
-            original,
-          ]);
+          runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[original]);
           await runtimeGraph.library.endLibraryBatch();
 
           final dataSource = _JsonPreservationScanDataSource()
@@ -3713,37 +2988,20 @@ void main() {
               selectedPath: root,
               tracks: <ScannedTrack>[_scannedTrackForPath(trackPath)],
               afterChunk: () {
-                expect(
-                  runtimeGraph.library.trackByPath(trackPath)?.isSingle,
-                  isTrue,
-                );
+                expect(runtimeGraph.library.trackByPath(trackPath)?.isSingle, isTrue);
                 runtimeGraph.library.cancelScan();
               },
             );
           final outcome = await LibraryScannerService(dataSource: dataSource)
-              .addLibrary(
-                provider: runtimeGraph.library,
-                labels: const LibraryScanLabels(
-                  chooseMusicFolder: 'folder',
-                  chooseLibraryFolder: 'library',
-                  chooseAudioFiles: 'files',
-                  importedFiles: 'imported',
-                  manuallySelectedFiles: 'selected',
-                ),
-              );
+              .addLibrary(provider: runtimeGraph.library, labels: _scanLabels);
 
           expect(outcome?.code, LibraryScanOutcomeCode.cancelled);
-          expect(
-            runtimeGraph.library.trackByPath(trackPath)?.isSingle,
-            isFalse,
-          );
+          expect(runtimeGraph.library.trackByPath(trackPath)?.isSingle, isFalse);
           expect(runtimeGraph.library.watchedLibraries, isEmpty);
           await runtimeGraph.runtime.dispose();
           runtimeGraph = createTestRuntimeGraph(
             notificationService: notificationService,
-            persistenceRepository: TestPersistenceRepository(
-              database: AppDatabase.test(db),
-            ),
+            persistenceRepository: TestPersistenceRepository(database: AppDatabase.test(db)),
             skipPersistence: false,
           );
           await runtimeGraph.library.loadPersistedState();
@@ -3765,69 +3023,56 @@ void main() {
       );
     }
 
-    test(
-      'unchanged watched folder refresh keeps library revision stable',
-      () async {
-        final folder = await createTempTestDir('library_noop_refresh_');
+    test('unchanged watched folder refresh keeps library revision stable', () async {
+      final folder = await createTempTestDir('library_noop_refresh_');
 
-        final trackPath = '${folder.path}${Platform.pathSeparator}01.mp3';
-        await File(trackPath).writeAsBytes(const <int>[1, 2, 3]);
+      final trackPath = '${folder.path}${Platform.pathSeparator}01.mp3';
+      await File(trackPath).writeAsBytes(const <int>[1, 2, 3]);
 
-        final normalizedFolderPath = path.normalize(folder.path);
-        final track = MusicTrack(
-          path: trackPath,
-          displayName: '01',
-          groupKey: normalizedFolderPath,
-          groupTitle: path.basename(normalizedFolderPath),
-          groupSubtitle: normalizedFolderPath,
-          isSingle: false,
-          fileSizeBytes: 3,
-          modifiedAt: (await File(trackPath).stat()).modified,
-        );
-        runtimeGraph.library.addWatchedFolder(
-          normalizedFolderPath,
-          notify: false,
-        );
-        runtimeGraph.library.addTracks(
-          <MusicTrack>[track],
-          persist: false,
-        );
-        runtimeGraph.library.recordLibraryEntriesForTracks(
-          normalizedFolderPath,
-          <MusicTrack>[track],
-          persist: false,
-        );
-        for (
-          var i = 0;
-          i < 100 && runtimeGraph.library.libraryTree.isEmpty;
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        expect(runtimeGraph.library.libraryTree, isNotEmpty);
+      final normalizedFolderPath = path.normalize(folder.path);
+      final track = _track(
+        trackPath, '01',
+        group: normalizedFolderPath, title: path.basename(normalizedFolderPath),
+        fileSizeBytes: 3,
+        modifiedAt: (await File(trackPath).stat()).modified,
+      );
+      runtimeGraph.library.addWatchedFolder(normalizedFolderPath, notify: false);
+      runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
+      runtimeGraph.library.recordLibraryEntriesForTracks(
+        normalizedFolderPath,
+        <MusicTrack>[track],
+        persist: false,
+      );
+      for (
+        var i = 0;
+        i < 100 && runtimeGraph.library.libraryTree.isEmpty;
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(runtimeGraph.library.libraryTree, isNotEmpty);
 
-        final beforeRevision = runtimeGraph.library.contentRevision;
-        final scanner = LibraryScannerService();
-        await scanner.refreshWatchedFolders(
-          provider: runtimeGraph.library,
-          labels: const LibraryScanLabels(
-            chooseMusicFolder: 'Choose music folder',
-            chooseLibraryFolder: 'Choose library folder',
-            chooseAudioFiles: 'Choose audio files',
-            importedFiles: 'Imported Files',
-            manuallySelectedFiles: 'Manually Selected Files',
-          ),
-        );
+      final beforeRevision = runtimeGraph.library.contentRevision;
+      final scanner = LibraryScannerService();
+      await scanner.refreshWatchedFolders(
+        provider: runtimeGraph.library,
+        labels: const LibraryScanLabels(
+          chooseMusicFolder: 'Choose music folder',
+          chooseLibraryFolder: 'Choose library folder',
+          chooseAudioFiles: 'Choose audio files',
+          importedFiles: 'Imported Files',
+          manuallySelectedFiles: 'Manually Selected Files',
+        ),
+      );
 
-        final refreshedTrack = runtimeGraph.library.trackByPath(trackPath);
-        expect(
-          refreshedTrack,
-          same(track),
-          reason: 'before=${track.toJson()} after=${refreshedTrack?.toJson()}',
-        );
-        expect(runtimeGraph.library.contentRevision, beforeRevision);
-      },
-    );
+      final refreshedTrack = runtimeGraph.library.trackByPath(trackPath);
+      expect(
+        refreshedTrack,
+        same(track),
+        reason: 'before=${track.toJson()} after=${refreshedTrack?.toJson()}',
+      );
+      expect(runtimeGraph.library.contentRevision, beforeRevision);
+    });
 
     test('addOrReplaceTracks ignores unchanged rescan metadata', () async {
       final initialModifiedAt = DateTime.fromMillisecondsSinceEpoch(1000);
@@ -3837,13 +3082,9 @@ void main() {
 
       runtimeGraph.library.addTracks(
         <MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: '/library/work',
-            groupTitle: 'work',
-            groupSubtitle: '/library/work',
-            isSingle: false,
+          _track(
+            trackPath, '01',
+            group: '/library/work', title: 'work',
             scannedAt: initialScannedAt,
             fileSizeBytes: 123,
             modifiedAt: initialModifiedAt,
@@ -3864,13 +3105,9 @@ void main() {
       addTearDown(subscription.cancel);
 
       runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[
-        MusicTrack(
-          path: trackPath,
-          displayName: '01',
-          groupKey: '/library/work',
-          groupTitle: 'work',
-          groupSubtitle: '/library/work',
-          isSingle: false,
+        _track(
+          trackPath, '01',
+          group: '/library/work', title: 'work',
           scannedAt: refreshedScannedAt,
           fileSizeBytes: 123,
           modifiedAt: initialModifiedAt,
@@ -3882,13 +3119,9 @@ void main() {
       expect(runtimeGraph.library.library.single, same(beforeRefresh));
 
       runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[
-        MusicTrack(
-          path: trackPath,
-          displayName: '01 renamed',
-          groupKey: '/library/work',
-          groupTitle: 'work',
-          groupSubtitle: '/library/work',
-          isSingle: false,
+        _track(
+          trackPath, '01 renamed',
+          group: '/library/work', title: 'work',
           scannedAt: refreshedScannedAt,
           fileSizeBytes: 123,
           modifiedAt: initialModifiedAt,
@@ -3904,12 +3137,9 @@ void main() {
       final libraryRoot = await createTempTestDir('library_prune_');
 
       final keptPath = '${libraryRoot.path}${Platform.pathSeparator}kept.mp3';
-      final keptFolderPath =
-          '${libraryRoot.path}${Platform.pathSeparator}kept_folder';
-      final deletedFolderPath =
-          '${libraryRoot.path}${Platform.pathSeparator}deleted_folder';
-      final deletedPath =
-          '$deletedFolderPath${Platform.pathSeparator}deleted.mp3';
+      final keptFolderPath = '${libraryRoot.path}${Platform.pathSeparator}kept_folder';
+      final deletedFolderPath = '${libraryRoot.path}${Platform.pathSeparator}deleted_folder';
+      final deletedPath = '$deletedFolderPath${Platform.pathSeparator}deleted.mp3';
 
       runtimeGraph.library.addWatchedLibrary(libraryRoot.path, notify: false);
       runtimeGraph.library.recordLibraryEntriesForTracks(
@@ -3919,22 +3149,8 @@ void main() {
         persist: false,
       );
       runtimeGraph.library.addTracks(<MusicTrack>[
-        MusicTrack(
-          path: keptPath,
-          displayName: 'kept',
-          groupKey: libraryRoot.path,
-          groupTitle: 'library',
-          groupSubtitle: libraryRoot.path,
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: deletedPath,
-          displayName: 'deleted',
-          groupKey: libraryRoot.path,
-          groupTitle: 'library',
-          groupSubtitle: libraryRoot.path,
-          isSingle: false,
-        ),
+        _track(keptPath, 'kept', group: libraryRoot.path, title: 'library'),
+        _track(deletedPath, 'deleted', group: libraryRoot.path, title: 'library'),
       ]);
 
       runtimeGraph.library.removeTracksDeletedFromFolder(libraryRoot.path, {
@@ -3968,52 +3184,42 @@ void main() {
       );
     });
 
-    test(
-      'content folder exclusion stores the canonical library child path',
-      () async {
-        const libraryRoot =
-            'content://com.android.externalstorage.documents/tree/primary%3AASMR';
-        const childFolder = '$libraryRoot/document/primary%3AASMR%2FWorkA';
-        const syntheticChildFolder = '$libraryRoot::WorkA';
-        const trackPath =
-            'content://com.android.externalstorage.documents/tree/primary%3AASMR/document/primary%3AASMR%2FWorkA%2F01.mp3';
+    test('content folder exclusion stores the canonical library child path', () async {
+      const libraryRoot =
+          'content://com.android.externalstorage.documents/tree/primary%3AASMR';
+      const childFolder = '$libraryRoot/document/primary%3AASMR%2FWorkA';
+      const syntheticChildFolder = '$libraryRoot::WorkA';
+      const trackPath =
+          'content://com.android.externalstorage.documents/tree/primary%3AASMR/document/primary%3AASMR%2FWorkA%2F01.mp3';
 
-        runtimeGraph.library.addWatchedLibrary(libraryRoot, notify: false);
-        runtimeGraph.library.addWatchedFolder(childFolder, notify: false);
-        runtimeGraph.library.addTracks(<MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: syntheticChildFolder,
-            groupTitle: 'WorkA',
-            groupSubtitle: syntheticChildFolder,
-            isSingle: false,
-          ),
-        ]);
+      runtimeGraph.library.addWatchedLibrary(libraryRoot, notify: false);
+      runtimeGraph.library.addWatchedFolder(childFolder, notify: false);
+      runtimeGraph.library.addTracks(<MusicTrack>[
+        _track(trackPath, '01', group: syntheticChildFolder, title: 'WorkA'),
+      ]);
 
-        final result = await runtimeGraph.library.removeFolder(childFolder);
+      final result = await runtimeGraph.library.removeFolder(childFolder);
 
-        expect(result, LibraryRemovalKind.libraryFolderRecoverable);
-        expect(
-          runtimeGraph.library.excludedFoldersForLibrary(libraryRoot),
-          <String>[syntheticChildFolder],
-        );
-        expect(
-          runtimeGraph.library
-              .libraryEntriesForLibrary(libraryRoot)
-              .where((entry) => entry.path == syntheticChildFolder),
-          hasLength(1),
-        );
-        expect(
-          runtimeGraph.library
-              .libraryEntriesForLibrary(libraryRoot)
-              .where((entry) => entry.path == syntheticChildFolder)
-              .single
-              .isExcluded,
-          isTrue,
-        );
-      },
-    );
+      expect(result, LibraryRemovalKind.libraryFolderRecoverable);
+      expect(
+        runtimeGraph.library.excludedFoldersForLibrary(libraryRoot),
+        <String>[syntheticChildFolder],
+      );
+      expect(
+        runtimeGraph.library
+            .libraryEntriesForLibrary(libraryRoot)
+            .where((entry) => entry.path == syntheticChildFolder),
+        hasLength(1),
+      );
+      expect(
+        runtimeGraph.library
+            .libraryEntriesForLibrary(libraryRoot)
+            .where((entry) => entry.path == syntheticChildFolder)
+            .single
+            .isExcluded,
+        isTrue,
+      );
+    });
 
     group('unified removal routing', () {
       MusicTrack track({
@@ -4032,24 +3238,14 @@ void main() {
       }
 
       test('permanently removes a standalone audio file', () async {
-        final audio = track(
-          path: '/single/01.mp3',
-          groupKey: '__single_files__',
-          isSingle: true,
-        );
-        runtimeGraph.library.addTracks(
-          <MusicTrack>[audio],
-          persist: false,
-        );
+        final audio = track(path: '/single/01.mp3', groupKey: '__single_files__', isSingle: true);
+        runtimeGraph.library.addTracks(<MusicTrack>[audio], persist: false);
 
         final result = await runtimeGraph.library.removeTrack(audio.path);
 
         expect(result, LibraryRemovalKind.standaloneAudioPermanent);
         expect(runtimeGraph.library.trackByPath(audio.path), isNull);
-        expect(
-          runtimeGraph.library.excludedTracksForLibrary('/single'),
-          isEmpty,
-        );
+        expect(runtimeGraph.library.excludedTracksForLibrary('/single'), isEmpty);
       });
 
       test('permanently removes a standalone folder source', () async {
@@ -4136,11 +3332,7 @@ void main() {
         );
         expect(runtimeGraph.library.trackByPath(audio.path), isNull);
 
-        runtimeGraph.library.setLibraryFolderExcluded(
-          libraryPath,
-          folderPath,
-          false,
-        );
+        runtimeGraph.library.setLibraryFolderExcluded(libraryPath, folderPath, false);
         await pumpEventQueue();
         expect(runtimeGraph.library.trackByPath(audio.path), isNotNull);
       });
@@ -4169,11 +3361,7 @@ void main() {
         );
         expect(runtimeGraph.library.trackByPath(audio.path), isNull);
 
-        runtimeGraph.library.setLibraryTrackExcluded(
-          libraryPath,
-          audio.path,
-          false,
-        );
+        runtimeGraph.library.setLibraryTrackExcluded(libraryPath, audio.path, false);
         await pumpEventQueue();
         expect(runtimeGraph.library.trackByPath(audio.path), isNotNull);
       });
@@ -4187,15 +3375,10 @@ void main() {
         await AppPreferences.remove('library_exclusions_v1');
         await AppPreferences.remove('watched_libraries_v1');
       });
-      await AppPreferences.setString(
-        'watched_libraries_v1',
-        json.encode(<String>[libraryPath]),
-      );
+      await AppPreferences.setString('watched_libraries_v1', json.encode(<String>[libraryPath]));
       await AppPreferences.setString(
         'removed_library_folders_v1',
-        json.encode(<String, List<String>>{
-          libraryPath: <String>[folderPath],
-        }),
+        json.encode(<String, List<String>>{libraryPath: <String>[folderPath]}),
       );
 
       await runtimeGraph.library.loadPersistedState();
@@ -4204,10 +3387,7 @@ void main() {
         runtimeGraph.library.excludedFoldersForLibrary(libraryPath),
         <String>[path.normalize(folderPath)],
       );
-      expect(
-        await AppPreferences.getString('removed_library_folders_v1'),
-        isNull,
-      );
+      expect(await AppPreferences.getString('removed_library_folders_v1'), isNull);
       final exclusions =
           json.decode(
                 (await AppPreferences.getString('library_exclusions_v1'))!,
@@ -4225,9 +3405,7 @@ void main() {
 
     test('track removal waits for its persistent cleanup', () async {
       await runtimeGraph.runtime.dispose();
-      final repository = _BlockingDeletionTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
+      final repository = _BlockingDeletionTestPersistenceRepository(AppDatabase.test(db));
       addTearDown(repository.releaseAndWait);
       runtimeGraph = createTestRuntimeGraph(
         notificationService: notificationService,
@@ -4236,18 +3414,8 @@ void main() {
         skipPersistence: false,
       );
 
-      final track = MusicTrack(
-        path: '/library/work/01.mp3',
-        displayName: '01',
-        groupKey: '/library/work',
-        groupTitle: 'work',
-        groupSubtitle: '/library/work',
-        isSingle: false,
-      );
-      runtimeGraph.library.addTracks(
-        <MusicTrack>[track],
-        persist: false,
-      );
+      final track = _track('/library/work/01.mp3', '01', group: '/library/work', title: 'work');
+      runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
       await repository.upsertTracks(<MusicTrack>[track]);
 
       final removal = runtimeGraph.library.removeTrack(track.path);
@@ -4263,17 +3431,12 @@ void main() {
       await removal;
 
       expect(await db.query('tracks'), isEmpty);
-      expect(
-        json.decode((await repository.loadAppSetting('group_order_v1'))!),
-        <Object?>[],
-      );
+      expect(json.decode((await repository.loadAppSetting('group_order_v1'))!), <Object?>[]);
     });
 
     test('folder removal waits for all persistent cleanup', () async {
       await runtimeGraph.runtime.dispose();
-      final repository = _BlockingDeletionTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
+      final repository = _BlockingDeletionTestPersistenceRepository(AppDatabase.test(db));
       addTearDown(repository.releaseAndWait);
       runtimeGraph = createTestRuntimeGraph(
         notificationService: notificationService,
@@ -4283,14 +3446,7 @@ void main() {
       );
 
       const folderPath = '/library/work';
-      final track = MusicTrack(
-        path: '$folderPath/01.mp3',
-        displayName: '01',
-        groupKey: folderPath,
-        groupTitle: 'work',
-        groupSubtitle: folderPath,
-        isSingle: false,
-      );
+      final track = _track('$folderPath/01.mp3', '01', group: folderPath, title: 'work');
       final detailTarget = AudioDetailTarget.libraryRootFolder(folderPath);
       runtimeGraph.library
         ..addWatchedFolder(folderPath, notify: false)
@@ -4302,9 +3458,7 @@ void main() {
       await repository.upsertLibraryEntries(
         runtimeGraph.library.libraryEntriesForLibrary(folderPath),
       );
-      await runtimeGraph.library.saveAudioDetail(
-        AudioDetail.empty(detailTarget),
-      );
+      await runtimeGraph.library.saveAudioDetail(AudioDetail.empty(detailTarget));
 
       final removal = runtimeGraph.library.removeFolder(folderPath);
       var completed = false;
@@ -4323,17 +3477,12 @@ void main() {
       expect(await db.query('tracks'), isEmpty);
       expect(await db.query('library_entries'), isEmpty);
       expect(await db.query('audio_details'), isEmpty);
-      expect(
-        json.decode((await repository.loadAppSetting('watched_folders_v1'))!),
-        <Object?>[],
-      );
+      expect(json.decode((await repository.loadAppSetting('watched_folders_v1'))!), <Object?>[]);
     });
 
     test('library removal waits for its whole persistent cleanup', () async {
       await runtimeGraph.runtime.dispose();
-      final repository = _BlockingDeletionTestPersistenceRepository(
-        AppDatabase.test(db),
-      );
+      final repository = _BlockingDeletionTestPersistenceRepository(AppDatabase.test(db));
       addTearDown(repository.releaseAndWait);
       runtimeGraph = createTestRuntimeGraph(
         notificationService: notificationService,
@@ -4345,14 +3494,7 @@ void main() {
       const libraryPath = '/library';
       const workPath = '$libraryPath/work';
       const excludedPath = '$libraryPath/excluded';
-      final track = MusicTrack(
-        path: '$workPath/01.mp3',
-        displayName: '01',
-        groupKey: workPath,
-        groupTitle: 'work',
-        groupSubtitle: workPath,
-        isSingle: false,
-      );
+      final track = _track('$workPath/01.mp3', '01', group: workPath, title: 'work');
       final rootDetail = AudioDetailTarget.libraryRootFolder(libraryPath);
       final workDetail = AudioDetailTarget.libraryRootFolder(workPath);
       runtimeGraph.library
@@ -4382,10 +3524,7 @@ void main() {
       expect(runtimeGraph.library.watchedLibraries, isEmpty);
       expect(runtimeGraph.library.watchedFolders, isEmpty);
       expect(runtimeGraph.library.trackByPath(track.path), isNull);
-      expect(
-        runtimeGraph.library.libraryEntriesForLibrary(libraryPath),
-        isEmpty,
-      );
+      expect(runtimeGraph.library.libraryEntriesForLibrary(libraryPath), isEmpty);
       expect(completed, isFalse);
 
       repository.releaseTrackDeletion();
@@ -4394,21 +3533,12 @@ void main() {
       expect(await db.query('tracks'), isEmpty);
       expect(await db.query('library_entries'), isEmpty);
       expect(await db.query('audio_details'), isEmpty);
-      expect(
-        json.decode((await repository.loadAppSetting('watched_folders_v1'))!),
-        <Object?>[],
-      );
-      expect(
-        json.decode((await repository.loadAppSetting('watched_libraries_v1'))!),
-        <Object?>[],
-      );
+      expect(json.decode((await repository.loadAppSetting('watched_folders_v1'))!), <Object?>[]);
+      expect(json.decode((await repository.loadAppSetting('watched_libraries_v1'))!), <Object?>[]);
       expect(
         json.decode((await AppPreferences.getString('library_exclusions_v1'))!)
             as Map<String, Object?>,
-        <String, Object?>{
-          'folders': <String, Object?>{},
-          'tracks': <String, Object?>{},
-        },
+        <String, Object?>{'folders': <String, Object?>{}, 'tracks': <String, Object?>{}},
       );
     });
 
@@ -4424,30 +3554,9 @@ void main() {
 
       runtimeGraph.library.addWatchedLibrary(libraryRoot, notify: false);
       runtimeGraph.library.addTracks(<MusicTrack>[
-        MusicTrack(
-          path: firstPath,
-          displayName: '01',
-          groupKey: firstFolder,
-          groupTitle: 'Disc 1',
-          groupSubtitle: firstFolder,
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: secondPath,
-          displayName: '02',
-          groupKey: secondFolder,
-          groupTitle: 'Disc 2',
-          groupSubtitle: secondFolder,
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: outsidePath,
-          displayName: '03',
-          groupKey: outsideFolder,
-          groupTitle: 'Other',
-          groupSubtitle: outsideFolder,
-          isSingle: false,
-        ),
+        _track(firstPath, '01', group: firstFolder, title: 'Disc 1'),
+        _track(secondPath, '02', group: secondFolder, title: 'Disc 2'),
+        _track(outsidePath, '03', group: outsideFolder, title: 'Other'),
       ]);
 
       final paths = AudioPathCoordinator(
@@ -4474,9 +3583,7 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
             if (call.method == NativePlaybackMethod.prepareSession) {
-              final arguments = Map<String, Object?>.from(
-                call.arguments as Map<Object?, Object?>,
-              );
+              final arguments = Map<String, Object?>.from(call.arguments as Map<Object?, Object?>);
               final queue = (arguments['queue'] as List<dynamic>? ?? const [])
                   .whereType<Map<Object?, Object?>>()
                   .map((item) => item['path'] as String)
@@ -4488,30 +3595,9 @@ void main() {
 
       runtimeGraph.library.addWatchedLibrary(libraryRoot, notify: false);
       runtimeGraph.library.addTracks(<MusicTrack>[
-        MusicTrack(
-          path: firstPath,
-          displayName: '01',
-          groupKey: '$workRoot\\Disc 1',
-          groupTitle: 'Disc 1',
-          groupSubtitle: '$workRoot\\Disc 1',
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: secondPath,
-          displayName: '02',
-          groupKey: '$workRoot\\Disc 2',
-          groupTitle: 'Disc 2',
-          groupSubtitle: '$workRoot\\Disc 2',
-          isSingle: false,
-        ),
-        MusicTrack(
-          path: outsidePath,
-          displayName: '03',
-          groupKey: '$libraryRoot\\Work B',
-          groupTitle: 'Work B',
-          groupSubtitle: '$libraryRoot\\Work B',
-          isSingle: false,
-        ),
+        _track(firstPath, '01', group: '$workRoot\\Disc 1', title: 'Disc 1'),
+        _track(secondPath, '02', group: '$workRoot\\Disc 2', title: 'Disc 2'),
+        _track(outsidePath, '03', group: '$libraryRoot\\Work B', title: 'Work B'),
       ]);
 
       await runtimeGraph.playback.spawnSession(
@@ -4522,10 +3608,7 @@ void main() {
       for (var i = 0; i < 50 && session.isLoading; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-      await runtimeGraph.playback.setSessionLoopMode(
-        session.id,
-        SessionLoopMode.crossSequential,
-      );
+      await runtimeGraph.playback.setSessionLoopMode(session.id, SessionLoopMode.crossSequential);
       await runtimeGraph.playback.seekSessionToNext(session.id);
 
       expect(session.currentTrackPath, firstPath);
@@ -4534,68 +3617,47 @@ void main() {
         session,
         currentPath: session.currentTrackPath,
       );
-      expect(queue.map((item) => item['path']).toSet(), <String>{
-        firstPath,
-        secondPath,
-      });
+      expect(queue.map((item) => item['path']).toSet(), <String>{firstPath, secondPath});
       await runtimeGraph.playback.toggleSessionPlayPause(session.id);
       await runtimeGraph.playback.pendingSessionPreparation;
       expect(preparedQueues, isNotEmpty);
       expect(preparedQueues.last.toSet(), <String>{firstPath, secondPath});
     });
 
-    test(
-      'folder exclusion keeps entry tree and restores tracks from it',
-      () async {
-        final libraryRoot = await createTempTestDir('library_entries_');
-        final folder = '${libraryRoot.path}${Platform.pathSeparator}work';
-        final trackPath = '$folder${Platform.pathSeparator}01.mp3';
+    test('folder exclusion keeps entry tree and restores tracks from it', () async {
+      final libraryRoot = await createTempTestDir('library_entries_');
+      final folder = '${libraryRoot.path}${Platform.pathSeparator}work';
+      final trackPath = '$folder${Platform.pathSeparator}01.mp3';
 
-        runtimeGraph.library.addWatchedLibrary(libraryRoot.path, notify: false);
-        runtimeGraph.library.addTracks(<MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: folder,
-            groupTitle: 'work',
-            groupSubtitle: folder,
-            isSingle: false,
-          ),
-        ]);
+      runtimeGraph.library.addWatchedLibrary(libraryRoot.path, notify: false);
+      runtimeGraph.library.addTracks(<MusicTrack>[
+        _track(trackPath, '01', group: folder, title: 'work'),
+      ]);
 
-        runtimeGraph.library.setLibraryFolderExcluded(
-          libraryRoot.path,
-          folder,
-          true,
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      runtimeGraph.library.setLibraryFolderExcluded(libraryRoot.path, folder, true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(runtimeGraph.library.trackByPath(trackPath), isNull);
-        expect(
-          runtimeGraph.library
-              .libraryEntriesForLibrary(libraryRoot.path)
-              .where((entry) => entry.path == folder || entry.path == trackPath)
-              .every((entry) => entry.isExcluded),
-          isTrue,
-        );
+      expect(runtimeGraph.library.trackByPath(trackPath), isNull);
+      expect(
+        runtimeGraph.library
+            .libraryEntriesForLibrary(libraryRoot.path)
+            .where((entry) => entry.path == folder || entry.path == trackPath)
+            .every((entry) => entry.isExcluded),
+        isTrue,
+      );
 
-        runtimeGraph.library.setLibraryFolderExcluded(
-          libraryRoot.path,
-          folder,
-          false,
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      runtimeGraph.library.setLibraryFolderExcluded(libraryRoot.path, folder, false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(runtimeGraph.library.trackByPath(trackPath), isNotNull);
-        expect(
-          runtimeGraph.library
-              .libraryEntriesForLibrary(libraryRoot.path)
-              .where((entry) => entry.path == folder || entry.path == trackPath)
-              .every((entry) => entry.isActive),
-          isTrue,
-        );
-      },
-    );
+      expect(runtimeGraph.library.trackByPath(trackPath), isNotNull);
+      expect(
+        runtimeGraph.library
+            .libraryEntriesForLibrary(libraryRoot.path)
+            .where((entry) => entry.path == folder || entry.path == trackPath)
+            .every((entry) => entry.isActive),
+        isTrue,
+      );
+    });
 
     test('restoring an excluded content folder repopulates its tracks', () async {
       const libraryRoot = 'content://provider/tree/root';
@@ -4646,40 +3708,19 @@ void main() {
 
       runtimeGraph.library.addWatchedFolder(folder.path, notify: false);
       runtimeGraph.library.addTracks(<MusicTrack>[
-        MusicTrack(
-          path: trackPath,
-          displayName: '01',
-          groupKey: folder.path,
-          groupTitle: 'standalone',
-          groupSubtitle: folder.path,
-          isSingle: false,
-        ),
+        _track(trackPath, '01', group: folder.path, title: 'standalone'),
       ]);
 
-      runtimeGraph.library.setLibraryTrackExcluded(
-        folder.path,
-        trackPath,
-        true,
-      );
+      runtimeGraph.library.setLibraryTrackExcluded(folder.path, trackPath, true);
 
       expect(runtimeGraph.library.hasLibraryExclusions(folder.path), isTrue);
-      expect(
-        runtimeGraph.library.isLibraryPathExcluded(folder.path, trackPath),
-        isTrue,
-      );
+      expect(runtimeGraph.library.isLibraryPathExcluded(folder.path, trackPath), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(runtimeGraph.library.trackByPath(trackPath), isNull);
 
       if (!runtimeGraph.library.isLibraryPathExcluded(folder.path, trackPath)) {
         runtimeGraph.library.addOrReplaceTracks(<MusicTrack>[
-          MusicTrack(
-            path: trackPath,
-            displayName: '01',
-            groupKey: folder.path,
-            groupTitle: 'standalone',
-            groupSubtitle: folder.path,
-            isSingle: false,
-          ),
+          _track(trackPath, '01', group: folder.path, title: 'standalone'),
         ]);
       }
 
@@ -5063,3 +4104,55 @@ class _RestorableDocumentGateway extends Fake implements FileCachePlatformGatewa
   @override
   Future<NativeScanResult> scanFolder(String folderPath) async => result;
 }
+
+MusicTrack _track(
+  String path,
+  String name, {
+  required String group,
+  required String title,
+  String? subtitle,
+  bool single = false,
+  bool isVideo = false,
+  bool isFavorite = false,
+  DateTime? scannedAt,
+  DateTime? modifiedAt,
+  int? fileSizeBytes,
+  Duration duration = Duration.zero,
+  List<String> tags = const [],
+}) => MusicTrack(
+  path: path,
+  displayName: name,
+  groupKey: group,
+  groupTitle: title,
+  groupSubtitle: subtitle ?? group,
+  isSingle: single,
+  isVideo: isVideo,
+  isFavorite: isFavorite,
+  scannedAt: scannedAt,
+  modifiedAt: modifiedAt,
+  fileSizeBytes: fileSizeBytes,
+  duration: duration,
+  tags: tags,
+);
+
+LibraryFacade _library(LibraryPersistenceRepository repository) =>
+    LibraryFacade.create(
+      databaseRepository: repository,
+      jsonDocumentStore: TestJsonDocumentStore(),
+    );
+
+const _emptyLabels = LibraryScanLabels(
+  chooseMusicFolder: '',
+  chooseLibraryFolder: '',
+  chooseAudioFiles: '',
+  importedFiles: '',
+  manuallySelectedFiles: '',
+);
+
+const _scanLabels = LibraryScanLabels(
+  chooseMusicFolder: 'folder',
+  chooseLibraryFolder: 'library',
+  chooseAudioFiles: 'files',
+  importedFiles: 'imported',
+  manuallySelectedFiles: 'selected',
+);

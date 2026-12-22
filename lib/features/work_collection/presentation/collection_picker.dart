@@ -1,6 +1,5 @@
 import '../../../core/ui/visual_settings_providers.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,7 +13,6 @@ import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../asmr/application/asmr_library_controller.dart';
@@ -258,35 +256,16 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                 )
         : LayoutBuilder(
             builder: (context, constraints) {
-              final innerWidth = math.max(
-                0.0,
-                constraints.maxWidth -
-                    LibraryLikeCardMetrics.listHorizontalPadding * 2,
+              final metrics = ResponsiveLibraryCardGridMetrics.resolve(
+                constraints.maxWidth,
+                isGridMode: isGridMode,
               );
-              final columns = isGridMode
-                  ? responsiveLibraryGridColumnCount(innerWidth)
-                  : responsiveLibraryCardColumnCount(innerWidth);
-              final gridCardWidth = isGridMode
-                  ? responsiveLibraryGridCardWidth(
-                      constraints.maxWidth,
-                      columnCount: columns,
-                    )
-                  : 0.0;
-              final coverLogicalWidth = isGridMode
-                  ? math.max(
-                      1.0,
-                      gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
-                    )
-                  : null;
-              final rowCount = isGridMode || columns <= 1
-                  ? _visible.length
-                  : (_visible.length / columns).ceil();
               Widget buildTile(CollectionWork work) {
                 final selected = _selected.containsKey(work.id);
                 return CollectionWorkTile(
                   key: ValueKey(work.id),
                   work: work,
-                  gridWidth: coverLogicalWidth,
+                  gridWidth: metrics.gridContentWidth,
                   onTap: () => _toggle(work),
                   selected: selected,
                   selectionMode: true,
@@ -305,12 +284,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                 i18n: language,
                 child: WorkCardThemeScope.provide(
                   context,
-                  listTagLineMaxWidth: isGridMode
-                      ? null
-                      : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                          constraints.maxWidth,
-                          columnCount: columns,
-                        ),
+                  listTagLineMaxWidth: metrics.listTagLineMaxWidth,
                   child: CustomScrollView(
                     controller: _scroll,
                     cacheExtent: 480,
@@ -327,58 +301,13 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                               ? 0
                               : inset + (showConfirm ? 64 : 0),
                         ),
-                        sliver: isGridMode
-                            ? SliverMasonryGrid.builder(
-                                crossAxisCount: columns,
-                                layoutKey: _layoutGeneration,
-                                estimatedItemExtent:
-                                    LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                      coverLogicalWidth!,
-                                    ),
-                                addAutomaticKeepAlives: false,
-                                itemCount: _visible.length,
-                                itemBuilder: (context, index) =>
-                                    buildTile(_visible[index]),
-                              )
-                            : SliverFixedExtentList.builder(
-                                itemExtent:
-                                    LibraryLikeCardMetrics.rootTileHeight,
-                                addAutomaticKeepAlives: false,
-                                addRepaintBoundaries: columns <= 1,
-                                itemCount: rowCount,
-                                itemBuilder: (context, rowIndex) {
-                                  if (columns <= 1) {
-                                    return buildTile(_visible[rowIndex]);
-                                  }
-                                  final start = rowIndex * columns;
-                                  return Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        var col = 0;
-                                        col < columns;
-                                        col++
-                                      ) ...[
-                                        if (col > 0)
-                                          const SizedBox(
-                                            width:
-                                                kResponsiveLibraryCardSpacing,
-                                          ),
-                                        Expanded(
-                                          child: start + col < _visible.length
-                                              ? RepaintBoundary(
-                                                  child: buildTile(
-                                                    _visible[start + col],
-                                                  ),
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ],
-                                  );
-                                },
-                              ),
+                        sliver: buildResponsiveLibraryCardsSliver(
+                          isGridMode: isGridMode,
+                          metrics: metrics,
+                          layoutKey: _layoutGeneration,
+                          itemCount: _visible.length,
+                          itemBuilder: (_, index) => buildTile(_visible[index]),
+                        ),
                       ),
                       if (_more || _failed || _busy)
                         SliverPadding(

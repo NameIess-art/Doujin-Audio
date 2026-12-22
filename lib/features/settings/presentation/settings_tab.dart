@@ -402,7 +402,9 @@ class _SettingsCategoryTile extends StatelessWidget {
     final cs = theme.colorScheme;
     final listTileTheme = ListTileTheme.of(context);
     return AppEntryInkWell(
-      borderRadius: BorderRadius.circular(AppDesignTokens.of(context).radiusCard),
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
       onTap: onTap,
       child: ListTile(
         leading: _settingsIcon(category.icon, cs.primary),
@@ -527,15 +529,11 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
     final leftInset = 16 + mediaPadding.left;
     final rightInset = 16 + mediaPadding.right;
 
-    Widget buildSections(List<Widget> rawSections) {
+    Widget buildSections(List<_SettingsSectionCard> rawSections) {
       final sections = <Widget>[];
       final titles = <Widget>[];
       final titleKeys = <GlobalKey>[];
       for (final section in rawSections) {
-        if (section is! _SettingsSectionCard) {
-          sections.add(section);
-          continue;
-        }
         final index = titles.length;
         final sectionId = '${widget.category.name}_$index';
         final titleKey = _sectionTitleKeys.putIfAbsent(index, GlobalKey.new);
@@ -549,13 +547,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
         sections.add(
           SizeChangedLayoutNotifier(
             key: ValueKey('settings_section_slot_$sectionId'),
-            child: _SettingsSectionCard(
-              title: section.title,
-              titleKey: titleKey,
-              leadingContent: section.leadingContent,
-              childrenUseOwnCards: section.childrenUseOwnCards,
-              children: section.children,
-            ),
+            child: section.buildCard(titleKey),
           ),
         );
       }
@@ -648,7 +640,6 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
         context: context,
         i18n: i18n,
         settings: settings,
-        settingsController: settingsController,
         cs: cs,
       ),
       _SettingsCategory.appearance => _buildSettingsAppearanceSection(
@@ -681,7 +672,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
         onClearApplicationCache: widget.onClearApplicationCache,
       ),
       _SettingsCategory.updatesPermissions => null,
-      _SettingsCategory.about => const <Widget>[],
+      _SettingsCategory.about => const <_SettingsSectionCard>[],
     };
 
     if (normalSections != null) {

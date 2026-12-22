@@ -45,6 +45,66 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
+Future<AppRuntimeWidgetTestFixture> _chineseFixture() async {
+  SharedPreferences.setMockInitialValues(const <String, Object>{});
+  final fixture = AppRuntimeWidgetTestFixture();
+  addTearDown(fixture.dispose);
+  await fixture.languageProvider.setLanguage(AppLanguage.zh);
+  return fixture;
+}
+
+Future<void> _pumpTab(
+  WidgetTester tester,
+  AppRuntimeWidgetTestFixture fixture,
+  AsmrLibraryController controller, {
+  AsmrPlaybackCoordinator? coordinator,
+}) => tester.pumpWidget(
+  fixture.build(
+    const AsmrTab(),
+    overrides: [
+      asmrLibraryControllerProvider.overrideWithValue(controller),
+      if (coordinator != null)
+        asmrPlaybackCoordinatorProvider.overrideWithValue(coordinator),
+    ],
+  ),
+);
+
+Future<void> _openBatchHistory(WidgetTester tester, {required bool inSearch}) async {
+  if (inSearch) {
+    await _tapAndSettle(tester, _byKey('asmr_search_button'));
+  }
+  await _tapAndSettle(tester, find.text('历史'));
+  if (inSearch) {
+    await tester.enterText(find.byType(TextField), 'Batch');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+  }
+}
+
+List<String> _captureClipboard() {
+  final copied = <String>[];
+  mockMethodChannel(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') {
+      copied.add((call.arguments as Map)['text'] as String);
+    }
+    return null;
+  });
+  return copied;
+}
+
+Future<void> _openDetail(WidgetTester tester) async {
+  await tester.tap(find.text('Open detail'));
+  await pumpUntilFound(tester, find.byType(WorkDetailPage));
+  await pumpUntilNotFound(tester, _byKey('work_detail_entries_skeleton'));
+}
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder target) async {
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Finder _byKey(String key) => find.byKey(ValueKey<String>(key));
+
 void main() {
   for (final reduceMotion in [false, true]) {
     testWidgets(
@@ -72,9 +132,7 @@ void main() {
               data: MediaQueryData(disableAnimations: reduceMotion),
               child: AsmrTab(activeTabIndexListenable: activeTab),
             ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         await tester.pump();
@@ -93,13 +151,9 @@ void main() {
         await tester.pump(kAppFadeDuration);
         await tester.pump();
 
-        final footer = find.byKey(
-          const ValueKey<String>('asmr_load_more_footer'),
-        );
+        final footer = _byKey('asmr_load_more_footer');
         final footerState = tester.state(footer);
-        final oldCard = find.byKey(
-          ValueKey<String>('asmr-work-${_work(id: 1).workKey}'),
-        );
+        final oldCard = find.byKey(ValueKey<String>('asmr-work-${_work(id: 1).workKey}'));
         final oldCardElement = tester.element(oldCard);
         final progress = find.byKey(
           const ValueKey<String>('asmr_load_more_progress'),
@@ -111,11 +165,8 @@ void main() {
                   .ancestor(
                     of: progress,
                     matching: find.byType(FadeTransition, skipOffstage: false),
-                  )
-                  .first,
-            )
-            .opacity
-            .value;
+                  ).first,
+            ).opacity.value;
         expect(progress, findsOneWidget);
         expect(footerOpacity(), 1);
         final finalWork = _work(id: 0, title: 'Final pagination work');
@@ -130,10 +181,7 @@ void main() {
         } else {
           expect(footerOpacity(), 1);
           await tester.pump(halfFadeDuration);
-          expect(
-            footerOpacity(),
-            closeTo(Curves.easeInOutCubic.transform(0.5), 0.01),
-          );
+          expect(footerOpacity(), closeTo(Curves.easeInOutCubic.transform(0.5), 0.01));
           await tester.pump(halfFadeDuration);
           expect(footerOpacity(), closeTo(0, 0.000001));
           await tester.pump(const Duration(milliseconds: 1));
@@ -147,12 +195,8 @@ void main() {
 
         double opacityFor(int id) => tester
             .widget<FadeTransition>(
-              find.byKey(
-                ValueKey<String>('asmr-work-${_work(id: id).workKey}'),
-              ),
-            )
-            .opacity
-            .value;
+              find.byKey(ValueKey<String>('asmr-work-${_work(id: id).workKey}')),
+            ).opacity.value;
 
         final nextPage = [
           oldWork,
@@ -170,10 +214,7 @@ void main() {
         expect(opacityFor(1), 1);
         expect(
           opacityFor(2),
-          closeTo(
-            reduceMotion ? 1 : Curves.easeInOutCubic.transform(0.5),
-            0.01,
-          ),
+          closeTo(reduceMotion ? 1 : Curves.easeInOutCubic.transform(0.5), 0.01),
         );
         controller.updateFavorites([
           ...nextPage,
@@ -183,10 +224,7 @@ void main() {
         await tester.pump();
         expect(
           opacityFor(2),
-          closeTo(
-            reduceMotion ? 1 : Curves.easeInOutCubic.transform(0.5),
-            0.01,
-          ),
+          closeTo(reduceMotion ? 1 : Curves.easeInOutCubic.transform(0.5), 0.01),
         );
         await tester.pump(halfFadeDuration);
         await tester.pump();
@@ -198,10 +236,7 @@ void main() {
         expect(opacityFor(35), 1);
         expect(
           opacityFor(36),
-          closeTo(
-            reduceMotion ? 1 : Curves.easeInOutCubic.transform(0.5),
-            0.01,
-          ),
+          closeTo(reduceMotion ? 1 : Curves.easeInOutCubic.transform(0.5), 0.01),
         );
         await tester.pump(halfFadeDuration);
         await tester.pump();
@@ -221,12 +256,8 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(opacityFor(2), 1);
-        final restoredList = tester.widget<ScrollView>(
-          find.byType(CustomScrollView),
-        );
-        restoredList.controller!.jumpTo(
-          restoredList.controller!.position.maxScrollExtent,
-        );
+        final restoredList = tester.widget<ScrollView>(find.byType(CustomScrollView));
+        restoredList.controller!.jumpTo(restoredList.controller!.position.maxScrollExtent);
         await tester.pump();
         expect(opacityFor(37), 1);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -245,9 +276,7 @@ void main() {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       setTestViewport(tester, const Size(600, 800));
       final cache = _RecordingTabCoverCache();
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: cache,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: cache);
       addTearDown(fixture.dispose);
       addTearDown(cache.releaseAll);
       await fixture.languageProvider.setLanguage(AppLanguage.zh);
@@ -260,22 +289,11 @@ void main() {
           ),
       ]);
       addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpTab(tester, fixture, controller);
       await tester.pumpAndSettle();
       final categoryTransition = Object();
-      coordinator.beginInteraction(
-        categoryTransition,
-        deferVisualUpdates: true,
-      );
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
+      coordinator.beginInteraction(categoryTransition, deferVisualUpdates: true);
+      await _tapAndSettle(tester, find.text('历史'));
       expect(cache.started, isEmpty);
       coordinator.cancelInteraction(categoryTransition);
       await tester.pump(coordinator.idleDelay);
@@ -293,33 +311,22 @@ void main() {
         // Match the queue's distance buckets so ties keep their request order.
         int priority(Element element) {
           final center = tester.getRect(find.byWidget(element.widget)).center;
-          return ((center - viewport.center).distance * 1000 / viewport.longestSide)
-              .round();
+          return ((center - viewport.center).distance * 1000 / viewport.longestSide).round();
         }
 
         covers.sort((left, right) => priority(left).compareTo(priority(right)));
         expect(covers, isNotEmpty);
-        return covers
-            .map((element) => (element.widget as AsyncRemoteCoverImage).url)
-            .toList();
+        return covers.map((element) => (element.widget as AsyncRemoteCoverImage).url).toList();
       }
 
       final concurrentLoads = defaultTargetPlatform == TargetPlatform.windows
           ? 4
           : 1;
-      final initialCovers = nearestVisibleCovers()
-          .take(concurrentLoads)
-          .toList();
+      final initialCovers = nearestVisibleCovers().take(concurrentLoads).toList();
       final firstFocus = initialCovers.first;
       expect(
         firstFocus,
-        isNot(
-          tester
-              .widget<AsyncRemoteCoverImage>(
-                find.byType(AsyncRemoteCoverImage).first,
-              )
-              .url,
-        ),
+        isNot(tester.widget<AsyncRemoteCoverImage>(find.byType(AsyncRemoteCoverImage).first).url),
       );
       expect(cache.started.take(initialCovers.length).toList(), initialCovers);
 
@@ -327,18 +334,13 @@ void main() {
       list.controller!.jumpTo(600);
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      final nextFocus = nearestVisibleCovers(
-        excluded: initialCovers.toSet(),
-      ).first;
+      final nextFocus = nearestVisibleCovers(excluded: initialCovers.toSet()).first;
       expect(nextFocus, isNot(firstFocus));
       cache.pending[firstFocus]!.complete(null);
       await tester.pump();
       await tester.pump();
       expect(cache.started, containsAll([...initialCovers, nextFocus]));
-      expect(
-        cache.started.indexOf(nextFocus),
-        greaterThan(cache.started.indexOf(firstFocus)),
-      );
+      expect(cache.started.indexOf(nextFocus), greaterThan(cache.started.indexOf(firstFocus)));
 
       cache.releaseAll();
       await tester.pumpWidget(const SizedBox.shrink());
@@ -382,9 +384,7 @@ void main() {
             return url == thumbnailUrl ? files.first.path : mainCover.future;
           },
         );
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: cache,
-        );
+        final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: cache);
         addTearDown(fixture.dispose);
         addTearDown(() {
           if (!mainCover.isCompleted) mainCover.complete(null);
@@ -396,39 +396,22 @@ void main() {
         ]);
         addTearDown(controller.dispose);
         await tester.runAsync(() => cache.futureForRemoteCover(thumbnailUrl));
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpTab(tester, fixture, controller);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('历史'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('历史'));
         final card = find.byType(AsyncRemoteCoverImage).first;
         final width = tester.widget<AsyncRemoteCoverImage>(card).cacheWidth;
-        final cardFrames = find.descendant(
-          of: card,
-          matching: find.byType(RawImage),
-        );
+        final cardFrames = find.descendant(of: card, matching: find.byType(RawImage));
         for (var tick = 0; tick < 100; tick++) {
-          if (tester
-              .widgetList<RawImage>(cardFrames)
+          if (tester.widgetList<RawImage>(cardFrames)
               .any((frame) => frame.image?.width == width)) {
             break;
           }
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 20));
         }
-        final thumbnail = tester
-            .widgetList<RawImage>(cardFrames)
-            .firstWhere((frame) => frame.image?.width == width)
-            .image!
-            .clone();
+        final thumbnail = tester.widgetList<RawImage>(cardFrames)
+            .firstWhere((frame) => frame.image?.width == width).image!.clone();
         addTearDown(thumbnail.dispose);
         unawaited(showAsmrWorkDetailSheet(tester.element(card), work));
         final detail = find.descendant(
@@ -444,8 +427,7 @@ void main() {
           matching: find.byType(RawImage, skipOffstage: false),
           skipOffstage: false,
         );
-        bool hasThumbnail() => tester
-            .widgetList<RawImage>(detailFrames)
+        bool hasThumbnail() => tester.widgetList<RawImage>(detailFrames)
             .any((frame) => frame.image?.isCloneOf(thumbnail) ?? false);
         expect(
           hasThumbnail(),
@@ -453,10 +435,7 @@ void main() {
           reason: 'The route must reuse the list pixels before any new decode',
         );
         await pumpUntilFound(tester, find.byType(WorkDetailPage));
-        await pumpUntilNotFound(
-          tester,
-          find.byKey(const ValueKey('work_detail_entries_skeleton')),
-        );
+        await pumpUntilNotFound(tester, _byKey('work_detail_entries_skeleton'));
         // The main download deliberately remains in flight during this check.
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 200));
@@ -465,9 +444,7 @@ void main() {
         expect(hasThumbnail(), isTrue);
         mainCover.complete(mainCoverAvailable ? files.last.path : null);
         for (var tick = 0; tick < 100; tick++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 20));
           if (mainCoverAvailable && !hasThumbnail()) break;
           if (!mainCoverAvailable && tick == 5) break;
@@ -485,10 +462,7 @@ void main() {
               (widget) => widget is Image && widget.image == mainProvider,
             ),
           );
-          final fullFrame = find.descendant(
-            of: fullImage,
-            matching: find.byType(RawImage),
-          );
+          final fullFrame = find.descendant(of: fullImage, matching: find.byType(RawImage));
           final mainPixels = tester.widget<RawImage>(fullFrame).image!.clone();
           addTearDown(mainPixels.dispose);
           Navigator.of(tester.element(find.byType(WorkDetailPage))).pop();
@@ -530,9 +504,7 @@ void main() {
         final directory = (await tester.runAsync(
           () => Directory.systemTemp.createTemp('shared_asmr_cover_'),
         ))!;
-        final cover = File(
-          '${directory.path}${Platform.pathSeparator}cover.png',
-        );
+        final cover = File('${directory.path}${Platform.pathSeparator}cover.png');
         await tester.runAsync(() async {
           final recorder = ui.PictureRecorder();
           ui.Canvas(recorder).drawColor(Colors.blue, ui.BlendMode.src);
@@ -579,24 +551,12 @@ void main() {
 
         Future<Object> imageKey(Finder surface) => tester
             .widget<RetryingImage>(
-              find
-                  .descendant(of: surface, matching: find.byType(RetryingImage))
-                  .first,
-            )
-            .imageProviderBuilder()
-            .obtainKey(ImageConfiguration.empty);
+              find.descendant(of: surface, matching: find.byType(RetryingImage)).first,
+            ).imageProviderBuilder().obtainKey(ImageConfiguration.empty);
 
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpTab(tester, fixture, controller);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('历史'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('历史'));
         final cardArtwork = tester.widget<AsyncRemoteCoverImage>(
           find.byType(AsyncRemoteCoverImage).first,
         );
@@ -624,22 +584,16 @@ void main() {
                   controller: scrollController,
                   itemExtent: 150,
                   itemCount: 100,
-                  itemBuilder: (_, index) =>
-                      index == 0 ? cardArtwork : const SizedBox.shrink(),
+                  itemBuilder: (_, index) => index == 0 ? cardArtwork : const SizedBox.shrink(),
                 ),
               ),
             ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         await tester.pump();
         final card = find.byType(AsyncRemoteCoverImage).first;
-        expect(
-          tester.widget<AsyncRemoteCoverImage>(card).initialPath,
-          cover.path,
-        );
+        expect(tester.widget<AsyncRemoteCoverImage>(card).initialPath, cover.path);
         final cardKey = await imageKey(card);
         final coverProvider = resizeFileImageIfNeeded(
           path: cover.path,
@@ -668,20 +622,13 @@ void main() {
           }),
         );
         expect(coverImage, findsNothing);
-        expect(
-          PaintingBinding.instance.imageCache.statusForKey(cardKey).tracked,
-          isFalse,
-        );
+        expect(PaintingBinding.instance.imageCache.statusForKey(cardKey).tracked, isFalse);
         UiInteractionCoordinator.instance.cancelNavigation(interaction);
-        final gesture = await tester.startGesture(
-          tester.getCenter(find.byType(ListView)),
-        );
+        final gesture = await tester.startGesture(tester.getCenter(find.byType(ListView)));
         await gesture.moveBy(const Offset(0, -40));
         await tester.pump();
         for (var tick = 0; tick < 100; tick++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 20));
           final images = tester.widgetList<RawImage>(decodedCover);
           if (images.any((image) => image.image != null)) break;
@@ -690,28 +637,19 @@ void main() {
         expect(UiInteractionCoordinator.instance.isInteracting, isTrue);
         await gesture.up();
         await tester.pumpAndSettle();
-        final warmedImage = tester
-            .widget<RawImage>(decodedCover)
-            .image!
-            .clone();
+        final warmedImage = tester.widget<RawImage>(decodedCover).image!.clone();
         addTearDown(warmedImage.dispose);
         final originalElement = tester.element(card);
         scrollController.jumpTo(7500);
         await tester.pump();
         expect(originalElement.mounted, isFalse);
         expect(find.byType(AsyncRemoteCoverImage), findsNothing);
-        expect(
-          PaintingBinding.instance.imageCache.statusForKey(cardKey).keepAlive,
-          isTrue,
-        );
+        expect(PaintingBinding.instance.imageCache.statusForKey(cardKey).keepAlive, isTrue);
         UiInteractionCoordinator.instance.beginNavigation(interaction);
         scrollController.jumpTo(0);
         await tester.pump();
         expect(tester.widget<RawImage>(decodedCover).image, isNotNull);
-        expect(
-          tester.widget<RawImage>(decodedCover).image!.isCloneOf(warmedImage),
-          isTrue,
-        );
+        expect(tester.widget<RawImage>(decodedCover).image!.isCloneOf(warmedImage), isTrue);
         UiInteractionCoordinator.instance.cancelNavigation(interaction);
         expect(
           cardKey,
@@ -722,20 +660,10 @@ void main() {
           ).obtainKey(ImageConfiguration.empty),
         );
 
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await tester.tap(find.text('历史'));
-        await tester.pumpAndSettle();
+        await _pumpTab(tester, fixture, controller);
+        await _tapAndSettle(tester, find.text('历史'));
 
-        unawaited(
-          showAsmrWorkDetailSheet(tester.element(find.byType(AsmrTab)), work),
-        );
+        unawaited(showAsmrWorkDetailSheet(tester.element(find.byType(AsmrTab)), work));
         final detail = find.descendant(
           of: find.byType(WorkDetailPage, skipOffstage: false),
           matching: find.byType(AsyncRemoteCoverImage, skipOffstage: false),
@@ -752,49 +680,31 @@ void main() {
           matching: find.byType(RawImage, skipOffstage: false),
           skipOffstage: false,
         );
+        expect(tester.widget<RawImage>(detailFrames).image!.isCloneOf(warmedImage), isTrue);
         expect(
-          tester.widget<RawImage>(detailFrames).image!.isCloneOf(warmedImage),
-          isTrue,
-        );
-        expect(
-          find.descendant(
-            of: detail,
-            matching: find.byType(CoverLoadingArtwork),
-          ),
+          find.descendant(of: detail, matching: find.byType(CoverLoadingArtwork)),
           findsNothing,
         );
         await pumpUntilFound(tester, find.byType(WorkDetailPage));
-        await pumpUntilNotFound(
-          tester,
-          find.byKey(const ValueKey('work_detail_entries_skeleton')),
-        );
+        await pumpUntilNotFound(tester, _byKey('work_detail_entries_skeleton'));
         await tester.pumpAndSettle();
-        final expectedDetailWidth =
-            resolution == CoverImageResolution.memorySaver ? 300 : 600;
+        final expectedDetailWidth = resolution == CoverImageResolution.memorySaver ? 300 : 600;
         for (var tick = 0; tick < 100; tick++) {
           if ((tester.widget<RawImage>(detailFrames).image?.width ?? 0) >=
               expectedDetailWidth) {
             break;
           }
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 20));
         }
         expect(
           tester.widget<RawImage>(detailFrames).image!.width,
           greaterThanOrEqualTo(expectedDetailWidth),
         );
-        final detailImage = tester
-            .widget<RawImage>(detailFrames)
-            .image!
-            .clone();
+        final detailImage = tester.widget<RawImage>(detailFrames).image!.clone();
         addTearDown(detailImage.dispose);
         expect(detail, findsOneWidget);
-        expect(
-          tester.widget<AsyncRemoteCoverImage>(detail).initialPath,
-          cover.path,
-        );
+        expect(tester.widget<AsyncRemoteCoverImage>(detail).initialPath, cover.path);
         final detailKey = await imageKey(detail);
         expect(detailKey, isNot(cardKey));
         expect(
@@ -810,10 +720,7 @@ void main() {
               path: 'https://example.com/track.mp3',
               groupKey: 'asmr:${work.id}',
               groupTitle: work.title,
-            ).copyWith(
-              remoteCoverUrl: work.preferredCoverUrl,
-              remoteMetadataKind: 'asmr.one',
-            );
+            ).copyWith(remoteCoverUrl: work.preferredCoverUrl, remoteMetadataKind: 'asmr.one');
         final session = fixture.runtimeGraph.playback.createTrackSession(
           track,
           customQueueTracks: [track],
@@ -826,16 +733,13 @@ void main() {
           coverGeneration: 0,
           isInitialized: true,
         );
-        final playbackCover = fixture.runtimeGraph.library
-            .playbackCoverPathFutureForTrack(track);
+        final playbackCover = fixture.runtimeGraph.library.playbackCoverPathFutureForTrack(track);
         var playbackCoverReady = false;
         unawaited(playbackCover.then((_) => playbackCoverReady = true));
         // Page lookups started in the fake clock zone. Deliver disk events in
         // runAsync, then pump their continuations before awaiting shared work.
         for (var tick = 0; tick < 100 && !playbackCoverReady; tick++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump();
         }
         expect(playbackCoverReady, isTrue);
@@ -843,21 +747,13 @@ void main() {
         await tester.pumpWidget(
           fixture.build(
             const PlaylistTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         await tester.pumpAndSettle();
         final playlistCover = find.byType(AsyncLocalCoverImage).first;
-        expect(
-          tester.widget<AsyncLocalCoverImage>(playlistCover).initialPath,
-          cover.path,
-        );
-        expect(
-          tester.widget<AsyncLocalCoverImage>(playlistCover).cacheWidth,
-          128,
-        );
+        expect(tester.widget<AsyncLocalCoverImage>(playlistCover).initialPath, cover.path);
+        expect(tester.widget<AsyncLocalCoverImage>(playlistCover).cacheWidth, 128);
         expect(await imageKey(playlistCover), isNot(cardKey));
         unawaited(
           Navigator.of(
@@ -883,26 +779,16 @@ void main() {
                   matching: find.byType(RawImage, skipOffstage: false),
                   skipOffstage: false,
                 ),
-              )
-              .image!
-              .isCloneOf(detailImage),
+              ).image!.isCloneOf(detailImage),
           isTrue,
         );
         expect(
-          find.descendant(
-            of: playbackArtwork,
-            matching: find.byType(CoverLoadingArtwork),
-          ),
+          find.descendant(of: playbackArtwork, matching: find.byType(CoverLoadingArtwork)),
           findsNothing,
         );
         await tester.pumpAndSettle();
-        expect(
-          await imageKey(find.byKey(ValueKey<String>('artwork_${session.id}'))),
-          detailKey,
-        );
-        Navigator.of(
-          tester.element(find.byKey(ValueKey<String>('artwork_${session.id}'))),
-        ).pop();
+        expect(await imageKey(find.byKey(ValueKey<String>('artwork_${session.id}'))), detailKey);
+        Navigator.of(tester.element(find.byKey(ValueKey<String>('artwork_${session.id}')))).pop();
         await tester.pumpAndSettle();
 
         await tester.pumpWidget(
@@ -911,9 +797,7 @@ void main() {
               sessions: [PlaybackSessionSnapshot.fromRuntime(session)],
               onOpenSession: (_, _) {},
             ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         await tester.pumpAndSettle();
@@ -923,16 +807,12 @@ void main() {
               PaintingBinding.instance.imageCache.pendingImageCount > 0;
           tick++
         ) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump();
         }
         expect(PaintingBinding.instance.imageCache.pendingImageCount, 0);
         final carouselCover = find.byType(AsyncLocalCoverImage).first;
-        final carouselArtwork = tester.widget<AsyncLocalCoverImage>(
-          carouselCover,
-        );
+        final carouselArtwork = tester.widget<AsyncLocalCoverImage>(carouselCover);
         final thumbnailWidth = coverThumbnailCacheWidth(
           logicalWidth: tester.getSize(carouselCover).width,
           devicePixelRatio: tester.view.devicePixelRatio,
@@ -960,28 +840,15 @@ void main() {
   testWidgets(
     'ASMR category switching keeps scroll offset and cached empty results',
     (tester) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+      final fixture = await _chineseFixture();
       final controller = _LoadedTabAsmrController(createTestAsmrServices(), [
         for (var id = 1; id <= 30; id++) _work(id: id, title: 'Favorite $id'),
       ]);
       addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpTab(tester, fixture, controller);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
-      final originalList = tester.widget<ScrollView>(
-        find.byType(CustomScrollView),
-      );
+      await _tapAndSettle(tester, find.text('历史'));
+      final originalList = tester.widget<ScrollView>(find.byType(CustomScrollView));
       final scrollController = originalList.controller!;
       scrollController.jumpTo(400);
       await tester.pump();
@@ -990,8 +857,7 @@ void main() {
       expect(find.byType(CustomScrollView), findsNWidgets(2));
       await tester.pumpAndSettle();
       expect(find.byType(CustomScrollView), findsOneWidget);
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('历史'));
       expect(
         tester.widget<ScrollView>(find.byType(CustomScrollView)).controller,
         same(scrollController),
@@ -1001,13 +867,8 @@ void main() {
     },
   );
 
-  testWidgets('hidden ASMR tab waits until visible to refresh its language', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues(const <String, Object>{});
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
-    await fixture.languageProvider.setLanguage(AppLanguage.zh);
+  testWidgets('hidden ASMR tab waits until visible to refresh its language', (tester) async {
+    final fixture = await _chineseFixture();
     final activeTab = ValueNotifier<int>(1);
     addTearDown(activeTab.dispose);
     final controller = _LoadedTabAsmrController(createTestAsmrServices(), []);
@@ -1015,9 +876,7 @@ void main() {
     await tester.pumpWidget(
       fixture.build(
         AsmrTab(tabIndex: 2, activeTabIndexListenable: activeTab),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
+        overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
       ),
     );
     await tester.pump(const Duration(seconds: 1));
@@ -1036,51 +895,27 @@ void main() {
   testWidgets(
     'ASMR search reopens empty at the top without resetting the root',
     (tester) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+      final fixture = await _chineseFixture();
       final controller = _LoadedTabAsmrController(createTestAsmrServices(), [
         for (var id = 1; id <= 30; id++)
           _work(id: id, title: 'Shared work $id'),
       ]);
       addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpTab(tester, fixture, controller);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('历史'));
       final rootScroll = tester
-          .widget<ScrollView>(
-            find.byKey(const PageStorageKey(AsmrCategoryType.history)),
-          )
+          .widget<ScrollView>(find.byKey(const PageStorageKey(AsmrCategoryType.history)))
           .controller!;
       rootScroll.jumpTo(320);
       await tester.pump();
       final rootLoads = controller.ensureLanguages.length;
-      await tester.tap(
-        find.byKey(const ValueKey<String>('asmr_search_button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('asmr_search_suggestions')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const PageStorageKey(AsmrCategoryType.history)),
-        findsNothing,
-      );
+      await _tapAndSettle(tester, _byKey('asmr_search_button'));
+      expect(_byKey('asmr_search_suggestions'), findsOneWidget);
+      expect(find.byKey(const PageStorageKey(AsmrCategoryType.history)), findsNothing);
       expect(controller.ensureLanguages, hasLength(rootLoads));
       Future<void> query(String value) async {
-        final summary = find.byKey(
-          const ValueKey('app_search_element_summary'),
-        );
+        final summary = _byKey('app_search_element_summary');
         if (summary.evaluate().isNotEmpty) {
           await tester.tap(summary);
           await tester.pump();
@@ -1093,10 +928,8 @@ void main() {
         await pumpUntilFound(
           tester,
           find.descendant(
-            of: find.byKey(const ValueKey<String>('asmr_search_history')),
-            matching: find.byKey(
-              ValueKey<String>('asmr-work-${_work(id: 1).workKey}'),
-            ),
+            of: _byKey('asmr_search_history'),
+            matching: find.byKey(ValueKey<String>('asmr-work-${_work(id: 1).workKey}')),
           ),
         );
         await tester.pumpAndSettle();
@@ -1106,13 +939,10 @@ void main() {
       final searchScroll = tester
           .widget<ScrollView>(
             find.descendant(
-              of: find.byKey(const ValueKey<String>('asmr_search_history')),
-              matching: find.byKey(
-                const PageStorageKey(AsmrCategoryType.history),
-              ),
+              of: _byKey('asmr_search_history'),
+              matching: find.byKey(const PageStorageKey(AsmrCategoryType.history)),
             ),
-          )
-          .controller!;
+          ).controller!;
       searchScroll.jumpTo(480);
       await tester.pump();
       await query('work');
@@ -1131,23 +961,11 @@ void main() {
       // empty search page must reuse that category without a further request.
       expect(controller.ensureLanguages, hasLength(rootLoads + 1));
       final resumedRootLoads = controller.ensureLanguages.length;
-      await tester.tap(
-        find.byKey(const ValueKey<String>('asmr_search_button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        isEmpty,
-      );
-      expect(
-        find.byKey(const PageStorageKey(AsmrCategoryType.history)),
-        findsNothing,
-      );
+      await _tapAndSettle(tester, _byKey('asmr_search_button'));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+      expect(find.byKey(const PageStorageKey(AsmrCategoryType.history)), findsNothing);
       final reopenedScroll = tester
-          .widget<CustomScrollView>(
-            find.byKey(const ValueKey('asmr_search_suggestions')),
-          )
-          .controller!;
+          .widget<CustomScrollView>(_byKey('asmr_search_suggestions')).controller!;
       expect(reopenedScroll.offset, 0);
       expect(controller.ensureLanguages, hasLength(resumedRootLoads));
     },
@@ -1163,22 +981,7 @@ void main() {
       addTearDown(fixture.dispose);
       // The fixture's MaterialApp uses the default English locale.
       await fixture.languageProvider.setLanguage(AppLanguage.en);
-      final copied = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied.add((call.arguments as Map)['text'] as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+      final copied = _captureClipboard();
       await tester.pumpWidget(
         fixture.build(
           Builder(
@@ -1192,12 +995,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Open detail'));
-      await pumpUntilFound(tester, find.byType(WorkDetailPage));
-      await pumpUntilNotFound(
-        tester,
-        find.byKey(const ValueKey('work_detail_entries_skeleton')),
-      );
+      await _openDetail(tester);
       await pumpAndSettleWithAsync(tester);
       final text = find.text('Test circle');
       await tester.ensureVisible(text);
@@ -1216,11 +1014,7 @@ void main() {
         await tester.pumpAndSettle();
         final previousCopies = copied.length;
         if (defaultTargetPlatform == TargetPlatform.windows) {
-          await tester.tap(
-            element,
-            kind: PointerDeviceKind.mouse,
-            buttons: kSecondaryMouseButton,
-          );
+          await tester.tap(element, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
         } else {
           await tester.longPress(element);
         }
@@ -1229,8 +1023,7 @@ void main() {
         expect(find.byType(AppBottomSheetHeader), findsNothing);
         expect(find.text(i18n.tr('element_online_search')), findsOneWidget);
         expect(find.text(i18n.tr('element_local_search')), findsOneWidget);
-        await tester.tap(find.text(i18n.tr('element_copy')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(i18n.tr('element_copy')));
         expect(copied, hasLength(previousCopies + 1));
         expect(copied.last, value);
       }
@@ -1238,9 +1031,7 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('WorkDetailPage renders ASMR work detail header and actions', (
-    tester,
-  ) async {
+  testWidgets('WorkDetailPage renders ASMR work detail header and actions', (tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues(const <String, Object>{});
@@ -1256,78 +1047,40 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Open detail'));
-    await pumpUntilFound(tester, find.byType(WorkDetailPage));
-    await pumpUntilNotFound(
-      tester,
-      find.byKey(const ValueKey('work_detail_entries_skeleton')),
-    );
+    await _openDetail(tester);
     await pumpAndSettleWithAsync(tester);
 
-    expect(
-      find.byKey(const ValueKey<String>('asmr_work_detail_download')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('work_review_status_marked')),
-      findsOneWidget,
-    );
+    expect(_byKey('asmr_work_detail_download'), findsOneWidget);
+    expect(_byKey('work_review_status_marked'), findsOneWidget);
     expect(find.text('Test work'), findsOneWidget);
     expect(find.text('RJ000123'), findsOneWidget);
     expect(find.text('Test circle'), findsOneWidget);
   });
 
-  testWidgets('work metadata capsules copy their values on tap', (
-    tester,
-  ) async {
+  testWidgets('work metadata capsules copy their values on tap', (tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues(const <String, Object>{});
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
-    final copied = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied.add((call.arguments as Map)['text'] as String);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
+    final copied = _captureClipboard();
     await tester.pumpWidget(
       fixture.build(
         Builder(
           builder: (context) => TextButton(
             onPressed: () => showAsmrWorkDetailSheet(
               context,
-              _work(
-                voiceActors: const <String>['Voice A'],
-                tags: const <String>['Tag A'],
-              ),
+              _work(voiceActors: const <String>['Voice A'], tags: const <String>['Tag A']),
             ),
             child: const Text('Open detail'),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('Open detail'));
-    await pumpUntilFound(tester, find.byType(WorkDetailPage));
-    await pumpUntilNotFound(
-      tester,
-      find.byKey(const ValueKey('work_detail_entries_skeleton')),
-    );
+    await _openDetail(tester);
     await pumpAndSettleWithAsync(tester);
 
-    final voiceActor = find.byKey(
-      const ValueKey<String>('work_detail_voice_actor_Voice A'),
-    );
+    final voiceActor = find.byKey(const ValueKey<String>('work_detail_voice_actor_Voice A'));
     expect(voiceActor, findsOneWidget);
     final tag = find.byKey(const ValueKey<String>('work_detail_tag_#Tag A'));
     expect(tag, findsOneWidget);
@@ -1339,10 +1092,7 @@ void main() {
       final fade = find.byKey(ValueKey<String>(key));
       expect(fade, findsOneWidget);
       final mask = tester.widget<ShaderMask>(
-        find.descendant(
-          of: fade,
-          matching: find.byWidgetPredicate((w) => w is ShaderMask),
-        ),
+        find.descendant(of: fade, matching: find.byWidgetPredicate((w) => w is ShaderMask)),
       );
       expect(mask.blendMode, BlendMode.dstIn);
       final shader = mask.shaderCallback(const Rect.fromLTWH(0, 0, 320, 28));
@@ -1362,15 +1112,11 @@ void main() {
     }
     await tester.tap(voiceActor);
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey<String>('work_detail_rj_copy')));
+    await tester.tap(_byKey('work_detail_rj_copy'));
     await tester.pump();
-    await tester.tap(
-      find.byKey(const ValueKey<String>('work_detail_circle_copy')),
-    );
+    await tester.tap(_byKey('work_detail_circle_copy'));
     await tester.pump();
-    await tester.tap(
-      find.byKey(const ValueKey<String>('work_detail_title_copy')),
-    );
+    await tester.tap(_byKey('work_detail_title_copy'));
     await tester.pump();
 
     expect(copied, const <String>[
@@ -1388,14 +1134,8 @@ void main() {
     testWidgets(
       'selection and updated rows stay visible for $count ASMR works',
       (tester) async {
-        SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        await fixture.languageProvider.setLanguage(AppLanguage.zh);
-        final controller = _TestFavoritesAsmrLibraryController(
-          createTestAsmrServices(),
-          const [],
-        );
+        final fixture = await _chineseFixture();
+        final controller = _TestFavoritesAsmrLibraryController(createTestAsmrServices(), const []);
         controller.favoriteWorks = immutableList(
           List.generate(
             count,
@@ -1407,45 +1147,20 @@ void main() {
           ),
         );
         addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpTab(tester, fixture, controller);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('历史'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('历史'));
         await tester.longPress(find.text('Work 0'));
         await tester.pump();
-        final badge = find.byKey(
-          ValueKey('asmr_selection_indicator_${_work(id: 0).workKey}'),
-        );
+        final badge = find.byKey(ValueKey('asmr_selection_indicator_${_work(id: 0).workKey}'));
         expect(badge, findsOneWidget);
         final workCode = _work(id: 0).workCode;
         final row = find.byKey(ValueKey('asmr-work-${_work(id: 0).workKey}'));
-        final circle = find.descendant(
-          of: row,
-          matching: find.text('Test circle'),
-        );
-        final code = find.descendant(
-          of: row,
-          matching: find.text(workCode, findRichText: true),
-        );
-        expect(
-          tester.getCenter(code).dx,
-          greaterThan(tester.getCenter(circle).dx),
-        );
-        expect(
-          tester.getTopLeft(code).dy,
-          closeTo(tester.getTopLeft(circle).dy, 0.01),
-        );
-        final duration = find.descendant(
-          of: row,
-          matching: find.byType(DurationOverlay),
-        );
+        final circle = find.descendant(of: row, matching: find.text('Test circle'));
+        final code = find.descendant(of: row, matching: find.text(workCode, findRichText: true));
+        expect(tester.getCenter(code).dx, greaterThan(tester.getCenter(circle).dx));
+        expect(tester.getTopLeft(code).dy, closeTo(tester.getTopLeft(circle).dy, 0.01));
+        final duration = find.descendant(of: row, matching: find.byType(DurationOverlay));
         final durationPosition = tester.widget<Positioned>(
           find.ancestor(of: duration, matching: find.byType(Positioned)).first,
         );
@@ -1456,24 +1171,16 @@ void main() {
         );
         expect(badgePosition.right, -2);
         expect(badgePosition.bottom, -2);
-        final badgeFade = find
-            .ancestor(of: badge, matching: find.byType(FadeTransition))
-            .first;
+        final badgeFade = find.ancestor(of: badge, matching: find.byType(FadeTransition)).first;
         expect(tester.widget<FadeTransition>(badgeFade).opacity.value, 0);
         await tester.pumpAndSettle();
 
         expect(find.bySemanticsLabel('已选择 1 项'), findsOneWidget);
         final selectedSurface = tester.widget<Material>(
-          find
-              .ancestor(
-                of: find.text('Work 0'),
-                matching: find.byType(Material),
-              )
-              .first,
+          find.ancestor(of: find.text('Work 0'), matching: find.byType(Material)).first,
         );
         expect(selectedSurface.color, Colors.transparent);
-        await tester.tap(find.text('Work 1'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('Work 1'));
         expect(find.bySemanticsLabel('已选择 2 项'), findsOneWidget);
         expect(find.text('Work 0'), findsOneWidget);
         expect(find.text('Work 1'), findsOneWidget);
@@ -1495,9 +1202,7 @@ void main() {
     );
   }
 
-  testWidgets('detail download button opens the work download page', (
-    tester,
-  ) async {
+  testWidgets('detail download button opens the work download page', (tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues(const <String, Object>{});
@@ -1516,26 +1221,15 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Open detail'));
-    await pumpUntilFound(tester, find.byType(WorkDetailPage));
-    await pumpUntilNotFound(
-      tester,
-      find.byKey(const ValueKey('work_detail_entries_skeleton')),
-    );
+    await _openDetail(tester);
     await pumpAndSettleWithAsync(tester);
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('asmr_work_detail_download')),
-    );
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, _byKey('asmr_work_detail_download'));
 
     expect(find.byType(AsmrDownloadPage), findsOneWidget);
     expect(find.byType(TopPageHeader), findsOneWidget);
     expect(find.byType(HeaderFloatingSurface), findsWidgets);
-    expect(
-      tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!.id,
-      work.id,
-    );
+    expect(tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!.id, work.id);
     expect(find.text('Work details'), findsNothing);
     expect(find.textContaining('/'), findsNothing);
   });
@@ -1543,16 +1237,11 @@ void main() {
   testWidgets(
     'download page shows batch progress when multiple works are being downloaded',
     (tester) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+      final fixture = await _chineseFixture();
       final work = _work();
 
       await tester.pumpWidget(
-        fixture.build(
-          AsmrDownloadPage(work: work, batchIndex: 2, batchTotal: 5),
-        ),
+        fixture.build(AsmrDownloadPage(work: work, batchIndex: 2, batchTotal: 5)),
       );
       await tester.pump();
 
@@ -1561,9 +1250,7 @@ void main() {
     },
   );
 
-  testWidgets('download skeletons fade out for 300ms as data arrives', (
-    tester,
-  ) async {
+  testWidgets('download skeletons fade out for 300ms as data arrives', (tester) async {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
@@ -1590,9 +1277,7 @@ void main() {
       ),
     );
     await tester.pump();
-    final summarySkeleton = find.byKey(
-      const ValueKey<String>('asmr_download_summary_skeleton'),
-    );
+    final summarySkeleton = _byKey('asmr_download_summary_skeleton');
     expect(summarySkeleton, findsOneWidget);
     expect(find.byType(FileTreeSkeleton), findsOneWidget);
 
@@ -1600,17 +1285,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(summarySkeleton, findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('asmr_download_summary')),
-      findsOneWidget,
-    );
+    expect(_byKey('asmr_download_summary'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1));
     const halfFade = Duration(milliseconds: 180);
     await tester.pump(halfFade);
     expect(summarySkeleton, findsOneWidget);
-    await tester.pump(
-      kAppFadeDuration - halfFade - const Duration(milliseconds: 2),
-    );
+    await tester.pump(kAppFadeDuration - halfFade - const Duration(milliseconds: 2));
     expect(summarySkeleton, findsOneWidget);
     await tester.pump(const Duration(milliseconds: 2));
     expect(summarySkeleton, findsNothing);
@@ -1620,10 +1300,7 @@ void main() {
     await tester.pump();
     expect(
       tester
-          .widget<PlaceholderContentTransition>(
-            find.byType(PlaceholderContentTransition),
-          )
-          .duration,
+          .widget<PlaceholderContentTransition>(find.byType(PlaceholderContentTransition)).duration,
       kPlaceholderContentTransitionDuration,
     );
     expect(find.byType(FileTreeSkeleton), findsOneWidget);
@@ -1632,10 +1309,7 @@ void main() {
     expect(find.byType(FileTreeSkeleton), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.byType(FileTreeSkeleton), findsNothing);
-    expect(
-      find.byKey(const ValueKey<String>('asmr_download_file_list')),
-      findsOneWidget,
-    );
+    expect(_byKey('asmr_download_file_list'), findsOneWidget);
   });
 
   testWidgets(
@@ -1671,34 +1345,20 @@ void main() {
           ],
         ),
       );
-      await tester.tap(find.text('Open detail'));
-      await pumpUntilFound(tester, find.byType(WorkDetailPage));
-      await pumpUntilNotFound(
-        tester,
-        find.byKey(const ValueKey('work_detail_entries_skeleton')),
-      );
+      await _openDetail(tester);
       await pumpAndSettleWithAsync(tester);
 
-      final favoriteButtonFinder = find.byKey(
-        const ValueKey<String>('work_review_status_marked'),
-      );
-      final downloadButtonFinder = find.byKey(
-        const ValueKey<String>('asmr_work_detail_download'),
-      );
+      final favoriteButtonFinder = _byKey('work_review_status_marked');
+      final downloadButtonFinder = _byKey('asmr_work_detail_download');
 
       expect(favoriteButtonFinder, findsOneWidget);
       expect(downloadButtonFinder, findsOneWidget);
 
-      final collect = find.byKey(const ValueKey('work_detail_collect'));
-      expect(
-        tester.getRect(collect).left,
-        tester.getRect(downloadButtonFinder).right + 1,
-      );
-      await tester.tap(collect);
-      await tester.pumpAndSettle();
+      final collect = _byKey('work_detail_collect');
+      expect(tester.getRect(collect).left, tester.getRect(downloadButtonFinder).right + 1);
+      await _tapAndSettle(tester, collect);
       expect(find.text(fixture.languageProvider.tr('collection_choose')), findsOneWidget);
-      await tester.tap(find.text(fixture.languageProvider.tr('cancel')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(fixture.languageProvider.tr('cancel')));
       expect(collections.rows, isEmpty);
 
       final downloadBottom = tester.getBottomLeft(downloadButtonFinder).dy;
@@ -1729,14 +1389,9 @@ void main() {
     },
   );
 
-  testWidgets('wide ASMR category lays cards out from left to right', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('wide ASMR category lays cards out from left to right', (WidgetTester tester) async {
     setTestViewport(tester, const Size(1200, 800));
-    SharedPreferences.setMockInitialValues(const <String, Object>{});
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
-    await fixture.languageProvider.setLanguage(AppLanguage.zh);
+    final fixture = await _chineseFixture();
     final controller = _TestFavoritesAsmrLibraryController(
       createTestAsmrServices(),
       <AsmrWork>[
@@ -1746,40 +1401,22 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(
-      fixture.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
+    await _pumpTab(tester, fixture, controller);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('历史'));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text('历史'));
 
-    final first = find.byKey(
-      ValueKey<String>('asmr-work-${_work(id: 91).workKey}'),
-    );
-    final second = find.byKey(
-      ValueKey<String>('asmr-work-${_work(id: 92).workKey}'),
-    );
+    final first = find.byKey(ValueKey<String>('asmr-work-${_work(id: 91).workKey}'));
+    final second = find.byKey(ValueKey<String>('asmr-work-${_work(id: 92).workKey}'));
     expect(first, findsOneWidget);
     expect(second, findsOneWidget);
-    expect(
-      tester.getTopLeft(first).dy,
-      closeTo(tester.getTopLeft(second).dy, 1),
-    );
+    expect(tester.getTopLeft(first).dy, closeTo(tester.getTopLeft(second).dy, 1));
     expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
   });
 
   testWidgets(
     'ASMR work card stays in place on left swipe and tap opens WorkDetailPage',
     (tester) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+      final fixture = await _chineseFixture();
 
       final work = _work(id: 201, title: 'Swipe Test Work');
       final controller = _TestFavoritesAsmrLibraryController(
@@ -1788,37 +1425,18 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpTab(tester, fixture, controller);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('历史'));
 
-      final card = find.byKey(
-        ValueKey<String>('asmr-work-${_work(id: 201).workKey}'),
-      );
+      final card = find.byKey(ValueKey<String>('asmr-work-${_work(id: 201).workKey}'));
       expect(card, findsOneWidget);
-      final menuRegion = find.descendant(
-        of: card,
-        matching: find.byType(UnifiedContextMenuRegion),
-      );
+      final menuRegion = find.descendant(of: card, matching: find.byType(UnifiedContextMenuRegion));
       expect(menuRegion, findsOneWidget);
       // Paint ink above the opaque card background.
-      expect(
-        find.ancestor(of: menuRegion, matching: find.bySubtype<InkWell>()),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: menuRegion, matching: find.bySubtype<InkWell>()),
-        findsWidgets,
-      );
+      expect(find.ancestor(of: menuRegion, matching: find.bySubtype<InkWell>()), findsNothing);
+      expect(find.descendant(of: menuRegion, matching: find.bySubtype<InkWell>()), findsWidgets);
 
       final content = find.descendant(
         of: card,
@@ -1838,10 +1456,7 @@ void main() {
       // Tapping card opens WorkDetailPage
       await tester.tap(card);
       await pumpUntilFound(tester, find.byType(WorkDetailPage));
-      await pumpUntilNotFound(
-        tester,
-        find.byKey(const ValueKey('work_detail_entries_skeleton')),
-      );
+      await pumpUntilNotFound(tester, _byKey('work_detail_entries_skeleton'));
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(WorkDetailPage), findsOneWidget);
       expect(find.text('Swipe Test Work'), findsOneWidget);
@@ -1853,27 +1468,16 @@ void main() {
     final page = inSearch ? 'search' : 'main';
     final keyPrefix = inSearch ? 'asmr_search' : 'asmr';
 
-    testWidgets('$page batch play uses one ordered temporary session', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+    testWidgets('$page batch play uses one ordered temporary session', (tester) async {
+      final fixture = await _chineseFixture();
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(
         nativePlaybackChannel,
         (_) async => <String, Object?>{'ok': true, 'value': null},
       );
       addTearDown(() => messenger.setMockMethodCallHandler(nativePlaybackChannel, null));
-      final works = [
-        _work(id: 321, title: 'Batch one'),
-        _work(id: 322, title: 'Batch two'),
-      ];
-      final controller = _BatchAsmrLibraryController(
-        createTestAsmrServices(),
-        works,
-      );
+      final works = [_work(id: 321, title: 'Batch one'), _work(id: 322, title: 'Batch two')];
+      final controller = _BatchAsmrLibraryController(createTestAsmrServices(), works);
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         fixture.build(
@@ -1888,11 +1492,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       if (inSearch) {
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
       }
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text('历史'));
       if (inSearch) {
         await tester.enterText(find.byType(TextField), 'Batch');
         await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -1900,8 +1502,7 @@ void main() {
       }
       await tester.longPress(find.byKey(ValueKey('asmr-work-${works.last.workKey}')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('asmr-work-${works.first.workKey}')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byKey(ValueKey('asmr-work-${works.first.workKey}')));
       await tester.tap(find.byKey(ValueKey('${keyPrefix}_batch_play_button')));
       await pumpAndSettleWithAsync(tester);
       final session = fixture.playback.sessions.values.single;
@@ -1915,65 +1516,25 @@ void main() {
       await tester.pump(PlaybackSession.loadingIndicatorThreshold);
     });
 
-    testWidgets('$page batch add shows feedback and exits selection', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+    testWidgets('$page batch add shows feedback and exits selection', (tester) async {
+      final fixture = await _chineseFixture();
       final work = _work(id: 301, title: 'Batch work');
       final controller = _BatchAsmrLibraryController(createTestAsmrServices(), [
         work,
       ]);
       addTearDown(controller.dispose);
-      final coordinator = AsmrPlaybackCoordinator(
-        source: controller,
-        launcher: fixture.playback,
-      );
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-            asmrPlaybackCoordinatorProvider.overrideWithValue(coordinator),
-          ],
-        ),
-      );
+      final coordinator = AsmrPlaybackCoordinator(source: controller, launcher: fixture.playback);
+      await _pumpTab(tester, fixture, controller, coordinator: coordinator);
       await tester.pumpAndSettle();
-      if (inSearch) {
-        await tester.tap(
-          find.byKey(const ValueKey<String>('asmr_search_button')),
-        );
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
-      if (inSearch) {
-        await tester.enterText(find.byType(TextField), 'Batch');
-        await tester.testTextInput.receiveAction(TextInputAction.search);
-        await tester.pumpAndSettle();
-      }
-      await pumpUntilFound(
-        tester,
-        find.byKey(ValueKey('asmr-work-${work.workKey}')),
-      );
+      await _openBatchHistory(tester, inSearch: inSearch);
+      await pumpUntilFound(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
       await tester.longPress(find.byKey(ValueKey('asmr-work-${work.workKey}')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(ValueKey<String>('${keyPrefix}_batch_selection_header')),
-        findsOneWidget,
-      );
+      expect(find.byKey(ValueKey<String>('${keyPrefix}_batch_selection_header')), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(ValueKey<String>('${keyPrefix}_batch_add_button')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byKey(ValueKey<String>('${keyPrefix}_batch_add_button')));
       expect(find.text('已添加 1 个作品至播放列表'), findsOneWidget);
-      expect(
-        find.byKey(ValueKey<String>('${keyPrefix}_batch_selection_header')),
-        findsNothing,
-      );
+      expect(find.byKey(ValueKey<String>('${keyPrefix}_batch_selection_header')), findsNothing);
       expect(fixture.playback.sessions, hasLength(1));
     });
 
@@ -1993,53 +1554,20 @@ void main() {
         controller.failedWorkIds.add(failed.id);
         controller.emptyWorkIds.add(empty.id);
         addTearDown(controller.dispose);
-        final coordinator = AsmrPlaybackCoordinator(
-          source: controller,
-          launcher: fixture.playback,
-        );
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-              asmrPlaybackCoordinatorProvider.overrideWithValue(coordinator),
-            ],
-          ),
-        );
+        final coordinator = AsmrPlaybackCoordinator(source: controller, launcher: fixture.playback);
+        await _pumpTab(tester, fixture, controller, coordinator: coordinator);
         await tester.pumpAndSettle();
-        if (inSearch) {
-          await tester.tap(
-            find.byKey(const ValueKey<String>('asmr_search_button')),
-          );
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(find.text('历史'));
+        await _openBatchHistory(tester, inSearch: inSearch);
+        await tester.longPress(find.byKey(ValueKey('asmr-work-${first.workKey}')));
         await tester.pumpAndSettle();
-        if (inSearch) {
-          await tester.enterText(find.byType(TextField), 'Batch');
-          await tester.testTextInput.receiveAction(TextInputAction.search);
-          await tester.pumpAndSettle();
-        }
-        await tester.longPress(
-          find.byKey(ValueKey('asmr-work-${first.workKey}')),
-        );
-        await tester.pumpAndSettle();
-        await tester.longPress(
-          find.byKey(ValueKey('asmr-work-${failed.workKey}')),
-        );
+        await tester.longPress(find.byKey(ValueKey('asmr-work-${failed.workKey}')));
         await tester.pumpAndSettle();
         expect(
-          find.bySemanticsLabel(
-            fixture.languageProvider.tr('selected_count', {'count': '2'}),
-          ),
+          find.bySemanticsLabel(fixture.languageProvider.tr('selected_count', {'count': '2'})),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(ValueKey('${keyPrefix}_batch_select_all_button')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('${keyPrefix}_batch_add_button')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.byKey(ValueKey('${keyPrefix}_batch_select_all_button')));
+        await _tapAndSettle(tester, find.byKey(ValueKey('${keyPrefix}_batch_add_button')));
         expect(controller.loadedWorkIds, [first.id, failed.id, empty.id]);
         expect(
           find.text(
@@ -2050,22 +1578,15 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(find.byKey(ValueKey('${keyPrefix}_batch_selection_header')), findsOneWidget);
         expect(
-          find.byKey(ValueKey('${keyPrefix}_batch_selection_header')),
-          findsOneWidget,
-        );
-        expect(
-          find.bySemanticsLabel(
-            fixture.languageProvider.tr('selected_count', {'count': '2'}),
-          ),
+          find.bySemanticsLabel(fixture.languageProvider.tr('selected_count', {'count': '2'})),
           findsOneWidget,
         );
         controller.failedWorkIds.clear();
         controller.emptyWorkIds.clear();
         expect(
-          fixture.uiOperationService.isBusy(
-            const UiOperationScope('asmr:batch-add'),
-          ),
+          fixture.uiOperationService.isBusy(const UiOperationScope('asmr:batch-add')),
           isFalse,
         );
         final feedback = find.text(
@@ -2080,12 +1601,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(feedback, findsNothing);
-        final retryButton = find.byKey(
-          ValueKey('${keyPrefix}_batch_add_button'),
-        );
+        final retryButton = find.byKey(ValueKey('${keyPrefix}_batch_add_button'));
         expect(tester.widget<IconButton>(retryButton).onPressed, isNotNull);
-        await tester.tap(retryButton);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, retryButton);
         expect(controller.loadedWorkIds, [
           first.id,
           failed.id,
@@ -2093,10 +1611,7 @@ void main() {
           failed.id,
           empty.id,
         ]);
-        expect(
-          find.byKey(ValueKey('${keyPrefix}_batch_selection_header')),
-          findsNothing,
-        );
+        expect(find.byKey(ValueKey('${keyPrefix}_batch_selection_header')), findsNothing);
         expect(fixture.playback.sessions, hasLength(3));
         expect(tester.takeException(), isNull);
       },
@@ -2111,10 +1626,7 @@ void main() {
         final works = [
           for (var id = 501; id <= 503; id++) _work(id: id, title: 'Batch $id'),
         ];
-        final controller = _BatchAsmrLibraryController(
-          createTestAsmrServices(),
-          works,
-        );
+        final controller = _BatchAsmrLibraryController(createTestAsmrServices(), works);
         final downloads = AsmrDownloadManager(persistTasks: false);
         addTearDown(controller.dispose);
         addTearDown(downloads.dispose);
@@ -2128,57 +1640,23 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        if (inSearch) {
-          await tester.tap(
-            find.byKey(const ValueKey<String>('asmr_search_button')),
-          );
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(find.text('历史'));
-        await tester.pumpAndSettle();
-        if (inSearch) {
-          await tester.enterText(find.byType(TextField), 'Batch');
-          await tester.testTextInput.receiveAction(TextInputAction.search);
-          await tester.pumpAndSettle();
-        }
-        await tester.longPress(
-          find.byKey(ValueKey('asmr-work-${works.first.workKey}')),
-        );
+        await _openBatchHistory(tester, inSearch: inSearch);
+        await tester.longPress(find.byKey(ValueKey('asmr-work-${works.first.workKey}')));
         await tester.pumpAndSettle();
         for (final work in works.skip(1)) {
-          await tester.tap(find.byKey(ValueKey('asmr-work-${work.workKey}')));
-          await tester.pumpAndSettle();
+          await _tapAndSettle(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
         }
-        await tester.tap(
-          find.byKey(ValueKey('${keyPrefix}_batch_download_button')),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage))
-              .work!
-              .id,
-          501,
-        );
-        await tester.tap(find.byKey(const ValueKey('asmr_download_skip_work')));
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage))
-              .work!
-              .id,
-          502,
-        );
-        await tester.tap(find.bySubtype<BackButton>().last);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.byKey(ValueKey('${keyPrefix}_batch_download_button')));
+        expect(tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!.id, 501);
+        await _tapAndSettle(tester, _byKey('asmr_download_skip_work'));
+        expect(tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!.id, 502);
+        await _tapAndSettle(tester, find.bySubtype<BackButton>().last);
         expect(find.byType(AsmrDownloadPage), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
 
-    testWidgets('$page batch collection keeps listening status', (
-      tester,
-    ) async {
+    testWidgets('$page batch collection keeps listening status', (tester) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       final collections = TestCollectionStore();
       addTearDown(collections.dispose);
@@ -2200,38 +1678,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      if (inSearch) {
-        await tester.tap(
-          find.byKey(const ValueKey<String>('asmr_search_button')),
-        );
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.text('历史'));
-      await tester.pumpAndSettle();
-      if (inSearch) {
-        await tester.enterText(find.byType(TextField), 'Batch');
-        await tester.testTextInput.receiveAction(TextInputAction.search);
-        await tester.pumpAndSettle();
-      }
-      await pumpUntilFound(
-        tester,
-        find.byKey(ValueKey('asmr-work-${work.workKey}')),
-      );
+      await _openBatchHistory(tester, inSearch: inSearch);
+      await pumpUntilFound(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
       await tester.longPress(find.byKey(ValueKey('asmr-work-${work.workKey}')));
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(ValueKey<String>('${keyPrefix}_batch_favorite_button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text(fixture.languageProvider.tr('collection_choose')),
-        findsOneWidget,
-      );
-      expect(
-        find.text(fixture.languageProvider.tr('collection_new')),
-        findsOneWidget,
-      );
+      await _tapAndSettle(tester, find.byKey(ValueKey<String>('${keyPrefix}_batch_favorite_button')));
+      expect(find.text(fixture.languageProvider.tr('collection_choose')), findsOneWidget);
+      expect(find.text(fixture.languageProvider.tr('collection_new')), findsOneWidget);
       expect(find.text('已取消想听'), findsNothing);
       expect(controller.favoriteWorks.map((work) => work.id), contains(302));
     });
@@ -2275,8 +1729,7 @@ class _TestFavoritesAsmrLibraryController extends AsmrLibraryController
   }
 
   @override
-  bool isFavorite(String workId) =>
-      favoriteWorks.any((w) => w.workKey == workId);
+  bool isFavorite(String workId) => favoriteWorks.any((w) => w.workKey == workId);
 
   @override
   Future<void> toggleFavorite(AsmrWork work) async {

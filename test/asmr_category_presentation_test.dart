@@ -38,6 +38,39 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
 import 'support/test_playback_commands.dart';
 
+AppRuntimeWidgetTestFixture _categoryFixture(AsmrLibraryController controller) {
+  final fixture = AppRuntimeWidgetTestFixture();
+  addTearDown(controller.dispose);
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+Future<void> _pumpCategory(
+  WidgetTester tester,
+  AppRuntimeWidgetTestFixture fixture,
+  AsmrLibraryController controller, [
+  Widget page = const AsmrTab(),
+]) => tester.pumpWidget(
+  fixture.build(page, overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)]),
+);
+
+Future<void> _waitForPublishedWork(WidgetTester tester) async {
+  await pumpUntilFound(tester, find.text('Published work'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapSearchSummaryEnd(WidgetTester tester) =>
+    tester.tapAt(
+      tester.getRect(_byKey('app_search_element_summary')).centerRight - const Offset(16, 0),
+    );
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder target) async {
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Finder _byKey(String key) => find.byKey(ValueKey<String>(key));
+
 void main() {
   final interaction = UiInteractionCoordinator.instance;
   setUp(interaction.resetForTest);
@@ -73,26 +106,14 @@ void main() {
         libraryService: service,
         remoteCoverDownloader: (_) async => null,
       );
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: cache,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: cache);
       addTearDown(service.dispose);
       addTearDown(controller.dispose);
       addTearDown(fixture.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpCategory(tester, fixture, controller);
       await pumpUntilFound(tester, find.byType(AsyncRemoteCoverImage));
       expect(
-        tester
-            .widgetList<AsyncRemoteCoverImage>(
-              find.byType(AsyncRemoteCoverImage),
-            )
+        tester.widgetList<AsyncRemoteCoverImage>(find.byType(AsyncRemoteCoverImage))
             .map((cover) => cover.url),
         [
           'https://cover/thumbnail',
@@ -123,20 +144,11 @@ void main() {
         },
       );
       final controller = _PresentationController(createTestAsmrServices());
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: cache,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(coverArtworkCacheService: cache);
       addTearDown(service.dispose);
       addTearDown(controller.dispose);
       addTearDown(fixture.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpCategory(tester, fixture, controller);
       await pumpUntilFound(tester, find.text('Published work'));
 
       controller.publishedWorks = [
@@ -151,8 +163,7 @@ void main() {
       tester
           .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
             find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
-          )
-          .onSelected(AsmrCategoryType.history);
+          ).onSelected(AsmrCategoryType.history);
 
       final favoriteCover = find.descendant(
         of: find.byKey(const PageStorageKey(AsmrCategoryType.history)),
@@ -161,9 +172,7 @@ void main() {
       await pumpUntilFound(tester, favoriteCover);
       final decodedImage = find.descendant(
         of: favoriteCover,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is RawImage && widget.image != null,
-        ),
+        matching: find.byWidgetPredicate((widget) => widget is RawImage && widget.image != null),
       );
       await pumpUntilFound(tester, decodedImage);
       expect(requested, [
@@ -214,41 +223,19 @@ void main() {
             return null;
           },
         );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(
-            SystemChannels.platform,
-            null,
-          ),
-        );
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        await _pumpCategory(tester, fixture, controller);
         final title = find.text('Work with two tags');
         await pumpUntilFound(tester, title);
         await tester.pumpAndSettle();
-        final card = find.ancestor(
-          of: title,
-          matching: find.byType(UnifiedContextMenuRegion),
-        );
-        expect(
-          find.descendant(of: card, matching: find.text('ASMR.ONE')),
-          findsOneWidget,
-        );
+        final card = find.ancestor(of: title, matching: find.byType(UnifiedContextMenuRegion));
+        expect(find.descendant(of: card, matching: find.text('ASMR.ONE')), findsOneWidget);
         final japaneseCard = find.ancestor(
           of: find.text('Japanese catalog work'),
           matching: find.byType(UnifiedContextMenuRegion),
         );
-        expect(
-          find.descendant(of: japaneseCard, matching: find.text('JP ASMR')),
-          findsOneWidget,
-        );
-        bool cardActionsEnabled() =>
-            tester.widget<UnifiedContextMenuRegion>(card).enabled;
+        expect(find.descendant(of: japaneseCard, matching: find.text('JP ASMR')), findsOneWidget);
+        bool cardActionsEnabled() => tester.widget<UnifiedContextMenuRegion>(card).enabled;
         final isWindows = defaultTargetPlatform == TargetPlatform.windows;
         final pointer = isWindows
             ? PointerDeviceKind.mouse
@@ -256,10 +243,7 @@ void main() {
 
         Future<void> hold(Finder target, {required bool expectRipple}) async {
           final dynamic ink = Material.of(tester.element(target));
-          final gesture = await tester.startGesture(
-            tester.getCenter(target),
-            kind: pointer,
-          );
+          final gesture = await tester.startGesture(tester.getCenter(target), kind: pointer);
           await tester.pump(const Duration(milliseconds: 200));
           final features = ink.debugInkFeatures as List<InkFeature>?;
           final hasRipple =
@@ -293,11 +277,7 @@ void main() {
             await tester.pump(kPressTimeout + const Duration(milliseconds: 50));
             await rightClick.up();
           } else if (isWindows) {
-            await tester.tap(
-              element,
-              kind: pointer,
-              buttons: kSecondaryMouseButton,
-            );
+            await tester.tap(element, kind: pointer, buttons: kSecondaryMouseButton);
           } else {
             await hold(element, expectRipple: false);
           }
@@ -305,13 +285,9 @@ void main() {
 
           expect(find.text('Search online'), findsOneWidget);
           expect(find.text('Search locally'), findsOneWidget);
-          expect(
-            find.text(fixture.languageProvider.tr('select_multiple')),
-            findsNothing,
-          );
+          expect(find.text(fixture.languageProvider.tr('select_multiple')), findsNothing);
           expect(cardActionsEnabled(), isTrue);
-          await tester.tap(find.text('Copy'));
-          await tester.pumpAndSettle();
+          await _tapAndSettle(tester, find.text('Copy'));
         }
         expect(copied, ['First', 'Second']);
 
@@ -352,17 +328,8 @@ void main() {
       final controller = _PresentationController(createTestAsmrServices())
         ..workCount = 100
         ..hasMore = true;
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(controller.dispose);
-      addTearDown(fixture.dispose);
-      await tester.pumpWidget(
-        fixture.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      final fixture = _categoryFixture(controller);
+      await _pumpCategory(tester, fixture, controller);
       await pumpUntilFound(tester, find.text('Published work'));
       final context = tester.element(find.byType(CustomScrollView).first);
       final metrics = FixedScrollMetrics(
@@ -398,17 +365,8 @@ void main() {
           ])
           ..hasMore = true
           ..paginationToken = Object();
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         final cards = find.byType(LibraryLikeMetadataWorkCardContent);
         await pumpUntilFound(tester, cards);
         await tester.pumpAndSettle();
@@ -438,11 +396,7 @@ void main() {
           ..publish('Appended page');
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
-        expect(
-          cardBuilds,
-          0,
-          reason: 'Appending a page must preserve unchanged card contents',
-        );
+        expect(cardBuilds, 0, reason: 'Appending a page must preserve unchanged card contents');
         expect(cards.evaluate().toSet(), mountedCards);
 
         // Data commits still update the same mounted rows.
@@ -470,17 +424,13 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..publishedWorks = firstPage
           ..paginationToken = Object();
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
+        final fixture = _categoryFixture(controller);
         await tester.pumpWidget(
           fixture.build(
             const AsmrTab(),
             overrides: [
               asmrLibraryControllerProvider.overrideWithValue(controller),
-              workLibraryDisplayModeProvider.overrideWithValue(
-                WorkLibraryDisplayMode.grid,
-              ),
+              workLibraryDisplayModeProvider.overrideWithValue(WorkLibraryDisplayMode.grid),
             ],
           ),
         );
@@ -499,12 +449,7 @@ void main() {
         addTearDown(() => debugOnRebuildDirtyWidget = previous);
 
         final changed = firstPage.first.mergeResources(const [
-          AsmrWorkResource(
-            source: AsmrCatalogSource.japaneseAsmr,
-            id: 1,
-            code: '',
-            pageUrl: '',
-          ),
+          AsmrWorkResource(source: AsmrCatalogSource.japaneseAsmr, id: 1, code: '', pageUrl: ''),
         ]);
         controller
           ..appendedTo = (
@@ -513,9 +458,7 @@ void main() {
           )
           ..paginationToken = Object()
           ..publishedWorks = firstPage.updated(
-            additions: [
-              AsmrWork.fromJson(const {'id': 1001, 'title': 'Second page'}),
-            ],
+            additions: [AsmrWork.fromJson(const {'id': 1001, 'title': 'Second page'})],
             replacements: {0: changed},
           )
           ..publish('Second page');
@@ -569,27 +512,14 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..publishedWorks = [one, japanese]
           ..combinedTotalCount = 123456;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         final oneCard = find.byKey(ValueKey('asmr-work-${one.workKey}'));
-        final japaneseCard = find.byKey(
-          ValueKey('asmr-work-${japanese.workKey}'),
-        );
+        final japaneseCard = find.byKey(ValueKey('asmr-work-${japanese.workKey}'));
         await pumpUntilFound(tester, japaneseCard);
         await tester.pumpAndSettle();
         expect(
-          tester
-              .widget<TopPageHeader>(find.byType(TopPageHeader))
-              .topCapsuleData,
+          tester.widget<TopPageHeader>(find.byType(TopPageHeader)).topCapsuleData,
           fixture.languageProvider.tr('asmr_header_stats_combined', {
             'count': '123456',
           }),
@@ -615,39 +545,23 @@ void main() {
           ..catalogError = AsmrPartialCatalogException([
             AsmrCatalogSource.japaneseAsmr,
           ]);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         final feedback = find.byType(AppFeedbackSurface);
         await pumpUntilFound(tester, feedback);
         await tester.pumpAndSettle();
         expect(
-          tester
-              .widget<TopPageHeader>(find.byType(TopPageHeader))
-              .topCapsuleData,
+          tester.widget<TopPageHeader>(find.byType(TopPageHeader)).topCapsuleData,
           fixture.languageProvider.tr('asmr_header_stats_loaded', {
             'count': '1',
           }),
         );
         expect(find.text('Published work'), findsOneWidget);
-        expect(
-          find.text(fixture.languageProvider.tr('online_audio_library')),
-          findsWidgets,
-        );
+        expect(find.text(fixture.languageProvider.tr('online_audio_library')), findsWidgets);
         expect(
           find.descendant(
             of: feedback,
-            matching: find.text(
-              fixture.languageProvider.tr('japanese_asmr_unavailable_title'),
-            ),
+            matching: find.text(fixture.languageProvider.tr('japanese_asmr_unavailable_title')),
           ),
           findsOneWidget,
         );
@@ -656,16 +570,13 @@ void main() {
           matching: find.byIcon(Icons.refresh_rounded),
         );
         expect(retryIcon, findsOneWidget);
-        await tester.tap(retryIcon);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, retryIcon);
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
         expect(controller.refreshCount, 1);
         expect(find.text('Published work'), findsOneWidget);
         expect(
-          find.text(
-            fixture.languageProvider.tr('japanese_asmr_unavailable_title'),
-          ),
+          find.text(fixture.languageProvider.tr('japanese_asmr_unavailable_title')),
           findsNothing,
         );
         expect(tester.takeException(), isNull);
@@ -693,41 +604,24 @@ void main() {
               ),
             },
           );
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
+        final fixture = _categoryFixture(controller);
         await fixture.languageProvider.setLanguage(AppLanguage.zh);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpCategory(tester, fixture, controller);
         final feedback = find.byType(AppFeedbackSurface);
         await pumpUntilFound(tester, feedback);
         await tester.pumpAndSettle();
         expect(
-          tester
-              .widget<TopPageHeader>(find.byType(TopPageHeader))
-              .topCapsuleData,
+          tester.widget<TopPageHeader>(find.byType(TopPageHeader)).topCapsuleData,
           fixture.languageProvider.tr('asmr_header_stats_combined', {
             'count': '5821',
           }),
         );
         expect(
-          find.descendant(
-            of: feedback,
-            matching: find.text('ASMR.ONE 服务器异常'),
-          ),
+          find.descendant(of: feedback, matching: find.text('ASMR.ONE 服务器异常')),
           findsOneWidget,
         );
         expect(
-          find.descendant(
-            of: feedback,
-            matching: find.byIcon(Icons.refresh_rounded),
-          ),
+          find.descendant(of: feedback, matching: find.byIcon(Icons.refresh_rounded)),
           findsOneWidget,
         );
         expect(tester.widget<AppFeedbackSurface>(feedback).title, isNull);
@@ -752,23 +646,13 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 0
           ..hasMore = true;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        final button = find.byKey(const ValueKey('asmr_empty_load_more'));
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        final button = _byKey('asmr_empty_load_more');
         await pumpUntilFound(tester, button);
         await tester.pumpAndSettle();
         expect(controller.loadMoreCount, 0);
-        await tester.tap(button);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, button);
         expect(controller.loadMoreCount, 1);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -803,13 +687,10 @@ void main() {
               child: const AsmrTab(),
             ),
             navigatorObservers: [UiInteractionNavigatorObserver()],
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _waitForPublishedWork(tester);
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
         final cards = find.byType(LibraryLikeMetadataWorkCardContent);
@@ -829,10 +710,7 @@ void main() {
           final navigator = Navigator.of(context);
           unawaited(
             navigator.push<void>(
-              buildAppPageRoute(
-                context: context,
-                child: const Scaffold(body: Text('Cover ASMR')),
-              ),
+              buildAppPageRoute(context: context, child: const Scaffold(body: Text('Cover ASMR'))),
             ),
           );
           await tester.pumpAndSettle();
@@ -854,27 +732,16 @@ void main() {
         await tester.pumpAndSettle();
         controller.publish('Updated while covered');
         await tester.pumpAndSettle();
-        expect(
-          find.text('Updated while covered', skipOffstage: false),
-          findsNothing,
-        );
+        expect(find.text('Updated while covered', skipOffstage: false), findsNothing);
         navigator.pop();
         await pumpUntilFound(tester, find.text('Updated while covered'));
         await tester.pumpAndSettle();
 
         dark.value = true;
         await tester.pumpAndSettle();
-        expect(
-          Theme.of(tester.element(cards.first)).brightness,
-          Brightness.dark,
-        );
+        expect(Theme.of(tester.element(cards.first)).brightness, Brightness.dark);
         final region = tester.widget<UnifiedContextMenuRegion>(
-          find
-              .ancestor(
-                of: cards.first,
-                matching: find.byType(UnifiedContextMenuRegion),
-              )
-              .first,
+          find.ancestor(of: cards.first, matching: find.byType(UnifiedContextMenuRegion)).first,
         );
         expect(
           ((region.child as DecoratedBox).decoration as BoxDecoration).color,
@@ -903,14 +770,7 @@ void main() {
         addTearDown(fixture.dispose);
         final navigation = Object();
         interaction.beginNavigation(navigation);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpCategory(tester, fixture, controller);
         expect(find.text('Published work'), findsOneWidget);
         expect(controller.initializations, 0);
         expect(controller.categoryLoads, 0);
@@ -928,17 +788,8 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..cacheValid = false
           ..pendingInitialization = activation;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         await tester.pump();
         expect(controller.initializations, 1);
         final navigation = Object();
@@ -949,8 +800,7 @@ void main() {
         expect(controller.categoryLoads, 0);
         expect(find.text('Published work'), findsNothing);
         interaction.cancelNavigation(navigation);
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _waitForPublishedWork(tester);
         expect(controller.initializations, 1);
         expect(controller.categoryLoads, 1);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -975,9 +825,7 @@ void main() {
           await tester.pumpWidget(
             fixture.build(
               pageStack(active),
-              overrides: [
-                asmrLibraryControllerProvider.overrideWithValue(controller),
-              ],
+              overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
             ),
           );
           await tester.pump();
@@ -993,23 +841,16 @@ void main() {
           controller.pendingInitialization = null;
           activation.completeError(StateError('obsolete activation failed'));
           await tester.pump();
-          expect(
-            find.text(fixture.languageProvider.tr('retry')),
-            findsNothing,
-          );
+          expect(find.text(fixture.languageProvider.tr('retry')), findsNothing);
           if (hidden) {
             active.value = 0;
           } else {
             interaction.cancelNavigation(navigation);
           }
-          await pumpUntilFound(tester, find.text('Published work'));
-          await tester.pumpAndSettle();
+          await _waitForPublishedWork(tester);
           expect(controller.initializations, 2);
           expect(controller.categoryLoads, 1);
-          expect(
-            find.text(fixture.languageProvider.tr('retry')),
-            findsNothing,
-          );
+          expect(find.text(fixture.languageProvider.tr('retry')), findsNothing);
           await tester.pumpWidget(const SizedBox.shrink());
           expect(tester.takeException(), isNull);
         },
@@ -1023,17 +864,8 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..cacheValid = false
           ..initializationError = StateError('preferences unavailable');
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         await tester.pumpAndSettle();
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
@@ -1042,8 +874,7 @@ void main() {
         expect(controller.categoryLoads, 0);
         controller.initializationError = null;
         await tester.tap(retry);
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _waitForPublishedWork(tester);
         expect(controller.initializations, 2);
         expect(controller.categoryLoads, 1);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1061,15 +892,12 @@ void main() {
           fixture.settings
             ..workLibraryDisplayMode = displayMode
             ..syncSlice(isInitialized: true);
-          final messenger =
-              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
           messenger.setMockMethodCallHandler(
             notificationsChannel,
             (_) async => {'ok': true, 'value': null},
           );
-          addTearDown(
-            () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-          );
+          addTearDown(() => messenger.setMockMethodCallHandler(notificationsChannel, null));
           addTearDown(controller.dispose);
           addTearDown(fixture.dispose);
           await tester.pumpWidget(
@@ -1078,16 +906,12 @@ void main() {
               overrides: [
                 asmrLibraryControllerProvider.overrideWithValue(controller),
                 asmrPlaybackCoordinatorProvider.overrideWithValue(
-                  AsmrPlaybackCoordinator(
-                    source: controller,
-                    launcher: fixture.playback,
-                  ),
+                  AsmrPlaybackCoordinator(source: controller, launcher: fixture.playback),
                 ),
               ],
             ),
           );
-          await pumpUntilFound(tester, find.text('Published work'));
-          await tester.pumpAndSettle();
+          await _waitForPublishedWork(tester);
           await tester.pump(interaction.idleDelay);
           await tester.pumpAndSettle();
           fixture.playback.detachCommandPort();
@@ -1105,8 +929,7 @@ void main() {
                   return true;
                 },
             pauseSession: (_) async {},
-            startSession: (_, {required shouldStartTriggerCountdown}) async =>
-                true,
+            startSession: (_, {required shouldStartTriggerCountdown}) async => true,
             resolveAdvance: (_, {required forward}) => null,
             hasAdjacent: (_, {required forward}) => false,
           );
@@ -1121,9 +944,7 @@ void main() {
           );
           await tester.tap(playButton);
           await tester.pump();
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 30)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
           await tester.pump(const Duration(milliseconds: 350));
           final temporary = fixture.playback.activeSessions.single;
           expect(temporary.isTemporary, isTrue);
@@ -1135,23 +956,16 @@ void main() {
           expect(find.byType(WorkDetailPage), findsNothing);
           await tester.tap(playButton);
           await tester.pump();
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 30)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
           await tester.pump(const Duration(milliseconds: 350));
           expect(fixture.playback.activeSessions.single, same(temporary));
-          await tester.tap(addButton);
-          await tester.pumpAndSettle();
+          await _tapAndSettle(tester, addButton);
           expect(
-            fixture.playback.activeSessions.where(
-              (session) => !session.isTemporary,
-            ),
+            fixture.playback.activeSessions.where((session) => !session.isTemporary),
             hasLength(1),
           );
           expect(
-            fixture.playback.activeSessions
-                .where((session) => session.isTemporary)
-                .single,
+            fixture.playback.activeSessions.where((session) => session.isTemporary).single,
             same(temporary),
           );
           expect(find.byType(WorkDetailPage), findsNothing);
@@ -1172,9 +986,7 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices());
         final collections = TestCollectionStore();
         addTearDown(collections.dispose);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
+        final fixture = _categoryFixture(controller);
         await tester.pumpWidget(
           fixture.build(
             const AsmrTab(),
@@ -1187,8 +999,7 @@ void main() {
             ],
           ),
         );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _waitForPublishedWork(tester);
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
 
@@ -1244,17 +1055,9 @@ void main() {
         if (platform == TargetPlatform.windows) {
           expect(favoriteMenuAction, findsOneWidget);
           final play = find.text(fixture.languageProvider.tr('play'));
-          final add = find.text(
-            fixture.languageProvider.tr('collection_add_playlist'),
-          );
-          expect(
-            tester.getTopLeft(play).dy,
-            lessThan(tester.getTopLeft(add).dy),
-          );
-          expect(
-            tester.getTopLeft(add).dy,
-            lessThan(tester.getTopLeft(favoriteMenuAction).dy),
-          );
+          final add = find.text(fixture.languageProvider.tr('collection_add_playlist'));
+          expect(tester.getTopLeft(play).dy, lessThan(tester.getTopLeft(add).dy));
+          expect(tester.getTopLeft(add).dy, lessThan(tester.getTopLeft(favoriteMenuAction).dy));
           expect(find.text(downloadLabel), findsNothing);
         } else {
           expect(find.byTooltip(favoriteLabel), findsNothing);
@@ -1263,12 +1066,8 @@ void main() {
           expect(controller.favoriteToggles, 0);
         }
         if (platform == TargetPlatform.windows) {
-          await tester.tap(favoriteMenuAction);
-          await tester.pumpAndSettle();
-          expect(
-            find.text(fixture.languageProvider.tr('collection_choose')),
-            findsOneWidget,
-          );
+          await _tapAndSettle(tester, favoriteMenuAction);
+          expect(find.text(fixture.languageProvider.tr('collection_choose')), findsOneWidget);
           expect(controller.favoriteToggles, 0);
         }
         expect(tester.takeException(), isNull);
@@ -1278,9 +1077,7 @@ void main() {
     );
   }
 
-  testWidgets('ASMR rebuilds keep published cards during interaction', (
-    tester,
-  ) async {
+  testWidgets('ASMR rebuilds keep published cards during interaction', (tester) async {
     final categoryLoad = Completer<void>();
     final controller = _PresentationController(createTestAsmrServices())
       ..cacheValid = false
@@ -1308,9 +1105,7 @@ void main() {
             child: pageStack(activeTab),
           ),
         ),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
+        overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
       ),
     );
     await tester.pump(const Duration(milliseconds: 20));
@@ -1379,9 +1174,7 @@ void main() {
                       activeTabIndexListenable: activeTab,
                     ),
             ),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         expect(find.byType(AsmrTab, skipOffstage: false), findsNothing);
@@ -1432,15 +1225,11 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..publishedWorks = immutableList(const [])
           ..hasMore = false;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
+        final fixture = _categoryFixture(controller);
         await tester.pumpWidget(
           fixture.build(
             const AsmrSearchPage(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         await tester.pumpAndSettle();
@@ -1448,15 +1237,13 @@ void main() {
         const query = 'missing_work';
         await tester.enterText(find.byType(TextField), query);
         await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('app_search_confirm')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, _byKey('app_search_confirm'));
 
         final editLabel = fixture.languageProvider.tr('edit_search');
         expect(find.text(editLabel), findsOneWidget);
         expect(find.byType(TextField), findsNothing);
 
-        await tester.tap(find.text(editLabel));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(editLabel));
 
         final fieldFinder = find.byType(TextField);
         expect(fieldFinder, findsOneWidget);
@@ -1486,26 +1273,19 @@ void main() {
           ..paginationToken = Object()
           ..hasMore = true
           ..remainingPages = [
-            [
-              AsmrWork.fromJson(const {'id': 43, 'title': 'Also no subtitles'}),
-            ],
+            [AsmrWork.fromJson(const {'id': 43, 'title': 'Also no subtitles'})],
             [next],
           ];
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
+        final fixture = _categoryFixture(controller);
         await tester.pumpWidget(
           fixture.build(
             const AsmrSearchPage(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('search_other_filters')));
-        await tester.pumpAndSettle();
-        final subtitles = find.byKey(const ValueKey('search_subtitle_filter'));
+        await _tapAndSettle(tester, _byKey('search_other_filters'));
+        final subtitles = _byKey('search_subtitle_filter');
         if (platform == TargetPlatform.android) {
           await tester.drag(subtitles, const Offset(0, -100));
         } else {
@@ -1519,7 +1299,7 @@ void main() {
           }
         }
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('app_search_confirm')));
+        await tester.tap(_byKey('app_search_confirm'));
         await pumpUntilFound(tester, find.text('Subtitled result'));
         expect(find.text('No subtitles'), findsNothing);
         expect(find.text('Also no subtitles'), findsNothing);
@@ -1591,119 +1371,60 @@ void main() {
       (tester) async {
         SharedPreferences.setMockInitialValues(const {'app_language': 'zh'});
         final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
+        final fixture = _categoryFixture(controller);
         fixture.settings.asmrSearchHistory = const ['Voice Actor, Sleep'];
         fixture.settings.syncSlice();
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
         final loads = controller.categoryLoads;
         final reads = controller.categoryReads;
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
         AppSearchPageScaffold<AsmrCategoryType> search() =>
             tester.widget(find.byType(AppSearchPageScaffold<AsmrCategoryType>));
-        expect(
-          find.byKey(const ValueKey('asmr_search_collected')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('asmr_search_history')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('asmr_search_voice_actors')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const ValueKey('asmr_search_tags')), findsOneWidget);
+        expect(_byKey('asmr_search_collected'), findsNothing);
+        expect(_byKey('asmr_search_history'), findsOneWidget);
+        expect(_byKey('asmr_search_voice_actors'), findsOneWidget);
+        expect(_byKey('asmr_search_tags'), findsOneWidget);
         expect(search().categories, isNotEmpty);
         expect(search().onConfirm, isNull);
         expect(controller.categoryReads, reads);
         expect(controller.categoryLoads, loads);
         expect(controller.suggestionLoads, 1);
         final historyItem = find.descendant(
-          of: find.byKey(const ValueKey('asmr_search_history')),
+          of: _byKey('asmr_search_history'),
           matching: find.text('Voice Actor, Sleep'),
         );
-        await tester.tap(historyItem);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, historyItem);
         expect(search().controller.text, 'Voice Actor, Sleep');
         expect(controller.lastSearchQuery, 'Voice Actor, Sleep');
-        expect(
-          find.byKey(const ValueKey('asmr_search_collected')),
-          findsOneWidget,
-        );
-        await tester.tapAt(
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('app_search_element_summary')),
-                  )
-                  .centerRight -
-              const Offset(16, 0),
-        );
+        expect(_byKey('asmr_search_collected'), findsOneWidget);
+        await _tapSearchSummaryEnd(tester);
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'Voice Actor, Sleep ');
         await tester.pumpAndSettle();
         expect(search().onConfirm, isNotNull);
         expect(
           tester
-              .widget<AppSearchSuggestionSection>(
-                find.byKey(const ValueKey('asmr_search_tags')),
-              )
-              .isSelected('Sleep'),
+              .widget<AppSearchSuggestionSection>(_byKey('asmr_search_tags')).isSelected('Sleep'),
           isTrue,
         );
         tester
-            .widget<AppSearchSuggestionSection>(
-              find.byKey(const ValueKey('asmr_search_tags')),
-            )
-            .onToggle('Sleep');
+            .widget<AppSearchSuggestionSection>(_byKey('asmr_search_tags')).onToggle('Sleep');
         await tester.pumpAndSettle();
         expect(search().controller.text, 'Voice Actor');
         search().onConfirm!();
         await tester.pumpAndSettle();
         expect(controller.lastSearchQuery, 'Voice Actor');
-        expect(
-          find.byKey(const ValueKey('asmr_search_collected')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('asmr_search_suggestions')),
-          findsNothing,
-        );
-        await tester.tapAt(
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('app_search_element_summary')),
-                  )
-                  .centerRight -
-              const Offset(16, 0),
-        );
+        expect(_byKey('asmr_search_collected'), findsOneWidget);
+        expect(_byKey('asmr_search_suggestions'), findsNothing);
+        await _tapSearchSummaryEnd(tester);
         await tester.pumpAndSettle();
         expect(search().controller.text, 'Voice Actor');
         await tester.enterText(find.byType(TextField), 'Unconfirmed');
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('asmr_search_collected')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('asmr_search_suggestions')),
-          findsOneWidget,
-        );
-        expect(
-          fixture.settings.slice.state.asmrSearchHistory,
-          isNot(contains('Unconfirmed')),
-        );
+        expect(_byKey('asmr_search_collected'), findsNothing);
+        expect(_byKey('asmr_search_suggestions'), findsOneWidget);
+        expect(fixture.settings.slice.state.asmrSearchHistory, isNot(contains('Unconfirmed')));
         final loadsBeforeClear = controller.categoryLoads;
         if (platform == TargetPlatform.windows) {
           await tester.tap(
@@ -1715,29 +1436,20 @@ void main() {
           await tester.longPress(historyItem);
         }
         await tester.pumpAndSettle();
-        await tester.tap(find.text('移除这条历史'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('移除这条历史'));
         expect(fixture.settings.slice.state.asmrSearchHistory, ['Voice Actor']);
         expect(search().controller.text, 'Unconfirmed');
         expect(controller.categoryLoads, loadsBeforeClear);
-        final historyBeforeClear =
-            fixture.settings.slice.state.asmrSearchHistory;
+        final historyBeforeClear = fixture.settings.slice.state.asmrSearchHistory;
         await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('asmr_search_history')),
-            matching: find.byTooltip('清空'),
-          ),
+          find.descendant(of: _byKey('asmr_search_history'), matching: find.byTooltip('清空')),
         );
         await tester.pumpAndSettle();
         expect(fixture.settings.slice.state.asmrSearchHistory, isEmpty);
         expect(search().controller.text, 'Unconfirmed');
         expect(find.text('搜索历史已清空'), findsOneWidget);
-        await tester.tap(find.text('撤销 (5s)'));
-        await tester.pumpAndSettle();
-        expect(
-          fixture.settings.slice.state.asmrSearchHistory,
-          historyBeforeClear,
-        );
+        await _tapAndSettle(tester, find.text('撤销 (5s)'));
+        expect(fixture.settings.slice.state.asmrSearchHistory, historyBeforeClear);
         expect(search().controller.text, 'Unconfirmed');
         expect(controller.categoryLoads, loadsBeforeClear);
         search().onCloseOrClear();
@@ -1747,22 +1459,16 @@ void main() {
         expect(controller.suggestionLoads, 1);
         await tester.enterText(find.byType(TextField), 'Voice Actor');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('至少包含 0'));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text('至少包含 0'));
         tester
-            .widget<AppSearchSuggestionSection>(
-              find.byKey(const ValueKey('asmr_search_tags')),
-            )
-            .onToggle('Sleep');
+            .widget<AppSearchSuggestionSection>(_byKey('asmr_search_tags')).onToggle('Sleep');
         await tester.pumpAndSettle();
         expect(find.text('必须包含 1'), findsOneWidget);
         expect(find.text('至少包含 1'), findsOneWidget);
         search().onConfirm!();
         await tester.pumpAndSettle();
         expect(controller.lastSearchQuery, 'Voice Actor （Sleep）');
-        final summary = find.byKey(
-          const ValueKey('app_search_element_summary'),
-        );
+        final summary = _byKey('app_search_element_summary');
         final sleep = find.descendant(
           of: summary,
           matching: find.widgetWithText(InputChip, 'Sleep'),
@@ -1780,23 +1486,11 @@ void main() {
       'ASMR drafts isolate suggestion and page rebuilds on $platform',
       (tester) async {
         final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
-        AppSearchSuggestionSection tags() =>
-            tester.widget(find.byKey(const ValueKey('asmr_search_tags')));
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
+        AppSearchSuggestionSection tags() => tester.widget(_byKey('asmr_search_tags'));
         AppSearchPageScaffold<AsmrCategoryType> search() =>
             tester.widget(find.byType(AppSearchPageScaffold<AsmrCategoryType>));
         final initialTags = tags();
@@ -1817,11 +1511,7 @@ void main() {
         expect(identical(search(), draftPage), isTrue);
         expect(tags().isSelected('Sleep'), isTrue);
         expect(
-          tester
-              .widget<AppElementChip>(
-                find.widgetWithText(AppElementChip, 'Sleep'),
-              )
-              .selected,
+          tester.widget<AppElementChip>(find.widgetWithText(AppElementChip, 'Sleep')).selected,
           isTrue,
         );
         expect(controller.searchQueryChanges, queryChanges);
@@ -1843,10 +1533,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester
-              .widget<AppSearchSuggestionSection>(
-                find.byKey(const ValueKey('asmr_search_history')),
-              )
-              .items,
+              .widget<AppSearchSuggestionSection>(_byKey('asmr_search_history')).items,
           ['New history'],
         );
         expect(tester.takeException(), isNull);
@@ -1861,27 +1548,14 @@ void main() {
         SharedPreferences.setMockInitialValues(const {'app_language': 'zh'});
         final controller = _PresentationController(createTestAsmrServices())
           ..suggestionsError = StateError('Offline suggestions');
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
         final voices = tester.widget<AppSearchSuggestionSection>(
-          find.byKey(const ValueKey('asmr_search_voice_actors')),
+          _byKey('asmr_search_voice_actors'),
         );
-        final tags = tester.widget<AppSearchSuggestionSection>(
-          find.byKey(const ValueKey('asmr_search_tags')),
-        );
+        final tags = tester.widget<AppSearchSuggestionSection>(_byKey('asmr_search_tags'));
         expect(voices.errorText, isNotNull);
         expect(tags.errorText, isNotNull);
         expect(voices.items, ['Voice Actor']);
@@ -1893,10 +1567,7 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.search);
         await tester.pumpAndSettle();
         expect(controller.lastSearchQuery, 'Manual search');
-        expect(
-          find.byKey(const ValueKey('asmr_search_collected')),
-          findsOneWidget,
-        );
+        expect(_byKey('asmr_search_collected'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -1909,26 +1580,12 @@ void main() {
         final refresh = Completer<void>();
         final controller = _PresentationController(createTestAsmrServices())
           ..pendingSuggestionsLoad = refresh;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await pumpUntilFound(
-          tester,
-          find.byKey(const ValueKey('asmr_search_voice_actors')),
-        );
-        AppSearchSuggestionSection section(String key) =>
-            tester.widget(find.byKey(ValueKey(key)));
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        await tester.tap(_byKey('asmr_search_button'));
+        await pumpUntilFound(tester, _byKey('asmr_search_voice_actors'));
+        AppSearchSuggestionSection section(String key) => tester.widget(find.byKey(ValueKey(key)));
         expect(section('asmr_search_voice_actors').items, ['Voice Actor']);
         expect(section('asmr_search_tags').items, ['Sleep']);
         expect(section('asmr_search_voice_actors').isLoading, isFalse);
@@ -1940,10 +1597,7 @@ void main() {
         await tester.pumpAndSettle();
         refresh.complete();
         controller.publishSuggestions(
-          AsmrSearchSuggestions(
-            voiceActors: ['Refreshed Voice'],
-            tags: ['Sleep', 'Refreshed Tag'],
-          ),
+          AsmrSearchSuggestions(voiceActors: ['Refreshed Voice'], tags: ['Sleep', 'Refreshed Tag']),
         );
         await tester.pumpAndSettle();
         expect(section('asmr_search_voice_actors').items, ['Refreshed Voice']);
@@ -1955,9 +1609,7 @@ void main() {
           tester
               .widget<AppSearchPageScaffold<AsmrCategoryType>>(
                 find.byType(AppSearchPageScaffold<AsmrCategoryType>),
-              )
-              .controller
-              .text,
+              ).controller.text,
           'Sleep',
         );
         expect(controller.suggestionLoads, 1);
@@ -1972,21 +1624,10 @@ void main() {
         'ASMR failed search retries via ${retryViaButton ? 'button' : 'same query'} once on $platform',
         (tester) async {
           final controller = _PresentationController(createTestAsmrServices());
-          final fixture = AppRuntimeWidgetTestFixture();
-          addTearDown(controller.dispose);
-          addTearDown(fixture.dispose);
-          await tester.pumpWidget(
-            fixture.build(
-              const AsmrTab(),
-              overrides: [
-                asmrLibraryControllerProvider.overrideWithValue(controller),
-              ],
-            ),
-          );
-          await pumpUntilFound(tester, find.text('Published work'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-          await tester.pumpAndSettle();
+          final fixture = _categoryFixture(controller);
+          await _pumpCategory(tester, fixture, controller);
+          await _waitForPublishedWork(tester);
+          await _tapAndSettle(tester, _byKey('asmr_search_button'));
           controller
             ..cacheValid = false
             ..workCount = 0
@@ -2008,10 +1649,7 @@ void main() {
             matching: find.text(fixture.languageProvider.tr('retry')),
           );
           expect(retry, findsOneWidget);
-          expect(
-            find.text(fixture.languageProvider.tr('asmr_empty_category')),
-            findsOneWidget,
-          );
+          expect(find.text(fixture.languageProvider.tr('asmr_empty_category')), findsOneWidget);
 
           final pending = Completer<void>();
           controller.pendingRefresh = pending;
@@ -2050,21 +1688,10 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         SharedPreferences.setMockInitialValues(const {'app_language': 'zh'});
         final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
         final load = Completer<void>();
         controller
           ..cacheValid = false
@@ -2076,14 +1703,8 @@ void main() {
         await tester.pump();
         await tester.pump(interaction.idleDelay);
         await tester.pump();
-        final results = find.byKey(const ValueKey('asmr_search_collected'));
-        expect(
-          find.descendant(
-            of: results,
-            matching: find.byKey(const ValueKey('loading')),
-          ),
-          findsOneWidget,
-        );
+        final results = _byKey('asmr_search_collected');
+        expect(find.descendant(of: results, matching: _byKey('loading')), findsOneWidget);
         await tester.pump(kAppFadeDuration);
         final placeholders = find.descendant(
           of: results,
@@ -2093,14 +1714,7 @@ void main() {
           tester.getBottomLeft(placeholders.last).dy,
           greaterThanOrEqualTo(tester.getBottomLeft(results).dy),
         );
-        await tester.tapAt(
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('app_search_element_summary')),
-                  )
-                  .centerRight -
-              const Offset(16, 0),
-        );
+        await _tapSearchSummaryEnd(tester);
         await tester.pump();
         await tester.enterText(find.byType(TextField), 'New draft');
         await tester.pumpAndSettle();
@@ -2109,10 +1723,7 @@ void main() {
         controller.publish('Old result finished');
         await tester.pumpAndSettle();
         expect(results, findsNothing);
-        expect(
-          find.byKey(const ValueKey('asmr_search_suggestions')),
-          findsOneWidget,
-        );
+        expect(_byKey('asmr_search_suggestions'), findsOneWidget);
         expect(find.text('Old result finished'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -2125,21 +1736,10 @@ void main() {
       (tester) async {
         SharedPreferences.setMockInitialValues(const {'app_language': 'zh'});
         final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
         AppSearchPageScaffold<AsmrCategoryType> search() =>
             tester.widget(find.byType(AppSearchPageScaffold<AsmrCategoryType>));
         controller.searchQueries.clear();
@@ -2167,14 +1767,7 @@ void main() {
         search().onConfirm!();
         await tester.pumpAndSettle();
         expect(controller.lastSearchQuery, 'Sleep');
-        await tester.tapAt(
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('app_search_element_summary')),
-                  )
-                  .centerRight -
-              const Offset(16, 0),
-        );
+        await _tapSearchSummaryEnd(tester);
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'Disposed pending');
         await tester.pumpWidget(const SizedBox.shrink());
@@ -2189,24 +1782,13 @@ void main() {
       'ASMR category switches retain widgets and publish hidden updates on $platform',
       (tester) async {
         final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
         void select(AsmrCategoryType category) => tester
             .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
               find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
-            )
-            .onSelected(category);
+            ).onSelected(category);
         Future<void> settleCategory() async {
           await tester.pumpAndSettle();
           await tester.pump(interaction.idleDelay);
@@ -2262,30 +1844,15 @@ void main() {
         setTestViewport(tester, const Size(1280, 800));
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 12;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        final card = find.byKey(
-          const ValueKey<String>('asmr-work-source:asmrOne:3'),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        final card = _byKey('asmr-work-source:asmrOne:3');
         Finder statefulCard() => find
             .descendant(
               of: card,
-              matching: find.byWidgetPredicate(
-                (widget) => widget is ConsumerStatefulWidget,
-              ),
-            )
-            .first;
+              matching: find.byWidgetPredicate((widget) => widget is ConsumerStatefulWidget),
+            ).first;
         final originalElement = tester.element(card);
         final originalState = tester.state(statefulCard());
         for (final width in [640.0, 1280.0, 1800.0, 640.0]) {
@@ -2310,23 +1877,11 @@ void main() {
             ..workCount = 30
             ..hasMore = true
             ..needsRetry = true;
-          final fixture = AppRuntimeWidgetTestFixture();
-          addTearDown(controller.dispose);
-          addTearDown(fixture.dispose);
-          await tester.pumpWidget(
-            fixture.build(
-              const AsmrTab(),
-              overrides: [
-                asmrLibraryControllerProvider.overrideWithValue(controller),
-              ],
-            ),
-          );
-          await pumpUntilFound(tester, find.text('Published work'));
-          await tester.pumpAndSettle();
+          final fixture = _categoryFixture(controller);
+          await _pumpCategory(tester, fixture, controller);
+          await _waitForPublishedWork(tester);
 
-          final list = find.byKey(
-            const PageStorageKey(AsmrCategoryType.collected),
-          );
+          final list = find.byKey(const PageStorageKey(AsmrCategoryType.collected));
           final position = tester.state<ScrollableState>(
             find.descendant(of: list, matching: find.byType(Scrollable)).first,
           ).position;
@@ -2342,7 +1897,7 @@ void main() {
           expect(position.pixels, position.maxScrollExtent);
           expect(controller.loadMoreCount, 0);
 
-          final retry = find.byKey(const ValueKey('asmr_load_more_retry'));
+          final retry = _byKey('asmr_load_more_retry');
           expect(retry.hitTestable(), findsOneWidget);
           await tester.tap(retry, kind: PointerDeviceKind.mouse);
           await tester.pumpAndSettle();
@@ -2362,28 +1917,16 @@ void main() {
               ..workCount = count
               ..hasMore = retryFooter
               ..needsRetry = retryFooter;
-            final fixture = AppRuntimeWidgetTestFixture();
-            addTearDown(controller.dispose);
-            addTearDown(fixture.dispose);
-            await tester.pumpWidget(
-              fixture.build(
-                const AsmrTab(),
-                overrides: [
-                  asmrLibraryControllerProvider.overrideWithValue(controller),
-                ],
-              ),
-            );
-            await pumpUntilFound(tester, find.text('Published work'));
-            await tester.pumpAndSettle();
-            ScrollPosition position() => tester
-                .stateList<ScrollableState>(find.byType(Scrollable))
+            final fixture = _categoryFixture(controller);
+            await _pumpCategory(tester, fixture, controller);
+            await _waitForPublishedWork(tester);
+            ScrollPosition position() => tester.stateList<ScrollableState>(find.byType(Scrollable))
                 .singleWhere(
                   (state) =>
                       state.position.axis == Axis.vertical &&
                       state.position.hasContentDimensions &&
                       state.position.maxScrollExtent > 1000,
-                )
-                .position;
+                ).position;
             Future<void> scrollToBottom() async {
               for (var attempt = 0; attempt < 5; attempt++) {
                 final scroll = position();
@@ -2396,15 +1939,11 @@ void main() {
                 if (position().extentAfter <= 0.5) break;
               }
               expect(position().extentAfter, lessThanOrEqualTo(0.5));
-              expect(
-                find.byKey(const ValueKey('asmr_load_more_footer')),
-                findsOneWidget,
-              );
+              expect(_byKey('asmr_load_more_footer'), findsOneWidget);
               expect(tester.takeException(), isNull);
             }
 
-            const wideInnerWidth =
-                1280 - LibraryLikeCardMetrics.listHorizontalPadding * 2;
+            const wideInnerWidth = 1280 - LibraryLikeCardMetrics.listHorizontalPadding * 2;
             expect(responsiveLibraryCardColumnCount(wideInnerWidth), greaterThan(1));
             expect(
               responsiveLibraryCardColumnCount(
@@ -2415,10 +1954,7 @@ void main() {
             final workSliver = tester.widget<SliverFixedExtentList>(
               find.byType(SliverFixedExtentList),
             );
-            expect(
-              workSliver.itemExtent,
-              LibraryLikeCardMetrics.rootTileHeight,
-            );
+            expect(workSliver.itemExtent, LibraryLikeCardMetrics.rootTileHeight);
             expect(
               (workSliver.delegate as SliverChildBuilderDelegate).childCount,
               (count / responsiveLibraryCardColumnCount(wideInnerWidth)).ceil(),
@@ -2435,10 +1971,7 @@ void main() {
               await scrollToBottom();
               expect(find.byType(SliverFixedExtentList), findsOneWidget);
               expect(
-                find
-                    .byType(LibraryLikeMetadataWorkCardContent)
-                    .evaluate()
-                    .length,
+                find.byType(LibraryLikeMetadataWorkCardContent).evaluate().length,
                 lessThan(60),
                 reason: 'Jumping to the end must retain only nearby cards.',
               );
@@ -2456,10 +1989,7 @@ void main() {
       'ASMR large library scroll keeps card work within the viewport on $platform',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = Size(
-          platform == TargetPlatform.windows ? 1280 : 450,
-          800,
-        );
+        tester.view.physicalSize = Size(platform == TargetPlatform.windows ? 1280 : 450, 800);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         final controller = _PresentationController(createTestAsmrServices())
@@ -2471,27 +2001,12 @@ void main() {
                 'circle': const {
                   'name': 'A circle with a long descriptive name',
                 },
-                'vas': const [
-                  {'name': 'Voice actor one'},
-                  {'name': 'Voice actor two'},
-                ],
-                'tags': const [
-                  {'name': 'Relaxation'},
-                  {'name': 'Sleep aid'},
-                ],
+                'vas': const [{'name': 'Voice actor one'}, {'name': 'Voice actor two'}],
+                'tags': const [{'name': 'Relaxation'}, {'name': 'Sleep aid'}],
               }),
           ];
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         final cards = find.byType(LibraryLikeMetadataWorkCardContent);
         await pumpUntilFound(tester, cards);
         await tester.pumpAndSettle();
@@ -2515,10 +2030,7 @@ void main() {
             return true;
           });
           expect(cardHost, isNotNull);
-          expect(
-            (cardHost!.widget as FadeTransition).child,
-            isA<RepaintBoundary>(),
-          );
+          expect((cardHost!.widget as FadeTransition).child, isA<RepaintBoundary>());
           var boundaries = 0;
           cardHost!.visitAncestorElements((ancestor) {
             if (ancestor.widget is SliverFixedExtentList) return false;
@@ -2548,12 +2060,8 @@ void main() {
           }
         };
         addTearDown(() => debugOnRebuildDirtyWidget = previous);
-        final list = find.byKey(
-          const PageStorageKey(AsmrCategoryType.collected),
-        );
-        final gesture = await tester.startGesture(
-          tester.getCenter(list) + const Offset(0, 100),
-        );
+        final list = find.byKey(const PageStorageKey(AsmrCategoryType.collected));
+        final gesture = await tester.startGesture(tester.getCenter(list) + const Offset(0, 100));
         for (final direction in [-1, 1]) {
           for (var frame = 0; frame < 16; frame++) {
             await gesture.moveBy(Offset(0, direction * 30));
@@ -2579,22 +2087,10 @@ void main() {
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 1000
           ..hasMore = true;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        final progress = find.byKey(
-          const ValueKey<String>('asmr_load_more_progress'),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        final progress = _byKey('asmr_load_more_progress');
         for (final element in progress.evaluate()) {
           expect(TickerMode.valuesOf(element).enabled, isFalse);
         }
@@ -2619,42 +2115,25 @@ void main() {
         addTearDown(tester.view.resetViewInsets);
         final controller = _PresentationController(createTestAsmrServices())
           ..workCount = 1000;
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        final browseCards = find.byType(
-          LibraryLikeMetadataWorkCardContent,
-          skipOffstage: false,
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        final browseCards = find.byType(LibraryLikeMetadataWorkCardContent, skipOffstage: false);
         final browseCardCount = browseCards.evaluate().length;
         final loads = controller.categoryLoads;
 
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
+        await tester.tap(_byKey('asmr_search_button'));
         await tester.pump();
         await tester.pumpAndSettle();
         tester
             .widget<AppSearchPageScaffold<AsmrCategoryType>>(
               find.byType(AppSearchPageScaffold<AsmrCategoryType>),
-            )
-            .onSubmitted('Published');
+            ).onSubmitted('Published');
         await tester.pumpAndSettle();
-        final results = find.byKey(const ValueKey('asmr_search_collected'));
+        final results = _byKey('asmr_search_collected');
         final searchCards = find.descendant(
           of: results,
-          matching: find.byType(
-            LibraryLikeMetadataWorkCardContent,
-            skipOffstage: false,
-          ),
+          matching: find.byType(LibraryLikeMetadataWorkCardContent, skipOffstage: false),
           skipOffstage: false,
         );
         final columnCount = responsiveLibraryCardColumnCount(
@@ -2667,10 +2146,7 @@ void main() {
           reason: 'Search should build at least one fewer offscreen row.',
         );
         expect(
-          find.descendant(
-            of: results,
-            matching: find.text('Published work', findRichText: true),
-          ),
+          find.descendant(of: results, matching: find.text('Published work', findRichText: true)),
           findsOneWidget,
         );
         await tester.pumpAndSettle();
@@ -2685,10 +2161,7 @@ void main() {
         expect(controller.categoryLoads, loads);
         tester.view.physicalSize = const Size(720, 800);
         await tester.pumpAndSettle();
-        expect(
-          tester.getSize(searchCards.first).width,
-          greaterThan(originalWidth),
-        );
+        expect(tester.getSize(searchCards.first).width, greaterThan(originalWidth));
         controller.publish('Updated after resize');
         await tester.pumpAndSettle();
         expect(
@@ -2708,29 +2181,15 @@ void main() {
       'ASMR search categories retain content and adopt changed queries on $platform',
       (tester) async {
         final controller = _PresentationController(createTestAsmrServices());
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('asmr_search_button')));
-        await tester.pumpAndSettle();
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+        await _tapAndSettle(tester, _byKey('asmr_search_button'));
         AppSearchPageScaffold<AsmrCategoryType> search() =>
             tester.widget(find.byType(AppSearchPageScaffold<AsmrCategoryType>));
         search().onSubmitted('Published');
         await tester.pumpAndSettle();
-        final collected = find.byKey(
-          const ValueKey('asmr_search_collected'),
-          skipOffstage: false,
-        );
+        final collected = find.byKey(const ValueKey('asmr_search_collected'), skipOffstage: false);
         final initialWidget = tester.widget(collected);
         final initialState = tester.state(collected);
         for (var i = 0; i < 3; i++) {
@@ -2780,33 +2239,20 @@ void main() {
         ];
         final controller = _PresentationController(createTestAsmrServices())
           ..publishedWorks = works.take(3).toList();
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(controller.dispose);
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
         await pumpUntilFound(tester, find.text('Work 1'));
         await tester.pumpAndSettle();
         tester
             .widget<HeaderSegmentedCategoryBar<AsmrCategoryType>>(
               find.byType(HeaderSegmentedCategoryBar<AsmrCategoryType>),
-            )
-            .onSelected(AsmrCategoryType.history);
+            ).onSelected(AsmrCategoryType.history);
         await tester.pumpAndSettle();
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
-        Finder card(int id) =>
-            find.byKey(ValueKey<String>('asmr-work-source:asmrOne:$id'));
+        Finder card(int id) => find.byKey(ValueKey<String>('asmr-work-source:asmrOne:$id'));
         final retainedCard = tester.element(card(2));
-        final favoriteList = find.byKey(
-          const PageStorageKey(AsmrCategoryType.history),
-        );
+        final favoriteList = find.byKey(const PageStorageKey(AsmrCategoryType.history));
         Finder favoriteSliver(Type type) =>
             find.descendant(of: favoriteList, matching: find.byType(type));
         expect(favoriteSliver(SliverFixedExtentList), findsOneWidget);
@@ -2843,20 +2289,10 @@ void main() {
         addTearDown(controller.dispose);
         addTearDown(fixture.dispose);
         addTearDown(activeTab.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            pageStack(activeTab),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _pumpCategory(tester, fixture, controller, pageStack(activeTab));
+        await _waitForPublishedWork(tester);
         final initialReads = controller.categoryReads;
-        final originalCard = tester.element(
-          find.byKey(const ValueKey<String>('asmr-work-source:asmrOne:1')),
-        );
+        final originalCard = tester.element(_byKey('asmr-work-source:asmrOne:1'));
         for (var i = 0; i < 3; i++) {
           activeTab.value = 1;
           await tester.pumpAndSettle();
@@ -2864,12 +2300,7 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(controller.categoryReads, initialReads);
-        expect(
-          tester.element(
-            find.byKey(const ValueKey<String>('asmr-work-source:asmrOne:1')),
-          ),
-          same(originalCard),
-        );
+        expect(tester.element(_byKey('asmr-work-source:asmrOne:1')), same(originalCard));
         await tester.pumpWidget(const SizedBox.shrink());
       },
       variant: TargetPlatformVariant({platform}),
@@ -2886,24 +2317,14 @@ void main() {
         addTearDown(controller.dispose);
         addTearDown(fixture.dispose);
         addTearDown(activeTab.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            pageStack(activeTab),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpCategory(tester, fixture, controller, pageStack(activeTab));
         await pumpUntilFound(tester, find.text('Published work'));
         expect(controller.loadMoreCount, 0);
         final motion = Object();
         interaction.beginInteraction(motion);
         setTestViewport(tester, const Size(800, 10000));
         await tester.pump();
-        expect(
-          find.byKey(const ValueKey<String>('asmr_load_more_progress')),
-          findsOneWidget,
-        );
+        expect(_byKey('asmr_load_more_progress'), findsOneWidget);
         activeTab.value = 1;
         await tester.pump();
         interaction.cancelInteraction(motion);
@@ -2932,9 +2353,7 @@ void main() {
           ..hasMore = true
           ..needsRetry = true;
         final fixture = AppRuntimeWidgetTestFixture();
-        final snapshots = StreamController<AsmrCategoryViewState?>.broadcast(
-          sync: true,
-        );
+        final snapshots = StreamController<AsmrCategoryViewState?>.broadcast(sync: true);
         addTearDown(controller.dispose);
         addTearDown(fixture.dispose);
         addTearDown(snapshots.close);
@@ -2949,9 +2368,7 @@ void main() {
                 (ref, request) => Stream<AsmrCategoryViewState?>.multi((
                   events,
                 ) {
-                  events.addSync(
-                    controller.categoryViewState(request.category),
-                  );
+                  events.addSync(controller.categoryViewState(request.category));
                   final subscription = snapshots.stream.listen(events.addSync);
                   events.onCancel = subscription.cancel;
                 }),
@@ -2974,10 +2391,7 @@ void main() {
           axisDirection: AxisDirection.down,
           devicePixelRatio: 1,
         );
-        ScrollStartNotification(
-          metrics: metrics(0),
-          context: listContext,
-        ).dispatch(listContext);
+        ScrollStartNotification(metrics: metrics(0), context: listContext).dispatch(listContext);
         tester.binding.scheduleFrame();
         await tester.pump(const Duration(milliseconds: 16));
         ScrollUpdateNotification(
@@ -2986,10 +2400,7 @@ void main() {
           scrollDelta: 200,
         ).dispatch(listContext);
         await tester.pump(const Duration(milliseconds: 16));
-        expect(
-          ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext),
-          isTrue,
-        );
+        expect(ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext), isTrue);
         controller.publishedWorks = immutableList([
           ...controller.publishedWorks!,
           AsmrWork.fromJson(const {
@@ -3000,20 +2411,12 @@ void main() {
         snapshots.add(controller.categoryViewState(AsmrCategoryType.collected));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
-        final appended = find.byKey(
-          const ValueKey<String>('asmr-work-source:asmrOne:5'),
-        );
+        final appended = _byKey('asmr-work-source:asmrOne:5');
         expect(appended, findsOneWidget);
         expect(tester.widget<FadeTransition>(appended).opacity.value, 1);
         expect(cards.evaluate().toSet(), containsAll(mountedCards));
-        expect(
-          ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext),
-          isTrue,
-        );
-        ScrollEndNotification(
-          metrics: metrics(200),
-          context: listContext,
-        ).dispatch(listContext);
+        expect(ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext), isTrue);
+        ScrollEndNotification(metrics: metrics(200), context: listContext).dispatch(listContext);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -3032,16 +2435,8 @@ void main() {
         addTearDown(controller.dispose);
         addTearDown(fixture.dispose);
         addTearDown(activeTab.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            pageStack(activeTab),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
-        await pumpUntilFound(tester, find.text('Published work'));
-        await tester.pumpAndSettle();
+        await _pumpCategory(tester, fixture, controller, pageStack(activeTab));
+        await _waitForPublishedWork(tester);
         await tester.pump(interaction.idleDelay);
         await tester.pumpAndSettle();
         controller.workCount = 2;
@@ -3071,9 +2466,7 @@ void main() {
     );
   }
 
-  testWidgets('ASMR category provider defers its initial projection', (
-    tester,
-  ) async {
+  testWidgets('ASMR category provider defers its initial projection', (tester) async {
     final controller = _PresentationController(createTestAsmrServices())
       ..cacheValid = false;
     final container = ProviderContainer(

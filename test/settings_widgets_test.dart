@@ -54,6 +54,35 @@ const _settingsCardShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
 );
 
+AppRuntimeWidgetTestFixture _settingsFixture() {
+  final harness = AppRuntimeWidgetTestFixture();
+  addTearDown(harness.dispose);
+  return harness;
+}
+
+Future<AppRuntimeWidgetTestFixture> _pumpSettings(WidgetTester tester) async {
+  final harness = _settingsFixture();
+  await tester.pumpWidget(harness.build(const SettingsTab()));
+  await tester.pump();
+  return harness;
+}
+
+Future<void> _openSubtitleSettings(WidgetTester tester, AppLanguageProvider i18n) async {
+  await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
+
+  final subtitleSettings = find.widgetWithText(ListTile, i18n.tr('subtitle_window_settings'));
+  await tester.ensureVisible(subtitleSettings);
+  await tester.pumpAndSettle();
+  await _tapAndSettle(tester, subtitleSettings);
+}
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder target) async {
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Finder _byKey(String key) => find.byKey(ValueKey<String>(key));
+
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
@@ -76,16 +105,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       final i18n = fixture.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_asmr_download')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_asmr_download')));
       final row = find.ancestor(
         of: find.text(i18n.tr('asmr_download_path_setting')),
         matching: find.byType(ListTile),
       );
-      final rowInk = find.ancestor(
-        of: row,
-        matching: find.byType(AppEntryInkWell),
-      );
+      final rowInk = find.ancestor(of: row, matching: find.byType(AppEntryInkWell));
       final choose = tester.widget<AppEntryInkWell>(rowInk).onTap!;
       choose();
       choose();
@@ -94,15 +119,9 @@ void main() {
       await tester.pump();
       expect(tester.widget<AppEntryInkWell>(rowInk).onTap, isNull);
       expect(tester.widget<ListTile>(row).enabled, isFalse);
+      expect(find.descendant(of: row, matching: find.byType(IconButton)), findsNothing);
       expect(
-        find.descendant(of: row, matching: find.byType(IconButton)),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: row,
-          matching: find.byType(CircularProgressIndicator),
-        ),
+        find.descendant(of: row, matching: find.byType(CircularProgressIndicator)),
         findsOneWidget,
       );
       manager.destination.complete(null);
@@ -127,8 +146,7 @@ void main() {
               SettingsCommandController(
                 settings: fixture.settingsRepository,
                 playback: fixture.playback,
-                clearApplicationCacheFiles: () async =>
-                    throw StateError('cache unavailable'),
+                clearApplicationCacheFiles: () async => throw StateError('cache unavailable'),
               ),
             ),
             dataSupportStorageUsageServiceProvider.overrideWithValue(
@@ -142,22 +160,17 @@ void main() {
       );
       await tester.pumpAndSettle();
       final i18n = fixture.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_data_storage')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_data_storage')));
       final clear = find.text(i18n.tr('clear_app_cache'));
       await tester.ensureVisible(clear);
       await tester.pumpAndSettle();
-      await tester.tap(clear);
-      await tester.pumpAndSettle();
-      await tester.tap(clear.last);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, clear);
+      await _tapAndSettle(tester, clear.last);
       expect(find.text(i18n.tr('operation_failed_retry')), findsOneWidget);
       expect(find.text(i18n.tr('retry')), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(
-        fixture.uiOperationService
-            .operationFor(UiOperationScope.settingsCache)
-            .hasError,
+        fixture.uiOperationService.operationFor(UiOperationScope.settingsCache).hasError,
         isTrue,
       );
       await tester.pumpWidget(const SizedBox.shrink());
@@ -175,15 +188,10 @@ void main() {
       expect(find.byType(TopPageHeader), findsOneWidget);
       expect(find.text(i18n.tr('section_common')), findsOneWidget);
       await tester.pumpAndSettle();
-      final homeController = tester
-          .widget<ListView>(find.byType(ListView))
-          .controller!;
+      final homeController = tester.widget<ListView>(find.byType(ListView)).controller!;
       await tester.tap(find.text(i18n.tr('section_common')));
       await tester.pump();
-      expect(
-        find.text(i18n.tr('interface_language'), skipOffstage: false),
-        findsOneWidget,
-      );
+      expect(find.text(i18n.tr('interface_language'), skipOffstage: false), findsOneWidget);
       await tester.pump();
       expect(find.text(i18n.tr('section_common')), findsWidgets);
       expect(find.text(i18n.tr('interface_language')), findsOneWidget);
@@ -210,17 +218,11 @@ void main() {
       await tester.pumpAndSettle();
       navigator.pop();
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ListView>(find.byType(ListView)).controller,
-        same(controller),
-      );
+      expect(tester.widget<ListView>(find.byType(ListView)).controller, same(controller));
       expect(controller.offset, offset);
       navigator.pop();
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ListView>(find.byType(ListView)).controller,
-        same(homeController),
-      );
+      expect(tester.widget<ListView>(find.byType(ListView)).controller, same(homeController));
       expect(find.text(i18n.tr('section_common')), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -242,10 +244,7 @@ void main() {
       final capsuleTop = tester.getTopLeft(capsule).dy;
       controller.jumpTo(24);
       await tester.pump();
-      expect(
-        tester.getTopLeft(capsule).dy,
-        inExclusiveRange(capsuleTop - 24, capsuleTop),
-      );
+      expect(tester.getTopLeft(capsule).dy, inExclusiveRange(capsuleTop - 24, capsuleTop));
 
       controller.jumpTo(controller.position.maxScrollExtent);
       await tester.pumpAndSettle();
@@ -266,9 +265,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       void expectTrackBelowHeader() {
-        final headerBottom = tester
-            .getBottomLeft(find.byType(TopPageHeader))
-            .dy;
+        final headerBottom = tester.getBottomLeft(find.byType(TopPageHeader)).dy;
         final paints = find.byWidgetPredicate(
           (widget) =>
               widget is CustomPaint &&
@@ -288,10 +285,7 @@ void main() {
       }
 
       expectTrackBelowHeader();
-      await tester.tap(
-        find.text(fixture.languageProvider.tr('section_common')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(fixture.languageProvider.tr('section_common')));
       expectTrackBelowHeader();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
@@ -302,17 +296,13 @@ void main() {
   testWidgets(
     'Windows hides Android permissions, cache and mobile settings',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
       final i18n = harness.languageProvider;
       for (final entry in {
         'section_common': ['haptic_feedback_enabled'],
-        'section_playback': [
-          'audio_focus_strategy',
-          'transient_audio_focus_loss_behavior',
-        ],
+        'section_playback': ['audio_focus_strategy', 'transient_audio_focus_loss_behavior'],
         'settings_group_data': [
           'storage_usage_title',
           'settings_group_cache',
@@ -322,8 +312,7 @@ void main() {
         'settings_group_updates': ['settings_group_permissions'],
       }.entries) {
         await tester.ensureVisible(find.text(i18n.tr(entry.key)));
-        await tester.tap(find.text(i18n.tr(entry.key)));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(i18n.tr(entry.key)));
         for (final key in entry.value) {
           expect(find.text(i18n.tr(key)), findsNothing);
         }
@@ -335,10 +324,7 @@ void main() {
   );
 
   testWidgets('settings opens categorized secondary pages', (tester) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+    final harness = await _pumpSettings(tester);
 
     final i18n = harness.languageProvider;
     for (final key in [
@@ -357,98 +343,57 @@ void main() {
     expect(find.text(i18n.tr('section_language')), findsNothing);
     final rootList = tester.widget<ListView>(find.byType(ListView).first);
     expect(
-      tester
-          .widget<TopPageHeader>(find.byType(TopPageHeader))
-          .collapseController,
+      tester.widget<TopPageHeader>(find.byType(TopPageHeader)).collapseController,
       same(rootList.controller),
     );
-    expect(
-      (rootList.padding! as EdgeInsets).bottom,
-      greaterThanOrEqualTo(AppSpacing.sm),
-    );
-    await tester.tap(find.text(i18n.tr('section_common')));
-    await tester.pumpAndSettle();
+    expect((rootList.padding! as EdgeInsets).bottom, greaterThanOrEqualTo(AppSpacing.sm));
+    await _tapAndSettle(tester, find.text(i18n.tr('section_common')));
     expect(find.text(i18n.tr('language')), findsAtLeastNWidgets(1));
     expect(find.text(i18n.tr('interface_language')), findsOneWidget);
     expect(find.text(i18n.tr('follow_system')), findsOneWidget);
     expect(find.text(i18n.tr('dlsite_metadata_language')), findsOneWidget);
     expect(find.text(i18n.tr('asmr_page_language')), findsOneWidget);
-    expect(
-      find.text(i18n.tr('follow_interface_language')),
-      findsAtLeastNWidgets(1),
-    );
+    expect(find.text(i18n.tr('follow_interface_language')), findsAtLeastNWidgets(1));
     final categoryHeader = find.byType(TopPageHeader);
     final categoryHeaderWidget = tester.widget<TopPageHeader>(categoryHeader);
     expect(
-      find.descendant(
-        of: categoryHeader,
-        matching: find.byType(BackdropFilter),
-      ),
+      find.descendant(of: categoryHeader, matching: find.byType(BackdropFilter)),
       findsNothing,
     );
     expect(categoryHeaderWidget.padding, AppPageHeaderMetrics.padding);
-    final firstLanguageTile = find.widgetWithText(
-      ListTile,
-      i18n.tr('interface_language'),
-    );
+    final firstLanguageTile = find.widgetWithText(ListTile, i18n.tr('interface_language'));
     final categoryHeaderRect = tester.getRect(categoryHeader);
     expect(categoryHeaderRect.height, greaterThan(0));
-    expect(
-      tester.getTopLeft(firstLanguageTile).dy,
-      greaterThan(categoryHeaderRect.bottom),
-    );
+    expect(tester.getTopLeft(firstLanguageTile).dy, greaterThan(categoryHeaderRect.bottom));
     final languageIcon = tester.widget<Icon>(
-      find.descendant(
-        of: firstLanguageTile,
-        matching: find.byIcon(Icons.language_rounded),
-      ),
+      find.descendant(of: firstLanguageTile, matching: find.byIcon(Icons.language_rounded)),
     );
     expect(languageIcon.size, 30);
     final languageTileHeight = tester.getSize(firstLanguageTile).height;
     expect(languageTileHeight, 64);
     final languageTileContext = tester.element(firstLanguageTile);
     final languageTileTheme = ListTileTheme.of(languageTileContext);
-    expect(
-      languageIcon.color,
-      Theme.of(languageTileContext).colorScheme.primary,
-    );
+    expect(languageIcon.color, Theme.of(languageTileContext).colorScheme.primary);
     expect(languageTileTheme.minTileHeight, 64);
     expect(languageTileTheme.titleTextStyle?.fontSize, closeTo(16, 0.001));
     expect(languageTileTheme.subtitleTextStyle?.fontSize, closeTo(13, 0.001));
-    expect(
-      Theme.of(languageTileContext).textTheme.titleMedium?.fontSize,
-      closeTo(16, 0.001),
-    );
+    expect(Theme.of(languageTileContext).textTheme.titleMedium?.fontSize, closeTo(16, 0.001));
     expect(
       tester.getTopLeft(firstLanguageTile).dy,
       greaterThanOrEqualTo(tester.getBottomLeft(categoryHeader).dy),
     );
-    final dlsiteLanguageTile = find.widgetWithText(
-      ListTile,
-      i18n.tr('dlsite_metadata_language'),
-    );
-    final asmrLanguageTile = find.widgetWithText(
-      ListTile,
-      i18n.tr('asmr_page_language'),
-    );
+    final dlsiteLanguageTile = find.widgetWithText(ListTile, i18n.tr('dlsite_metadata_language'));
+    final asmrLanguageTile = find.widgetWithText(ListTile, i18n.tr('asmr_page_language'));
     expect(tester.getSize(dlsiteLanguageTile).height, 64);
     expect(tester.getSize(asmrLanguageTile).height, 64);
-    final firstLanguageCard = find.ancestor(
-      of: firstLanguageTile,
-      matching: find.byType(Card),
-    );
-    final dlsiteLanguageCard = find.ancestor(
-      of: dlsiteLanguageTile,
-      matching: find.byType(Card),
-    );
+    final firstLanguageCard = find.ancestor(of: firstLanguageTile, matching: find.byType(Card));
+    final dlsiteLanguageCard = find.ancestor(of: dlsiteLanguageTile, matching: find.byType(Card));
     expect(
       tester.getTopLeft(dlsiteLanguageCard).dy -
           tester.getBottomLeft(firstLanguageCard).dy,
       closeTo(3, 0.001),
     );
-    final pageDisplayPill = find.byKey(
-      const ValueKey<String>('settings_section_pill_common_1'),
-    );
+    final pageDisplayPill = _byKey('settings_section_pill_common_1');
     expect(pageDisplayPill, findsOneWidget);
     expect(
       find.descendant(
@@ -461,10 +406,7 @@ void main() {
       tester.getTopLeft(pageDisplayPill).dy,
       greaterThan(tester.getTopLeft(firstLanguageCard).dy),
     );
-    expect(
-      find.byKey(const ValueKey<String>('settings_show_asmr_one_switch')),
-      findsOneWidget,
-    );
+    expect(_byKey('settings_show_asmr_one_switch'), findsOneWidget);
     expect(find.text(i18n.tr('startup_page')), findsOneWidget);
     expect(find.byIcon(Icons.screen_lock_portrait_rounded), findsNothing);
     expect(find.text('允许添加相同作品'), findsNothing);
@@ -474,8 +416,7 @@ void main() {
       tester
           .widget<SwitchListTile>(
             find.widgetWithText(SwitchListTile, i18n.tr('reduce_animations')),
-          )
-          .subtitle,
+          ).subtitle,
       isNull,
     );
     final hapticFeedbackTile = find.widgetWithText(
@@ -496,103 +437,66 @@ void main() {
     expect(tester.widget<SwitchListTile>(hapticFeedbackTile).value, isTrue);
     expect(harness.settingsRepository.hapticFeedbackEnabled, isTrue);
     expect(AppInteractionFeedback.hapticFeedbackEnabled, isTrue);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
 
-    await tester.tap(find.text(i18n.tr('section_playback')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('smart_listen_status_switch')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('auto_postpone_stale_listening_switch')),
-      findsNothing,
-    );
-    final allowVideoPlaybackTile = find.byKey(
-      const ValueKey<String>('allow_video_playback_switch'),
-    );
+    await _tapAndSettle(tester, find.text(i18n.tr('section_playback')));
+    expect(_byKey('smart_listen_status_switch'), findsNothing);
+    expect(_byKey('auto_postpone_stale_listening_switch'), findsNothing);
+    final allowVideoPlaybackTile = _byKey('allow_video_playback_switch');
     expect(allowVideoPlaybackTile, findsOneWidget);
     expect(tester.widget<SwitchListTile>(allowVideoPlaybackTile).value, isTrue);
     await tester.ensureVisible(allowVideoPlaybackTile);
     await tester.tap(allowVideoPlaybackTile);
     await tester.pump();
     expect(harness.settingsRepository.allowVideoPlayback, isFalse);
-    expect(
-      tester.widget<SwitchListTile>(allowVideoPlaybackTile).value,
-      isFalse,
-    );
+    expect(tester.widget<SwitchListTile>(allowVideoPlaybackTile).value, isFalse);
     mockMethodChannel(nativePlaybackChannel, (call) async {
       expect(call.method, 'setPlaybackBehavior');
       expect(call.arguments, containsPair('privatePlayback', true));
       return {'ok': true};
     });
-    final privacy = find.byKey(
-      const ValueKey<String>('private_playback_switch'),
-    );
+    final privacy = _byKey('private_playback_switch');
     expect(tester.widget<SwitchListTile>(privacy).value, isFalse);
-    await tester.tap(privacy);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, privacy);
     expect(harness.settingsRepository.privatePlayback, isTrue);
     expect(tester.widget<SwitchListTile>(privacy).value, isTrue);
-    final headphones = find.byKey(
-      const ValueKey<String>('headphones_only_switch'),
-    );
+    final headphones = _byKey('headphones_only_switch');
     expect(tester.widget<SwitchListTile>(headphones).value, isFalse);
     expect(tester.widget<SwitchListTile>(headphones).subtitle, isNull);
     await Scrollable.ensureVisible(tester.element(headphones), alignment: 0.5);
     await tester.pumpAndSettle();
-    await tester.tap(headphones);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, headphones);
     expect(harness.settingsRepository.headphonesOnly, isTrue);
     final disconnect = find.byType(UnifiedDropdownButton<AudioDeviceDisconnectBehavior>);
     expect(tester.widget<UnifiedDropdownButton<AudioDeviceDisconnectBehavior>>(disconnect)
         .onChanged, isNull);
-    expect(
-      find.text(i18n.tr('audio_device_disconnect_behavior')),
-      findsOneWidget,
-    );
+    expect(find.text(i18n.tr('audio_device_disconnect_behavior')), findsOneWidget);
     expect(find.text(i18n.tr('audio_focus_strategy')), findsOneWidget);
-    expect(
-      find.text(i18n.tr('transient_audio_focus_loss_behavior')),
-      findsOneWidget,
-    );
+    expect(find.text(i18n.tr('transient_audio_focus_loss_behavior')), findsOneWidget);
     expect(find.text(i18n.tr('interruption_resume_behavior')), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
 
     final updatesCategory = find.text(i18n.tr('section_updates_permissions'));
     await tester.ensureVisible(updatesCategory);
     await tester.pumpAndSettle();
-    await tester.tap(updatesCategory);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, updatesCategory);
     final backgroundRunTile = find.text(i18n.tr('allow_background_run'));
     expect(backgroundRunTile, findsOneWidget);
-    expect(
-      find.ancestor(of: backgroundRunTile, matching: find.byType(Card)),
-      findsOneWidget,
-    );
+    expect(find.ancestor(of: backgroundRunTile, matching: find.byType(Card)), findsOneWidget);
     expect(find.text(i18n.tr('install_permission_title')), findsOneWidget);
     expect(find.text(i18n.tr('check_updates')), findsOneWidget);
-    expect(
-      find.textContaining(i18n.tr('current_version_label', {'version': ''})),
-      findsOneWidget,
-    );
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-    await tester.pumpAndSettle();
+    expect(find.textContaining(i18n.tr('current_version_label', {'version': ''})), findsOneWidget);
+    await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
 
     final aboutCategory = find.text(i18n.tr('about'));
     await tester.ensureVisible(aboutCategory);
     await tester.pumpAndSettle();
-    await tester.tap(aboutCategory);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, aboutCategory);
     expect(find.byType(AboutPage), findsOneWidget);
     final aboutHeaderRect = tester.getRect(find.byType(TopPageHeader));
     expect(aboutHeaderRect.height, greaterThan(0));
     final aboutTitle = find.text(i18n.tr('app_title'));
-    final firstAboutCardFinder = find
-        .ancestor(of: aboutTitle, matching: find.byType(Card))
-        .first;
+    final firstAboutCardFinder = find.ancestor(of: aboutTitle, matching: find.byType(Card)).first;
     final firstAboutCard = tester.widget<Card>(firstAboutCardFinder);
     expect(
       firstAboutCard.color,
@@ -603,10 +507,7 @@ void main() {
       CardTheme.of(tester.element(aboutTitle)).color,
       Theme.of(tester.element(aboutTitle)).colorScheme.surfaceContainerLow,
     );
-    expect(
-      tester.getTopLeft(firstAboutCardFinder).dy,
-      greaterThan(aboutHeaderRect.bottom),
-    );
+    expect(tester.getTopLeft(firstAboutCardFinder).dy, greaterThan(aboutHeaderRect.bottom));
   });
 
   testWidgets(
@@ -614,20 +515,12 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 360));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
-
-      final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      final i18n = (await _pumpSettings(tester)).languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
       expect(find.text(i18n.tr('settings_group_page_display')), findsNothing);
 
       final categoryHeader = find.byType(TopPageHeader);
-      final startupPill = find.byKey(
-        const ValueKey<String>('settings_section_pill_appearance_0'),
-      );
+      final startupPill = _byKey('settings_section_pill_appearance_0');
       expect(startupPill, findsOneWidget);
       final startupSurface = find.descendant(
         of: startupPill,
@@ -660,30 +553,19 @@ void main() {
       expect(tester.getTopLeft(startupPill).dy, closeTo(pinnedTop, 0.5));
       expect(find.text(i18n.tr('settings_group_theme_layout')), findsOneWidget);
 
-      final coverPill = find.byKey(
-        const ValueKey<String>('settings_section_pill_appearance_1'),
-      );
-      final coverSlot = find.byKey(
-        const ValueKey<String>('settings_section_slot_appearance_1'),
-      );
-      controller.jumpTo(
-        controller.offset + tester.getTopLeft(coverSlot).dy - pinnedTop - 20,
-      );
+      final coverPill = _byKey('settings_section_pill_appearance_1');
+      final coverSlot = _byKey('settings_section_slot_appearance_1');
+      controller.jumpTo(controller.offset + tester.getTopLeft(coverSlot).dy - pinnedTop - 20);
       await tester.pump();
       expect(painted(coverPill), isTrue);
       expect(tester.getTopLeft(coverPill).dy, closeTo(pinnedTop + 20, 0.5));
-      final contentColumn = find
-          .descendant(of: categoryList, matching: find.byType(Column))
-          .first;
+      final contentColumn = find.descendant(of: categoryList, matching: find.byType(Column)).first;
       final content = tester.widget<Column>(contentColumn);
       for (final distance in [4.0, 6.0]) {
         final previousTop = tester.getTopLeft(coverPill).dy;
         controller.jumpTo(controller.offset + distance);
         await tester.pump();
-        expect(
-          tester.getTopLeft(coverPill).dy,
-          closeTo(previousTop - distance, 0.5),
-        );
+        expect(tester.getTopLeft(coverPill).dy, closeTo(previousTop - distance, 0.5));
         expect(
           tester.getBottomLeft(startupPill).dy,
           closeTo(tester.getTopLeft(coverPill).dy - AppSpacing.xs, 0.5),
@@ -742,17 +624,12 @@ void main() {
         );
       }
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
 
       // Check main settings page content gap
       final mainSettingsHeader = find.byType(TopPageHeader);
       final firstMainCard = find
-          .ancestor(
-            of: find.text(i18n.tr('section_common')),
-            matching: find.byType(Card),
-          )
-          .first;
+          .ancestor(of: find.text(i18n.tr('section_common')), matching: find.byType(Card)).first;
       final mainPageGap =
           tester.getTopLeft(firstMainCard).dy -
           tester.getRect(mainSettingsHeader).bottom;
@@ -766,8 +643,7 @@ void main() {
   testWidgets(
     'data storage category places storage overview above embedded support actions',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await tester.pumpWidget(
         harness.build(
           const SettingsTab(),
@@ -786,42 +662,22 @@ void main() {
       final i18n = harness.languageProvider;
       final category = find.text(i18n.tr('section_data_storage'));
       await tester.ensureVisible(category);
-      await tester.tap(category);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, category);
 
-      final storage = find.byKey(
-        const ValueKey('data-support-storage-unavailable'),
-      );
-      final exportBackup = find.byKey(
-        const ValueKey<String>('data-support-export-backup'),
-      );
-      final restoreBackup = find.byKey(
-        const ValueKey<String>('data-support-restore-backup'),
-      );
-      final exportDiagnostics = find.byKey(
-        const ValueKey<String>('data-support-export-diagnostics'),
-      );
-      final privacySummary = find.byKey(
-        const ValueKey<String>('data-support-privacy-summary'),
-      );
+      final storage = _byKey('data-support-storage-unavailable');
+      final exportBackup = _byKey('data-support-export-backup');
+      final restoreBackup = _byKey('data-support-restore-backup');
+      final exportDiagnostics = _byKey('data-support-export-diagnostics');
+      final privacySummary = _byKey('data-support-privacy-summary');
       expect(storage, findsOneWidget);
       expect(exportBackup, findsOneWidget);
       expect(restoreBackup, findsOneWidget);
       expect(exportDiagnostics, findsOneWidget);
       expect(privacySummary, findsOneWidget);
-      expect(
-        tester.getTopLeft(storage).dy,
-        lessThan(tester.getTopLeft(exportBackup).dy),
-      );
-      final exportCard = find.ancestor(
-        of: exportBackup,
-        matching: find.byType(Card),
-      );
+      expect(tester.getTopLeft(storage).dy, lessThan(tester.getTopLeft(exportBackup).dy));
+      final exportCard = find.ancestor(of: exportBackup, matching: find.byType(Card));
       expect(exportCard, findsOneWidget);
-      final restoreCard = find.ancestor(
-        of: restoreBackup,
-        matching: find.byType(Card),
-      );
+      final restoreCard = find.ancestor(of: restoreBackup, matching: find.byType(Card));
       expect(restoreCard, findsOneWidget);
       expect(
         tester.getTopLeft(restoreCard).dy - tester.getBottomLeft(exportCard).dy,
@@ -839,8 +695,7 @@ void main() {
           : const Size(360, 770);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       final syncAttempts = <(Uri, String?, String?)>[];
       final uploaded = <Uri>[];
       final secrets = <String, String>{};
@@ -851,10 +706,7 @@ void main() {
         final syncService = CrossPlatformSyncService(
           webDavClientFactory: ({required baseUri, username, password}) {
             syncAttempts.add((baseUri, username, password));
-            return _SettingsWebDavClient(
-              baseUri: baseUri,
-              onUpload: uploaded.add,
-            );
+            return _SettingsWebDavClient(baseUri: baseUri, onUpload: uploaded.add);
           },
         );
         final remoteLibrary = RemoteLibraryController(
@@ -894,7 +746,7 @@ void main() {
       await tester.ensureVisible(category);
       await tester.tap(category);
       await pumpAndSettleWithAsync(tester);
-      final lanToggle = find.byKey(const ValueKey('data-support-lan-sync'));
+      final lanToggle = _byKey('data-support-lan-sync');
       await tester.ensureVisible(lanToggle);
       expect(tester.widget<SwitchListTile>(lanToggle).value, isFalse);
       for (final enabled in [true, false]) {
@@ -903,7 +755,7 @@ void main() {
         expect(tester.widget<SwitchListTile>(lanToggle).value, enabled);
         expect(remoteLibrary.lanSyncEnabled, enabled);
       }
-      final toggle = find.byKey(const ValueKey('data-support-webdav-sync'));
+      final toggle = _byKey('data-support-webdav-sync');
       SwitchListTile syncTile() => tester.widget<SwitchListTile>(toggle);
       await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
       await tester.pumpAndSettle();
@@ -962,10 +814,7 @@ void main() {
       await tester.tap(toggle);
       await pumpAndSettleWithAsync(tester);
       expect(syncTile().value, isFalse);
-      expect(
-        secrets.values,
-        unorderedEquals(['media-source-password', 'second-source-password']),
-      );
+      expect(secrets.values, unorderedEquals(['media-source-password', 'second-source-password']));
       syncAttempts.clear();
       uploaded.clear();
       await tester.runAsync(() async {
@@ -984,16 +833,10 @@ void main() {
   testWidgets(
     'ASMR download settings expose metadata and folder name choices',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
-
-      final i18n = harness.languageProvider;
+      final i18n = (await _pumpSettings(tester)).languageProvider;
       final category = find.text(i18n.tr('section_asmr_download'));
       await tester.ensureVisible(category);
-      await tester.tap(category);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, category);
 
       final metadataTile = find.widgetWithText(
         SwitchListTile,
@@ -1001,24 +844,15 @@ void main() {
       );
       expect(metadataTile, findsOneWidget);
       expect(tester.widget<SwitchListTile>(metadataTile).value, isTrue);
-      final coverTile = find.widgetWithText(
-        SwitchListTile,
-        i18n.tr('asmr_download_save_cover'),
-      );
+      final coverTile = find.widgetWithText(SwitchListTile, i18n.tr('asmr_download_save_cover'));
       expect(coverTile, findsOneWidget);
       final coverListTile = tester.widget<SwitchListTile>(coverTile);
       expect(coverListTile.value, isTrue);
       expect(coverListTile.title, isA<Text>());
       expect(coverListTile.subtitle, isNull);
 
-      final retryTile = find.widgetWithText(
-        ListTile,
-        i18n.tr('asmr_download_retry_count'),
-      );
-      final threadTile = find.widgetWithText(
-        ListTile,
-        i18n.tr('asmr_download_thread_count'),
-      );
+      final retryTile = find.widgetWithText(ListTile, i18n.tr('asmr_download_retry_count'));
+      final threadTile = find.widgetWithText(ListTile, i18n.tr('asmr_download_thread_count'));
       expect(retryTile, findsOneWidget);
       expect(
         find.descendant(of: retryTile, matching: find.text(i18n.tr('asmr_download_retry_count'))),
@@ -1048,22 +882,14 @@ void main() {
         tester.getSize(retryDropdown).width,
         greaterThan(tester.getSize(threadDropdown).width),
       );
-      expect(
-        find.text(i18n.tr('asmr_download_folder_name_setting')),
-        findsOneWidget,
-      );
-      expect(
-        find.text(i18n.tr('asmr_download_folder_field_work_title')),
-        findsOneWidget,
-      );
+      expect(find.text(i18n.tr('asmr_download_folder_name_setting')), findsOneWidget);
+      expect(find.text(i18n.tr('asmr_download_folder_field_work_title')), findsOneWidget);
       final folderNameTile = find.widgetWithText(
         ListTile,
         i18n.tr('asmr_download_folder_name_setting'),
       );
       expect(folderNameTile, findsOneWidget);
-      final folderNameTileTheme = ListTileTheme.of(
-        tester.element(folderNameTile),
-      );
+      final folderNameTileTheme = ListTileTheme.of(tester.element(folderNameTile));
       expect(folderNameTileTheme.titleAlignment, ListTileTitleAlignment.center);
       expect(tester.widget<ListTile>(folderNameTile).subtitle, isNull);
       final folderNameTitleRect = tester.getRect(
@@ -1077,30 +903,16 @@ void main() {
         closeTo(tester.getRect(folderNameTile).center.dy, 1),
       );
 
-      final folderNameSetting = find.text(
-        i18n.tr('asmr_download_folder_name_setting'),
-      );
+      final folderNameSetting = find.text(i18n.tr('asmr_download_folder_name_setting'));
       await tester.ensureVisible(folderNameSetting);
       await tester.pumpAndSettle();
-      await tester.tap(folderNameSetting);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(i18n.tr('asmr_download_folder_name_hint')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('asmr_download_folder_name_preview')),
-        findsOneWidget,
-      );
-      final headerIcon = find.byKey(
-        const ValueKey('asmr_download_folder_name_header_icon'),
-      );
+      await _tapAndSettle(tester, folderNameSetting);
+      expect(find.text(i18n.tr('asmr_download_folder_name_hint')), findsOneWidget);
+      expect(_byKey('asmr_download_folder_name_preview'), findsOneWidget);
+      final headerIcon = _byKey('asmr_download_folder_name_header_icon');
       expect(headerIcon, findsOneWidget);
       expect(tester.widget<Icon>(headerIcon).size, 22);
-      expect(
-        tester.widget<Icon>(headerIcon).icon,
-        Icons.drive_file_rename_outline_rounded,
-      );
+      expect(tester.widget<Icon>(headerIcon).icon, Icons.drive_file_rename_outline_rounded);
       expect(find.byType(CheckboxListTile), findsNWidgets(4));
       expect(find.byType(AppBottomSheetHeader), findsOneWidget);
       for (final tile in tester.widgetList<CheckboxListTile>(
@@ -1112,10 +924,7 @@ void main() {
         expect(tile.visualDensity, const VisualDensity(vertical: -1));
       }
       final optionInkWells = tester.widgetList<InkWell>(
-        find.descendant(
-          of: find.byType(CheckboxListTile),
-          matching: find.byType(InkWell),
-        ),
+        find.descendant(of: find.byType(CheckboxListTile), matching: find.byType(InkWell)),
       );
       expect(optionInkWells, hasLength(4));
       for (final ink in optionInkWells) {
@@ -1127,59 +936,34 @@ void main() {
       }
 
       final workTitleCheckbox = tester.widget<CheckboxListTile>(
-        find.widgetWithText(
-          CheckboxListTile,
-          i18n.tr('asmr_download_folder_field_work_title'),
-        ),
+        find.widgetWithText(CheckboxListTile, i18n.tr('asmr_download_folder_field_work_title')),
       );
       expect(workTitleCheckbox.value, isTrue);
       expect(workTitleCheckbox.onChanged, isNull);
 
       await tester.tap(
-        find.widgetWithText(
-          CheckboxListTile,
-          i18n.tr('asmr_download_folder_field_rj_code'),
-        ),
+        find.widgetWithText(CheckboxListTile, i18n.tr('asmr_download_folder_field_rj_code')),
       );
       await tester.pumpAndSettle();
       expect(
         tester
             .widget<CheckboxListTile>(
-              find.widgetWithText(
-                CheckboxListTile,
-                i18n.tr('asmr_download_folder_field_rj_code'),
-              ),
-            )
-            .value,
+              find.widgetWithText(CheckboxListTile, i18n.tr('asmr_download_folder_field_rj_code')),
+            ).value,
         isTrue,
       );
       expect(find.text(i18n.tr('done')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('asmr_download_folder_name_cancel')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('asmr_download_folder_name_confirm')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('asmr_download_folder_name_confirm')),
-      );
-      await tester.pumpAndSettle();
+      expect(_byKey('asmr_download_folder_name_cancel'), findsOneWidget);
+      expect(_byKey('asmr_download_folder_name_confirm'), findsOneWidget);
+      await _tapAndSettle(tester, _byKey('asmr_download_folder_name_confirm'));
     },
   );
 
   testWidgets('setting row icons share one horizontal center', (tester) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
-
-    final i18n = harness.languageProvider;
+    final i18n = (await _pumpSettings(tester)).languageProvider;
     final asmrCategory = find.text(i18n.tr('section_asmr_download'));
     await tester.ensureVisible(asmrCategory);
-    await tester.tap(asmrCategory);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, asmrCategory);
 
     _expectIconCentersAligned(tester, const [
       Icons.folder_rounded,
@@ -1188,13 +972,11 @@ void main() {
       Icons.drive_file_rename_outline_rounded,
     ]);
 
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
 
     final updatesCategory = find.text(i18n.tr('section_updates_permissions'));
     await tester.ensureVisible(updatesCategory);
-    await tester.tap(updatesCategory);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, updatesCategory);
 
     _expectIconCentersAligned(tester, const [
       Icons.battery_saver_rounded,
@@ -1206,40 +988,29 @@ void main() {
   testWidgets(
     'folder name drawer swipes closed without saving draft choices',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      final original = harness.settingsRepository.asmrDownloadFolderNameFields
-          .toList();
+      final harness = _settingsFixture();
+      final original = harness.settingsRepository.asmrDownloadFolderNameFields.toList();
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_asmr_download')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_asmr_download')));
       final entry = find.text(i18n.tr('asmr_download_folder_name_setting'));
       await tester.ensureVisible(entry);
-      await tester.tap(entry);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, entry);
       final rjCode = find.widgetWithText(
         CheckboxListTile,
         i18n.tr('asmr_download_folder_field_rj_code'),
       );
-      await tester.tap(rjCode);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, rjCode);
       expect(tester.widget<CheckboxListTile>(rjCode).value, isTrue);
       if (defaultTargetPlatform == TargetPlatform.windows) {
         expect(find.byType(BottomSheet), findsNothing);
         expect(find.byKey(AppBottomSheet.dialogSurfaceKey), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('app_bottom_sheet_close_button')),
-          findsNothing,
-        );
+        expect(_byKey('app_bottom_sheet_close_button'), findsNothing);
         await tester.tapAt(const Offset(10, 10));
       } else {
         final bounds = tester.getRect(find.byType(BottomSheet));
-        await tester.dragFrom(
-          Offset(bounds.center.dx, bounds.top + 24),
-          Offset(0, bounds.height),
-        );
+        await tester.dragFrom(Offset(bounds.center.dx, bounds.top + 24), Offset(0, bounds.height));
       }
       await tester.pumpAndSettle();
       expect(find.byType(AsmrDownloadFolderNameSettingsSheet), findsNothing);
@@ -1255,9 +1026,7 @@ void main() {
     'ASMR folder name reorder keeps its shape and tap identity',
     (tester) async {
       final settingsRepository = _DeferredFolderNameSettingsRepository();
-      final harness = AppRuntimeWidgetTestFixture(
-        providedSettingsRepository: settingsRepository,
-      );
+      final harness = AppRuntimeWidgetTestFixture(providedSettingsRepository: settingsRepository);
       addTearDown(harness.dispose);
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pump();
@@ -1265,15 +1034,11 @@ void main() {
       final i18n = harness.languageProvider;
       final asmrCategory = find.text(i18n.tr('section_asmr_download'));
       await tester.ensureVisible(asmrCategory);
-      await tester.tap(asmrCategory);
-      await tester.pumpAndSettle();
-      final folderNameSetting = find.text(
-        i18n.tr('asmr_download_folder_name_setting'),
-      );
+      await _tapAndSettle(tester, asmrCategory);
+      final folderNameSetting = find.text(i18n.tr('asmr_download_folder_name_setting'));
       await tester.ensureVisible(folderNameSetting);
       await tester.pumpAndSettle();
-      await tester.tap(folderNameSetting);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, folderNameSetting);
 
       final workTitle = i18n.tr('asmr_download_folder_field_work_title');
       final rjCode = i18n.tr('asmr_download_folder_field_rj_code');
@@ -1311,37 +1076,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.widgetWithText(CheckboxListTile, rjCode)).dy,
-        lessThan(
-          tester
-              .getTopLeft(find.widgetWithText(CheckboxListTile, workTitle))
-              .dy,
-        ),
+        lessThan(tester.getTopLeft(find.widgetWithText(CheckboxListTile, workTitle)).dy),
         reason: 'The rendered order must update before persistence completes.',
       );
 
-      await tester.tap(find.widgetWithText(CheckboxListTile, workTitle));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.widgetWithText(CheckboxListTile, workTitle));
       expect(
-        tester
-            .widget<CheckboxListTile>(
-              find.widgetWithText(CheckboxListTile, workTitle),
-            )
-            .value,
+        tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, workTitle)).value,
         isFalse,
       );
       expect(
-        tester
-            .widget<CheckboxListTile>(
-              find.widgetWithText(CheckboxListTile, rjCode),
-            )
-            .value,
+        tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, rjCode)).value,
         isTrue,
       );
       expect(settingsRepository.folderNameFieldUpdates, isEmpty);
 
-      await tester.tap(
-        find.byKey(const ValueKey('asmr_download_folder_name_confirm')),
-      );
+      await tester.tap(_byKey('asmr_download_folder_name_confirm'));
       await tester.pump();
       expect(settingsRepository.folderNameFieldUpdates.single, const [
         AsmrDownloadFolderNameField.rjCode,
@@ -1357,33 +1107,19 @@ void main() {
     'ASMR folder name cancellation leaves repository state unchanged',
     (tester) async {
       final settingsRepository = _DeferredFolderNameSettingsRepository();
-      final harness = AppRuntimeWidgetTestFixture(
-        providedSettingsRepository: settingsRepository,
-      );
+      final harness = AppRuntimeWidgetTestFixture(providedSettingsRepository: settingsRepository);
       addTearDown(harness.dispose);
-      await tester.pumpWidget(
-        harness.build(const AsmrDownloadFolderNameSettingsSheet()),
-      );
+      await tester.pumpWidget(harness.build(const AsmrDownloadFolderNameSettingsSheet()));
       await tester.pumpAndSettle();
 
-      final workTitle = harness.languageProvider.tr(
-        'asmr_download_folder_field_work_title',
-      );
-      await tester.tap(find.widgetWithText(CheckboxListTile, workTitle));
-      await tester.pumpAndSettle();
+      final workTitle = harness.languageProvider.tr('asmr_download_folder_field_work_title');
+      await _tapAndSettle(tester, find.widgetWithText(CheckboxListTile, workTitle));
       expect(
-        tester
-            .widget<CheckboxListTile>(
-              find.widgetWithText(CheckboxListTile, workTitle),
-            )
-            .value,
+        tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, workTitle)).value,
         isFalse,
       );
 
-      await tester.tap(
-        find.byKey(const ValueKey('asmr_download_folder_name_cancel')),
-      );
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, _byKey('asmr_download_folder_name_cancel'));
       expect(settingsRepository.folderNameFieldUpdates, isEmpty);
       expect(settingsRepository.asmrDownloadFolderNameFields, const [
         AsmrDownloadFolderNameField.workTitle,
@@ -1396,8 +1132,7 @@ void main() {
   testWidgets(
     'settings options share card surfaces and matching ink corners',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await tester.pumpWidget(
         harness.build(
           const SettingsTab(),
@@ -1421,26 +1156,16 @@ void main() {
         for (final element in settingsCards.evaluate()) {
           final settingsCard = find.byWidget(element.widget);
           final card = tester.widget<Card>(
-            find
-                .descendant(of: settingsCard, matching: find.byType(Card))
-                .first,
+            find.descendant(of: settingsCard, matching: find.byType(Card)).first,
           );
           expect(card.color, Theme.of(element).colorScheme.surfaceContainerLow);
           expect(card.surfaceTintColor, Colors.transparent);
-          expect(
-            card.shape,
-            _settingsCardShape,
-          );
-          final tiles = find.descendant(
-            of: settingsCard,
-            matching: find.byType(ListTile),
-          );
+          expect(card.shape, _settingsCardShape);
+          final tiles = find.descendant(of: settingsCard, matching: find.byType(ListTile));
           for (final tileElement in tiles.evaluate()) {
             final tile = find.byWidget(tileElement.widget);
             final ink = tester.widget<InkWell>(
-              find
-                  .descendant(of: tile, matching: find.byType(InkWell))
-                  .first,
+              find.descendant(of: tile, matching: find.byType(InkWell)).first,
             );
             expect(ink.customBorder, isA<RoundedRectangleBorder>());
             expect(
@@ -1451,10 +1176,7 @@ void main() {
             for (final entryInk in tester.widgetList<AppEntryInkWell>(
               find.ancestor(of: tile, matching: find.byType(AppEntryInkWell)),
             )) {
-              expect(
-                entryInk.borderRadius,
-                (card.shape! as RoundedRectangleBorder).borderRadius,
-              );
+              expect(entryInk.borderRadius, (card.shape! as RoundedRectangleBorder).borderRadius);
             }
           }
         }
@@ -1482,20 +1204,16 @@ void main() {
             Theme.of(tester.element(find.byType(TopPageHeader))).platform ==
                 TargetPlatform.android) {
           final cardFinder = find.descendant(
-            of: find.byKey(const ValueKey('data-support-storage-usage')),
+            of: _byKey('data-support-storage-usage'),
             matching: find.byType(Card),
           );
           final card = tester.widget<Card>(cardFinder);
           final context = tester.element(cardFinder);
           expect(card.color, Theme.of(context).colorScheme.surfaceContainerLow);
           expect(card.shape, _settingsCardShape);
-          expect(
-            CardTheme.of(context).color,
-            Theme.of(context).colorScheme.surfaceContainerLow,
-          );
+          expect(CardTheme.of(context).color, Theme.of(context).colorScheme.surfaceContainerLow);
         }
-        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
       }
     },
     variant: kBothPlatforms,
@@ -1506,42 +1224,35 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 840));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
       final network = find.text(harness.languageProvider.tr('section_network'));
       await tester.ensureVisible(network);
-      await tester.tap(network);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, network);
 
-      final sharing = find.byKey(const ValueKey('lan-server-enable-switch'));
+      final sharing = _byKey('lan-server-enable-switch');
       expect(tester.widget<SwitchListTile>(sharing).value, isFalse);
       expect(
-        find.byKey(const ValueKey('lan-server-allow-edit-switch')),
+        _byKey('lan-server-allow-edit-switch'),
         defaultTargetPlatform == TargetPlatform.windows
             ? findsOneWidget
             : findsNothing,
       );
-      final metadata = find.byKey(
-        const ValueKey('lan-server-allow-metadata-edit-switch'),
-      );
+      final metadata = _byKey('lan-server-allow-metadata-edit-switch');
       if (defaultTargetPlatform == TargetPlatform.android) {
         expect(tester.widget<SwitchListTile>(metadata).value, isFalse);
       } else {
         expect(metadata, findsNothing);
       }
       final dropdown = find.byType(UnifiedDropdownButton<String>);
-      final domain = tester
-          .widget<UnifiedDropdownButton<String>>(dropdown)
-          .value!;
+      final domain = tester.widget<UnifiedDropdownButton<String>>(dropdown).value!;
       final label = find.text(Uri.parse(domain).host);
       final x = tester.getTopLeft(find.text('DLsite')).dx;
       expect(tester.getTopLeft(find.text('Japanese ASMR')).dx, x);
       expect(tester.getTopLeft(label).dx, x);
 
-      await tester.tap(label);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, label);
       expect(find.byType(AppModalBackground), findsNothing);
       expect(label, findsNWidgets(2));
       expect(tester.getTopLeft(label.last).dx, x);
@@ -1557,8 +1268,7 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
       await harness.settingsRepository.setAsmrDownloadDestinationRoot(
@@ -1574,11 +1284,8 @@ void main() {
           if (find
               .ancestor(
                 of: finder,
-                matching: find.byKey(
-                  const ValueKey('data-support-storage-usage'),
-                ),
-              )
-              .evaluate()
+                matching: _byKey('data-support-storage-usage'),
+              ).evaluate()
               .isNotEmpty) {
             continue;
           }
@@ -1600,10 +1307,7 @@ void main() {
             // their own state colors. Disabled tiles dim their leading icon.
             if (icon.size == 30) {
               final cs = Theme.of(element).colorScheme;
-              expect(
-                icon.color,
-                tile.enabled ? cs.primary : cs.onSurface.withValues(alpha: 0.38),
-              );
+              expect(icon.color, tile.enabled ? cs.primary : cs.onSurface.withValues(alpha: 0.38));
             }
           }
         }
@@ -1625,22 +1329,14 @@ void main() {
         await tester.tap(entry);
         await pumpAndSettleWithAsync(tester);
         expectRows();
-        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.byIcon(Icons.arrow_back_rounded));
       }
     },
     variant: kBothPlatforms,
   );
 
-  testWidgets('settings home shows category cards with disclosure arrows', (
-    tester,
-  ) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
-
-    final i18n = harness.languageProvider;
+  testWidgets('settings home shows category cards with disclosure arrows', (tester) async {
+    final i18n = (await _pumpSettings(tester)).languageProvider;
     final headerCapsule = find.byType(HeaderTopCapsule);
     expect(headerCapsule, findsOneWidget);
     expect(find.byIcon(Icons.settings_rounded), findsOneWidget);
@@ -1650,25 +1346,17 @@ void main() {
       find.descendant(of: rootTile, matching: find.byIcon(Icons.tune_rounded)),
     );
     expect(rootIcon.color, Theme.of(rootContext).colorScheme.primary);
-    expect(
-      (tester.widget<ListTile>(rootTile).trailing! as Icon).icon,
-      Icons.chevron_right_rounded,
-    );
+    expect((tester.widget<ListTile>(rootTile).trailing! as Icon).icon, Icons.chevron_right_rounded);
     final rootCard = tester.widget<Card>(
       find.ancestor(of: rootTile, matching: find.byType(Card)).first,
     );
-    final firstCardFinder = find
-        .ancestor(of: rootTile, matching: find.byType(Card))
-        .first;
+    final firstCardFinder = find.ancestor(of: rootTile, matching: find.byType(Card)).first;
     expect(
       tester.getTopLeft(firstCardFinder).dy -
           tester.getBottomLeft(headerCapsule).dy,
       closeTo(8, 0.001),
     );
-    expect(
-      rootCard.color,
-      Theme.of(rootContext).colorScheme.surfaceContainerLow,
-    );
+    expect(rootCard.color, Theme.of(rootContext).colorScheme.surfaceContainerLow);
     expect(rootCard.shape, _settingsCardShape);
     final aboutCard = find.ancestor(
       of: find.widgetWithText(ListTile, i18n.tr('about')),
@@ -1676,16 +1364,12 @@ void main() {
     );
     expect(tester.widget<Card>(aboutCard.first).shape, _settingsCardShape);
 
-    await tester.tap(rootTile);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, rootTile);
 
     final detailTile = find.widgetWithText(ListTile, i18n.tr('startup_page'));
     final detailContext = tester.element(detailTile);
     final detailIcon = tester.widget<Icon>(
-      find.descendant(
-        of: detailTile,
-        matching: find.byIcon(Icons.home_rounded),
-      ),
+      find.descendant(of: detailTile, matching: find.byIcon(Icons.home_rounded)),
     );
     final colorScheme = Theme.of(detailContext).colorScheme;
     expect(detailIcon.color, colorScheme.primary);
@@ -1698,14 +1382,10 @@ void main() {
       find.ancestor(of: detailTile, matching: find.byType(Card)),
     );
     expect(detailCard.shape, _settingsCardShape);
-    expect(
-      detailCard.color,
-      colorScheme.surfaceContainerLow,
-    );
+    expect(detailCard.color, colorScheme.surfaceContainerLow);
     expect(
       find.byWidgetPredicate(
-        (widget) =>
-            widget is Scaffold && widget.backgroundColor == colorScheme.surface,
+        (widget) => widget is Scaffold && widget.backgroundColor == colorScheme.surface,
       ),
       findsOneWidget,
     );
@@ -1714,22 +1394,14 @@ void main() {
   testWidgets(
     'subtitle font uses a full-width labeled field and updates the preview',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(
-        harness.build(const SubtitleWindowSettingsSheet()),
-      );
+      final harness = _settingsFixture();
+      await tester.pumpWidget(harness.build(const SubtitleWindowSettingsSheet()));
       await tester.pumpAndSettle();
 
       final field = find.byType(UnifiedDropdownButtonFormField<String>);
-      final dropdown = tester.widget<UnifiedDropdownButtonFormField<String>>(
-        field,
-      );
+      final dropdown = tester.widget<UnifiedDropdownButtonFormField<String>>(field);
       expect(dropdown.expandWidth, isTrue);
-      expect(
-        dropdown.decoration.labelText,
-        harness.languageProvider.tr('font_setting'),
-      );
+      expect(dropdown.decoration.labelText, harness.languageProvider.tr('font_setting'));
       expect(dropdown.decoration.border, isNull);
       final fieldTheme = Theme.of(tester.element(field)).inputDecorationTheme;
       expect(
@@ -1741,17 +1413,12 @@ void main() {
         const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       );
       final label = find.text(harness.languageProvider.tr('system_default'));
-      await tester.tap(find.descendant(of: field, matching: label));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.descendant(of: field, matching: label));
       expect(find.byType(AppModalBackground), findsNothing);
       final monoLabel = harness.languageProvider.tr('subtitle_font_monospace');
-      await tester.tap(find.text(monoLabel));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(monoLabel));
 
-      expect(
-        find.descendant(of: field, matching: find.text(monoLabel)),
-        findsOneWidget,
-      );
+      expect(find.descendant(of: field, matching: find.text(monoLabel)), findsOneWidget);
       final previewStyle = _renderedSubtitleStyle(
         tester,
         harness.languageProvider.tr('subtitle_preview_sample'),
@@ -1762,10 +1429,7 @@ void main() {
             ? 'Consolas'
             : 'monospace',
       );
-      final container = ProviderScope.containerOf(
-        tester.element(field),
-        listen: false,
-      );
+      final container = ProviderScope.containerOf(tester.element(field), listen: false);
       final notifier = container.read(subtitleSettingsProvider.notifier);
       await notifier.flushAppearancePersistence();
       final preferences = await SharedPreferences.getInstance();
@@ -1777,11 +1441,8 @@ void main() {
   testWidgets(
     'subtitle RGB input is compact, uses the field theme and updates preview',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(
-        harness.build(const SubtitleWindowSettingsSheet()),
-      );
+      final harness = _settingsFixture();
+      await tester.pumpWidget(harness.build(const SubtitleWindowSettingsSheet()));
       await tester.pumpAndSettle();
 
       final field = find.descendant(
@@ -1792,17 +1453,11 @@ void main() {
       await tester.pumpAndSettle();
       final group = find.byType(SubtitleRgbControls).first;
       final controls = tester.widget<SubtitleRgbControls>(group);
-      final slider = find.descendant(
-        of: group,
-        matching: find.byType(Slider),
-      ).first;
+      final slider = find.descendant(of: group, matching: find.byType(Slider)).first;
       final sliderData = tester.getSemantics(slider).getSemanticsData();
       expect(sliderData.label, '${controls.label} R');
       expect(sliderData.value, '255');
-      expect(
-        tester.getSemantics(field).getSemanticsData().label,
-        '${controls.label} R',
-      );
+      expect(tester.getSemantics(field).getSemanticsData().label, '${controls.label} R');
       final fieldContext = tester.element(field);
       final fieldTheme = Theme.of(fieldContext).inputDecorationTheme;
       final decoration = tester.widget<InputDecorator>(
@@ -1812,10 +1467,7 @@ void main() {
       expect(decoration.enabledBorder, fieldTheme.enabledBorder);
       expect(decoration.focusedBorder, fieldTheme.focusedBorder);
       expect(tester.getSize(field).width, 54);
-      expect(
-        tester.getSize(field).height,
-        lessThan(fieldTheme.constraints!.minHeight),
-      );
+      expect(tester.getSize(field).height, lessThan(fieldTheme.constraints!.minHeight));
 
       await tester.tap(field);
       await tester.enterText(field, '0');
@@ -1828,9 +1480,7 @@ void main() {
       );
       expect(previewStyle.color, const Color(0xFF00FFFF));
       final container = ProviderScope.containerOf(fieldContext, listen: false);
-      await container
-          .read(subtitleSettingsProvider.notifier)
-          .flushAppearancePersistence();
+      await container.read(subtitleSettingsProvider.notifier).flushAppearancePersistence();
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getString('subtitle_font_color'), 'ff00ffff');
     },
@@ -1841,8 +1491,7 @@ void main() {
     testWidgets(
       'subtitle slider previews immediately and saves on $finish',
       (tester) async {
-        final harness = AppRuntimeWidgetTestFixture();
-        addTearDown(harness.dispose);
+        final harness = _settingsFixture();
         final visible = ValueNotifier(true);
         addTearDown(visible.dispose);
         await tester.pumpWidget(
@@ -1876,27 +1525,18 @@ void main() {
         expect(preferences.getString('subtitle_font_size'), isNull);
 
         switch (finish) {
-          case 'release':
-            await gesture.up();
-          case 'close':
-            visible.value = false;
+          case 'release': await gesture.up();
+          case 'close': visible.value = false;
             await tester.pump();
             await gesture.up();
           case 'background':
-            tester.binding.handleAppLifecycleStateChanged(
-              AppLifecycleState.inactive,
-            );
+            tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
             await tester.pump();
             await gesture.up();
-            tester.binding.handleAppLifecycleStateChanged(
-              AppLifecycleState.resumed,
-            );
+            tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         }
         await notifier.flushAppearancePersistence();
-        expect(
-          preferences.getString('subtitle_font_size'),
-          fontSize.toString(),
-        );
+        expect(preferences.getString('subtitle_font_size'), fontSize.toString());
         await tester.pumpWidget(const SizedBox.shrink());
       },
       variant: kBothPlatforms,
@@ -1932,63 +1572,33 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('subtitle window preview omits the explanatory hint', (
-    tester,
-  ) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
-
-    final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_appearance')));
-    await tester.pumpAndSettle();
-
-    final subtitleSettings = find.widgetWithText(
-      ListTile,
-      i18n.tr('subtitle_window_settings'),
-    );
-    await tester.ensureVisible(subtitleSettings);
-    await tester.pumpAndSettle();
-    await tester.tap(subtitleSettings);
-    await tester.pumpAndSettle();
+  testWidgets('subtitle window preview omits the explanatory hint', (tester) async {
+    final i18n = (await _pumpSettings(tester)).languageProvider;
+    await _openSubtitleSettings(tester, i18n);
 
     expect(find.text(i18n.tr('subtitle_window_preview')), findsOneWidget);
     expect(
-      find.widgetWithText(
-        AppBottomSheetHeader,
-        i18n.tr('subtitle_window_settings'),
-      ),
+      find.widgetWithText(AppBottomSheetHeader, i18n.tr('subtitle_window_settings')),
       findsOneWidget,
     );
     expect(find.text(i18n.tr('font_color')), findsOneWidget);
     expect(i18n.tr('font_color'), '文字颜色');
     expect(
-      tester
-          .getSize(
-            find.byKey(const ValueKey<String>('subtitle_window_preview_card')),
-          )
-          .height,
+      tester.getSize(_byKey('subtitle_window_preview_card')).height,
       greaterThanOrEqualTo(136),
     );
-    final previewStyle = _renderedSubtitleStyle(
-      tester,
-      i18n.tr('subtitle_preview_sample'),
-    );
+    final previewStyle = _renderedSubtitleStyle(tester, i18n.tr('subtitle_preview_sample'));
     expect(previewStyle.color, Colors.white);
     expect(previewStyle.fontWeight, FontWeight.normal);
     final previewSurface = find.descendant(
-      of: find.byKey(const ValueKey<String>('subtitle_window_visual_surface')),
+      of: _byKey('subtitle_window_visual_surface'),
       matching: find.byType(DecoratedBox),
     );
     final previewDecoration =
         tester.widget<DecoratedBox>(previewSurface).decoration as BoxDecoration;
     final previewRadius = previewDecoration.borderRadius! as BorderRadius;
     expect(previewRadius.topLeft.x, closeTo(14.4, 0.001));
-    expect(
-      (previewDecoration.border! as Border).top.color,
-      const Color(0x40FFFFFF),
-    );
+    expect((previewDecoration.border! as Border).top.color, const Color(0x40FFFFFF));
     expect((previewDecoration.border! as Border).top.width, 2);
     expect(find.text('下方继续滚动调节参数，这里会固定位置并同步刷新。'), findsNothing);
 
@@ -2000,11 +1610,7 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(
-      tester
-          .getSize(
-            find.byKey(const ValueKey<String>('subtitle_window_preview_card')),
-          )
-          .height,
+      tester.getSize(_byKey('subtitle_window_preview_card')).height,
       greaterThanOrEqualTo(136),
     );
   });
@@ -2013,27 +1619,14 @@ void main() {
     'Windows subtitle preview stays with the header while settings scroll',
     (tester) async {
       setTestViewport(tester, const Size(1280, 800));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       final i18n = harness.languageProvider;
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
-
-      final subtitleSettings = find.widgetWithText(
-        ListTile,
-        i18n.tr('subtitle_window_settings'),
-      );
-      await tester.ensureVisible(subtitleSettings);
-      await tester.pumpAndSettle();
-      await tester.tap(subtitleSettings);
-      await tester.pumpAndSettle();
+      await _openSubtitleSettings(tester, i18n);
 
       final header = find.byType(AppBottomSheetHeader);
-      final preview = find.byKey(
-        const ValueKey<String>('subtitle_window_preview_card'),
-      );
+      final preview = _byKey('subtitle_window_preview_card');
       final scrollView = find.ancestor(
         of: find.text(i18n.tr('border_depth')),
         matching: find.byType(SingleChildScrollView),
@@ -2059,27 +1652,14 @@ void main() {
     'Windows minimum window scrolls subtitle preview with controls cleanly',
     (tester) async {
       setTestViewport(tester, const Size(960, 600));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       final i18n = harness.languageProvider;
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
-
-      final subtitleSettings = find.widgetWithText(
-        ListTile,
-        i18n.tr('subtitle_window_settings'),
-      );
-      await tester.ensureVisible(subtitleSettings);
-      await tester.pumpAndSettle();
-      await tester.tap(subtitleSettings);
-      await tester.pumpAndSettle();
+      await _openSubtitleSettings(tester, i18n);
 
       final header = find.byType(AppBottomSheetHeader);
-      final preview = find.byKey(
-        const ValueKey<String>('subtitle_window_preview_card'),
-      );
+      final preview = _byKey('subtitle_window_preview_card');
       final scrollView = find.descendant(
         of: find.byType(SubtitleWindowSettingsSheet),
         matching: find.byType(SingleChildScrollView),
@@ -2102,9 +1682,7 @@ void main() {
     variant: kWindowsPlatform,
   );
 
-  testWidgets('subtitle preview fallback text stays white in both themes', (
-    tester,
-  ) async {
+  testWidgets('subtitle preview fallback text stays white in both themes', (tester) async {
     for (final theme in <ThemeData>[ThemeData.light(), ThemeData.dark()]) {
       await tester.pumpWidget(
         MaterialApp(
@@ -2121,43 +1699,25 @@ void main() {
         ),
       );
 
-      final style = _renderedSubtitleStyle(
-        tester,
-        'Theme independent subtitle',
-      );
+      final style = _renderedSubtitleStyle(tester, 'Theme independent subtitle');
       expect(style.color, Colors.white);
       expect(style.fontWeight, FontWeight.normal);
     }
   });
 
-  testWidgets('settings bottom gap matches the shared mobile overlay inset', (
-    tester,
-  ) async {
+  testWidgets('settings bottom gap matches the shared mobile overlay inset', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     const overlayInset = 96.0;
 
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
+    final harness = _settingsFixture();
     await tester.pumpWidget(
-      harness.build(
-        const MobileOverlayInset(
-          bottomInset: overlayInset,
-          child: SettingsTab(),
-        ),
-      ),
+      harness.build(const MobileOverlayInset(bottomInset: overlayInset, child: SettingsTab())),
     );
     await tester.pumpAndSettle();
 
-    final aboutTile = find.widgetWithText(
-      ListTile,
-      harness.languageProvider.tr('about'),
-    );
-    await tester.scrollUntilVisible(
-      aboutTile,
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
+    final aboutTile = find.widgetWithText(ListTile, harness.languageProvider.tr('about'));
+    await tester.scrollUntilVisible(aboutTile, 240, scrollable: find.byType(Scrollable).first);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -1000));
     await tester.pumpAndSettle();
 
@@ -2166,39 +1726,23 @@ void main() {
     expect(viewportBottom - lastTileBottom, greaterThanOrEqualTo(overlayInset));
   });
 
-  testWidgets('settings titles and choices wrap on narrow screens', (
-    tester,
-  ) async {
+  testWidgets('settings titles and choices wrap on narrow screens', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+    final i18n = (await _pumpSettings(tester)).languageProvider;
+    await _tapAndSettle(tester, find.text(i18n.tr('section_common')));
 
-    final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_common')));
-    await tester.pumpAndSettle();
-
-    final startupTileFinder = find.widgetWithText(
-      ListTile,
-      i18n.tr('startup_page'),
-    );
+    final startupTileFinder = find.widgetWithText(ListTile, i18n.tr('startup_page'));
     final title = tester.widget<Text>(
-      find.descendant(
-        of: startupTileFinder,
-        matching: find.text(i18n.tr('startup_page')),
-      ),
+      find.descendant(of: startupTileFinder, matching: find.text(i18n.tr('startup_page'))),
     );
     expect(title.softWrap, isTrue);
     expect(title.overflow, TextOverflow.visible);
     expect(tester.getSize(startupTileFinder).height, greaterThan(58));
 
     final dropdownFinder = find.byType(UnifiedDropdownButton<StartupPage>);
-    final dropdown = tester.widget<UnifiedDropdownButton<StartupPage>>(
-      dropdownFinder,
-    );
+    final dropdown = tester.widget<UnifiedDropdownButton<StartupPage>>(dropdownFinder);
     expect(dropdown.multilineItems, isTrue);
     expect(dropdown.alignment, Alignment.centerRight);
 
@@ -2223,18 +1767,14 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-        final harness = AppRuntimeWidgetTestFixture();
-        addTearDown(harness.dispose);
+        final harness = _settingsFixture();
         final i18n = harness.languageProvider;
         await i18n.setLanguage(AppLanguage.ja);
         await tester.pumpWidget(harness.build(const SettingsTab()));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(i18n.tr('section_common')));
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, find.text(i18n.tr('section_common')));
 
-        final dropdown = find.byType(
-          UnifiedDropdownButton<AppLanguagePreference>,
-        );
+        final dropdown = find.byType(UnifiedDropdownButton<AppLanguagePreference>);
         void expectHorizontallyAligned(Finder label, Finder trigger) {
           final labelRect = tester.getRect(label);
           final triggerRect = tester.getRect(trigger);
@@ -2246,14 +1786,8 @@ void main() {
           final paragraph = tester.renderObject<RenderParagraph>(text);
           return paragraph
               .getBoxesForSelection(
-                TextSelection(
-                  baseOffset: 0,
-                  extentOffset: paragraph.text.toPlainText().length,
-                ),
-              )
-              .map((box) => box.top)
-              .toSet()
-              .length;
+                TextSelection(baseOffset: 0, extentOffset: paragraph.text.toPlainText().length),
+              ).map((box) => box.top).toSet().length;
         }
 
         final interfaceLabel = find.text(i18n.tr('interface_language'));
@@ -2275,9 +1809,7 @@ void main() {
           final tile = find.widgetWithText(ListTile, title);
           final trigger = find.descendant(
             of: tile,
-            matching: find.byType(
-              UnifiedDropdownButton<ContentLanguagePreference>,
-            ),
+            matching: find.byType(UnifiedDropdownButton<ContentLanguagePreference>),
           );
           final label = find.descendant(of: tile, matching: find.text(title));
           final choice = find.descendant(
@@ -2295,8 +1827,7 @@ void main() {
         }
 
         final triggerBounds = tester.getRect(dropdown);
-        await tester.tap(dropdown);
-        await tester.pumpAndSettle();
+        await _tapAndSettle(tester, dropdown);
 
         final followSystem = i18n.tr('follow_system');
         final option = find.text(followSystem);
@@ -2313,8 +1844,7 @@ void main() {
     (tester) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       for (final width in <double>[320, 360]) {
         await tester.binding.setSurfaceSize(Size(width, 720));
         for (final language in AppLanguage.values) {
@@ -2334,8 +1864,7 @@ void main() {
             await tester.pumpAndSettle();
 
             final i18n = harness.languageProvider;
-            await tester.tap(find.text(i18n.tr('section_common')));
-            await tester.pumpAndSettle();
+            await _tapAndSettle(tester, find.text(i18n.tr('section_common')));
             final tile = find.widgetWithText(ListTile, i18n.tr('startup_page'));
             expect(tile, findsOneWidget);
             expect(tester.getSize(tile).height, greaterThanOrEqualTo(58));
@@ -2346,14 +1875,10 @@ void main() {
             );
 
             if (scale == 3) {
-              await Scrollable.ensureVisible(
-                tester.element(tile),
-                alignment: 0.5,
-              );
+              await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
               await tester.pumpAndSettle();
               final dropdown = find.byType(UnifiedDropdownButton<StartupPage>);
-              await tester.tap(dropdown);
-              await tester.pumpAndSettle();
+              await _tapAndSettle(tester, dropdown);
               expect(find.byType(AppModalBackground), findsNothing);
               expect(
                 tester.takeException(),
@@ -2362,16 +1887,10 @@ void main() {
                     'open menu width=$width language=${language.name} '
                     'scale=$scale',
               );
-              final playlistOption = find.text(
-                i18n.tr('startup_page_playlist'),
-              );
+              final playlistOption = find.text(i18n.tr('startup_page_playlist'));
               expect(playlistOption, findsWidgets);
-              expect(
-                tester.widget<Text>(playlistOption.last).textAlign,
-                TextAlign.right,
-              );
-              await tester.tap(playlistOption.last);
-              await tester.pumpAndSettle();
+              expect(tester.widget<Text>(playlistOption.last).textAlign, TextAlign.right);
+              await _tapAndSettle(tester, playlistOption.last);
             }
           }
         }
@@ -2382,14 +1901,8 @@ void main() {
   testWidgets(
     'appearance omits the removed blur settings',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
-
-      final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      final i18n = (await _pumpSettings(tester)).languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
       expect(find.text('界面毛玻璃'), findsNothing);
       expect(find.text('播放页模糊背景'), findsNothing);
@@ -2402,25 +1915,16 @@ void main() {
     'appearance applies and persists the bar glass switch immediately',
     (tester) async {
       await AppPreferences.init();
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
+      final harness = await _pumpSettings(tester);
       final themeProvider = ProviderScope.containerOf(
         tester.element(find.byType(SettingsTab)),
         listen: false,
       ).read(themeProviderInstanceProvider);
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
-      final toggle = find.byKey(const ValueKey('bar_glass_enabled_tile'));
-      final sectionTitle = find.byKey(
-        const ValueKey<String>('settings_section_pill_appearance_0'),
-      );
-      final titleBlur = find.descendant(
-        of: sectionTitle,
-        matching: find.byType(BackdropFilter),
-      );
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
+      final toggle = _byKey('bar_glass_enabled_tile');
+      final sectionTitle = _byKey('settings_section_pill_appearance_0');
+      final titleBlur = find.descendant(of: sectionTitle, matching: find.byType(BackdropFilter));
       expect(titleBlur, findsNothing);
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       expect(find.text(i18n.tr('bar_glass_enabled')), findsOneWidget);
@@ -2434,10 +1938,7 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
       expect(find.text(i18n.tr('bar_glass_enabled')), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(
-        AppDesignTokens.of(tester.element(toggle)).barGlassEnabled,
-        isTrue,
-      );
+      expect(AppDesignTokens.of(tester.element(toggle)).barGlassEnabled, isTrue);
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getBool('barGlassEnabled'), isTrue);
       expect(tester.widget<BackdropFilter>(titleBlur).enabled, isTrue);
@@ -2448,10 +1949,7 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       expect(find.text(i18n.tr('bar_glass_enabled')), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(
-        AppDesignTokens.of(tester.element(toggle)).barGlassEnabled,
-        isFalse,
-      );
+      expect(AppDesignTokens.of(tester.element(toggle)).barGlassEnabled, isFalse);
       expect(preferences.getBool('barGlassEnabled'), isFalse);
       expect(titleBlur, findsNothing);
     },
@@ -2459,20 +1957,15 @@ void main() {
   );
 
   testWidgets('appearance offers the 1200px cover resolution', (tester) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+    final harness = await _pumpSettings(tester);
 
     final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_appearance')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
     final title = find.text(i18n.tr('cover_image_resolution'));
     await Scrollable.ensureVisible(tester.element(title), alignment: 0.5);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(UnifiedDropdownButton<CoverImageResolution>));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.byType(UnifiedDropdownButton<CoverImageResolution>));
 
     expect(find.text('300px'), findsWidgets);
     expect(find.text('600px'), findsWidgets);
@@ -2480,36 +1973,22 @@ void main() {
     expect(find.text('1200px'), findsOneWidget);
     expect(find.text('原画'), findsOneWidget);
 
-    await tester.tap(find.text('1200px'));
-    await tester.pumpAndSettle();
-    expect(
-      harness.settingsRepository.coverImageResolution,
-      CoverImageResolution.ultraHigh,
-    );
+    await _tapAndSettle(tester, find.text('1200px'));
+    expect(harness.settingsRepository.coverImageResolution, CoverImageResolution.ultraHigh);
   });
 
   testWidgets('page display switches the local work name', (tester) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+    final harness = await _pumpSettings(tester);
 
-    await tester.tap(find.text(harness.languageProvider.tr('section_common')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text(harness.languageProvider.tr('section_common')));
     final title = find.text(harness.languageProvider.tr('work_name_display'));
     await Scrollable.ensureVisible(tester.element(title), alignment: 0.5);
     await tester.pumpAndSettle();
     expect(harness.settings.workNameDisplay, WorkNameDisplay.workTitle);
 
-    await tester.tap(find.byType(UnifiedDropdownButton<WorkNameDisplay>));
-    await tester.pumpAndSettle();
-    expect(
-      find.text(harness.languageProvider.tr('work_name_display_folderName')),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.text(harness.languageProvider.tr('work_name_display_folderName')),
-    );
+    await _tapAndSettle(tester, find.byType(UnifiedDropdownButton<WorkNameDisplay>));
+    expect(find.text(harness.languageProvider.tr('work_name_display_folderName')), findsOneWidget);
+    await tester.tap(find.text(harness.languageProvider.tr('work_name_display_folderName')));
     await tester.pumpAndSettle();
     expect(harness.settings.workNameDisplay, WorkNameDisplay.folderName);
   });
@@ -2517,22 +1996,13 @@ void main() {
   testWidgets(
     'appearance omits the cover display mode setting',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
-
-      final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      final i18n = (await _pumpSettings(tester)).languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
       final title = find.text(i18n.tr('cover_image_resolution'));
       await Scrollable.ensureVisible(tester.element(title), alignment: 0.5);
       await tester.pumpAndSettle();
-      expect(
-        find.byType(UnifiedDropdownButton<CoverImageResolution>),
-        findsOneWidget,
-      );
+      expect(find.byType(UnifiedDropdownButton<CoverImageResolution>), findsOneWidget);
       expect(find.text('封面图片显示'), findsNothing);
       expect(find.byIcon(Icons.aspect_ratio_rounded), findsNothing);
     },
@@ -2542,41 +2012,22 @@ void main() {
   testWidgets(
     'appearance switches work library display mode between list and grid',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
+      final harness = await _pumpSettings(tester);
 
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
-      final tile = find.byKey(
-        const ValueKey<String>('work_library_display_mode_tile'),
-      );
+      final tile = _byKey('work_library_display_mode_tile');
       await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
       await tester.pumpAndSettle();
 
-      expect(
-        harness.settings.workLibraryDisplayMode,
-        WorkLibraryDisplayMode.list,
-      );
-      expect(
-        find.text(i18n.tr('work_library_display_mode_list')),
-        findsOneWidget,
-      );
+      expect(harness.settings.workLibraryDisplayMode, WorkLibraryDisplayMode.list);
+      expect(find.text(i18n.tr('work_library_display_mode_list')), findsOneWidget);
 
-      await tester.tap(
-        find.byType(UnifiedDropdownButton<WorkLibraryDisplayMode>),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(i18n.tr('work_library_display_mode_grid')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.byType(UnifiedDropdownButton<WorkLibraryDisplayMode>));
+      await _tapAndSettle(tester, find.text(i18n.tr('work_library_display_mode_grid')));
 
-      expect(
-        harness.settings.workLibraryDisplayMode,
-        WorkLibraryDisplayMode.grid,
-      );
+      expect(harness.settings.workLibraryDisplayMode, WorkLibraryDisplayMode.grid);
     },
     variant: kBothPlatforms,
   );
@@ -2584,20 +2035,15 @@ void main() {
   testWidgets(
     'appearance toggles the audio waveform progress bar',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
+      final harness = await _pumpSettings(tester);
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
-      final toggle = find.byKey(const ValueKey<String>('audio_waveform_switch'));
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
+      final toggle = _byKey('audio_waveform_switch');
       await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
       await tester.pumpAndSettle();
       expect(find.text(i18n.tr('audio_waveform_progress')), findsOneWidget);
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, toggle);
       expect(harness.settingsRepository.audioWaveformEnabled, isTrue);
       expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
     },
@@ -2605,26 +2051,18 @@ void main() {
   );
 
   testWidgets('appearance toggles own cover preference', (tester) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+    final harness = await _pumpSettings(tester);
 
     final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_appearance')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
-    final toggle = find.byKey(
-      const ValueKey<String>('prefer_embedded_cover_switch'),
-    );
+    final toggle = _byKey('prefer_embedded_cover_switch');
     await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
     await tester.pumpAndSettle();
     expect(harness.settingsRepository.preferEmbeddedCover, isFalse);
-    final initialCoverGeneration =
-        harness.runtimeGraph.library.coverArtworkCacheService.generation;
+    final initialCoverGeneration = harness.runtimeGraph.library.coverArtworkCacheService.generation;
 
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, toggle);
 
     expect(harness.settingsRepository.preferEmbeddedCover, isTrue);
     expect(
@@ -2633,44 +2071,34 @@ void main() {
     );
   });
 
-  testWidgets('appearance exposes only app-wide theme color selection', (
-    tester,
-  ) async {
+  testWidgets('appearance exposes only app-wide theme color selection', (tester) async {
     await AppPreferences.init();
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+    final harness = await _pumpSettings(tester);
     final themeProvider = ProviderScope.containerOf(
       tester.element(find.byType(SettingsTab)),
       listen: false,
     ).read(themeProviderInstanceProvider);
 
     final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_appearance')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
-    expect(find.byKey(const ValueKey('app_theme_color_tile')), findsOneWidget);
-    expect(find.byKey(const ValueKey('asmr_theme_color_tile')), findsNothing);
+    expect(_byKey('app_theme_color_tile'), findsOneWidget);
+    expect(_byKey('asmr_theme_color_tile'), findsNothing);
     expect(find.text('在线作品库独立配色'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('app_theme_color_tile')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('theme_color_grid')), findsOneWidget);
-    expect(find.byKey(const ValueKey('theme_color_dialog')), findsOneWidget);
+    await _tapAndSettle(tester, _byKey('app_theme_color_tile'));
+    expect(_byKey('theme_color_grid'), findsOneWidget);
+    expect(_byKey('theme_color_dialog'), findsOneWidget);
     expect(find.byType(BottomSheet), findsNothing);
     expect(
-      tester.getCenter(find.byKey(const ValueKey('theme_color_dialog'))),
+      tester.getCenter(_byKey('theme_color_dialog')),
       tester.getCenter(find.byType(MaterialApp)),
     );
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('theme_color_grid')),
-        matching: find.byType(InkWell),
-      ),
+      find.descendant(of: _byKey('theme_color_grid'), matching: find.byType(InkWell)),
       findsNWidgets(16),
     );
-    final tealChoice = find.byKey(const ValueKey('theme_color_teal'));
+    final tealChoice = _byKey('theme_color_teal');
     final tealSwatch = tester.widget<AnimatedContainer>(
       find.descendant(of: tealChoice, matching: find.byType(AnimatedContainer)),
     );
@@ -2678,22 +2106,17 @@ void main() {
       (tealSwatch.decoration! as BoxDecoration).color,
       ThemeAccentPreset.teal.colorScheme(Brightness.light).primary,
     );
-    await tester.tap(tealChoice);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, tealChoice);
     expect(themeProvider.appThemeColor, ThemeAccentPreset.teal);
-    final appIndicator = tester.widget<Container>(
-      find.byKey(const ValueKey('app_theme_color_indicator')),
-    );
+    final appIndicator = tester.widget<Container>(_byKey('app_theme_color_indicator'));
     expect(
       (appIndicator.decoration! as BoxDecoration).color,
       themeProvider.lightTheme.colorScheme.primary,
     );
 
-    expect(find.byKey(const ValueKey('app_theme_color_tile')), findsOneWidget);
-    expect(find.byKey(const ValueKey('asmr_theme_color_tile')), findsNothing);
-    final appThemeColorTile = find.byKey(
-      const ValueKey('app_theme_color_tile'),
-    );
+    expect(_byKey('app_theme_color_tile'), findsOneWidget);
+    expect(_byKey('asmr_theme_color_tile'), findsNothing);
+    final appThemeColorTile = _byKey('app_theme_color_tile');
     await tester.ensureVisible(appThemeColorTile);
     expect(tester.getSize(appThemeColorTile).height, 64);
   });
@@ -2708,68 +2131,45 @@ void main() {
       await AppPreferences.init();
       final themeProvider = ThemeProvider();
       themeProvider.setSystemAccentColor(const Color(0xFF1E88E5));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await harness.languageProvider.setLanguage(AppLanguage.en);
-      await tester.pumpWidget(
-        harness.build(const SettingsTab(), themeProvider: themeProvider),
-      );
+      await tester.pumpWidget(harness.build(const SettingsTab(), themeProvider: themeProvider));
       await tester.pump();
 
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
-      await tester.tap(find.byKey(const ValueKey('app_theme_color_tile')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, _byKey('app_theme_color_tile'));
 
-      expect(
-        find.byKey(const ValueKey('theme_color_system_option')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('theme_color_system_option')));
-      await tester.pumpAndSettle();
+      expect(_byKey('theme_color_system_option'), findsOneWidget);
+      await _tapAndSettle(tester, _byKey('theme_color_system_option'));
       expect(themeProvider.useSystemAccentColor, isTrue);
 
-      await tester.tap(find.byKey(const ValueKey('app_theme_color_tile')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('theme_color_custom_toggle')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('theme_color_custom_editor')),
-        findsOneWidget,
-      );
+      await _tapAndSettle(tester, _byKey('app_theme_color_tile'));
+      await _tapAndSettle(tester, _byKey('theme_color_custom_toggle'));
+      expect(_byKey('theme_color_custom_editor'), findsOneWidget);
       expect(find.text('Saturation'), findsOneWidget);
       expect(find.text('Lightness'), findsOneWidget);
-      final apply = find.byKey(const ValueKey('theme_color_custom_apply'));
+      final apply = _byKey('theme_color_custom_apply');
       await tester.ensureVisible(apply);
       await tester.pumpAndSettle();
-      await tester.tap(apply);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, apply);
       expect(themeProvider.customThemeColor, isNotNull);
       expect(themeProvider.useSystemAccentColor, isFalse);
     },
   );
 
-  testWidgets('appearance reports a failed theme preference write', (
-    tester,
-  ) async {
+  testWidgets('appearance reports a failed theme preference write', (tester) async {
     await AppPreferences.init();
     final harness = AppRuntimeWidgetTestFixture();
-    final themeProvider = ThemeProvider(
-      preferenceWriter: (_, _) async => false,
-    );
+    final themeProvider = ThemeProvider(preferenceWriter: (_, _) async => false);
     addTearDown(harness.dispose);
-    await tester.pumpWidget(
-      harness.build(const SettingsTab(), themeProvider: themeProvider),
-    );
+    await tester.pumpWidget(harness.build(const SettingsTab(), themeProvider: themeProvider));
     await tester.pump();
 
     final i18n = harness.languageProvider;
-    await tester.tap(find.text(i18n.tr('section_appearance')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('app_theme_color_tile')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
+    await _tapAndSettle(tester, _byKey('app_theme_color_tile'));
     final targetPreset = ThemeAccentPreset.values.firstWhere(
       (preset) => preset != themeProvider.appThemeColor,
     );
@@ -2777,58 +2177,43 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.byKey(const ValueKey('theme_color_dialog')), findsNothing);
+    expect(_byKey('theme_color_dialog'), findsNothing);
     expect(themeProvider.appThemeColor, isNot(targetPreset));
-    expect(
-      find.textContaining(i18n.tr('operation_failed_retry')),
-      findsOneWidget,
-    );
+    expect(find.textContaining(i18n.tr('operation_failed_retry')), findsOneWidget);
   });
 
   testWidgets(
     'pure black theme switch is hidden in light appearance and visible in dark appearance',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
+      final harness = await _pumpSettings(tester);
       final themeProvider = ProviderScope.containerOf(
         tester.element(find.byType(SettingsTab)),
         listen: false,
       ).read(themeProviderInstanceProvider);
 
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
       // 1. In default light appearance, the switch is not shown
-      expect(find.byKey(const ValueKey('pure_black_theme_tile')), findsNothing);
+      expect(_byKey('pure_black_theme_tile'), findsNothing);
 
       // 2. Switch to dark appearance
       await themeProvider.setThemeMode(ThemeMode.dark);
       await tester.pumpAndSettle();
 
-      final pureBlackSwitch = find.byKey(
-        const ValueKey('pure_black_theme_tile'),
-      );
+      final pureBlackSwitch = _byKey('pure_black_theme_tile');
       expect(pureBlackSwitch, findsOneWidget);
       expect(find.text(i18n.tr('black_theme')), findsOneWidget);
       expect(themeProvider.pureBlackTheme, isFalse);
 
-      await Scrollable.ensureVisible(
-        tester.element(pureBlackSwitch),
-        alignment: 0.5,
-      );
+      await Scrollable.ensureVisible(tester.element(pureBlackSwitch), alignment: 0.5);
       await tester.pumpAndSettle();
 
-      await tester.tap(pureBlackSwitch);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, pureBlackSwitch);
 
       expect(themeProvider.pureBlackTheme, isTrue);
 
-      await tester.tap(pureBlackSwitch);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, pureBlackSwitch);
 
       expect(themeProvider.pureBlackTheme, isFalse);
 
@@ -2836,20 +2221,15 @@ void main() {
       await themeProvider.setThemeMode(ThemeMode.light);
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('pure_black_theme_tile')), findsNothing);
+      expect(_byKey('pure_black_theme_tile'), findsNothing);
     },
   );
 
   testWidgets(
     'playback settings right-align the trailing dropdowns',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
-      final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_playback')));
-      await tester.pumpAndSettle();
+      final i18n = (await _pumpSettings(tester)).languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_playback')));
 
       expect(find.text('多线程播放'), findsNothing);
       final keys = [
@@ -2871,9 +2251,7 @@ void main() {
         final dropdown = tester.widget<UnifiedDropdownButton<dynamic>>(
           find.descendant(
             of: tile,
-            matching: find.byWidgetPredicate(
-              (widget) => widget is UnifiedDropdownButton<dynamic>,
-            ),
+            matching: find.byWidgetPredicate((widget) => widget is UnifiedDropdownButton<dynamic>),
           ),
         );
         expect(dropdown.alignment, Alignment.centerRight, reason: key);
@@ -2892,32 +2270,22 @@ void main() {
     addTearDown(harness.dispose);
     await tester.pumpWidget(harness.build(const SettingsTab()));
     await tester.pump();
-    await tester.tap(
-      find.text(harness.languageProvider.tr('section_playback')),
-    );
-    await tester.pumpAndSettle();
-    final toggle = find.byKey(
-      const ValueKey<String>('allow_video_playback_switch'),
-    );
+    await _tapAndSettle(tester, find.text(harness.languageProvider.tr('section_playback')));
+    final toggle = _byKey('allow_video_playback_switch');
     await tester.tap(toggle);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(tester.widget<SwitchListTile>(toggle).value, true);
     expect(
-      find.textContaining(
-        harness.languageProvider.tr('operation_failed_retry'),
-      ),
+      find.textContaining(harness.languageProvider.tr('operation_failed_retry')),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('playback policy retries a native failure from feedback', (
-    tester,
-  ) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
+  testWidgets('playback policy retries a native failure from feedback', (tester) async {
+    final harness = _settingsFixture();
     var attempts = 0;
     mockMethodChannel(nativePlaybackChannel, (call) async {
       if (call.method != 'setPlaybackBehavior') return {'ok': true};
@@ -2928,8 +2296,7 @@ void main() {
     });
     final i18n = harness.languageProvider;
     await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.tap(find.text(i18n.tr('section_playback')));
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, find.text(i18n.tr('section_playback')));
     final dropdown = find.byType(UnifiedDropdownButton<AudioDeviceDisconnectBehavior>);
     await tester.scrollUntilVisible(dropdown, 200);
     await tester.pumpAndSettle();
@@ -2938,8 +2305,7 @@ void main() {
     final retry = find.text(i18n.tr('retry'));
     await pumpUntilFound(tester, retry);
     expect(attempts, 1);
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, retry);
     expect(attempts, 2);
     expect(harness.settingsRepository.audioDeviceDisconnectBehavior,
         AudioDeviceDisconnectBehavior.continuePlayback);
@@ -2949,24 +2315,18 @@ void main() {
     'folder naming saves once and finishes safely after swipe dismissal',
     (tester) async {
       final repository = _DeferredFolderNameSettingsRepository();
-      final fixture = AppRuntimeWidgetTestFixture(
-        providedSettingsRepository: repository,
-      );
+      final fixture = AppRuntimeWidgetTestFixture(providedSettingsRepository: repository);
       addTearDown(fixture.dispose);
       await tester.pumpWidget(fixture.build(const SettingsTab()));
       await tester.pumpAndSettle();
       final i18n = fixture.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_asmr_download')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(i18n.tr('asmr_download_folder_name_setting')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_asmr_download')));
+      await _tapAndSettle(tester, find.text(i18n.tr('asmr_download_folder_name_setting')));
       final sheet = find.byType(BottomSheet);
       expect(tester.widget<BottomSheet>(sheet).enableDrag, isTrue);
       expect(tester.widget<BottomSheet>(sheet).showDragHandle, isTrue);
       final sheetBounds = tester.getRect(sheet);
-      final confirm = find.byKey(
-        const ValueKey('asmr_download_folder_name_confirm'),
-      );
+      final confirm = _byKey('asmr_download_folder_name_confirm');
       final save = tester.widget<AppPrimaryButton>(confirm).onPressed!;
       save();
       save();
@@ -2975,10 +2335,7 @@ void main() {
       expect(tester.widget<AppPrimaryButton>(confirm).onPressed, isNull);
       expect(
         tester
-            .widget<AppSecondaryButton>(
-              find.byKey(const ValueKey('asmr_download_folder_name_cancel')),
-            )
-            .onPressed,
+            .widget<AppSecondaryButton>(_byKey('asmr_download_folder_name_cancel')).onPressed,
         isNull,
       );
       await tester.dragFrom(
@@ -2990,10 +2347,7 @@ void main() {
       repository._pendingPersistence.complete();
       await tester.pumpAndSettle();
       expect(find.byType(AsmrDownloadFolderNameSettingsSheet), findsNothing);
-      expect(
-        find.text(i18n.tr('asmr_download_folder_name_setting')),
-        findsOneWidget,
-      );
+      expect(find.text(i18n.tr('asmr_download_folder_name_setting')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -3005,29 +2359,22 @@ void main() {
         providedSettingsRepository: _RejectedSettingsRepository(),
       );
       addTearDown(harness.dispose);
-      await tester.pumpWidget(
-        harness.build(const AsmrDownloadFolderNameSettingsSheet()),
-      );
+      await tester.pumpWidget(harness.build(const AsmrDownloadFolderNameSettingsSheet()));
       await tester.pumpAndSettle();
       final workTitle = find.widgetWithText(
         CheckboxListTile,
         harness.languageProvider.tr('asmr_download_folder_field_work_title'),
       );
       expect(tester.widget<CheckboxListTile>(workTitle).value, true);
-      await tester.tap(workTitle);
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, workTitle);
       expect(tester.widget<CheckboxListTile>(workTitle).value, false);
 
-      await tester.tap(
-        find.byKey(const ValueKey('asmr_download_folder_name_confirm')),
-      );
+      await tester.tap(_byKey('asmr_download_folder_name_confirm'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(tester.widget<CheckboxListTile>(workTitle).value, true);
       expect(
-        find.textContaining(
-          harness.languageProvider.tr('operation_failed_retry'),
-        ),
+        find.textContaining(harness.languageProvider.tr('operation_failed_retry')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -3035,20 +2382,14 @@ void main() {
     },
   );
 
-  testWidgets('update tile reflects checking and download progress', (
-    tester,
-  ) async {
-    final harness = AppRuntimeWidgetTestFixture();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(harness.build(const SettingsTab()));
-    await tester.pump();
+  testWidgets('update tile reflects checking and download progress', (tester) async {
+    final harness = await _pumpSettings(tester);
 
     final i18n = harness.languageProvider;
     final updatesCategory = find.text(i18n.tr('section_updates_permissions'));
     await tester.ensureVisible(updatesCategory);
     await tester.pumpAndSettle();
-    await tester.tap(updatesCategory);
-    await tester.pumpAndSettle();
+    await _tapAndSettle(tester, updatesCategory);
 
     final checkingCompleter = Completer<void>();
     final checking = harness.uiOperationService.run<void>(
@@ -3060,11 +2401,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text(i18n.tr('checking_updates')), findsOneWidget);
     expect(
-      tester
-          .widget<ListTile>(
-            find.widgetWithText(ListTile, i18n.tr('check_updates')),
-          )
-          .onTap,
+      tester.widget<ListTile>(find.widgetWithText(ListTile, i18n.tr('check_updates'))).onTap,
       isNull,
     );
     checkingCompleter.complete();
@@ -3082,13 +2419,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(
-      find.text(i18n.tr('downloading_update', {'percent': '42'})),
-      findsOneWidget,
-    );
-    final progress = tester.widget<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator),
-    );
+    expect(find.text(i18n.tr('downloading_update', {'percent': '42'})), findsOneWidget);
+    final progress = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
     expect(progress.value, 0.42);
     downloadCompleter.complete();
     await download;
@@ -3098,14 +2430,8 @@ void main() {
   testWidgets(
     'Windows settings back button and dropdowns highlight on hover',
     (tester) async {
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build(const SettingsTab()));
-      await tester.pump();
-
-      final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_common')));
-      await tester.pumpAndSettle();
+      final i18n = (await _pumpSettings(tester)).languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_common')));
 
       final backButtonFinder = find.descendant(
         of: find.byType(TopPageHeader),
@@ -3120,33 +2446,22 @@ void main() {
         find.descendant(of: backButtonFinder, matching: find.byType(InkWell)),
       );
       expect(backInk.customBorder, isA<CircleBorder>());
-      expect(
-        backInk.overlayColor!.resolve({WidgetState.hovered})!.a,
-        greaterThan(0),
-      );
+      expect(backInk.overlayColor!.resolve({WidgetState.hovered})!.a, greaterThan(0));
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: tester.getCenter(backButtonFinder));
       await tester.pumpAndSettle();
-      expect(
-        IconTheme.of(tester.element(backIconFinder)).color,
-        backTheme.colorScheme.primary,
-      );
+      expect(IconTheme.of(tester.element(backIconFinder)).color, backTheme.colorScheme.primary);
 
       final firstDropdown = find
-          .byWidgetPredicate((widget) => widget is UnifiedDropdownButton)
-          .first;
+          .byWidgetPredicate((widget) => widget is UnifiedDropdownButton).first;
       final arrowFinder = find.descendant(
         of: firstDropdown,
         matching: find.byIcon(Icons.arrow_drop_down_rounded),
       );
       final restArrow = IconTheme.of(tester.element(arrowFinder)).color;
-      final surface = find
-          .descendant(of: firstDropdown, matching: find.byType(DecoratedBox))
-          .first;
-      Color? fill() =>
-          (tester.widget<DecoratedBox>(surface).decoration as BoxDecoration)
-              .color;
+      final surface = find.descendant(of: firstDropdown, matching: find.byType(DecoratedBox)).first;
+      Color? fill() => (tester.widget<DecoratedBox>(surface).decoration as BoxDecoration).color;
       final restFill = fill();
       await mouse.moveTo(tester.getCenter(firstDropdown));
       await tester.pumpAndSettle();
@@ -3162,24 +2477,16 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(600, 360));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final harness = AppRuntimeWidgetTestFixture();
-      addTearDown(harness.dispose);
+      final harness = _settingsFixture();
       await tester.pumpWidget(harness.build(const SettingsTab()));
       await tester.pumpAndSettle();
 
       final i18n = harness.languageProvider;
-      await tester.tap(find.text(i18n.tr('section_appearance')));
-      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
-      final firstPill = find.byKey(
-        const ValueKey<String>('settings_section_pill_appearance_0'),
-      );
-      final secondPill = find.byKey(
-        const ValueKey<String>('settings_section_pill_appearance_1'),
-      );
-      final secondSlot = find.byKey(
-        const ValueKey<String>('settings_section_slot_appearance_1'),
-      );
+      final firstPill = _byKey('settings_section_pill_appearance_0');
+      final secondPill = _byKey('settings_section_pill_appearance_1');
+      final secondSlot = _byKey('settings_section_slot_appearance_1');
       final categoryList = find.byType(ListView).last;
       final controller = tester.widget<ListView>(categoryList).controller!;
       final pinnedTop = tester.getTopLeft(firstPill).dy;
@@ -3207,27 +2514,17 @@ void main() {
       Color? expectedVariant;
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(
-            extensions: const [AppDesignTokens.highContrastLight],
-          ),
+          theme: ThemeData(extensions: const [AppDesignTokens.highContrastLight]),
           home: Builder(
             builder: (outerContext) {
               outerBodyMedium = Theme.of(outerContext).textTheme.bodyMedium;
-              expectedVariant = Theme.of(
-                outerContext,
-              ).colorScheme.onSurfaceVariant;
+              expectedVariant = Theme.of(outerContext).colorScheme.onSurfaceVariant;
               return SettingsTileTheme(
                 child: Builder(
                   builder: (innerContext) {
-                    innerBodyMedium = Theme.of(
-                      innerContext,
-                    ).textTheme.bodyMedium;
-                    tileSubtitleStyle = ListTileTheme.of(
-                      innerContext,
-                    ).subtitleTextStyle;
-                    return const AppSettingsGroupCard(
-                      children: [ListTile(title: Text('Row'))],
-                    );
+                    innerBodyMedium = Theme.of(innerContext).textTheme.bodyMedium;
+                    tileSubtitleStyle = ListTileTheme.of(innerContext).subtitleTextStyle;
+                    return const AppSettingsGroupCard(children: [ListTile(title: Text('Row'))]);
                   },
                 ),
               );
@@ -3239,10 +2536,7 @@ void main() {
       expect(innerBodyMedium, outerBodyMedium);
       expect(tileSubtitleStyle?.color, expectedVariant);
       final card = tester.widget<Card>(find.byType(Card));
-      expect(
-        (card.shape! as RoundedRectangleBorder).side,
-        isNot(BorderSide.none),
-      );
+      expect((card.shape! as RoundedRectangleBorder).side, isNot(BorderSide.none));
       final inkShape = ListTileTheme.of(
         tester.element(find.byType(ListTile)),
       ).shape! as RoundedRectangleBorder;
@@ -3289,10 +2583,7 @@ void main() {
 }
 
 TextStyle _renderedSubtitleStyle(WidgetTester tester, String sample) {
-  final richText = find.descendant(
-    of: find.text(sample),
-    matching: find.byType(RichText),
-  );
+  final richText = find.descendant(of: find.text(sample), matching: find.byType(RichText));
   return tester.widget<RichText>(richText).text.style!;
 }
 
@@ -3312,17 +2603,10 @@ class _DeferredDestinationDownloadManager extends AsmrDownloadManager {
 void _expectIconCentersAligned(WidgetTester tester, List<IconData> icons) {
   final listFinder = find.byType(ListView);
   final expectedCenter = tester
-      .getCenter(
-        find.descendant(of: listFinder, matching: find.byIcon(icons.first)),
-      )
-      .dx;
+      .getCenter(find.descendant(of: listFinder, matching: find.byIcon(icons.first))).dx;
   for (final icon in icons.skip(1)) {
     expect(
-      tester
-          .getCenter(
-            find.descendant(of: listFinder, matching: find.byIcon(icon)),
-          )
-          .dx,
+      tester.getCenter(find.descendant(of: listFinder, matching: find.byIcon(icon))).dx,
       closeTo(expectedCenter, 0.01),
       reason: '$icon should use the same leading slot as ${icons.first}.',
     );
@@ -3370,8 +2654,7 @@ class _SettingsWebDavClient extends WebDavClient {
   Future<void> ensureDirectory(Uri directoryUri) async {}
 
   @override
-  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async =>
-      onUpload?.call(fileUri);
+  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async => onUpload?.call(fileUri);
 }
 
 class _UnavailableStorageGateway extends FileCachePlatformGateway {

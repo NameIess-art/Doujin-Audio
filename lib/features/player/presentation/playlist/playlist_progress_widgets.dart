@@ -523,13 +523,9 @@ class _ProgressSliderAndTimecodesState
     widget.onSeekStart?.call();
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     _positionGate.tickerModeEnabled = false;
-    _isDragging = true;
-    _dragValueMs = value;
-    _hoverValueMs = null;
     _optimisticSeekMs = null;
     _optimisticSeekClock.stop();
-    _publishProgressValue();
-    _showLabelsAtSliderValue(value);
+    _handleSliderChanged(value);
   }
 
   void _handleSliderChanged(double value) {
@@ -570,14 +566,7 @@ class _ProgressSliderAndTimecodesState
       _clearTooltip();
       return;
     }
-    final slider = _sliderValue.value;
-    final state = _tooltipStateForSliderValue(
-      valueMs,
-      slider.maxMillis,
-      labels,
-      showHoverTime: showTime,
-    );
-    _showLabelsAtPosition(state);
+    _showLabelsAtPosition(_tooltipFor(valueMs, labels, showTime: showTime));
   }
 
   List<TimeSegmentLabel> get _overlayLabels =>
@@ -585,44 +574,18 @@ class _ProgressSliderAndTimecodesState
       ? widget.timeSegmentLabels
       : const <TimeSegmentLabel>[];
 
-  _ProgressTooltipState? _tooltipStateForSliderValue(
+  _ProgressTooltipState? _tooltipFor(
     double valueMs,
-    double maxMillis,
     List<TimeSegmentLabel> labels, {
-    bool showHoverTime = false,
+    required bool showTime,
   }) {
-    if (labels.isEmpty && !showHoverTime) return null;
     final width = _sliderWidth;
     if (width <= 0) return null;
     final trackWidth = _progressTrackWidth(width);
-    final ratio = (valueMs / maxMillis).clamp(0.0, 1.0);
+    final ratio = (valueMs / _sliderValue.value.maxMillis).clamp(0.0, 1.0);
     final dx = sessionDetailProgressTrackInset + trackWidth * ratio;
     final position = Duration(milliseconds: valueMs.round());
-    return _tooltipStateForPosition(
-      position,
-      dx,
-      width,
-      labels,
-      hoverTimeText: showHoverTime ? _hoverTime(position) : null,
-    );
-  }
-
-  void _showLabelsAtPosition(_ProgressTooltipState? state) {
-    final previous = _tooltipValue.value;
-    if (previous == state) return;
-    if (_isDragging && !listEquals(previous?.labels, state?.labels)) {
-      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    }
-    _tooltipValue.value = state;
-  }
-
-  _ProgressTooltipState? _tooltipStateForPosition(
-    Duration position,
-    double dx,
-    double width,
-    List<TimeSegmentLabel> labels, {
-    String? hoverTimeText,
-  }) {
+    final hoverTimeText = showTime ? _hoverTime(position) : null;
     final hits = labels.isEmpty
         ? const <TimeSegmentLabel>[]
         : (_segmentIndex ??= SegmentHitIndex(labels)).at(position);
@@ -633,6 +596,15 @@ class _ProgressSliderAndTimecodesState
       hoverTimeText: hoverTimeText,
       left: (dx - halfWidth).clamp(0.0, max(0.0, width - halfWidth * 2)),
     );
+  }
+
+  void _showLabelsAtPosition(_ProgressTooltipState? state) {
+    final previous = _tooltipValue.value;
+    if (previous == state) return;
+    if (_isDragging && !listEquals(previous?.labels, state?.labels)) {
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+    }
+    _tooltipValue.value = state;
   }
 
   void _clearTooltip() {
@@ -854,6 +826,55 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
     }
   }
 
+  Widget _buildSlider(
+    BuildContext context,
+    _ProgressSliderValue value,
+    Widget? child,
+  ) {
+    return Slider(
+      max: value.maxMillis,
+      value: value.sliderValue,
+      secondaryTrackValue: value.bufferedValue,
+      onChangeStart: value.canSeek
+          ? (v) {
+              _setSliderDragging(true);
+              _fineValueMs = v;
+              _usedFineScrub = _scrubScale < 1.0;
+              widget.onChangeStart(v);
+            }
+          : null,
+      onChanged: value.canSeek
+          ? (v) {
+              if (_usedFineScrub) {
+                return;
+              }
+              _fineValueMs = v;
+              widget.onChanged(v);
+            }
+          : null,
+      onChangeEnd: value.canSeek
+          ? (v) {
+              if (_ignoreCancelledEnd) {
+                // Slider delivers an end callback for a
+                // cancelled drag as well as for release.
+                _ignoreCancelledEnd = false;
+                return;
+              }
+              final resolved = _usedFineScrub ? (_fineValueMs ?? v) : v;
+              _resetFineScrub();
+              _pointerDown = false;
+              _setSliderDragging(false);
+              widget.onChangeEnd(resolved);
+            }
+          : null,
+      semanticFormatterCallback: (rawValue) {
+        final position = Duration(milliseconds: rawValue.round());
+        return '${formatDurationCompact(position)} / '
+            '${formatDurationCompact(value.duration)}';
+      },
+    );
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -1019,54 +1040,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                   },
                   child: ValueListenableBuilder<_ProgressSliderValue>(
                     valueListenable: widget.sliderValue,
-                    builder: (context, value, _) {
-                      return Slider(
-                        max: value.maxMillis,
-                        value: value.sliderValue,
-                        secondaryTrackValue: value.bufferedValue,
-                        onChangeStart: value.canSeek
-                            ? (v) {
-                                _setSliderDragging(true);
-                                _fineValueMs = v;
-                                _usedFineScrub = _scrubScale < 1.0;
-                                widget.onChangeStart(v);
-                              }
-                            : null,
-                        onChanged: value.canSeek
-                            ? (v) {
-                                if (_usedFineScrub) {
-                                  return;
-                                }
-                                _fineValueMs = v;
-                                widget.onChanged(v);
-                              }
-                            : null,
-                        onChangeEnd: value.canSeek
-                            ? (v) {
-                                if (_ignoreCancelledEnd) {
-                                  // Slider delivers an end callback for a
-                                  // cancelled drag as well as for release.
-                                  _ignoreCancelledEnd = false;
-                                  return;
-                                }
-                                final resolved = _usedFineScrub
-                                    ? (_fineValueMs ?? v)
-                                    : v;
-                                _resetFineScrub();
-                                _pointerDown = false;
-                                _setSliderDragging(false);
-                                widget.onChangeEnd(resolved);
-                              }
-                            : null,
-                        semanticFormatterCallback: (rawValue) {
-                          final position = Duration(
-                            milliseconds: rawValue.round(),
-                          );
-                          return '${formatDurationCompact(position)} / '
-                              '${formatDurationCompact(value.duration)}';
-                        },
-                      );
-                    },
+                    builder: _buildSlider,
                   ),
                 ),
               ),
@@ -1184,52 +1158,8 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
           : widget.inlineTimecodes
           ? ValueListenableBuilder<_ProgressTimecodeValue>(
               valueListenable: widget.timecodeValue,
+              builder: _buildInlineTimecodes,
               child: slider,
-              builder: (context, value, child) {
-                final widthText = value.widthText;
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final tight = constraints.maxWidth < 260;
-                    final gap = tight ? 4.0 : 8.0;
-                    Widget timecode(Widget label, Alignment alignment) => tight
-                        ? ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: max(0.0, constraints.maxWidth * 0.28),
-                            ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: alignment,
-                              child: label,
-                            ),
-                          )
-                        : label;
-                    return Row(
-                      children: [
-                        timecode(
-                          TimecodeLabel(
-                            compact: widget.floating,
-                            text: value.elapsedText,
-                            reserveText: widthText,
-                          ),
-                          Alignment.centerLeft,
-                        ),
-                        SizedBox(width: gap),
-                        Expanded(child: child!),
-                        SizedBox(width: gap),
-                        timecode(
-                          TimecodeLabel(
-                            compact: widget.floating,
-                            text: value.remainingText,
-                            reserveText: '-$widthText',
-                            alignEnd: true,
-                          ),
-                          Alignment.centerRight,
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
             )
           : Column(
               children: [
@@ -1247,6 +1177,50 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _buildInlineTimecodes(
+    BuildContext context,
+    _ProgressTimecodeValue value,
+    Widget? slider,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tight = constraints.maxWidth < 260;
+        final gap = tight ? 4.0 : 8.0;
+        Widget timecode({required bool remaining}) {
+          final label = TimecodeLabel(
+            compact: widget.floating,
+            text: remaining ? value.remainingText : value.elapsedText,
+            reserveText: remaining ? '-${value.widthText}' : value.widthText,
+            alignEnd: remaining,
+          );
+          if (!tight) return label;
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: max(0.0, constraints.maxWidth * 0.28),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: remaining
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              child: label,
+            ),
+          );
+        }
+
+        return Row(
+          children: [
+            timecode(remaining: false),
+            SizedBox(width: gap),
+            Expanded(child: slider!),
+            SizedBox(width: gap),
+            timecode(remaining: true),
+          ],
+        );
+      },
     );
   }
 }

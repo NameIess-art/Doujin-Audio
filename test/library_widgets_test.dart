@@ -211,6 +211,46 @@ Future<void> _waitForLibraryProjection(
   fail('Library projection did not become ready');
 }
 
+AppRuntimeWidgetTestFixture _createFixture({
+  CoverArtworkCacheService? coverArtworkCacheService,
+  bool noCovers = false,
+}) {
+  final fixture = AppRuntimeWidgetTestFixture(
+    coverArtworkCacheService:
+        coverArtworkCacheService ??
+        (noCovers ? _NoCoverArtworkCacheService() : null),
+  );
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+Future<void> _pumpLibraryTabReady(
+  WidgetTester tester,
+  AppRuntimeWidgetTestFixture fixture,
+) async {
+  await tester.pumpWidget(fixture.build(const LibraryTab()));
+  await tester.pump();
+  await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
+  await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+}
+
+void _syncSessions(
+  PlaybackSessionService playbackService,
+  List<PlaybackSession> activeSessions, {
+  String? focusedSessionId,
+  int playingSessionCount = 0,
+  int coverGeneration = 0,
+  bool isInitialized = true,
+}) {
+  playbackService.syncSlice(
+    activeSessions: activeSessions,
+    playingSessionCount: playingSessionCount,
+    focusedSessionId: focusedSessionId,
+    coverGeneration: coverGeneration,
+    isInitialized: isInitialized,
+  );
+}
+
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   late Database testDatabase;
@@ -255,10 +295,7 @@ void main() {
       testWidgets(
         '${libraryPage ? 'library' : 'playlist'} empty state fades after clear and restore on $platform',
         (tester) async {
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: _NoCoverArtworkCacheService(),
-          );
-          addTearDown(fixture.dispose);
+          final fixture = _createFixture(noCovers: true);
           final track = testMusicTrack(
             name: 'Fade transition track',
             path: '/fade/track.mp3',
@@ -280,13 +317,7 @@ void main() {
           fixture.library.syncPresentationState(isInitialized: true);
           if (session != null) fixture.playbackService.registerSession(session);
           void publishSessions(bool populated) {
-            fixture.playbackService.syncSlice(
-              activeSessions: populated && session != null ? [session] : const [],
-              playingSessionCount: 0,
-              focusedSessionId: populated ? session?.id : null,
-              coverGeneration: 0,
-              isInitialized: true,
-            );
+            _syncSessions(fixture.playbackService, populated && session != null ? [session] : const [], focusedSessionId: populated ? session?.id : null);
           }
 
           publishSessions(true);
@@ -496,8 +527,7 @@ void main() {
       'confirmed library search keeps prepared result rows stable after loading on $platform',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         fixture.library.addTracks(
           [
             testMusicTrack(
@@ -577,8 +607,7 @@ void main() {
       'library keeps one skeleton through sorting and row preparation on $platform',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final active = ValueNotifier(0);
         addTearDown(active.dispose);
         fixture.library.addTracks(
@@ -912,10 +941,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: _NoCoverArtworkCacheService(),
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture(noCovers: true);
         final scroll = ScrollController();
         addTearDown(scroll.dispose);
         final plain = testMusicTrack(
@@ -1002,10 +1028,7 @@ void main() {
     'library fixed rows skip intermediate cards and keep scrolling surfaces simple',
     (tester) async {
       setTestViewport(tester, const Size(450, 650));
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: _NoCoverArtworkCacheService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture(noCovers: true);
       final scroll = ScrollController();
       addTearDown(scroll.dispose);
       final nodes = List.generate(
@@ -1098,10 +1121,7 @@ void main() {
     'library fixed rows preserve delete undo and committed row states',
     (tester) async {
       setTestViewport(tester, const Size(450, 650));
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: _NoCoverArtworkCacheService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture(noCovers: true);
       final scroll = ScrollController();
       addTearDown(scroll.dispose);
       final nodes = List.generate(
@@ -1235,10 +1255,7 @@ void main() {
   testWidgets('entering selection retains a collapsed library projection', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture(
-      coverArtworkCacheService: _NoCoverArtworkCacheService(),
-    );
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture(noCovers: true);
     final scroll = ScrollController();
     addTearDown(scroll.dispose);
     final nodes = <LibraryNode>[
@@ -1287,10 +1304,7 @@ void main() {
     'library fixed rows retain selection reorder and scroll anchors',
     (tester) async {
       setTestViewport(tester, const Size(450, 650));
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: _NoCoverArtworkCacheService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture(noCovers: true);
       final scroll = ScrollController();
       addTearDown(scroll.dispose);
       final nodes = List.generate(
@@ -1391,8 +1405,7 @@ void main() {
     testWidgets(
       'library motion: reduced folder arrows reach their new state immediately',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final folder = FolderNode('Disc', '/library/Work/Disc', depth: 1)
           ..addChild(
             FolderNode('Nested', '/library/Work/Disc/Nested', depth: 2),
@@ -1434,8 +1447,7 @@ void main() {
         tester.platformDispatcher.accessibilityFeaturesTestValue =
             const FakeAccessibilityFeatures(disableAnimations: true);
         addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         Widget page(FolderScanStage stage) => fixture.build(
           MediaQuery(
             data: const MediaQueryData(disableAnimations: true),
@@ -1477,10 +1489,7 @@ void main() {
   testWidgets(
     'loaded folder rows share the content fade and do not replay when scrolled',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: _NoCoverArtworkCacheService(),
-      );
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture(noCovers: true);
       final scroll = ScrollController();
       addTearDown(scroll.dispose);
       const rootPath = '/library/loading-batch';
@@ -1696,8 +1705,7 @@ void main() {
   testWidgets(
     'Windows scrollbar starts below the page header',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       await tester.pumpWidget(fixture.build(const LibraryTab()));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -1734,8 +1742,7 @@ void main() {
   testWidgets('top page header tolerates transient multiple scroll positions', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final languageProvider = fixture.languageProvider;
     final controller = ScrollController();
@@ -1763,8 +1770,7 @@ void main() {
   testWidgets('top page header with topCapsule only hides capsule on scroll', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final controller = ScrollController();
     addTearDown(controller.dispose);
 
@@ -1833,8 +1839,7 @@ void main() {
   testWidgets('unloaded library reuses ASMR-style skeleton cards', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
 
     await tester.pumpWidget(fixture.build(const LibraryTab()));
     await tester.pump();
@@ -1896,8 +1901,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     fixture.library.syncPresentationState(isInitialized: true);
 
     await tester.pumpWidget(fixture.build(const LibraryTab()));
@@ -1929,8 +1933,7 @@ void main() {
         'library startup refresh waits for foreground idle on $platform '
         '(mounted in background: $mountedInBackground)',
         (tester) async {
-          final fixture = AppRuntimeWidgetTestFixture();
-          addTearDown(fixture.dispose);
+          final fixture = _createFixture();
           final binding = tester.binding;
           binding.handleAppLifecycleStateChanged(
             mountedInBackground
@@ -1986,8 +1989,7 @@ void main() {
   testWidgets('library shows persisted cards before startup scan completes', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     mockMethodChannel(fileCacheChannel, (call) async {
           return <String, Object?>{'ok': true, 'value': null};
@@ -2126,8 +2128,7 @@ void main() {
     WidgetTester tester,
   ) async {
     setTestViewport(tester, const Size(1200, 800));
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     runtimeGraph.library.addWatchedFolder('/library', notify: false);
     runtimeGraph.library.addTracks(
@@ -2173,8 +2174,7 @@ void main() {
   testWidgets('library cover lookups continue while scrolling', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final interactionSource = Object();
     addTearDown(() {
@@ -2234,8 +2234,7 @@ void main() {
   testWidgets(
     'known library and session covers decode during drag and reuse images after recycling',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final directory = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('interaction_card_cover_'),
       ))!;
@@ -2488,10 +2487,7 @@ void main() {
           detailRevision: 0,
         );
 
-        await tester.pumpWidget(fixture.build(const LibraryTab()));
-        await tester.pump();
-        await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
-        await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+        await _pumpLibraryTabReady(tester, fixture);
         await pumpUntilFound(tester, find.text('Metadata Work Title'));
         await tester.runAsync(
           () => fixture.settings.setWorkNameDisplay(WorkNameDisplay.folderName),
@@ -2636,13 +2632,7 @@ void main() {
           customQueueTracks: [track],
         );
         addTearDown(session.shutdown);
-        fixture.playbackService.syncSlice(
-          activeSessions: [session],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await pumpAndSettleWithAsync(tester);
         final playlistCard = tester.widget<AsyncLocalCoverImage>(
@@ -2737,8 +2727,7 @@ void main() {
       tester.view.physicalSize = const Size(1000, 1800);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       fixture.runtimeGraph.library.addTracks(
         [
           testMusicTrack(
@@ -2794,8 +2783,7 @@ void main() {
   testWidgets('library folder expansion does not collide with list storage', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final libraryService = fixture.libraryService;
 
@@ -2832,8 +2820,7 @@ void main() {
   testWidgets(
     'deep library folders navigate through hierarchy in WorkDetailPage',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const rootPath = '/library/deep';
       await tester.runAsync(() async {
         fixture.runtimeGraph.library.addWatchedFolder(rootPath, notify: false);
@@ -2849,10 +2836,7 @@ void main() {
       });
       fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-      await tester.pumpWidget(fixture.build(const LibraryTab()));
-      await tester.pump();
-      await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
-      await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+      await _pumpLibraryTabReady(tester, fixture);
       await tester.tap(find.byType(LibraryTreeItem).first);
       await pumpUntilFound(tester, find.byType(WorkDetailPage));
       await pumpUntilNotFound(
@@ -2880,8 +2864,7 @@ void main() {
   testWidgets('content URI roots lazily expose their audio rows', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     const rootPath =
         'content://com.android.externalstorage.documents/tree/primary%3AASMR';
     const trackPath =
@@ -2901,10 +2884,7 @@ void main() {
     });
     fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-    await tester.pumpWidget(fixture.build(const LibraryTab()));
-    await tester.pump();
-    await pumpUntilLibraryTreeReady(tester, fixture.runtimeGraph.library);
-    await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+    await _pumpLibraryTabReady(tester, fixture);
     expect(find.text('Content track', findRichText: true), findsNothing);
 
     await tester.tap(find.byType(LibraryTreeItem).first);
@@ -2924,8 +2904,7 @@ void main() {
   testWidgets('large expanded folders only build visible track rows', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     const folderPath = '/library/large-folder';
     final tracks = List<MusicTrack>.generate(
@@ -2945,10 +2924,7 @@ void main() {
     });
     fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-    await tester.pumpWidget(fixture.build(const LibraryTab()));
-    await tester.pump();
-    await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-    await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+    await _pumpLibraryTabReady(tester, fixture);
 
     final expansionStopwatch = Stopwatch()..start();
     await tester.tap(find.byType(LibraryTreeItem).first);
@@ -3036,8 +3012,7 @@ void main() {
   testWidgets('library search reopens with an empty query at the top', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final tracks = List.generate(
       30,
       (index) => testMusicTrack(
@@ -3101,8 +3076,7 @@ void main() {
     testWidgets('$count search results only build visible track rows', (
       WidgetTester tester,
     ) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const folderPath = '/library/search-large';
       final tracks = List<MusicTrack>.generate(
         count,
@@ -3267,8 +3241,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetPadding);
     addTearDown(tester.view.resetViewPadding);
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     const folderPath = '/library/search-selection';
     final collections = TestCollectionStore();
     addTearDown(collections.dispose);
@@ -3456,8 +3429,7 @@ void main() {
   testWidgets('removing a library audio shows undo and retains other audios', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     const folderPath = '/library/remove-folder-audio';
     final removedTrack = testMusicTrack(
@@ -3481,10 +3453,7 @@ void main() {
     );
     fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-    await tester.pumpWidget(fixture.build(const LibraryTab()));
-    await tester.pump();
-    await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-    await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+    await _pumpLibraryTabReady(tester, fixture);
     await tester.pump(const Duration(milliseconds: 350));
 
     final removedTrackFinder = find.text(
@@ -3542,8 +3511,7 @@ void main() {
   testWidgets(
     'excluding a library audio keeps the view stable while refreshing',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       const libraryPath = '/library/recoverable-audio';
       final removedTrack = testMusicTrack(
@@ -3572,10 +3540,7 @@ void main() {
         );
       fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-      await tester.pumpWidget(fixture.build(const LibraryTab()));
-      await tester.pump();
-      await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-      await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+      await _pumpLibraryTabReady(tester, fixture);
       await tester.pump(const Duration(milliseconds: 350));
 
       final removedTrackFinder = find.text(
@@ -3644,8 +3609,7 @@ void main() {
   testWidgets(
     'search suggestion sections retain independent expansion and selection',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       fixture.library.addTracks([
         for (var i = 0; i < 20; i++)
           testMusicTrack(
@@ -3750,8 +3714,7 @@ void main() {
   testWidgets('category removal uses recoverable library audio semantics', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     const libraryPath = '/library/category-removal';
     const trackPath = '$libraryPath/tagged.mp3';
@@ -3832,8 +3795,7 @@ void main() {
   testWidgets(
     'library keeps its skeleton and postpones sorting until restoration finishes',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       fixture.library.addTracks(
         [
           testMusicTrack(
@@ -3879,8 +3841,7 @@ void main() {
   testWidgets(
     'library search confirms queries and clears back to suggestions',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final libraryService = fixture.libraryService;
       final languageProvider = fixture.languageProvider;
@@ -4115,8 +4076,7 @@ void main() {
   testWidgets(
     'library tab shows localized empty state when search has no matches',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final libraryService = fixture.libraryService;
       final languageProvider = fixture.languageProvider;
@@ -4185,8 +4145,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final libraryService = fixture.libraryService;
     final settingsRepository = fixture.settings;
@@ -4408,8 +4367,7 @@ void main() {
   testWidgets('library edit keeps restored content folder visible', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final libraryService = fixture.libraryService;
     final languageProvider = fixture.languageProvider;
@@ -4574,8 +4532,7 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const root = '/deferred-edit';
       final track = testMusicTrack(
         name: 'Retained during transition',
@@ -4700,8 +4657,7 @@ void main() {
   testWidgets(
     'library edit retains rows across coverage and updates live inputs',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const root = '/retained-edit';
       final service = _QueuedEntryEditorService([
         Future.value(
@@ -4779,8 +4735,7 @@ void main() {
   testWidgets(
     'covered library edit postpones resume scan until returning',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final snapshot = LibraryEntryDiskSnapshot(
         audioFilePaths: const [],
         scannedFolderPaths: const {},
@@ -4826,8 +4781,7 @@ void main() {
   testWidgets(
     'standalone library edit retries failure and ignores exit callbacks',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const libraryRoot = '/library-edit-retry';
       final track = testMusicTrack(
         name: 'Retained track',
@@ -4907,8 +4861,7 @@ void main() {
   testWidgets(
     'library edit ignores stale scans and preserves tree on failure',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const libraryRoot = '/library';
       final first = Completer<LibraryEntryDiskSnapshot>();
       final second = Completer<LibraryEntryDiskSnapshot>();
@@ -5026,8 +4979,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final libraryService = fixture.libraryService;
     final languageProvider = fixture.languageProvider;
@@ -5172,8 +5124,7 @@ void main() {
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(360, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         const libraryRoot = '/library';
         const folderPath = '$libraryRoot/work';
         const trackPath = '$folderPath/long.mp3';
@@ -5313,8 +5264,7 @@ void main() {
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 600));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final folder = LibraryEditFolderTreeNode(
           folderPath: '/large-edit/work',
           depth: 0,
@@ -5359,8 +5309,7 @@ void main() {
   testWidgets(
     'library edit builds large root file lists lazily',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       const root = '/large-edit';
       final tracks = List.generate(
         2000,
@@ -5409,8 +5358,7 @@ void main() {
   testWidgets(
     'library edit page renders search bar in header second row capsule and filters tree',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final libraryService = fixture.libraryService;
       final languageProvider = fixture.languageProvider;
@@ -5528,8 +5476,7 @@ void main() {
   testWidgets(
     'library search expands matched work folders and collapses back',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final libraryService = fixture.libraryService;
 
@@ -5604,8 +5551,7 @@ void main() {
   testWidgets(
     'library search combines suggested elements and typed terms with AND',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final libraryService = fixture.libraryService;
       const healingPath = '/library/healing-work';
@@ -5719,8 +5665,7 @@ void main() {
   testWidgets(
     'child folder tile height in library tree is exactly 44 and uses rounded border',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       const libraryPath = '/library/tree-height';
       final rootTrack = MusicTrack(
@@ -5840,8 +5785,7 @@ void main() {
   testWidgets(
     'library root folder ignores horizontal drags and retains menu actions',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       const libraryPath = '/library/RJ123456-pinned-test';
       final rootTrack = MusicTrack(
@@ -5861,10 +5805,7 @@ void main() {
         ..addTracks(<MusicTrack>[rootTrack], persist: false);
       fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-      await tester.pumpWidget(fixture.build(const LibraryTab()));
-      await tester.pump();
-      await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-      await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+      await _pumpLibraryTabReady(tester, fixture);
       await tester.pump(const Duration(milliseconds: 350));
 
       final rootFolderFinder = find.text(
@@ -6111,8 +6052,7 @@ void main() {
   testWidgets(
     'local folder download resolves Japanese ASMR and loads its directory',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       const libraryPath = '/library/Works/RJ123456_Work';
       final rootTrack = MusicTrack(
@@ -6468,10 +6408,7 @@ void main() {
     testWidgets(
       'Windows library context menu enters selection with its ${single ? 'single track' : 'root folder'} selected',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: _NoCoverArtworkCacheService(),
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture(noCovers: true);
         const root = '/library/context-selection';
         final track = testMusicTrack(
           name: 'Context selection track',
@@ -6597,10 +6534,7 @@ void main() {
           addTearDown(
             () => messenger.setMockMethodCallHandler(fileCacheChannel, null),
           );
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: _NoCoverArtworkCacheService(),
-          );
-          addTearDown(fixture.dispose);
+          final fixture = _createFixture(noCovers: true);
           final runtimeGraph = fixture.runtimeGraph;
           const libraryPath = '/library/single-track-test';
           final singleTrack = MusicTrack(
@@ -6632,10 +6566,7 @@ void main() {
             await fixture.settings.toggleLibraryPathPinned(singleTrack.path);
           }
 
-          await tester.pumpWidget(fixture.build(const LibraryTab()));
-          await tester.pump();
-          await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-          await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+          await _pumpLibraryTabReady(tester, fixture);
           await tester.pump(const Duration(milliseconds: 350));
 
           final pinBadge = find.byKey(
@@ -6774,8 +6705,7 @@ void main() {
   testWidgets(
     'single track without cover stays unhighlighted with compact actions',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       const libraryPath = '/library/single-track-active-test';
       final singleTrack = MusicTrack(
@@ -6795,10 +6725,7 @@ void main() {
         ..addTracks(<MusicTrack>[singleTrack], persist: false);
       fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-      await tester.pumpWidget(fixture.build(const LibraryTab()));
-      await tester.pump();
-      await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-      await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+      await _pumpLibraryTabReady(tester, fixture);
       await tester.pump(const Duration(milliseconds: 350));
 
       final cardFinder = find.ancestor(
@@ -6832,10 +6759,7 @@ void main() {
       'folder card adds to playlist and plays temporarily from its compact actions in $displayMode',
       (tester) async {
         setTestViewport(tester, const Size(400, 800));
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: _NoCoverArtworkCacheService(),
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture(noCovers: true);
         fixture.playback.detachCommandPort();
         const root = '/library/compact-actions';
         final tracks = [
@@ -6916,8 +6840,7 @@ void main() {
   testWidgets(
     'root folder card tap opens WorkDetailPage and does not expand folder tree inline',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       const libraryPath = '/library/Works/Work_A';
       final track1 = MusicTrack(
@@ -6938,10 +6861,7 @@ void main() {
         ..addTracks(<MusicTrack>[track1], persist: false);
       fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
-      await tester.pumpWidget(fixture.build(const LibraryTab()));
-      await tester.pump();
-      await pumpUntilLibraryTreeReady(tester, runtimeGraph.library);
-      await pumpUntilNotFound(tester, find.byType(LibraryLikeSkeletonCard));
+      await _pumpLibraryTabReady(tester, fixture);
       await tester.pump(const Duration(milliseconds: 350));
 
       final rootFolderFinder = find.text('Work_A', findRichText: true);
@@ -6984,8 +6904,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     const longName =
         'Very_Long_Library_Folder_Name_That_Must_Ellipsize_Without_Overflow';
     await tester.pumpWidget(

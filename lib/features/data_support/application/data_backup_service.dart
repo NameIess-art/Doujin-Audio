@@ -13,7 +13,7 @@ import '../../../core/logging/app_log_service.dart';
 import '../../asmr/application/asmr_auth_service.dart';
 import '../../asmr/application/asmr_preferences.dart';
 import '../../../core/persistence/app_preferences.dart';
-import '../../settings/application/app_update_service.dart';
+import '../../../core/platform/update_platform_service.dart';
 import '../domain/cross_platform_sync_models.dart';
 import 'cross_platform_sync_service.dart';
 
@@ -260,7 +260,7 @@ class DataBackupService {
   DataBackupService({
     AppDatabase? database,
     SecureAsmrTokenStore? accountStore,
-    AppUpdateService? appUpdateService,
+    Future<AppVersionInfo> Function()? appVersionProvider,
     Future<Directory> Function()? supportDirectoryProvider,
     Future<String> Function()? databasesPathProvider,
     Future<void> Function()? beforeExport,
@@ -274,7 +274,7 @@ class DataBackupService {
   }) : _database = database ?? AppDatabase.instance,
        _accountStore = accountStore ?? SecureAsmrTokenStore(),
        _appVersionProvider =
-           (appUpdateService ?? AppUpdateService()).currentAppVersion,
+           appVersionProvider ?? UpdatePlatformService().readCurrentAppVersion,
        _supportDirectoryProvider =
            supportDirectoryProvider ?? getApplicationSupportDirectory,
        _databasesPathProvider = databasesPathProvider,

@@ -28,10 +28,11 @@ class _FloatingMenu extends StatefulWidget {
 }
 
 class _FloatingMenuState extends State<_FloatingMenu> {
+  static const _rowHeight = 32.0;
   late int _cursor = math.max(0, widget.selected);
   late final _scroll = ScrollController(
     initialScrollOffset:
-        math.max(0, math.min(_cursor - 1, widget.count - 3)) * 32.0,
+        math.max(0, math.min(_cursor - 1, widget.count - 3)) * _rowHeight,
   );
   final _focus = FocusNode();
   bool _keyboard = false;
@@ -58,6 +59,82 @@ class _FloatingMenuState extends State<_FloatingMenu> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final timeStyle = _floatingTimeStyle(colors);
+    final radius = BorderRadius.circular(10);
+    Widget buildRow(BuildContext context, int index) {
+      final row = widget.row(index);
+      final selected = widget.selected == index;
+      final focused = _keyboard && index == _cursor;
+      final ink = selected ? colors.primary : colors.onSurfaceVariant;
+
+      return Semantics(
+        selected: selected,
+        child: Material(
+          color: selected
+              ? colors.primary.withValues(alpha: .12)
+              : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: focused
+                ? BorderSide(
+                    color: colors.primary,
+                    width: MediaQuery.highContrastOf(context) ? 2 : 1,
+                  )
+                : BorderSide.none,
+          ),
+          child: AppEntryInkWell(
+            canRequestFocus: false,
+            borderRadius: radius,
+            onTap: () => widget.onPick(index),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 26,
+                    child: row.playing
+                        ? Icon(
+                            Icons.equalizer_rounded,
+                            size: 17,
+                            color: colors.primary,
+                          )
+                        : row.number.isEmpty
+                        ? Icon(Icons.music_note_rounded, size: 16, color: ink)
+                        : FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(row.number, style: timeStyle),
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      row.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected ? ink : colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (row.duration.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Text(row.duration, style: timeStyle),
+                    ),
+                  if (selected && row.number.isEmpty)
+                    Icon(Icons.check_rounded, color: ink, size: 16),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return MouseRegion(
       onHover: (_) {
         if (_keyboard) {
@@ -87,7 +164,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
           });
           if (_scroll.hasClients) {
             _scroll.jumpTo(
-              (_cursor * 32.0 - 32).clamp(
+              ((_cursor - 1) * _rowHeight).clamp(
                 0.0,
                 _scroll.position.maxScrollExtent,
               ),
@@ -114,7 +191,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                       style: _floatingTitleStyle(colors),
                     ),
                   ),
-                  Text(widget.countLabel, style: _floatingTimeStyle(colors)),
+                  Text(widget.countLabel, style: timeStyle),
                 ],
               ),
             ),
@@ -137,103 +214,9 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                       horizontal: 10,
                       vertical: 6,
                     ),
-                    itemExtent: 32,
+                    itemExtent: _rowHeight,
                     itemCount: widget.count,
-                    itemBuilder: (context, index) {
-                      final row = widget.row(index);
-                      final selected = widget.selected == index;
-                      final focused = _keyboard && index == _cursor;
-                      final ink = selected
-                          ? colors.primary
-                          : colors.onSurfaceVariant;
-                      final radius = BorderRadius.circular(10);
-                      return Semantics(
-                        selected: selected,
-                        child: Material(
-                          color: selected
-                              ? colors.primary.withValues(alpha: .12)
-                              : Colors.transparent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: radius,
-                            side: focused
-                                ? BorderSide(
-                                    color: colors.primary,
-                                    width: MediaQuery.highContrastOf(context)
-                                        ? 2
-                                        : 1,
-                                  )
-                                : BorderSide.none,
-                          ),
-                          child: AppEntryInkWell(
-                            canRequestFocus: false,
-                            borderRadius: radius,
-                            onTap: () => widget.onPick(index),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 26,
-                                    child: row.playing
-                                        ? Icon(
-                                            Icons.equalizer_rounded,
-                                            size: 17,
-                                            color: colors.primary,
-                                          )
-                                        : row.number.isEmpty
-                                        ? Icon(
-                                            Icons.music_note_rounded,
-                                            size: 16,
-                                            color: ink,
-                                          )
-                                        : FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: Text(
-                                              row.number,
-                                              style: _floatingTimeStyle(colors),
-                                            ),
-                                          ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      row.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: selected
-                                            ? ink
-                                            : colors.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  if (row.duration.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 6),
-                                      child: Text(
-                                        row.duration,
-                                        style: _floatingTimeStyle(colors),
-                                      ),
-                                    ),
-                                  if (selected && row.number.isEmpty)
-                                    Icon(
-                                      Icons.check_rounded,
-                                      color: ink,
-                                      size: 16,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                    itemBuilder: buildRow,
                   ),
                 ),
               ),

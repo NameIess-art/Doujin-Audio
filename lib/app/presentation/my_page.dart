@@ -27,7 +27,6 @@ import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/async_cover_image.dart';
 import '../../core/widgets/file_tree_row.dart';
 import '../../core/widgets/library_like_cards.dart';
-import '../../core/widgets/sliver_masonry_grid.dart';
 import '../../core/widgets/mobile_overlay_inset.dart';
 import '../../core/widgets/page_header_inset.dart';
 import '../../core/widgets/playlist_icon.dart';
@@ -1194,26 +1193,16 @@ class _MyPageState extends ConsumerState<MyPage>
     final content = LayoutBuilder(
       builder: (context, box) {
         const inset = LibraryLikeCardMetrics.listHorizontalPadding;
-        final inner = box.maxWidth - 2 * inset;
-        final columns = grid
-            ? responsiveLibraryGridColumnCount(inner)
-            : responsiveLibraryCardColumnCount(inner);
-        final cover = grid
-            ? math.max(
-                1.0,
-                responsiveLibraryGridCardWidth(
-                      box.maxWidth,
-                      columnCount: columns,
-                    ) -
-                    2 * LibraryLikeCardMetrics.coverDistance,
-              )
-            : null;
+        final metrics = ResponsiveLibraryCardGridMetrics.resolve(
+          box.maxWidth,
+          isGridMode: grid,
+        );
         Widget tile(int index) {
           final work = tiles[index].work;
           return _PersonalWorkTile(
             key: ValueKey(work.id),
             work: work,
-            gridWidth: cover,
+            gridWidth: metrics.gridContentWidth,
             selecting: selecting,
             selected: selecting && _selectedWorkIds.contains(work.id),
             onSelect: () => _toggleWork(work.id),
@@ -1222,12 +1211,7 @@ class _MyPageState extends ConsumerState<MyPage>
 
         return WorkCardThemeScope.provide(
           context,
-          listTagLineMaxWidth: grid
-              ? null
-              : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                  box.maxWidth,
-                  columnCount: columns,
-                ),
+          listTagLineMaxWidth: metrics.listTagLineMaxWidth,
           child: CustomScrollView(
             key: PageStorageKey('my-section-$page'),
             controller: _scrolls[page],
@@ -1259,41 +1243,20 @@ class _MyPageState extends ConsumerState<MyPage>
               if (tiles.isNotEmpty)
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(inset, 0, inset, bottom),
-                  sliver: grid
-                      ? SliverMasonryGrid.builder(
-                          crossAxisCount: columns,
-                          layoutKey: (
-                            page,
-                            _status,
-                            _selected[_typeForPage(page)],
-                            tiles.length,
-                          ),
-                          estimatedItemExtent:
-                              LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                cover!,
-                              ),
-                          itemCount: tiles.length,
-                          itemBuilder: (context, index) => tile(index),
-                        )
-                      : SliverFixedExtentList.builder(
-                          itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                          itemCount: (tiles.length / columns).ceil(),
-                          itemBuilder: (context, row) {
-                            if (columns == 1) return tile(row);
-                            final start = row * columns;
-                            return Row(
-                              spacing: kResponsiveLibraryCardSpacing,
-                              children: [
-                                for (var col = 0; col < columns; col++)
-                                  Expanded(
-                                    child: start + col < tiles.length
-                                        ? tile(start + col)
-                                        : const SizedBox.shrink(),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
+                  sliver: buildResponsiveLibraryCardsSliver(
+                    isGridMode: grid,
+                    metrics: metrics,
+                    addAutomaticKeepAlives: true,
+                    wrapMultiColumnWithRepaintBoundary: false,
+                    layoutKey: (
+                      page,
+                      _status,
+                      _selected[_typeForPage(page)],
+                      tiles.length,
+                    ),
+                    itemCount: tiles.length,
+                    itemBuilder: (_, index) => tile(index),
+                  ),
                 ),
             ],
           ),

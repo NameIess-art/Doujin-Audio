@@ -63,22 +63,13 @@ final class _SubtitleFilePicker extends FilePickerPlatform {
     bool readSequential = false,
     bool cancelUploadOnWindowBlur = true,
   }) async => FilePickerResult([
-    PlatformFile(
-      name: file.uri.pathSegments.last,
-      path: file.path,
-      size: file.lengthSync(),
-    ),
+    PlatformFile(name: file.uri.pathSegments.last, path: file.path, size: file.lengthSync()),
   ]);
 }
 
-Future<void> _waitForImportAction(
-  WidgetTester tester,
-  bool Function() finished,
-) async {
+Future<void> _waitForImportAction(WidgetTester tester, bool Function() finished) async {
   for (var attempt = 0; attempt < 100; attempt++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump();
     if (finished()) {
       await tester.pump(const Duration(milliseconds: 300));
@@ -108,10 +99,7 @@ LibraryFacade _workLibrary(String folderPath, String trackPath) {
       groupSubtitle: folderPath,
       isSingle: false,
     );
-  return LibraryFacade.create(
-    databaseRepository: _LibraryRepository(),
-    service: libraryService,
-  );
+  return LibraryFacade.create(databaseRepository: _LibraryRepository(), service: libraryService);
 }
 
 class _WorkTexts extends WorkTextService {
@@ -153,11 +141,7 @@ class _RecordingModelStore extends SubtitleModelStore {
   @override
   Future<SubtitleModelStatus> status(SubtitleModelSpec spec) async {
     checks++;
-    return const SubtitleModelStatus(
-      ready: true,
-      bytes: 0,
-      availableBytes: null,
-    );
+    return const SubtitleModelStatus(ready: true, bytes: 0, availableBytes: null);
   }
 }
 
@@ -254,10 +238,7 @@ class _SubtitleSelectionService extends PlaybackSubtitleService {
   }
 
   @override
-  Future<SubtitleTrack> selectSubtitleFile(
-    String trackPath,
-    String sourcePath,
-  ) async {
+  Future<SubtitleTrack> selectSubtitleFile(String trackPath, String sourcePath) async {
     await selectionWait?.future;
     if (failSelection) throw StateError('Unable to read subtitle');
     selected = current = sourcePath;
@@ -271,8 +252,7 @@ class _SavingJob extends SubtitleGenerationJob {
     : super(trackPath: 'audio.mp3', kind: kind);
 
   @override
-  SubtitleTaskProgress get progress =>
-      const SubtitleTaskProgress('saving', 0, '');
+  SubtitleTaskProgress get progress => const SubtitleTaskProgress('saving', 0, '');
 }
 
 PlaybackSessionSnapshot _createSnapshot({required String trackPath}) {
@@ -292,10 +272,7 @@ PlaybackSessionSnapshot _createSnapshot({required String trackPath}) {
     speed: 1,
     audioEffects: AudioEffectsState.flat,
     eqCapabilities: EqCapabilities.unsupported,
-    state: const PlaybackStatus(
-      playing: true,
-      processing: PlaybackProcessingStatus.ready,
-    ),
+    state: const PlaybackStatus(playing: true, processing: PlaybackProcessingStatus.ready),
     effectivePlaying: true,
     playbackRequested: true,
     isLoading: false,
@@ -309,6 +286,42 @@ PlaybackSessionSnapshot _createSnapshot({required String trackPath}) {
     progressStream: const Stream.empty(),
   );
 }
+
+Widget _subtitleApp({
+  required AppLanguageProvider language,
+  required Widget body,
+  PlaybackSubtitleService? service,
+  LibraryFacade? library,
+  WorkTextService? texts,
+}) => ProviderScope(
+  overrides: [
+    appLanguageProviderInstanceProvider.overrideWithValue(language),
+    if (service != null) playbackSubtitleServiceProvider.overrideWithValue(service),
+    if (library != null) libraryFacadeProvider.overrideWithValue(library),
+    if (texts != null) workTextServiceProvider.overrideWithValue(texts),
+  ],
+  child: MaterialApp(home: Scaffold(body: body)),
+);
+
+AppLanguageProvider _testLanguage() {
+  final language = AppLanguageProvider();
+  addTearDown(language.dispose);
+  return language;
+}
+
+_SubtitleSelectionService _selectionService(String translationName) {
+  final service = _SubtitleSelectionService([
+    (sourcePath: 'original.srt', name: 'original.srt'),
+    (sourcePath: 'translation.srt', name: translationName),
+  ]);
+  addTearDown(service.dispose);
+  return service;
+}
+
+Widget _generationMenu(String path) => SubtitleMenuSheet(
+  session: _createSnapshot(trackPath: path),
+  generationUnavailableReason: () => null,
+);
 
 void main() {
   setUp(() {
@@ -333,16 +346,10 @@ void main() {
         ],
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: trackPath),
-            ),
-          ),
+          home: Scaffold(body: SubtitleMenuSheet(session: _createSnapshot(trackPath: trackPath))),
         ),
       ),
     );
@@ -353,8 +360,7 @@ void main() {
     testWidgets(
       'subtitle import omits description text on $platform',
       (tester) async {
-        final language = AppLanguageProvider();
-        addTearDown(language.dispose);
+        final language = _testLanguage();
         final service = _SubtitleSelectionService([]);
         addTearDown(service.dispose);
         for (final remote in [false, true]) {
@@ -364,9 +370,7 @@ void main() {
             language,
             trackPath: remote ? 'https://example.test/audio.mp3' : 'audio.mp3',
           );
-          final tile = tester.widget<ListTile>(
-            find.byKey(const ValueKey('subtitle_import_tile')),
-          );
+          final tile = tester.widget<ListTile>(find.byKey(const ValueKey('subtitle_import_tile')));
           expect(tile.subtitle, isNull);
           expect((tile.title! as Text).data, language.tr('import_subtitle'));
           await tester.pumpWidget(const SizedBox.shrink());
@@ -386,44 +390,27 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final longName =
             '${List.filled(5, '長い字幕文件名_with_words_').join()}audio.mp3.translated.zh-CN.2.srt';
-        final service = _SubtitleSelectionService([
-          (sourcePath: 'original.srt', name: 'original.srt'),
-          (sourcePath: 'translation.srt', name: longName),
-        ]);
-        addTearDown(service.dispose);
-        final language = AppLanguageProvider();
-        addTearDown(language.dispose);
+        final service = _selectionService(longName);
+        final language = _testLanguage();
         await pumpSelectionMenu(tester, service, language, textScale: 1.8);
         final tile = find.byKey(const ValueKey('subtitle_select_tile'));
         await tester.ensureVisible(tile);
         await tester.tap(tile);
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('subtitle_file_selection')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('subtitle_file_selection')), findsOneWidget);
         expect(find.bySubtype<SimpleDialog>(), findsNothing);
         final original = find.byKey(const ValueKey('original.srt'));
         expect(
-          find.descendant(
-            of: original,
-            matching: find.byIcon(Icons.check_rounded),
-          ),
+          find.descendant(of: original, matching: find.byIcon(Icons.check_rounded)),
           findsOneWidget,
         );
         final longTitle = find.text(longName);
-        expect(
-          tester.renderObject<RenderParagraph>(longTitle).didExceedMaxLines,
-          isFalse,
-        );
+        expect(tester.renderObject<RenderParagraph>(longTitle).didExceedMaxLines, isFalse);
         await tester.ensureVisible(longTitle);
         await tester.tap(longTitle);
         await tester.pumpAndSettle();
         expect(service.selected, 'translation.srt');
-        expect(
-          find.byKey(const ValueKey('subtitle_file_selection')),
-          findsNothing,
-        );
+        expect(find.byKey(const ValueKey('subtitle_file_selection')), findsNothing);
         expect(find.text(language.tr('subtitle_selected')), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -435,23 +422,13 @@ void main() {
     testWidgets(
       'online audio disables subtitle selection on $platform',
       (tester) async {
-        final language = AppLanguageProvider();
-        addTearDown(language.dispose);
-        final service = _SubtitleSelectionService([
-          (sourcePath: 'original.srt', name: 'original.srt'),
-          (sourcePath: 'translation.srt', name: 'translation.srt'),
-        ]);
-        addTearDown(service.dispose);
+        final language = _testLanguage();
+        final service = _selectionService('translation.srt');
         for (final trackPath in [
           'https://example.com/audio.mp3',
           'http://example.com/audio.mp3',
         ]) {
-          await pumpSelectionMenu(
-            tester,
-            service,
-            language,
-            trackPath: trackPath,
-          );
+          await pumpSelectionMenu(tester, service, language, trackPath: trackPath);
           final tile = find.byKey(const ValueKey('subtitle_select_tile'));
           await tester.ensureVisible(tile);
           final widget = tester.widget<ListTile>(tile);
@@ -464,10 +441,7 @@ void main() {
           expect((widget.leading! as Icon).color, disabledColor);
           await tester.tap(tile);
           await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('subtitle_file_selection')),
-            findsNothing,
-          );
+          expect(find.byKey(const ValueKey('subtitle_file_selection')), findsNothing);
           expect(service.selected, isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         }
@@ -479,8 +453,7 @@ void main() {
   testWidgets('subtitle selection is only enabled when work has multiple subtitles', (
     tester,
   ) async {
-    final language = AppLanguageProvider();
-    addTearDown(language.dispose);
+    final language = _testLanguage();
     final service = _SubtitleSelectionService([]);
     addTearDown(service.dispose);
     await pumpSelectionMenu(tester, service, language);
@@ -514,13 +487,8 @@ void main() {
   testWidgets('subtitle selection reports empty and loading errors', (
     tester,
   ) async {
-    final language = AppLanguageProvider();
-    addTearDown(language.dispose);
-    final service = _SubtitleSelectionService([
-      (sourcePath: 'original.srt', name: 'original.srt'),
-      (sourcePath: 'translation.srt', name: 'audio.mp3.translated.en.srt'),
-    ]);
-    addTearDown(service.dispose);
+    final language = _testLanguage();
+    final service = _selectionService('audio.mp3.translated.en.srt');
     await pumpSelectionMenu(tester, service, language);
     final tile = find.byKey(const ValueKey('subtitle_select_tile'));
     await tester.ensureVisible(tile);
@@ -542,13 +510,8 @@ void main() {
 
   for (final selecting in [false, true]) {
     testWidgets('late subtitle ${selecting ? 'selection' : 'listing'} ignores track changes', (tester) async {
-      final language = AppLanguageProvider();
-      addTearDown(language.dispose);
-      final service = _SubtitleSelectionService([
-        (sourcePath: 'original.srt', name: 'original.srt'),
-        (sourcePath: 'translation.srt', name: 'audio.mp3.translated.en.srt'),
-      ]);
-      addTearDown(service.dispose);
+      final language = _testLanguage();
+      final service = _selectionService('audio.mp3.translated.en.srt');
       await pumpSelectionMenu(tester, service, language);
       final wait = Completer<void>();
       if (!selecting) service.listingWait = wait;
@@ -573,13 +536,8 @@ void main() {
   testWidgets(
     'subtitle selection is disabled during generation and preserves selection on failure',
     (tester) async {
-      final language = AppLanguageProvider();
-      addTearDown(language.dispose);
-      final service = _SubtitleSelectionService([
-        (sourcePath: 'original.srt', name: 'original.srt'),
-        (sourcePath: 'translation.srt', name: 'audio.mp3.translated.en.srt'),
-      ]);
-      addTearDown(service.dispose);
+      final language = _testLanguage();
+      final service = _selectionService('audio.mp3.translated.en.srt');
       service.job = _SavingJob(SubtitleDraftKind.translation);
       await pumpSelectionMenu(tester, service, language, settle: false);
       await tester.pump();
@@ -603,16 +561,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.current, 'original.srt');
       expect(find.text(language.tr('subtitle_load_failed')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('subtitle_file_selection')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('subtitle_file_selection')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('subtitle_selection_back')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('subtitle_file_selection')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('subtitle_file_selection')), findsNothing);
     },
   );
 
@@ -620,8 +572,7 @@ void main() {
     testWidgets('saving cancellation only enabled for translation: $kind', (
       tester,
     ) async {
-      final language = AppLanguageProvider();
-      addTearDown(language.dispose);
+      final language = _testLanguage();
       final service = _SubtitleSelectionService([])..job = _SavingJob(kind);
       addTearDown(service.dispose);
       await tester.pumpWidget(
@@ -629,9 +580,7 @@ void main() {
           overrides: [
             appLanguageProviderInstanceProvider.overrideWithValue(language),
           ],
-          child: MaterialApp(
-            home: Scaffold(body: SubtitleGenerationDialog(service: service)),
-          ),
+          child: MaterialApp(home: Scaffold(body: SubtitleGenerationDialog(service: service))),
         ),
       );
       final cancelButton = find.ancestor(
@@ -649,8 +598,7 @@ void main() {
     testWidgets('translation errors are localized in ${languageCode.name}', (
       tester,
     ) async {
-      final language = AppLanguageProvider();
-      addTearDown(language.dispose);
+      final language = _testLanguage();
       await language.setLanguage(languageCode);
       for (final key in const [
         'work_translation_unavailable',
@@ -665,9 +613,7 @@ void main() {
             overrides: [
               appLanguageProviderInstanceProvider.overrideWithValue(language),
             ],
-            child: MaterialApp(
-              home: Scaffold(body: SubtitleGenerationDialog(service: service)),
-            ),
+            child: MaterialApp(home: Scaffold(body: SubtitleGenerationDialog(service: service))),
           ),
         );
         expect(find.text(language.tr(key)), findsOneWidget);
@@ -701,18 +647,10 @@ void main() {
       await tester.runAsync(() => service.load(audioFile.path));
       final language = AppLanguageProvider();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: audioFile.path),
-              ),
-            ),
-          ),
+        _subtitleApp(
+          language: language,
+          service: service,
+          body: SubtitleMenuSheet(session: _createSnapshot(trackPath: audioFile.path)),
         ),
       );
       await tester.pumpAndSettle();
@@ -726,23 +664,15 @@ void main() {
             : service.trackSync(audioFile.path)?.sourcePath == destination.path,
       );
       if (hasExisting) {
-        expect(
-          find.text(language.tr('subtitle_import_overwrite_title')),
-          findsOneWidget,
-        );
+        expect(find.text(language.tr('subtitle_import_overwrite_title')), findsOneWidget);
         expect(existing.readAsStringSync(), original);
         expect(selected.existsSync(), isTrue);
         expect(destination.existsSync(), isFalse);
-        await tester.tap(
-          find.text(
-            language.tr(confirm ? 'subtitle_import_overwrite' : 'cancel'),
-          ),
-        );
+        await tester.tap(find.text(language.tr(confirm ? 'subtitle_import_overwrite' : 'cancel')));
         if (confirm) {
           await _waitForImportAction(
             tester,
-            () =>
-                service.trackSync(audioFile.path)?.sourcePath ==
+            () => service.trackSync(audioFile.path)?.sourcePath ==
                 destination.path,
           );
         } else {
@@ -760,9 +690,7 @@ void main() {
         expect(existing.existsSync(), isFalse);
         expect(destination.readAsStringSync(), contains('新字幕'));
         final restarted = PlaybackSubtitleService(trackResolver: (_) => null);
-        final reloaded = await tester.runAsync(
-          () => restarted.load(audioFile.path),
-        );
+        final reloaded = await tester.runAsync(() => restarted.load(audioFile.path));
         expect(reloaded?.sourcePath, destination.path);
         expect(reloaded?.cues.single.text, '新字幕');
       }
@@ -774,33 +702,22 @@ void main() {
     'SubtitleMenuSheet disables and greys out switches and sync controls when no subtitle',
     (tester) async {
       final service = PlaybackSubtitleService(trackResolver: (_) => null);
-      final session = _createSnapshot(
-        trackPath: '/path/to/no_subtitle_audio.mp3',
-      );
+      final session = _createSnapshot(trackPath: '/path/to/no_subtitle_audio.mp3');
 
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(
-              AppLanguageProvider(),
-            ),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: session,
-                onToggleGlobalSubtitle: () {},
-              ),
-            ),
+        _subtitleApp(
+          language: AppLanguageProvider(),
+          service: service,
+          body: SubtitleMenuSheet(
+            session: session,
+            onToggleGlobalSubtitle: () {},
           ),
         ),
       );
       await tester.pumpAndSettle();
 
       // Find both SwitchListTiles
-      final switchTiles = tester
-          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+      final switchTiles = tester.widgetList<SwitchListTile>(find.byType(SwitchListTile))
           .toList(growable: false);
       expect(switchTiles.length, 2);
 
@@ -809,8 +726,7 @@ void main() {
       expect(switchTiles[1].onChanged, isNull);
 
       // Verify sync buttons are all disabled (onPressed == null)
-      final buttons = tester
-          .widgetList<OutlinedButton>(find.byType(OutlinedButton))
+      final buttons = tester.widgetList<OutlinedButton>(find.byType(OutlinedButton))
           .toList(growable: false);
       // There are 5 sync control buttons
       expect(buttons.length, 5);
@@ -819,18 +735,12 @@ void main() {
       }
       expect(
         tester
-            .widget<ListTile>(
-              find.byKey(const ValueKey('subtitle_script_tile')),
-            )
-            .enabled,
+            .widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile'))).enabled,
         subtitleGenerationUnavailableReason == null,
       );
       expect(
         tester
-            .widget<ListTile>(
-              find.byKey(const ValueKey('subtitle_translate_tile')),
-            )
-            .enabled,
+            .widget<ListTile>(find.byKey(const ValueKey('subtitle_translate_tile'))).enabled,
         isFalse,
       );
     },
@@ -864,9 +774,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(
-              AppLanguageProvider(),
-            ),
+            appLanguageProviderInstanceProvider.overrideWithValue(AppLanguageProvider()),
             playbackSubtitleServiceProvider.overrideWithValue(service),
           ],
           child: MaterialApp(
@@ -883,8 +791,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Find both SwitchListTiles
-      final switchTiles = tester
-          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+      final switchTiles = tester.widgetList<SwitchListTile>(find.byType(SwitchListTile))
           .toList(growable: false);
       expect(switchTiles.length, 2);
 
@@ -893,8 +800,7 @@ void main() {
       expect(switchTiles[1].onChanged, isNotNull);
 
       // Verify step sync buttons (-0.5s, -0.1s, +0.1s, +0.5s) are enabled
-      final buttons = tester
-          .widgetList<OutlinedButton>(find.byType(OutlinedButton))
+      final buttons = tester.widgetList<OutlinedButton>(find.byType(OutlinedButton))
           .toList(growable: false);
       expect(buttons.length, 5);
       expect(buttons[0].onPressed, isNotNull); // -0.5s
@@ -912,10 +818,7 @@ void main() {
         expect(tester.getRect(viewport).right, closeTo(menu.right, 1));
         await tester.ensureVisible(increase);
         await tester.pumpAndSettle();
-        final surface = find.descendant(
-          of: increase,
-          matching: find.byType(Material),
-        ).first;
+        final surface = find.descendant(of: increase, matching: find.byType(Material)).first;
         final bounds = tester.getRect(increase);
         expect(tester.getRect(surface), bounds);
         final restColor = tester.widget<Material>(surface).color;
@@ -950,10 +853,7 @@ void main() {
       }
       expect(
         tester
-            .widget<ListTile>(
-              find.byKey(const ValueKey('subtitle_translate_tile')),
-            )
-            .enabled,
+            .widget<ListTile>(find.byKey(const ValueKey('subtitle_translate_tile'))).enabled,
         isFalse,
       );
       await tester.pumpWidget(const SizedBox.shrink());
@@ -981,30 +881,16 @@ void main() {
     );
     await service.load(audioPath);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(
-            AppLanguageProvider(),
-          ),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: audioPath),
-              generationUnavailableReason: () => null,
-            ),
-          ),
-        ),
+      _subtitleApp(
+        language: AppLanguageProvider(),
+        service: service,
+        body: _generationMenu(audioPath),
       ),
     );
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<ListTile>(
-            find.byKey(const ValueKey('subtitle_translate_tile')),
-          )
-          .enabled,
+          .widget<ListTile>(find.byKey(const ValueKey('subtitle_translate_tile'))).enabled,
       isTrue,
     );
   });
@@ -1033,18 +919,10 @@ void main() {
       addTearDown(language.dispose);
       await service.load(trackPath);
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: trackPath),
-              ),
-            ),
-          ),
+        _subtitleApp(
+          language: language,
+          service: service,
+          body: SubtitleMenuSheet(session: _createSnapshot(trackPath: trackPath)),
         ),
       );
       final entry = find.byKey(const ValueKey('subtitle_edit_tile'));
@@ -1056,24 +934,15 @@ void main() {
 
       final editor = find.byType(SubtitleEditorPage);
       expect(editor, findsOneWidget);
+      expect(ModalRoute.of(tester.element(editor))!.animation!.status, AnimationStatus.forward);
       expect(
-        ModalRoute.of(tester.element(editor))!.animation!.status,
-        AnimationStatus.forward,
-      );
-      expect(
-        find.descendant(
-          of: editor,
-          matching: find.text(language.tr('subtitle_edit')),
-        ),
+        find.descendant(of: editor, matching: find.text(language.tr('subtitle_edit'))),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('subtitle_text_0')), findsNothing);
 
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('subtitle_text_0')).hitTestable(),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('subtitle_text_0')).hitTestable(), findsOneWidget);
       expect(find.text('Cue 1999'), findsNothing);
     },
     variant: kBothPlatforms,
@@ -1094,36 +963,20 @@ void main() {
       subtitleLoader: (_, _) async => SubtitleTrack(
         sourcePath: 'remote.vtt',
         cues: const [
-          SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 2),
-            text: '字幕',
-          ),
+          SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 2), text: '字幕'),
         ],
       ),
     );
     await service.load(audioPath);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(
-            AppLanguageProvider(),
-          ),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: audioPath),
-            ),
-          ),
-        ),
+      _subtitleApp(
+        language: AppLanguageProvider(),
+        service: service,
+        body: SubtitleMenuSheet(session: _createSnapshot(trackPath: audioPath)),
       ),
     );
     expect(
-      tester
-          .widget<ListTile>(find.byKey(const ValueKey('subtitle_edit_tile')))
-          .enabled,
+      tester.widget<ListTile>(find.byKey(const ValueKey('subtitle_edit_tile'))).enabled,
       isFalse,
     );
   });
@@ -1136,32 +989,22 @@ void main() {
     await service.load(audioPath);
     final language = AppLanguageProvider();
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(language),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: audioPath),
-              generationUnavailableReason: () => 'subtitle_unsupported_32bit',
-            ),
-          ),
+      _subtitleApp(
+        language: language,
+        service: service,
+        body: SubtitleMenuSheet(
+          session: _createSnapshot(trackPath: audioPath),
+          generationUnavailableReason: () => 'subtitle_unsupported_32bit',
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(
-      tester
-          .widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile')))
-          .enabled,
+      tester.widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile'))).enabled,
       isFalse,
     );
     expect(
-      tester
-          .widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile')))
-          .subtitle,
+      tester.widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile'))).subtitle,
       isNull,
     );
     final translation = find.byKey(const ValueKey('subtitle_translate_tile'));
@@ -1176,9 +1019,7 @@ void main() {
   testWidgets(
     'online translation skips model checks and can continue in background',
     (tester) async {
-      final directory = Directory.systemTemp.createTempSync(
-        'subtitle_translation_',
-      );
+      final directory = Directory.systemTemp.createTempSync('subtitle_translation_');
       addTearDown(() => directory.deleteSync(recursive: true));
       final audioFile = File('${directory.path}/japanese_audio.mp3')
         ..writeAsBytesSync([0]);
@@ -1189,20 +1030,7 @@ void main() {
       await service.load(audioPath);
       final language = AppLanguageProvider();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: audioPath),
-                generationUnavailableReason: () => null,
-              ),
-            ),
-          ),
-        ),
+        _subtitleApp(language: language, service: service, body: _generationMenu(audioPath)),
       );
       final translation = find.byKey(const ValueKey('subtitle_translate_tile'));
       await tester.ensureVisible(translation);
@@ -1215,10 +1043,7 @@ void main() {
       expect(models.checks, 0);
       expect(service.generationJob?.status, SubtitleGenerationStatus.running);
       expect(find.byType(SubtitleGenerationDialog), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('subtitle_generation_progress')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('subtitle_generation_progress')), findsOneWidget);
       await tester.tap(find.text(language.tr('subtitle_run_in_background')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -1248,21 +1073,12 @@ void main() {
     await service.load(audioPath);
     await service.load(nextPath);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(language),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: ValueListenableBuilder<String>(
-              valueListenable: trackPath,
-              builder: (_, path, _) => SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: path),
-                generationUnavailableReason: () => null,
-              ),
-            ),
-          ),
+      _subtitleApp(
+        language: language,
+        service: service,
+        body: ValueListenableBuilder<String>(
+          valueListenable: trackPath,
+          builder: (_, path, _) => _generationMenu(path),
         ),
       ),
     );
@@ -1286,34 +1102,20 @@ void main() {
     final service = PlaybackSubtitleService(trackResolver: (_) => null);
     final language = AppLanguageProvider();
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(language),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: 'https://example.com/a.mp3'),
-              generationUnavailableReason: () => null,
-            ),
-          ),
-        ),
+      _subtitleApp(
+        language: language,
+        service: service,
+        body: _generationMenu('https://example.com/a.mp3'),
       ),
     );
     await tester.pumpAndSettle();
     expect(
-      tester
-          .widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile')))
-          .enabled,
+      tester.widget<ListTile>(find.byKey(const ValueKey('subtitle_script_tile'))).enabled,
       isTrue,
     );
     expect(
       tester
-          .widget<ListTile>(
-            find.byKey(const ValueKey('subtitle_translate_tile')),
-          )
-          .enabled,
+          .widget<ListTile>(find.byKey(const ValueKey('subtitle_translate_tile'))).enabled,
       isFalse,
     );
   });
@@ -1324,43 +1126,18 @@ void main() {
     const folder = r'E:\作品\测试';
     const scriptPath = r'E:\作品\测试\台本\トラック１.md';
     final texts = _WorkTexts(const [
-      WorkTextFile(
-        name: '説明.TXT',
-        relativePath: '説明.TXT',
-        path: r'E:\作品\测试\説明.TXT',
-      ),
-      WorkTextFile(
-        name: 'トラック１.md',
-        relativePath: '台本/トラック１.md',
-        path: scriptPath,
-      ),
-      WorkTextFile(
-        name: 'book.pdf',
-        relativePath: 'book.pdf',
-        path: r'E:\作品\测试\book.pdf',
-      ),
+      WorkTextFile(name: '説明.TXT', relativePath: '説明.TXT', path: r'E:\作品\测试\説明.TXT'),
+      WorkTextFile(name: 'トラック１.md', relativePath: '台本/トラック１.md', path: scriptPath),
+      WorkTextFile(name: 'book.pdf', relativePath: 'book.pdf', path: r'E:\作品\测试\book.pdf'),
     ]);
     final service = _ScriptSelectionService();
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(
-            AppLanguageProvider(),
-          ),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-          libraryFacadeProvider.overrideWithValue(
-            _workLibrary(folder, r'E:\作品\测试\01.mp3'),
-          ),
-          workTextServiceProvider.overrideWithValue(texts),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: r'E:\作品\测试\01.mp3'),
-              generationUnavailableReason: () => null,
-            ),
-          ),
-        ),
+      _subtitleApp(
+        language: AppLanguageProvider(),
+        service: service,
+        library: _workLibrary(folder, r'E:\作品\测试\01.mp3'),
+        texts: texts,
+        body: _generationMenu(r'E:\作品\测试\01.mp3'),
       ),
     );
     await tester.pumpAndSettle();
@@ -1370,10 +1147,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(texts.requestedFolder, folder);
-    expect(
-      find.byKey(const ValueKey('subtitle_script_selection')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('subtitle_script_selection')), findsOneWidget);
     expect(find.bySubtype<SimpleDialog>(), findsNothing);
     expect(find.text('説明.TXT'), findsOneWidget);
     expect(find.text('台本/トラック１.md'), findsOneWidget);
@@ -1393,41 +1167,22 @@ void main() {
       subtitleLoader: (_, _) async => SubtitleTrack(
         sourcePath: 'existing.lrc',
         cues: const [
-          SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 3),
-            text: '已有字幕',
-          ),
+          SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 3), text: '已有字幕'),
         ],
       ),
     );
     await service.load(audioPath);
     final language = AppLanguageProvider();
     final texts = _WorkTexts(const [
-      WorkTextFile(
-        name: 'script.md',
-        relativePath: 'script.md',
-        path: '/path/to/script.md',
-      ),
+      WorkTextFile(name: 'script.md', relativePath: 'script.md', path: '/path/to/script.md'),
     ]);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(language),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-          libraryFacadeProvider.overrideWithValue(
-            _workLibrary('/path/to', audioPath),
-          ),
-          workTextServiceProvider.overrideWithValue(texts),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: audioPath),
-              generationUnavailableReason: () => null,
-            ),
-          ),
-        ),
+      _subtitleApp(
+        language: language,
+        service: service,
+        library: _workLibrary('/path/to', audioPath),
+        texts: texts,
+        body: _generationMenu(audioPath),
       ),
     );
     await tester.pumpAndSettle();
@@ -1436,22 +1191,13 @@ void main() {
     await tester.ensureVisible(script);
     await tester.tap(script);
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('subtitle_script_selection')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('subtitle_script_selection')), findsOneWidget);
     expect(find.byType(AppDialog), findsNothing);
     await tester.tap(find.text('script.md'));
     await tester.pumpAndSettle();
     expect(find.byType(AppDialog), findsOneWidget);
-    expect(
-      find.text(language.tr('subtitle_script_existing_title')),
-      findsOneWidget,
-    );
-    expect(
-      find.text(language.tr('subtitle_script_existing_hint')),
-      findsOneWidget,
-    );
+    expect(find.text(language.tr('subtitle_script_existing_title')), findsOneWidget);
+    expect(find.text(language.tr('subtitle_script_existing_hint')), findsOneWidget);
     expect(find.text(language.tr('subtitle_script_continue')), findsOneWidget);
 
     await tester.tap(find.text(language.tr('cancel')));
@@ -1469,31 +1215,14 @@ void main() {
       subtitleLoader: (trackPath, track) async => SubtitleTrack(
         sourcePath: 'sub.srt',
         cues: const [
-          SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 5),
-            text: 'はい。',
-          ),
+          SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 5), text: 'はい。'),
         ],
       ),
     );
     await service.load(audioPath);
     final language = AppLanguageProvider();
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(language),
-          playbackSubtitleServiceProvider.overrideWithValue(service),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SubtitleMenuSheet(
-              session: _createSnapshot(trackPath: audioPath),
-              generationUnavailableReason: () => null,
-            ),
-          ),
-        ),
-      ),
+      _subtitleApp(language: language, service: service, body: _generationMenu(audioPath)),
     );
     await tester.pumpAndSettle();
     final translation = find.byKey(const ValueKey('subtitle_translate_tile'));
@@ -1502,16 +1231,10 @@ void main() {
     await tester.tap(translation);
     await tester.pumpAndSettle();
     expect(find.byType(AppDialog), findsOneWidget);
-    expect(
-      find.text(language.tr('subtitle_source_confirm_japanese')),
-      findsOneWidget,
-    );
+    expect(find.text(language.tr('subtitle_source_confirm_japanese')), findsOneWidget);
     expect(find.text(language.tr('subtitle_choose_language')), findsNothing);
     await tester.tap(
-      find.descendant(
-        of: find.byType(AppDialog),
-        matching: find.byType(FilledButton),
-      ),
+      find.descendant(of: find.byType(AppDialog), matching: find.byType(FilledButton)),
     );
     await tester.pumpAndSettle();
     expect(find.byType(AppDialog), findsOneWidget);
@@ -1542,11 +1265,7 @@ void main() {
             kind: SubtitleDraftKind.script,
             sourceLanguage: 'ja',
             cues: [
-              SubtitleCue(
-                start: Duration(seconds: 1),
-                end: Duration(seconds: 3),
-                text: '字幕の本文です。',
-              ),
+              SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 3), text: '字幕の本文です。'),
             ],
           ),
         ),
@@ -1554,14 +1273,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(
-              AppLanguageProvider(),
-            ),
+            appLanguageProviderInstanceProvider.overrideWithValue(AppLanguageProvider()),
             playbackSubtitleServiceProvider.overrideWithValue(service),
           ],
           child: MaterialApp(
-            builder: (context, child) =>
-                RepaintBoundary(key: captureKey, child: child),
+            builder: (context, child) => RepaintBoundary(key: captureKey, child: child),
             home: Scaffold(
               body: Builder(
                 builder: (context) => ElevatedButton(
@@ -1601,16 +1317,13 @@ void main() {
       expect(position.maxScrollExtent, greaterThan(0));
 
       Future<int> headerBackgroundPixel() async {
-        final boundary =
-            captureKey.currentContext!.findRenderObject()!
+        final boundary = captureKey.currentContext!.findRenderObject()!
                 as RenderRepaintBoundary;
         final image = boundary.toImageSync();
         try {
           final bytes = (await tester.runAsync(image.toByteData))!;
           final point = Offset(headerRect.right - 70, headerRect.center.dy);
-          return bytes.getUint32(
-            (point.dy.floor() * image.width + point.dx.floor()) * 4,
-          );
+          return bytes.getUint32((point.dy.floor() * image.width + point.dx.floor()) * 4);
         } finally {
           image.dispose();
         }
@@ -1622,8 +1335,7 @@ void main() {
       position.jumpTo(tester.getCenter(transcribeTile).dy - headerRect.center.dy);
       await tester.pumpAndSettle();
       expect(
-        tester
-            .getRect(transcribeTile)
+        tester.getRect(transcribeTile)
             .contains(Offset(headerRect.center.dx, headerRect.center.dy)),
         isTrue,
       );
@@ -1634,10 +1346,7 @@ void main() {
       expect(tester.getRect(header), headerRect);
       expect(tester.getTopLeft(tile).dy, lessThan(tileTop));
       expect(tester.getTopLeft(scrollable).dy, greaterThan(headerRect.bottom));
-      expect(
-        tester.getTopLeft(scrollable).dy - headerRect.bottom,
-        AppBottomSheet.headerSpacing,
-      );
+      expect(tester.getTopLeft(scrollable).dy - headerRect.bottom, AppBottomSheet.headerSpacing);
 
       await tester.tapAt(headerRect.center);
       await tester.pumpAndSettle();
@@ -1660,8 +1369,7 @@ void main() {
           const folder = '/library/work';
           const audioPath = '/library/work/audio.mp3';
           const scriptPath = '/library/work/script.md';
-          final longScriptName =
-              '${List.filled(6, '長い台本ファイル名_完整显示_test_').join()}notes.txt';
+          final longScriptName = '${List.filled(6, '長い台本ファイル名_完整显示_test_').join()}notes.txt';
           final texts = _WorkTexts([
             WorkTextFile(
               name: longScriptName,
@@ -1686,31 +1394,18 @@ void main() {
           await language.setLanguage(AppLanguage.zh);
           addTearDown(language.dispose);
           await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                appLanguageProviderInstanceProvider.overrideWithValue(language),
-                playbackSubtitleServiceProvider.overrideWithValue(service),
-                libraryFacadeProvider.overrideWithValue(
-                  _workLibrary(folder, audioPath),
-                ),
-                workTextServiceProvider.overrideWithValue(texts),
-              ],
-              child: MaterialApp(
-                home: Scaffold(
-                  body: Builder(
-                    builder: (context) => TextButton(
-                      onPressed: () => AppBottomSheet.show<void>(
-                        context: context,
-                        builder: (_) => ClipRect(
-                          child: SubtitleMenuSheet(
-                            session: _createSnapshot(trackPath: audioPath),
-                            generationUnavailableReason: () => null,
-                          ),
-                        ),
-                      ),
-                      child: const Text('Open'),
-                    ),
+            _subtitleApp(
+              language: language,
+              service: service,
+              library: _workLibrary(folder, audioPath),
+              texts: texts,
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => AppBottomSheet.show<void>(
+                    context: context,
+                    builder: (_) => ClipRect(child: _generationMenu(audioPath)),
                   ),
+                  child: const Text('Open'),
                 ),
               ),
             ),
@@ -1722,8 +1417,7 @@ void main() {
               : find.byType(BottomSheet);
           final originalRect = tester.getRect(sheet);
           final header = find.byKey(const ValueKey('subtitle_script_header'));
-          final originalHeaderStyle = tester
-              .widget<Text>(find.text(language.tr('subtitles')))
+          final originalHeaderStyle = tester.widget<Text>(find.text(language.tr('subtitles')))
               .style;
           final scriptTile = find.byKey(const ValueKey('subtitle_script_tile'));
           Future<void> openScriptSelection() async {
@@ -1735,60 +1429,33 @@ void main() {
                 .ancestor(
                   of: find.byKey(const ValueKey('subtitle_script_selection')),
                   matching: find.bySubtype<FadeTransition>(),
-                )
-                .first;
-            expect(
-              tester.widget<FadeTransition>(selectionFade).opacity.value,
-              closeTo(0.5, 0.03),
-            );
+                ).first;
+            expect(tester.widget<FadeTransition>(selectionFade).opacity.value, closeTo(0.5, 0.03));
             expect(tester.getRect(sheet), originalRect);
             await tester.pumpAndSettle();
           }
 
           await openScriptSelection();
-          final selection = find.byKey(
-            const ValueKey('subtitle_script_selection'),
-          );
+          final selection = find.byKey(const ValueKey('subtitle_script_selection'));
           final back = find.byKey(const ValueKey('subtitle_script_back'));
           expect(selection, findsOneWidget);
           expect(find.bySubtype<SimpleDialog>(), findsNothing);
           expect(tester.getRect(sheet), originalRect);
-          expect(
-            find.text('台本选择'),
-            findsOneWidget,
-          );
-          expect(
-            find.text(language.tr('subtitle_script_generate')),
-            findsOneWidget,
-          );
-          expect(
-            find.text(language.tr('subtitle_script_generate')).hitTestable(),
-            findsNothing,
-          );
+          expect(find.text('台本选择'), findsOneWidget);
+          expect(find.text(language.tr('subtitle_script_generate')), findsOneWidget);
+          expect(find.text(language.tr('subtitle_script_generate')).hitTestable(), findsNothing);
           expect(
             tester
-                .widget<Text>(
-                  find.text('台本选择'),
-                )
-                .style,
+                .widget<Text>(find.text('台本选择')).style,
             originalHeaderStyle,
           );
           expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
-          expect(
-            tester.getCenter(back).dx,
-            greaterThan(tester.getCenter(header).dx),
-          );
-          expect(
-            tester.getCenter(back).dy,
-            closeTo(tester.getCenter(header).dy, 0.01),
-          );
+          expect(tester.getCenter(back).dx, greaterThan(tester.getCenter(header).dx));
+          expect(tester.getCenter(back).dy, closeTo(tester.getCenter(header).dy, 0.01));
           final longTitle = find.text(longScriptName);
           expect(longTitle, findsOneWidget);
           expect(find.text('subfolder/script.md'), findsOneWidget);
-          final longRow = find.ancestor(
-            of: longTitle,
-            matching: find.byType(ListTile),
-          );
+          final longRow = find.ancestor(of: longTitle, matching: find.byType(ListTile));
           final shortRow = find.ancestor(
             of: find.text('subfolder/script.md'),
             matching: find.byType(ListTile),
@@ -1797,32 +1464,18 @@ void main() {
             of: longRow,
             matching: find.byIcon(Icons.text_snippet_rounded),
           );
-          expect(
-            tester.renderObject<RenderParagraph>(longTitle).didExceedMaxLines,
-            isFalse,
-          );
-          expect(
-            tester.getSize(longRow).height,
-            greaterThan(tester.getSize(shortRow).height),
-          );
+          expect(tester.renderObject<RenderParagraph>(longTitle).didExceedMaxLines, isFalse);
+          expect(tester.getSize(longRow).height, greaterThan(tester.getSize(shortRow).height));
           expect(
             tester.getRect(longTitle).bottom,
             lessThanOrEqualTo(tester.getRect(longRow).bottom),
           );
-          expect(
-            tester.getTopLeft(longIcon).dy,
-            closeTo(tester.getTopLeft(longTitle).dy, 0.01),
-          );
-          expect(
-            tester.getCenter(longIcon).dx,
-            lessThan(tester.getTopLeft(longTitle).dx),
-          );
+          expect(tester.getTopLeft(longIcon).dy, closeTo(tester.getTopLeft(longTitle).dy, 0.01));
+          expect(tester.getCenter(longIcon).dx, lessThan(tester.getTopLeft(longTitle).dx));
           expect(
             find.descendant(
               of: selection,
-              matching: find.byWidgetPredicate(
-                (widget) => widget is RawScrollbar,
-              ),
+              matching: find.byWidgetPredicate((widget) => widget is RawScrollbar),
             ),
             findsNothing,
           );
@@ -1837,8 +1490,7 @@ void main() {
               find
                   .text(
                     'very_long_script_folder_name/script_${fileCount - 1}.md',
-                  )
-                  .hitTestable(),
+                  ).hitTestable(),
               findsOneWidget,
             );
             expect(tester.getRect(sheet), originalRect);
@@ -1894,20 +1546,7 @@ void main() {
       await service.load(audioPath);
       final language = AppLanguageProvider();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: audioPath),
-                generationUnavailableReason: () => null,
-              ),
-            ),
-          ),
-        ),
+        _subtitleApp(language: language, service: service, body: _generationMenu(audioPath)),
       );
       await tester.pumpAndSettle();
 
@@ -1919,10 +1558,7 @@ void main() {
       final dialogFinder = find.byType(AppDialog);
       expect(dialogFinder, findsOneWidget);
       expect(
-        find.descendant(
-          of: dialogFinder,
-          matching: find.byType(BackdropFilter),
-        ),
+        find.descendant(of: dialogFinder, matching: find.byType(BackdropFilter)),
         findsNothing,
       );
       expect(find.byType(BackdropFilter), findsOneWidget);
@@ -1930,17 +1566,11 @@ void main() {
         find.byIcon(Icons.translate_rounded),
         findsNWidgets(2),
       ); // tile + dialog header
-      expect(
-        find.text(language.tr('subtitle_choose_language')),
-        findsOneWidget,
-      );
+      expect(find.text(language.tr('subtitle_choose_language')), findsOneWidget);
       expect(find.text(language.tr('subtitle_translate_hint')), findsOneWidget);
       expect(find.text('ZH'), findsOneWidget);
       expect(find.text('EN'), findsOneWidget);
-      expect(
-        find.text(language.tr('subtitle_language_en_secondary')),
-        findsOneWidget,
-      );
+      expect(find.text(language.tr('subtitle_language_en_secondary')), findsOneWidget);
       expect(find.text(language.tr('subtitle_language_zh')), findsOneWidget);
       expect(find.text(language.tr('subtitle_language_en')), findsOneWidget);
 
@@ -1949,10 +1579,7 @@ void main() {
       );
       // Verify item highlight indicators are rounded rectangles conforming to items
       final langInkWells = tester.widgetList<AppEntryInkWell>(
-        find.descendant(
-          of: dialogFinder,
-          matching: find.byType(AppEntryInkWell),
-        ),
+        find.descendant(of: dialogFinder, matching: find.byType(AppEntryInkWell)),
       ).where((i) => i.borderRadius != null).toList();
       expect(langInkWells, hasLength(2));
       for (final inkWell in langInkWells) {
@@ -1960,10 +1587,7 @@ void main() {
       }
 
       final langMaterials = tester.widgetList<Material>(
-        find.descendant(
-          of: dialogFinder,
-          matching: find.byType(Material),
-        ),
+        find.descendant(of: dialogFinder, matching: find.byType(Material)),
       ).where((m) => m.shape is RoundedRectangleBorder && (m.shape as RoundedRectangleBorder).borderRadius == expectedRadius);
       expect(langMaterials, hasLength(2));
 
@@ -1987,18 +1611,10 @@ void main() {
       await service.load(audioPath);
       final language = AppLanguageProvider();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: audioPath),
-              ),
-            ),
-          ),
+        _subtitleApp(
+          language: language,
+          service: service,
+          body: SubtitleMenuSheet(session: _createSnapshot(trackPath: audioPath)),
         ),
       );
       await tester.pumpAndSettle();
@@ -2031,41 +1647,26 @@ void main() {
       final service = _CapturedTrackSubtitleService();
       final library = _workLibrary(folderPath, trackA);
       final workTexts = _WorkTexts(const [
-        WorkTextFile(
-          name: 'timed_script.txt',
-          path: scriptPath,
-          relativePath: 'timed_script.txt',
-        ),
+        WorkTextFile(name: 'timed_script.txt', path: scriptPath, relativePath: 'timed_script.txt'),
       ]);
       final language = AppLanguageProvider();
       final pickerCompleter = Completer<FilePickerResult?>();
       final previousPicker = FilePickerPlatform.instance;
-      FilePickerPlatform.instance = _AsyncSubtitleFilePicker(
-        pickerCompleter.future,
-      );
+      FilePickerPlatform.instance = _AsyncSubtitleFilePicker(pickerCompleter.future);
       addTearDown(() => FilePickerPlatform.instance = previousPicker);
 
       final currentTrack = ValueNotifier<String>(trackA);
       addTearDown(currentTrack.dispose);
 
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-            libraryFacadeProvider.overrideWithValue(library),
-            workTextServiceProvider.overrideWithValue(workTexts),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: ValueListenableBuilder<String>(
-                valueListenable: currentTrack,
-                builder: (_, path, _) => SubtitleMenuSheet(
-                  session: _createSnapshot(trackPath: path),
-                  generationUnavailableReason: () => null,
-                ),
-              ),
-            ),
+        _subtitleApp(
+          language: language,
+          service: service,
+          library: library,
+          texts: workTexts,
+          body: ValueListenableBuilder<String>(
+            valueListenable: currentTrack,
+            builder: (_, path, _) => _generationMenu(path),
           ),
         ),
       );
@@ -2078,11 +1679,7 @@ void main() {
       await tester.pump();
       pickerCompleter.complete(
         FilePickerResult([
-          PlatformFile(
-            name: 'imported.srt',
-            path: '$folderPath/imported.srt',
-            size: 16,
-          ),
+          PlatformFile(name: 'imported.srt', path: '$folderPath/imported.srt', size: 16),
         ]),
       );
       await tester.pumpAndSettle();
@@ -2111,10 +1708,7 @@ void main() {
       // so the import tile is disabled during the async check.
       expect(
         tester
-            .widget<ListTile>(
-              find.byKey(const ValueKey('subtitle_import_tile')),
-            )
-            .onTap,
+            .widget<ListTile>(find.byKey(const ValueKey('subtitle_import_tile'))).onTap,
         isNull,
       );
 
@@ -2131,9 +1725,7 @@ void main() {
   testWidgets(
     'transcribe tile confirms overwrite, writes same-name SRT preserving translations, and handles noMatch',
     (tester) async {
-      final directory = Directory.systemTemp.createTempSync(
-        'subtitle_transcribe_menu_',
-      );
+      final directory = Directory.systemTemp.createTempSync('subtitle_transcribe_menu_');
       addTearDown(() => directory.deleteSync(recursive: true));
       final audioFile = File(p.join(directory.path, 'voice.mp3'))
         ..writeAsBytesSync(const <int>[1, 2, 3, 4]);
@@ -2148,11 +1740,7 @@ void main() {
       final engine = _StubTranscriptionEngine(
         models: _ReadyModelStore(),
         cues: const [
-          SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 4),
-            text: '耳元で囁いています。',
-          ),
+          SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 4), text: '耳元で囁いています。'),
         ],
       );
       final service = PlaybackSubtitleService(
@@ -2165,39 +1753,18 @@ void main() {
 
       final language = AppLanguageProvider();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-            playbackSubtitleServiceProvider.overrideWithValue(service),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: SubtitleMenuSheet(
-                session: _createSnapshot(trackPath: audioFile.path),
-                generationUnavailableReason: () => null,
-              ),
-            ),
-          ),
-        ),
+        _subtitleApp(language: language, service: service, body: _generationMenu(audioFile.path)),
       );
       await tester.pumpAndSettle();
 
-      final transcribeTile = find.byKey(
-        const ValueKey('subtitle_transcribe_tile'),
-      );
+      final transcribeTile = find.byKey(const ValueKey('subtitle_transcribe_tile'));
       expect(tester.widget<ListTile>(transcribeTile).enabled, isTrue);
 
       // 1) Cancel overwrite confirmation -> old LRC remains untouched.
       await tester.ensureVisible(transcribeTile);
       await tester.tap(transcribeTile);
-      await _waitForImportAction(
-        tester,
-        () => find.byType(AppDialog).evaluate().isNotEmpty,
-      );
-      expect(
-        find.text(language.tr('subtitle_transcribe_overwrite_hint')),
-        findsOneWidget,
-      );
+      await _waitForImportAction(tester, () => find.byType(AppDialog).evaluate().isNotEmpty);
+      expect(find.text(language.tr('subtitle_transcribe_overwrite_hint')), findsOneWidget);
       await tester.tap(find.text(language.tr('cancel')));
       await tester.pumpAndSettle();
       expect(oldLrc.existsSync(), isTrue);
@@ -2205,15 +1772,11 @@ void main() {
 
       // 2) Confirm overwrite -> writes voice.srt, removes old voice.lrc, keeps translation.
       await tester.tap(transcribeTile);
-      await _waitForImportAction(
-        tester,
-        () => find.byType(AppDialog).evaluate().isNotEmpty,
-      );
+      await _waitForImportAction(tester, () => find.byType(AppDialog).evaluate().isNotEmpty);
       await tester.tap(find.text(language.tr('subtitle_import_overwrite')));
       await _waitForImportAction(
         tester,
-        () =>
-            service.generationJob?.status == SubtitleGenerationStatus.completed,
+        () => service.generationJob?.status == SubtitleGenerationStatus.completed,
       );
       await tester.pumpAndSettle();
 
@@ -2223,10 +1786,7 @@ void main() {
       expect(oldLrc.existsSync(), isFalse);
       expect(alternate.existsSync(), isTrue);
       expect(existingTranslated.existsSync(), isTrue);
-      expect(
-        service.trackSync(audioFile.path)?.cues.single.text,
-        '耳元で囁いています。',
-      );
+      expect(service.trackSync(audioFile.path)?.cues.single.text, '耳元で囁いています。');
 
       // Close completed dialog.
       await tester.tap(find.text(language.tr('close')));
@@ -2236,20 +1796,14 @@ void main() {
       engine.cues = const [];
       await tester.ensureVisible(transcribeTile);
       await tester.tap(transcribeTile);
-      await _waitForImportAction(
-        tester,
-        () => find.byType(AppDialog).evaluate().isNotEmpty,
-      );
+      await _waitForImportAction(tester, () => find.byType(AppDialog).evaluate().isNotEmpty);
       await tester.tap(find.text(language.tr('subtitle_import_overwrite')));
       await _waitForImportAction(
         tester,
         () => service.generationJob?.status == SubtitleGenerationStatus.noMatch,
       );
       await tester.pumpAndSettle();
-      expect(
-        find.text(language.tr('subtitle_no_speech_detected')),
-        findsWidgets,
-      );
+      expect(find.text(language.tr('subtitle_no_speech_detected')), findsWidgets);
     },
   );
 }
@@ -2307,11 +1861,7 @@ class _CapturedTrackSubtitleService extends PlaybackSubtitleService {
     return SubtitleTrack(
       sourcePath: subtitlePath,
       cues: const [
-        SubtitleCue(
-          start: Duration.zero,
-          end: Duration(seconds: 2),
-          text: 'Imported',
-        ),
+        SubtitleCue(start: Duration.zero, end: Duration(seconds: 2), text: 'Imported'),
       ],
     );
   }
@@ -2331,10 +1881,6 @@ class _StubTranscriptionEngine extends SubtitleAiEngine {
   }) async {
     onProgress?.call(const SubtitleTaskProgress('transcribing', 0.5, '50%'));
     if (cues.isEmpty) return null;
-    return SubtitleDraft(
-      cues: cues,
-      kind: SubtitleDraftKind.transcription,
-      sourceLanguage: 'ja',
-    );
+    return SubtitleDraft(cues: cues, kind: SubtitleDraftKind.transcription, sourceLanguage: 'ja');
   }
 }

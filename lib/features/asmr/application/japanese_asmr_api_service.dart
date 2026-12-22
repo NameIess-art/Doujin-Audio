@@ -280,7 +280,7 @@ List<AsmrTrackFile> _decodeJapaneseTrackTree(
       ],
     };
   }
-  return sortAsmrTrackTreeNaturally(
+  return sortRemoteMediaTreeNaturally(
     japaneseAsmrContentRoots(
       roots.map((node) => AsmrTrackFile.fromJson(mapNode(node))),
     ),

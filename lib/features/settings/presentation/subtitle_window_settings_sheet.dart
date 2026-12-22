@@ -132,6 +132,69 @@ class _SubtitleWindowSettingsSheetState
         child: Column(spacing: AppSpacing.xs, children: children),
       ),
     );
+    Widget appearanceSlider(
+      String label,
+      double Function(SubtitleSettingsState) select,
+      ValueChanged<double> onChanged, {
+      double min = 0,
+      double max = 1,
+      int divisions = 100,
+      String Function(double)? format,
+    }) => Consumer(
+      builder: (context, ref, _) {
+        final value = ref.watch(subtitleSettingsProvider.select(select));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(label, style: labelStyle)),
+                Text(
+                  format?.call(value) ?? '${(value * 100).toStringAsFixed(0)}%',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: cs.onSurfaceVariant,
+                    fontWeight: platform == TargetPlatform.windows
+                        ? FontWeight.w600
+                        : FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              value: value,
+              min: min,
+              max: max,
+              divisions: divisions,
+              onChangeStart: (_) => notifier.beginAppearanceEdit(),
+              onChanged: onChanged,
+              onChangeEnd: (_) => _endAppearanceEdit(),
+            ),
+          ],
+        );
+      },
+    );
+
+    Widget colorControls(
+      String label,
+      Color? Function(SubtitleSettingsState) select,
+      Color defaultColor,
+      ValueChanged<Color?> onChanged,
+    ) => Consumer(
+      builder: (context, ref, _) => SubtitleRgbControls(
+        label: label,
+        resetTooltip: i18n.tr('reset_to_default'),
+        currentColor: ref.watch(subtitleSettingsProvider.select(select)),
+        defaultColor: defaultColor,
+        cs: cs,
+        labelStyle: labelStyle,
+        onChanged: onChanged,
+        onChangeStart: notifier.beginAppearanceEdit,
+        onChangeEnd: _endAppearanceEdit,
+        onReset: () => onChanged(null),
+      ),
+    );
+
     final controls = <Widget>[
       Consumer(
         builder: (context, ref, _) {
@@ -156,8 +219,9 @@ class _SubtitleWindowSettingsSheetState
             final selectedFamily = fontFamilies.contains(fontFamily)
                 ? fontFamily
                 : '';
-            final languageCode =
-                Localizations.maybeLocaleOf(context)?.languageCode;
+            final languageCode = Localizations.maybeLocaleOf(
+              context,
+            )?.languageCode;
             return UnifiedDropdownButtonFormField<String>(
               key: ValueKey(selectedFamily),
               initialValue: selectedFamily,
@@ -194,162 +258,42 @@ class _SubtitleWindowSettingsSheetState
             );
           },
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final fontSize = ref.watch(
-              subtitleSettingsProvider.select((s) => s.fontSize),
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(i18n.tr('font_size'), style: labelStyle),
-                    ),
-                    Text(
-                      '${fontSize.toStringAsFixed(0)} px',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: cs.onSurfaceVariant,
-                        fontWeight: platform == TargetPlatform.windows
-                            ? FontWeight.w600
-                            : FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: fontSize,
-                  min: 12,
-                  max: 32,
-                  divisions: 20,
-                  onChangeStart: (_) => notifier.beginAppearanceEdit(),
-                  onChanged: (v) => notifier.setFontSize(v),
-                  onChangeEnd: (_) => _endAppearanceEdit(),
-                ),
-              ],
-            );
-          },
+        appearanceSlider(
+          i18n.tr('font_size'),
+          (s) => s.fontSize,
+          notifier.setFontSize,
+          min: 12,
+          max: 32,
+          divisions: 20,
+          format: (v) => '${v.toStringAsFixed(0)} px',
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final currentFontColor = ref.watch(
-              subtitleSettingsProvider.select((s) => s.fontColor),
-            );
-            return SubtitleRgbControls(
-              label: i18n.tr('font_color'),
-              resetTooltip: i18n.tr('reset_to_default'),
-              currentColor: currentFontColor,
-              defaultColor: const Color(0xFFFFFFFF),
-              cs: cs,
-              labelStyle: labelStyle,
-              onChanged: (c) => notifier.setFontColor(c),
-              onChangeStart: notifier.beginAppearanceEdit,
-              onChangeEnd: _endAppearanceEdit,
-              onReset: () => notifier.setFontColor(null),
-            );
-          },
+        colorControls(
+          i18n.tr('font_color'),
+          (s) => s.fontColor,
+          const Color(0xFFFFFFFF),
+          notifier.setFontColor,
         ),
       ]),
       const SizedBox(height: 12),
       section([
-        Consumer(
-          builder: (context, ref, _) {
-            final backgroundOpacity = ref.watch(
-              subtitleSettingsProvider.select((s) => s.backgroundOpacity),
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        i18n.tr('background_transparency'),
-                        style: labelStyle,
-                      ),
-                    ),
-                    Text(
-                      '${((1.0 - backgroundOpacity) * 100).toStringAsFixed(0)}%',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: cs.onSurfaceVariant,
-                        fontWeight: platform == TargetPlatform.windows
-                            ? FontWeight.w600
-                            : FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: 1.0 - backgroundOpacity,
-                  divisions: 100,
-                  onChangeStart: (_) => notifier.beginAppearanceEdit(),
-                  onChanged: (v) => notifier.setBackgroundOpacity(1.0 - v),
-                  onChangeEnd: (_) => _endAppearanceEdit(),
-                ),
-              ],
-            );
-          },
+        appearanceSlider(
+          i18n.tr('background_transparency'),
+          (s) => 1.0 - s.backgroundOpacity,
+          (v) => notifier.setBackgroundOpacity(1.0 - v),
         ),
-        Consumer(
-          builder: (context, ref, _) {
-            final currentBgColor = ref.watch(
-              subtitleSettingsProvider.select((s) => s.backgroundColor),
-            );
-            return SubtitleRgbControls(
-              label: i18n.tr('background_color'),
-              resetTooltip: i18n.tr('reset_to_default'),
-              currentColor: currentBgColor,
-              defaultColor: const Color(0xFF000000),
-              cs: cs,
-              labelStyle: labelStyle,
-              onChanged: (c) => notifier.setBackgroundColor(c),
-              onChangeStart: notifier.beginAppearanceEdit,
-              onChangeEnd: _endAppearanceEdit,
-              onReset: () => notifier.setBackgroundColor(null),
-            );
-          },
+        colorControls(
+          i18n.tr('background_color'),
+          (s) => s.backgroundColor,
+          const Color(0xFF000000),
+          notifier.setBackgroundColor,
         ),
       ]),
       const SizedBox(height: 12),
       section([
-        Consumer(
-          builder: (context, ref, _) {
-            final borderDepth = ref.watch(
-              subtitleSettingsProvider.select((s) => s.borderDepth),
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(i18n.tr('border_depth'), style: labelStyle),
-                    ),
-                    Text(
-                      '${(borderDepth * 100).toStringAsFixed(0)}%',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: cs.onSurfaceVariant,
-                        fontWeight: platform == TargetPlatform.windows
-                            ? FontWeight.w600
-                            : FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: borderDepth,
-                  divisions: 100,
-                  onChangeStart: (_) => notifier.beginAppearanceEdit(),
-                  onChanged: (v) => notifier.setBorderDepth(v),
-                  onChangeEnd: (_) => _endAppearanceEdit(),
-                ),
-              ],
-            );
-          },
+        appearanceSlider(
+          i18n.tr('border_depth'),
+          (s) => s.borderDepth,
+          notifier.setBorderDepth,
         ),
       ]),
     ];

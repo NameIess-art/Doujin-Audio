@@ -314,22 +314,12 @@ _pumpSubtitleDetail({
   ThemeProvider? themeProvider,
   List<Override> overrides = const [],
 }) async {
-  tester.view.devicePixelRatio = 3;
-  tester.view.physicalSize = physicalSize;
-  addTearDown(tester.view.resetDevicePixelRatio);
-  addTearDown(tester.view.resetPhysicalSize);
+  _setPhysicalViewport(tester, physicalSize);
 
   final track =
       initialTrack ??
       queueTracks?.first ??
-      MusicTrack(
-        path: '/library/subtitles/track.mp3',
-        displayName: 'Subtitle track',
-        groupKey: '/library/subtitles',
-        groupTitle: 'Subtitle album',
-        groupSubtitle: '/library/subtitles',
-        isSingle: false,
-      );
+      testMusicTrack(name: 'Subtitle track', path: '/library/subtitles/track.mp3', groupKey: '/library/subtitles', groupTitle: 'Subtitle album');
   final coverCache = _RecordingPlaybackCoverCacheService();
   final fixture = AppRuntimeWidgetTestFixture(
     coverArtworkCacheService: coverCache,
@@ -369,13 +359,7 @@ _pumpSubtitleDetail({
     state: const PlayerState(false, ProcessingState.ready),
   )..setOptimisticPosition(initialPosition);
   fixture.playbackService.registerSession(session);
-  fixture.playbackService.syncSlice(
-    activeSessions: <PlaybackSession>[session],
-    playingSessionCount: 0,
-    focusedSessionId: session.id,
-    coverGeneration: coverCache.generation,
-    isInitialized: true,
-  );
+  _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id, coverGeneration: coverCache.generation);
   final subtitleService = PlaybackSubtitleService(
     trackResolver: (_) => track,
     subtitleLoader: (_, _) {
@@ -384,7 +368,7 @@ _pumpSubtitleDetail({
     },
   );
   if (preloadSubtitle) await subtitleService.load(track.path);
-  mockMethodChannel(nativePlaybackChannel, (_) async => <String, Object?>{'ok': true, 'value': null},);
+  _mockOkChannel(nativePlaybackChannel);
 
   await tester.pumpWidget(
     fixture.build(
@@ -458,6 +442,88 @@ Future<List<int>> _subtitleEdgeAlpha(WidgetTester tester) async {
   }))!;
 }
 
+void _setPhysicalViewport(
+  WidgetTester tester,
+  Size physicalSize, {
+  double dpr = 3,
+}) {
+  tester.view.devicePixelRatio = dpr;
+  tester.view.physicalSize = physicalSize;
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+}
+
+void _mockOkChannel(MethodChannel channel) => mockMethodChannel(
+  channel,
+  (_) async => <String, Object?>{'ok': true, 'value': null},
+);
+
+void _setReducedMotion(WidgetTester tester, bool disableAnimations) {
+  tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+      FakeAccessibilityFeatures(disableAnimations: disableAnimations);
+  addTearDown(
+    tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+  );
+}
+
+AppRuntimeWidgetTestFixture _createFixture({
+  CoverArtworkCacheService? coverArtworkCacheService,
+  NativePlaybackRepository? providedNativePlaybackRepository,
+}) {
+  final fixture = AppRuntimeWidgetTestFixture(
+    coverArtworkCacheService: coverArtworkCacheService,
+    providedNativePlaybackRepository: providedNativePlaybackRepository,
+  );
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+PlaybackSession _createSession({
+  required String id,
+  required String currentTrackPath,
+  SessionLoopMode loopMode = SessionLoopMode.single,
+  SessionLoopMode nonSingleLoopMode = SessionLoopMode.single,
+  double volume = 1,
+  DateTime? createdAt,
+  PlayerState state = const PlayerState(false, ProcessingState.ready),
+  List<MusicTrack>? customQueueTracks,
+  PlaybackQueueDefinition? playbackQueue,
+  bool isTemporary = false,
+  bool autoShutdown = true,
+}) {
+  final session = PlaybackSession(
+    id: id,
+    currentTrackPath: currentTrackPath,
+    loopMode: loopMode,
+    nonSingleLoopMode: nonSingleLoopMode,
+    volume: volume,
+    createdAt: createdAt ?? DateTime(2026),
+    state: state,
+    customQueueTracks: customQueueTracks,
+    playbackQueue: playbackQueue,
+    isTemporary: isTemporary,
+  );
+  if (autoShutdown) addTearDown(session.shutdown);
+  return session;
+}
+
+void _syncSessions(
+  PlaybackSessionService playbackService,
+  List<PlaybackSession> activeSessions, {
+  String? focusedSessionId,
+  int playingSessionCount = 0,
+  int coverGeneration = 0,
+  bool isInitialized = true,
+}) {
+  playbackService.syncSlice(
+    activeSessions: activeSessions,
+    playingSessionCount: playingSessionCount,
+    focusedSessionId: focusedSessionId,
+    coverGeneration: coverGeneration,
+    isInitialized: isInitialized,
+  );
+}
+
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
   // Playing waveforms keep ticking while finite UI transitions finish.
@@ -516,20 +582,8 @@ void main() {
     testWidgets(
       'speed wheel releases same-position adjustments (reduced: $reducedMotion)',
       (tester) async {
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          notificationsChannel,
-          (_) async => <String, Object?>{'ok': true, 'value': null},
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-        );
-        tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
-            FakeAccessibilityFeatures(disableAnimations: reducedMotion);
-        addTearDown(
-          tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
+        _mockOkChannel(notificationsChannel);
+        _setReducedMotion(tester, reducedMotion);
         final result = await _pumpSubtitleDetail(
           tester: tester,
           subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
@@ -592,20 +646,8 @@ void main() {
   testWidgets(
     'reduced motion speed selection and reset jump to their final item',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
-      tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
+      _mockOkChannel(notificationsChannel);
+      _setReducedMotion(tester, true);
       final result = await _pumpSubtitleDetail(
         tester: tester,
         subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
@@ -1200,10 +1242,7 @@ void main() {
   ) async {
     UiInteractionCoordinator.instance.resetForTest();
     addTearDown(UiInteractionCoordinator.instance.resetForTest);
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    _setPhysicalViewport(tester, const Size(1080, 2400));
     final fixture = AppRuntimeWidgetTestFixture(
       coverArtworkCacheService: _RecordingWorkCoverCacheService(),
     );
@@ -1735,8 +1774,7 @@ void main() {
           ),
         ),
       );
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       await tester.pumpWidget(
         fixture.build(
           Center(
@@ -1955,13 +1993,7 @@ void main() {
         true,
         ProcessingState.buffering,
       );
-      harness.fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[harness.session],
-        playingSessionCount: 1,
-        focusedSessionId: harness.session.id,
-        coverGeneration: harness.coverCache.generation,
-        isInitialized: true,
-      );
+      _syncSessions(harness.fixture.playbackService, <PlaybackSession>[harness.session], focusedSessionId: harness.session.id, playingSessionCount: 1, coverGeneration: harness.coverCache.generation);
       await tester.pump();
       // Subtitle must NOT be replaced with loading
       expect(find.byKey(const ValueKey('subtitle_loading')), findsNothing);
@@ -2287,8 +2319,7 @@ void main() {
     testWidgets(
       'buffered progress defers while ${hidden ? 'hidden' : 'interacting'} and resumes with the latest value',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final interactions = UiInteractionCoordinator.instance;
         interactions.resetForTest();
         addTearDown(interactions.resetForTest);
@@ -2375,8 +2406,7 @@ void main() {
   testWidgets(
     'SessionProgressBar keeps a thin rail and platform-specific seek target',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final session = PlaybackSession(
         id: 'compact-progress-session',
         currentTrackPath: '/library/track.mp3',
@@ -2423,8 +2453,7 @@ void main() {
   testWidgets(
     'SessionProgressBar retains the seek target while progress updates are deferred',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final session = PlaybackSession(
         id: 'seek-progress-session',
         currentTrackPath: '/library/track.mp3',
@@ -2488,8 +2517,7 @@ void main() {
           ..addFont(rootBundle.load('assets/fonts/Outfit-Variable.ttf'));
         await timecodeFont.load();
       });
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final theme = ThemeProvider(loadPersistedState: false);
       addTearDown(theme.dispose);
       final session = PlaybackSession(
@@ -2659,8 +2687,7 @@ void main() {
   testWidgets(
     'segment marker geometry is reused across native progress and invalidated by width',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final width = ValueNotifier(500.0);
       addTearDown(width.dispose);
       final session = PlaybackSession(
@@ -2737,8 +2764,7 @@ void main() {
   testWidgets('segment markers preserve overlap parity and clamped geometry', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final session = PlaybackSession(
       id: 'marker-parity-session',
       currentTrackPath: '/track.mp3',
@@ -2817,8 +2843,7 @@ void main() {
       'segment tooltip appears above the progress bar while dragging on ${platform.name} at $screenSize',
       (tester) async {
         setTestViewport(tester, screenSize);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final session = PlaybackSession(
           id: 'landscape-tooltip-session',
           currentTrackPath: '/library/track.mp3',
@@ -2943,25 +2968,9 @@ void main() {
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
-      final session = PlaybackSession(
-        id: 'cover-refresh-session',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.folderSequential,
-        nonSingleLoopMode: SessionLoopMode.folderSequential,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-        customQueueTracks: <MusicTrack>[track],
-      );
-      addTearDown(session.shutdown);
+      final session = _createSession(id: 'cover-refresh-session', currentTrackPath: track.path, loopMode: SessionLoopMode.folderSequential, nonSingleLoopMode: SessionLoopMode.folderSequential, customQueueTracks: <MusicTrack>[track]);
       fixture.playbackService.registerSession(session);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
       await tester.pumpWidget(
         fixture.build(
@@ -2997,26 +3006,9 @@ void main() {
     tester,
   ) async {
     final indicator = find.byKey(const ValueKey('active_session_indicator'));
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
-    final session1 = PlaybackSession(
-      id: 'session_1',
-      currentTrackPath: '/track1.mp3',
-      loopMode: SessionLoopMode.folderSequential,
-      nonSingleLoopMode: SessionLoopMode.folderSequential,
-      volume: 1.0,
-      createdAt: DateTime.now(),
-      state: const PlayerState(false, ProcessingState.idle),
-    );
-    final session2 = PlaybackSession(
-      id: 'session_2',
-      currentTrackPath: '/track2.mp3',
-      loopMode: SessionLoopMode.folderSequential,
-      nonSingleLoopMode: SessionLoopMode.folderSequential,
-      volume: 1.0,
-      createdAt: DateTime.now(),
-      state: const PlayerState(false, ProcessingState.idle),
-    );
+    final fixture = _createFixture();
+    final session1 = _createSession(id: 'session_1', currentTrackPath: '/track1.mp3', loopMode: SessionLoopMode.folderSequential, nonSingleLoopMode: SessionLoopMode.folderSequential, createdAt: DateTime.now(), state: const PlayerState(false, ProcessingState.idle), autoShutdown: false);
+    final session2 = _createSession(id: 'session_2', currentTrackPath: '/track2.mp3', loopMode: SessionLoopMode.folderSequential, nonSingleLoopMode: SessionLoopMode.folderSequential, createdAt: DateTime.now(), state: const PlayerState(false, ProcessingState.idle), autoShutdown: false);
     addTearDown(session1.shutdown);
     addTearDown(session2.shutdown);
     final sessions = <PlaybackSessionSnapshot>[
@@ -3048,8 +3040,7 @@ void main() {
   testWidgets('replaying a session refocuses its card after manual paging', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeSessions = <PlaybackSession>[
       for (final id in ['first', 'second'])
         PlaybackSession(
@@ -3105,8 +3096,7 @@ void main() {
   testWidgets('carousel starts on the most recently played session', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final sessions = <PlaybackSession>[
       for (final id in ['first', 'latest', 'third'])
         PlaybackSession(
@@ -3151,8 +3141,7 @@ void main() {
   testWidgets('new playback takes focus when a second card appears', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final sessions = <PlaybackSession>[
       for (final id in ['first', 'second'])
         PlaybackSession(
@@ -3195,8 +3184,7 @@ void main() {
   testWidgets(
     'focused pause slides in the left card; other pause keeps focus',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final sessions = <PlaybackSession>[
         for (final id in ['first', 'middle', 'last'])
           PlaybackSession(
@@ -3261,8 +3249,7 @@ void main() {
   testWidgets(
     'circular cover disables paging and preserves the visible session',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         MusicTrack(
           path: '/track1.mp3',
@@ -3283,24 +3270,8 @@ void main() {
           manualCoverPath: '/covers/track2.jpg',
         ),
       ], persist: false);
-      final first = PlaybackSession(
-        id: 'circular_1',
-        currentTrackPath: '/track1.mp3',
-        loopMode: SessionLoopMode.folderSequential,
-        nonSingleLoopMode: SessionLoopMode.folderSequential,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      final second = PlaybackSession(
-        id: 'circular_2',
-        currentTrackPath: '/track2.mp3',
-        loopMode: SessionLoopMode.folderSequential,
-        nonSingleLoopMode: SessionLoopMode.folderSequential,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
+      final first = _createSession(id: 'circular_1', currentTrackPath: '/track1.mp3', loopMode: SessionLoopMode.folderSequential, nonSingleLoopMode: SessionLoopMode.folderSequential, autoShutdown: false);
+      final second = _createSession(id: 'circular_2', currentTrackPath: '/track2.mp3', loopMode: SessionLoopMode.folderSequential, nonSingleLoopMode: SessionLoopMode.folderSequential, autoShutdown: false);
       addTearDown(first.shutdown);
       addTearDown(second.shutdown);
       final sessions = [
@@ -3420,8 +3391,7 @@ void main() {
       (tester) async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final normalizedPath = PathMatcher.normalize('/library/track_sub.mp3');
         final track = MusicTrack(
           path: normalizedPath,
@@ -3444,13 +3414,7 @@ void main() {
         )..setOptimisticPosition(Duration.zero);
         addTearDown(session.shutdown);
         fixture.playbackService.registerSession(session);
-        fixture.playbackService.syncSlice(
-          activeSessions: <PlaybackSession>[session],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
         final subtitleService = PlaybackSubtitleService(
           trackResolver: (_) => track,
           subtitleLoader: (_, _) async => SubtitleTrack(
@@ -3602,8 +3566,7 @@ void main() {
   testWidgets('audio switcher shrinks folder children to zero in 220 ms', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final session = fixture.playback.createPlaybackQueue('Switch audio');
     final disc = SessionSwitcherNode.folder('Disc', key: 'disc');
     final track = MusicTrack(
@@ -3750,35 +3713,13 @@ void main() {
   ) async {
     final fixture = AppRuntimeWidgetTestFixture();
 
-    final active = PlaybackSession(
-      id: 'active',
-      currentTrackPath: '/tracks/active.mp3',
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(false, ProcessingState.ready),
-    );
-    final empty = PlaybackSession(
-      id: 'empty',
-      currentTrackPath: '',
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(false, ProcessingState.ready),
-    );
+    final active = _createSession(id: 'active', currentTrackPath: '/tracks/active.mp3', autoShutdown: false);
+    final empty = _createSession(id: 'empty', currentTrackPath: '', autoShutdown: false);
 
     fixture.playbackService
       ..registerSession(active)
       ..registerSession(empty);
-    fixture.playbackService.syncSlice(
-      activeSessions: [active, empty],
-      playingSessionCount: 0,
-      focusedSessionId: null,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, [active, empty]);
 
     final container = ProviderContainer(
       overrides: [playbackFacadeProvider.overrideWithValue(fixture.playback)],
@@ -3798,25 +3739,13 @@ void main() {
     );
     await tester.pump();
     active.state = const PlayerState(true, ProcessingState.ready);
-    fixture.playbackService.syncSlice(
-      activeSessions: [active, empty],
-      playingSessionCount: 1,
-      focusedSessionId: active.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, [active, empty], focusedSessionId: active.id, playingSessionCount: 1);
     await tester.pumpAndSettle();
     expect(container.read(isTrackActiveProvider('/tracks/active.mp3')), isTrue);
     expect(activeChanges, isEmpty);
 
     active.currentTrackPath = '/tracks/other.mp3';
-    fixture.playbackService.syncSlice(
-      activeSessions: [active, empty],
-      playingSessionCount: 1,
-      focusedSessionId: active.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, [active, empty], focusedSessionId: active.id, playingSessionCount: 1);
     await tester.pumpAndSettle();
     expect(
       container.read(activeTrackPathsProvider).paths,
@@ -3843,8 +3772,7 @@ void main() {
     tester,
   ) async {
     setTestViewport(tester, const Size(500, 1000));
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final tracks = <MusicTrack>[
       testMusicTrack(
         name: 'First session track',
@@ -3885,13 +3813,7 @@ void main() {
         return path == tracks.first.path ? firstSubtitle : null;
       },
     );
-    fixture.playbackService.syncSlice(
-      activeSessions: sessions,
-      playingSessionCount: 0,
-      focusedSessionId: sessions.first.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, sessions, focusedSessionId: sessions.first.id);
 
     await tester.pumpWidget(
       fixture.build(const PlaylistTab(), subtitleService: subtitleService),
@@ -4052,8 +3974,7 @@ void main() {
   testWidgets(
     'playlist keeps its skeleton until session restoration confirms an empty list',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       var sorts = 0;
       await tester.pumpWidget(
         fixture.build(
@@ -4074,13 +3995,7 @@ void main() {
       expect(find.byType(SessionsEmptyState), findsNothing);
       expect(sorts, 0);
 
-      fixture.playbackService.syncSlice(
-        activeSessions: const <PlaybackSession>[],
-        playingSessionCount: 0,
-        focusedSessionId: null,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, const <PlaybackSession>[]);
       await tester.pumpAndSettle();
       expect(find.byType(SessionsEmptyState), findsOneWidget);
       expect(find.byType(PlaylistLoadingSkeleton), findsNothing);
@@ -4093,15 +4008,8 @@ void main() {
   testWidgets('playlist first open crossfades its card skeleton over 300ms', (
     WidgetTester tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
-    fixture.playbackService.syncSlice(
-      activeSessions: const <PlaybackSession>[],
-      playingSessionCount: 0,
-      focusedSessionId: null,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    final fixture = _createFixture();
+    _syncSessions(fixture.playbackService, const <PlaybackSession>[]);
 
     tester.view.padding = const FakeViewPadding(top: 40);
     tester.view.viewPadding = const FakeViewPadding(top: 40);
@@ -4207,15 +4115,8 @@ void main() {
   testWidgets(
     'playlist first open without view padding renders skeleton flush under header without twitch',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      fixture.playbackService.syncSlice(
-        activeSessions: const <PlaybackSession>[],
-        playingSessionCount: 0,
-        focusedSessionId: null,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      final fixture = _createFixture();
+      _syncSessions(fixture.playbackService, const <PlaybackSession>[]);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -4250,35 +4151,19 @@ void main() {
   testWidgets(
     'playlist skeleton play button placeholder matches actual card play button center',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final track = testMusicTrack(
         name: 'Alignment track',
         path: '/library/alignment/track.mp3',
         groupKey: '/library/alignment',
         groupTitle: 'Alignment',
       );
-      final session = PlaybackSession(
-        id: 'alignment-session',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(session.shutdown);
+      final session = _createSession(id: 'alignment-session', currentTrackPath: track.path);
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
       fixture.playbackService.registerSession(session);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -4585,13 +4470,10 @@ void main() {
   testWidgets(
     'equalizer displays and saves bands before playback and while paused',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(
+      _setPhysicalViewport(tester, Size(
         defaultTargetPlatform == TargetPlatform.windows ? 1280 : 430,
         900,
-      );
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+      ), dpr: 1);
       const channel = MethodChannel(NativePlaybackChannel.name);
       final nativeCalls = <MethodCall>[];
       final messenger =
@@ -4601,26 +4483,10 @@ void main() {
         return <String, Object?>{'ok': true, 'value': null};
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      final session = PlaybackSession(
-        id: 'idle-equalizer',
-        currentTrackPath: '/library/eq/track.mp3',
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.idle),
-      );
-      addTearDown(session.shutdown);
+      final fixture = _createFixture();
+      final session = _createSession(id: 'idle-equalizer', currentTrackPath: '/library/eq/track.mp3', state: const PlayerState(false, ProcessingState.idle));
       fixture.playbackService.registerSession(session);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
       await tester.pumpWidget(
         fixture.build(
           EqualizerPage(
@@ -4693,13 +4559,7 @@ void main() {
           ),
         ),
       );
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
       await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(toggle).subtitle, isNull);
       expect(find.byType(EqBandSlider), findsNWidgets(9));
@@ -4783,10 +4643,9 @@ void main() {
   ) async {
     setTestViewport(tester, const Size(430, 900));
     const nativePlaybackChannel = MethodChannel(NativePlaybackChannel.name);
-    mockMethodChannel(nativePlaybackChannel, (_) async => <String, Object?>{'ok': true, 'value': null},);
+    _mockOkChannel(nativePlaybackChannel);
 
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final playbackService = fixture.playbackService;
     final languageProvider = fixture.languageProvider;
@@ -4808,13 +4667,7 @@ void main() {
     addTearDown(session.shutdown);
     runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
     playbackService.registerSession(session);
-    playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
@@ -5177,14 +5030,10 @@ void main() {
     'sound field commits a two-axis drag on release and can recenter',
     (tester) async {
       final windows = defaultTargetPlatform == TargetPlatform.windows;
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = windows
+      _setPhysicalViewport(tester, windows
           ? const Size(960, 600)
-          : const Size(360, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+          : const Size(360, 800), dpr: 1);
+      final fixture = _createFixture();
       final session = PlaybackSession(
         id: 'sound-field-session',
         currentTrackPath: '/library/stereo.mp3',
@@ -5268,10 +5117,9 @@ void main() {
     (tester) async {
       setTestViewport(tester, const Size(430, 900));
       const nativePlaybackChannel = MethodChannel(NativePlaybackChannel.name);
-      mockMethodChannel(nativePlaybackChannel, (_) async => <String, Object?>{'ok': true, 'value': null},);
+      _mockOkChannel(nativePlaybackChannel);
 
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final track = testMusicTrack(
         name: 'Segment track',
         path: '/library/segments/live-position.mp3',
@@ -5311,13 +5159,7 @@ void main() {
         ),
       );
       fixture.playbackService.registerSession(session);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await tester.pumpAndSettle();
@@ -5505,8 +5347,7 @@ void main() {
       'segment pending name saves retain their identity on $boundary',
       (tester) async {
         setTestViewport(tester, const Size(430, 900));
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final tracks = List.generate(
           2,
           (index) => testMusicTrack(
@@ -5620,24 +5461,14 @@ void main() {
     (tester) async {
       setTestViewport(tester, const Size(430, 900));
 
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final track = testMusicTrack(
         name: 'Segment race track',
         path: '/library/segments/delete-race.mp3',
         groupKey: '/library/segments',
         groupTitle: 'Segments',
       );
-      final session = PlaybackSession(
-        id: 'segment-delete-race-session',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(session.shutdown);
+      final session = _createSession(id: 'segment-delete-race-session', currentTrackPath: track.path);
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
@@ -5657,13 +5488,7 @@ void main() {
         ),
       );
       fixture.playbackService.registerSession(session);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await tester.pumpAndSettle();
@@ -5764,21 +5589,10 @@ void main() {
   testWidgets(
     'playlist keeps 500 sessions within a bounded scroll window',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+      _mockOkChannel(notificationsChannel);
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.android
           ? const Size(412, 892)
-          : const Size(1280, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(1280, 800), dpr: 1);
       final covers = _RecordingPlaybackCoverCacheService();
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: covers,
@@ -5799,13 +5613,7 @@ void main() {
         addTearDown(session.shutdown);
         return session;
       }).toList();
-      fixture.playbackService.syncSlice(
-        activeSessions: sessions,
-        playingSessionCount: 0,
-        focusedSessionId: sessions.first.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, sessions, focusedSessionId: sessions.first.id);
       // Drain the focused media notification before measuring list requests.
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pumpAndSettle();
@@ -5910,8 +5718,7 @@ void main() {
   testWidgets(
     'playlist cards render circular covers without duration overlays',
     (WidgetTester tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final playbackService = fixture.playbackService;
       final languageProvider = fixture.languageProvider;
@@ -5936,36 +5743,14 @@ void main() {
         groupTitle: 'Single track',
         isSingle: true,
       ).copyWith(manualCoverPath: '/covers/single.jpg');
-      final workSession = PlaybackSession(
-        id: 'work-duration-session',
-        currentTrackPath: workTrack.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      final singleSession = PlaybackSession(
-        id: 'single-duration-session',
-        currentTrackPath: singleTrack.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026, 1, 2),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
+      final workSession = _createSession(id: 'work-duration-session', currentTrackPath: workTrack.path, autoShutdown: false);
+      final singleSession = _createSession(id: 'single-duration-session', currentTrackPath: singleTrack.path, createdAt: DateTime(2026, 1, 2), autoShutdown: false);
       addTearDown(workSession.shutdown);
       addTearDown(singleSession.shutdown);
       runtimeGraph.library.addTracks([workTrack, singleTrack], persist: false);
       playbackService.registerSession(workSession);
       playbackService.registerSession(singleSession);
-      playbackService.syncSlice(
-        activeSessions: [workSession, singleSession],
-        playingSessionCount: 0,
-        focusedSessionId: workSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(playbackService, [workSession, singleSession], focusedSessionId: workSession.id);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -6061,13 +5846,7 @@ void main() {
           ).copyWith(duration: const Duration(minutes: 4, seconds: 50)),
         );
       });
-      playbackService.syncSlice(
-        activeSessions: [workSession, singleSession],
-        playingSessionCount: 0,
-        focusedSessionId: workSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(playbackService, [workSession, singleSession], focusedSessionId: workSession.id);
       await tester.pumpAndSettle();
 
       expect(
@@ -6090,16 +5869,9 @@ void main() {
     testWidgets(
       'queue edit from selection or context menu closes via $dismissal',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final session = fixture.playback.createPlaybackQueue('Queue');
-        fixture.playbackService.syncSlice(
-          activeSessions: [session],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await tester.pumpAndSettle();
         final row = find.byKey(
@@ -6347,16 +6119,9 @@ void main() {
   testWidgets(
     'removing a playback queue aligns undo with the playlist second row',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final session = fixture.playback.createPlaybackQueue('Queue to remove');
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
 
       final isWindows = defaultTargetPlatform == TargetPlatform.windows;
       await tester.pumpWidget(
@@ -6411,15 +6176,7 @@ void main() {
     testWidgets(
       'queue name menu resizes from the edit menu top and fades on $action',
       (tester) async {
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          notificationsChannel,
-          (_) async => <String, Object?>{'ok': true, 'value': null},
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-        );
+        _mockOkChannel(notificationsChannel);
         final windows = defaultTargetPlatform == TargetPlatform.windows;
         final size = windows ? const Size(960, 600) : const Size(390, 700);
         final systemPadding = FakeViewPadding(bottom: windows ? 0 : 24);
@@ -6432,16 +6189,9 @@ void main() {
         addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetPadding);
         addTearDown(tester.view.resetViewInsets);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final session = fixture.playback.createPlaybackQueue('Queue');
-        fixture.playbackService.syncSlice(
-          activeSessions: [session],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
         await tester.pumpWidget(fixture.build(const SizedBox()));
         unawaited(
           showPlaybackQueueEditPanel(
@@ -6606,28 +6356,13 @@ void main() {
             ? const Size(960, 600)
             : const Size(375, 812);
         tester.platformDispatcher.platformBrightnessTestValue = brightness;
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          notificationsChannel,
-          (_) async => <String, Object?>{'ok': true, 'value': null},
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-        );
+        _mockOkChannel(notificationsChannel);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final session = fixture.playback.createPlaybackQueue('Queue');
-        fixture.playbackService.syncSlice(
-          activeSessions: [session],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await tester.pumpAndSettle();
         unawaited(
@@ -6693,15 +6428,7 @@ void main() {
   testWidgets(
     'playlist queue rows only resolve artwork used by the cover mosaic',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
+      _mockOkChannel(notificationsChannel);
       final covers = _RecordingPlaybackCoverCacheService();
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: covers,
@@ -6731,13 +6458,7 @@ void main() {
           ],
         );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pumpAndSettle();
       covers.resolvedPlaybackPaths.clear();
@@ -6788,13 +6509,7 @@ void main() {
       while (coverCache.generation < generation) {
         coverCache.invalidateAll();
       }
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: generation,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id, coverGeneration: generation);
     }
 
     Widget card() => fixture.build(
@@ -6889,13 +6604,7 @@ void main() {
           ],
         );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
 
       Widget card(int mount) => fixture.build(
         Center(
@@ -6965,8 +6674,7 @@ void main() {
           await tester.runAsync(() => file.delete());
           await tester.runAsync(() => directory.delete());
         });
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         if (cached) {
           await tester.pumpWidget(fixture.build(const SizedBox.shrink()));
           await tester.runAsync(
@@ -7042,12 +6750,9 @@ void main() {
   testWidgets(
     'queue cover flies in both directions after replaying a completed round',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.android
           ? const Size(500, 1000)
-          : const Size(1280, 800);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(1280, 800), dpr: 1);
       final artworkPaths = (await tester.runAsync(() async {
         final folder = await Directory.systemTemp.createTemp('queue-replay-');
         addTearDown(() async {
@@ -7105,13 +6810,7 @@ void main() {
             ),
           ],
         );
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
 
       void publishTrack(int index, {bool completed = false}) {
         expect(
@@ -7234,8 +6933,7 @@ void main() {
     testWidgets('$count queue covers fill equal sectors at their centroids', (
       tester,
     ) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final tracks = List.generate(
         count,
         (index) => testMusicTrack(
@@ -7260,13 +6958,7 @@ void main() {
           ],
         );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
       await tester.pumpWidget(
         fixture.build(
           Center(
@@ -7352,15 +7044,7 @@ void main() {
     testWidgets(
       'new playback queues fade in over 300 ms (reduced: $reducedMotion)',
       (tester) async {
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          notificationsChannel,
-          (_) async => <String, Object?>{'ok': true, 'value': null},
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-        );
+        _mockOkChannel(notificationsChannel);
         tester.view.physicalSize =
             defaultTargetPlatform == TargetPlatform.windows
             ? const Size(1280, 800)
@@ -7368,22 +7052,11 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
-            FakeAccessibilityFeatures(disableAnimations: reducedMotion);
-        addTearDown(
-          tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        _setReducedMotion(tester, reducedMotion);
+        final fixture = _createFixture();
         final playback = fixture.runtimeGraph.playback;
         final existing = playback.createPlaybackQueue('Existing queue');
-        fixture.playbackService.syncSlice(
-          activeSessions: [existing],
-          playingSessionCount: 0,
-          focusedSessionId: existing.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, [existing], focusedSessionId: existing.id);
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await tester.pumpAndSettle();
 
@@ -7466,20 +7139,13 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     final playbackService = fixture.playbackService;
     final settingsRepository = fixture.settings;
     final languageProvider = fixture.languageProvider;
 
-    playbackService.syncSlice(
-      activeSessions: const [],
-      playingSessionCount: 0,
-      focusedSessionId: null,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, const []);
 
     await tester.pumpWidget(
       buildAppRuntimeTestApp(
@@ -7679,13 +7345,7 @@ void main() {
         ],
       );
     playbackService.markActiveSessionsDirty();
-    playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[queueSession],
-      playingSessionCount: 0,
-      focusedSessionId: queueSession.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id);
     await tester.pumpAndSettle();
 
     final queueCard = tester
@@ -7774,13 +7434,7 @@ void main() {
         ],
       );
     playbackService.markActiveSessionsDirty();
-    playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[queueSession],
-      playingSessionCount: 0,
-      focusedSessionId: queueSession.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id);
     await tester.pumpAndSettle();
 
     expect(
@@ -7803,13 +7457,7 @@ void main() {
     );
     queueSession.state = const PlayerState(true, ProcessingState.ready);
     playbackService.markSessionStateDirty();
-    playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[queueSession],
-      playingSessionCount: 1,
-      focusedSessionId: queueSession.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id, playingSessionCount: 1);
     await pumpFiniteTransitions(tester);
 
     final queueRowMaterial = tester.widget<Material>(
@@ -7851,13 +7499,7 @@ void main() {
         .setGlobalEnabled(queueSession.id, true);
     queueSession.speed = 1.25;
     playbackService.markActiveSessionsDirty();
-    playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[queueSession],
-      playingSessionCount: 1,
-      focusedSessionId: queueSession.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id, playingSessionCount: 1);
     await pumpFiniteTransitions(tester);
 
     expect(
@@ -8365,12 +8007,9 @@ void main() {
   testWidgets(
     'queue editor defers a fetched page while edge scrolling a drag',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(960, 600)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(390, 844), dpr: 1);
       final nextPage = Completer<void>();
       final repository = _PagedQueueRepository(
         firstPageFails: false,
@@ -8533,12 +8172,9 @@ void main() {
   testWidgets(
     'queue reorder reuses rows, scrolls at the edges and survives quick back',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(960, 600)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(390, 844), dpr: 1);
       final hapticCalls = <Object?>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -8574,13 +8210,7 @@ void main() {
           ],
         );
       }
-      fixture.playbackService.syncSlice(
-        activeSessions: [queue],
-        playingSessionCount: 0,
-        focusedSessionId: queue.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [queue], focusedSessionId: queue.id);
       await tester.pumpWidget(
         fixture.build(
           Builder(
@@ -8751,15 +8381,7 @@ void main() {
   testWidgets(
     'closing edited queue audio page retains rows and defers removal feedback and cover scan',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
+      _mockOkChannel(notificationsChannel);
       final interaction = UiInteractionCoordinator.instance;
       interaction.resetForTest();
       addTearDown(interaction.resetForTest);
@@ -8794,13 +8416,7 @@ void main() {
       );
       addTearDown(sourceSession.shutdown);
       addTearDown(queueSession.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [sourceSession, queueSession],
-        playingSessionCount: 0,
-        focusedSessionId: queueSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [sourceSession, queueSession], focusedSessionId: queueSession.id);
 
       await tester.pumpWidget(
         fixture.build(const PlaylistTab(), navigatorObservers: [observer]),
@@ -8884,15 +8500,7 @@ void main() {
   testWidgets(
     'queue reorder maps visible entries while a removal can still be undone',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
+      _mockOkChannel(notificationsChannel);
       final fixture = AppRuntimeWidgetTestFixture(
         configureSettingsRepository: (settings) => settings
           ..workNameDisplay = WorkNameDisplay.folderName
@@ -8919,13 +8527,7 @@ void main() {
           tracks: [track],
         );
       }
-      fixture.playbackService.syncSlice(
-        activeSessions: [queueSession],
-        playingSessionCount: 0,
-        focusedSessionId: queueSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [queueSession], focusedSessionId: queueSession.id);
       await tester.pumpWidget(
         fixture.build(PlaybackQueueAudioEditPage(sessionId: queueSession.id)),
       );
@@ -8989,8 +8591,7 @@ void main() {
   testWidgets(
     'queue editor loads the online work tree for a single-track session',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final work = AsmrWork.fromJson(const {
         'id': 123,
         'title': 'Online work',
@@ -9018,13 +8619,7 @@ void main() {
         customQueueTracks: [current],
       );
       final queue = fixture.playback.createPlaybackQueue('Target queue');
-      fixture.playbackService.syncSlice(
-        activeSessions: [source, queue],
-        playingSessionCount: 0,
-        focusedSessionId: source.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [source, queue], focusedSessionId: source.id);
       await tester.pumpWidget(
         fixture.build(
           PlaybackQueueAudioEditPage(sessionId: queue.id),
@@ -9079,8 +8674,7 @@ void main() {
   testWidgets(
     'queue editor reveals a newly added remote audio entry',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final track = MusicTrack(
         path: 'https://example.test/audio.mp3',
         displayName: 'Remote source',
@@ -9095,13 +8689,7 @@ void main() {
         customQueueTracks: [track],
       );
       final queue = fixture.playback.createPlaybackQueue('Remote queue');
-      fixture.playbackService.syncSlice(
-        activeSessions: [source, queue],
-        playingSessionCount: 0,
-        focusedSessionId: source.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [source, queue], focusedSessionId: source.id);
       expect(fixture.library.trackByPath(track.path), isNull);
       await tester.pumpWidget(
         fixture.build(
@@ -9150,8 +8738,7 @@ void main() {
   testWidgets(
     'batch queue creation freezes sources before announcing its queue',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final tracks = List.generate(
         2,
         (index) => testMusicTrack(
@@ -9165,13 +8752,7 @@ void main() {
       final sources = tracks
           .map((track) => fixture.playback.createTrackSession(track))
           .toList();
-      fixture.playbackService.syncSlice(
-        activeSessions: sources,
-        playingSessionCount: 0,
-        focusedSessionId: sources.first.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, sources, focusedSessionId: sources.first.id);
       final selection = sources.map((session) => session.id).toSet();
       Future<void>? pending;
       await tester.pumpWidget(
@@ -9209,8 +8790,7 @@ void main() {
     testWidgets(
       'batch queue creation snapshots selection and rejects reentry, fail=$fail',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _createFixture();
         final tracks = List.generate(
           2,
           (index) => testMusicTrack(
@@ -9224,13 +8804,7 @@ void main() {
         final sources = tracks
             .map((track) => fixture.playback.createTrackSession(track))
             .toList();
-        fixture.playbackService.syncSlice(
-          activeSessions: sources,
-          playingSessionCount: 0,
-          focusedSessionId: sources.first.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, sources, focusedSessionId: sources.first.id);
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await tester.pumpAndSettle();
         await tester.longPress(find.text(tracks.first.displayName));
@@ -9337,14 +8911,7 @@ void main() {
       );
       addTearDown(fixture.dispose);
       fixture.library.addWatchedLibrary('/library');
-      final track = MusicTrack(
-        path: '/library/work/Disc 1/track.mp3',
-        displayName: 'Track',
-        groupKey: '/library/work',
-        groupTitle: 'Work',
-        groupSubtitle: '/library/work',
-        isSingle: false,
-      );
+      final track = testMusicTrack(name: 'Track', path: '/library/work/Disc 1/track.mp3', groupKey: '/library/work', groupTitle: 'Work');
       final sibling = testMusicTrack(
         name: 'Loose track',
         path: '/library/work/loose.mp3',
@@ -9352,28 +8919,13 @@ void main() {
         groupTitle: track.groupTitle,
       );
       fixture.library.addTracks([track, sibling], persist: false);
-      final sourceSession = PlaybackSession(
-        id: 'queue-source',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(sourceSession.shutdown);
+      final sourceSession = _createSession(id: 'queue-source', currentTrackPath: track.path);
       final queueSession = fixture.runtimeGraph.playback.createPlaybackQueue(
         'Queue',
       );
       addTearDown(queueSession.shutdown);
       fixture.playbackService.registerSession(sourceSession);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[sourceSession, queueSession],
-        playingSessionCount: 0,
-        focusedSessionId: sourceSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[sourceSession, queueSession], focusedSessionId: sourceSession.id);
 
       await tester.pumpWidget(
         fixture.build(PlaybackQueueAudioEditPage(sessionId: queueSession.id)),
@@ -9531,21 +9083,10 @@ void main() {
   testWidgets(
     'playback queue audio edit page renders floating capsule section headers and scrolls on add',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(960, 600)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
+          : const Size(390, 844), dpr: 1);
+      _mockOkChannel(notificationsChannel);
       final fixture = AppRuntimeWidgetTestFixture(
         configureSettingsRepository: (settings) => settings
           ..workNameDisplay = WorkNameDisplay.folderName
@@ -9571,24 +9112,8 @@ void main() {
         track1,
         track2,
       ], persist: false);
-      final sourceSession1 = PlaybackSession(
-        id: 'source-1',
-        currentTrackPath: track1.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      final sourceSession2 = PlaybackSession(
-        id: 'source-2',
-        currentTrackPath: track2.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
+      final sourceSession1 = _createSession(id: 'source-1', currentTrackPath: track1.path, autoShutdown: false);
+      final sourceSession2 = _createSession(id: 'source-2', currentTrackPath: track2.path, autoShutdown: false);
       addTearDown(sourceSession1.shutdown);
       addTearDown(sourceSession2.shutdown);
       final queueSession = fixture.runtimeGraph.playback.createPlaybackQueue(
@@ -9597,17 +9122,11 @@ void main() {
       addTearDown(queueSession.shutdown);
       fixture.playbackService.registerSession(sourceSession1);
       fixture.playbackService.registerSession(sourceSession2);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[
+      _syncSessions(fixture.playbackService, <PlaybackSession>[
           sourceSession1,
           sourceSession2,
           queueSession,
-        ],
-        playingSessionCount: 0,
-        focusedSessionId: sourceSession1.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+        ], focusedSessionId: sourceSession1.id);
 
       final themeProvider = ThemeProvider(
         loadPersistedState: false,
@@ -9805,12 +9324,9 @@ void main() {
   testWidgets(
     'queue editor switches between playlist and local library sources',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(960, 600)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(390, 844), dpr: 1);
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
         configureSettingsRepository: (settings) => settings
@@ -9861,13 +9377,7 @@ void main() {
         customQueueTracks: [playlistTrack],
       );
       final queue = fixture.playback.createPlaybackQueue('Queue');
-      fixture.playbackService.syncSlice(
-        activeSessions: [source, ...extraSources, queue],
-        playingSessionCount: 0,
-        focusedSessionId: source.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [source, ...extraSources, queue], focusedSessionId: source.id);
       final themeProvider = ThemeProvider(
         loadPersistedState: false,
         preferenceWriter: (_, _) async => true,
@@ -10125,41 +9635,19 @@ void main() {
       );
       addTearDown(fixture.dispose);
       fixture.runtimeGraph.library.addWatchedLibrary('/library');
-      final track = MusicTrack(
-        path: '/library/RJ123456_Work/Disc 1/track1.mp3',
-        displayName: 'Track 1',
-        groupKey: '/library/RJ123456_Work/Disc 1',
-        groupTitle: 'Disc 1',
-        groupSubtitle: '/library/RJ123456_Work/Disc 1',
-        isSingle: false,
-      );
+      final track = testMusicTrack(name: 'Track 1', path: '/library/RJ123456_Work/Disc 1/track1.mp3', groupKey: '/library/RJ123456_Work/Disc 1', groupTitle: 'Disc 1');
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
       final library = fixture.runtimeGraph.library;
       library.addWatchedLibrary('/library', notify: false);
-      final sourceSession = PlaybackSession(
-        id: 'source-session',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(sourceSession.shutdown);
+      final sourceSession = _createSession(id: 'source-session', currentTrackPath: track.path);
       final queueSession = fixture.runtimeGraph.playback.createPlaybackQueue(
         'Queue',
       );
       addTearDown(queueSession.shutdown);
       fixture.playbackService.registerSession(sourceSession);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[sourceSession, queueSession],
-        playingSessionCount: 0,
-        focusedSessionId: sourceSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[sourceSession, queueSession], focusedSessionId: sourceSession.id);
 
       await tester.pumpWidget(
         fixture.build(
@@ -10204,12 +9692,9 @@ void main() {
   testWidgets(
     'queue audio edit page uses thumbnail cache width and reuses retained covers',
     (tester) async {
-      tester.view.devicePixelRatio = 2;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(1920, 1200)
-          : const Size(780, 1688);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(780, 1688), dpr: 2);
 
       final interaction = UiInteractionCoordinator.instance;
       interaction.resetForTest();
@@ -10293,13 +9778,7 @@ void main() {
       );
       addTearDown(sourceSession.shutdown);
       addTearDown(queueSession.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [sourceSession, queueSession],
-        playingSessionCount: 0,
-        focusedSessionId: queueSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [sourceSession, queueSession], focusedSessionId: queueSession.id);
 
       final navigation = Object();
       interaction.beginNavigation(navigation);
@@ -10340,12 +9819,9 @@ void main() {
   testWidgets(
     'queue audio edit page reuses unaffected row elements on expand, collapse and reorder',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(960, 600)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(390, 844), dpr: 1);
 
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
@@ -10412,13 +9888,7 @@ void main() {
       addTearDown(source2.shutdown);
       addTearDown(queue.shutdown);
 
-      fixture.playbackService.syncSlice(
-        activeSessions: [source1, source2, queue],
-        playingSessionCount: 0,
-        focusedSessionId: queue.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [source1, source2, queue], focusedSessionId: queue.id);
 
       await tester.pumpWidget(
         fixture.build(PlaybackQueueAudioEditPage(sessionId: queue.id)),
@@ -10585,13 +10055,7 @@ void main() {
       );
       addTearDown(queue.shutdown);
 
-      fixture.playbackService.syncSlice(
-        activeSessions: [queue],
-        playingSessionCount: 0,
-        focusedSessionId: queue.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [queue], focusedSessionId: queue.id);
 
       await tester.pumpWidget(
         fixture.build(PlaybackQueueAudioEditPage(sessionId: queue.id)),
@@ -10649,8 +10113,7 @@ void main() {
   testWidgets('playlist resolves ASMR metadata from the session queue', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     final track = MusicTrack(
       path: 'https://api.asmr-300.com/api/media/stream/f3d4baa6ec96a6ad',
       displayName: '本編トラック 01',
@@ -10678,13 +10141,7 @@ void main() {
       customQueueTracks: <MusicTrack>[track],
     );
     addTearDown(session.shutdown);
-    fixture.playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
     await tester.pumpWidget(
       fixture.build(const PlaylistTab(), subtitleService: subtitleService),
@@ -10755,18 +10212,10 @@ void main() {
   testWidgets('local library playlist shows the work card name', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
     const libraryRoot = '/library/Library';
     const workRoot = '$libraryRoot/Work A';
-    final track = MusicTrack(
-      path: '$workRoot/Disc 1/01.mp3',
-      displayName: '01',
-      groupKey: workRoot,
-      groupTitle: 'Work A',
-      groupSubtitle: workRoot,
-      isSingle: false,
-    ).copyWith(manualCoverPath: '/covers/work.jpg');
+    final track = testMusicTrack(name: '01', path: '$workRoot/Disc 1/01.mp3', groupKey: workRoot, groupTitle: 'Work A').copyWith(manualCoverPath: '/covers/work.jpg');
     fixture.runtimeGraph.library.addWatchedLibrary(libraryRoot, notify: false);
     fixture.runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
     final session = fixture.runtimeGraph.playback.createTrackSession(
@@ -10774,13 +10223,7 @@ void main() {
       customQueueTracks: <MusicTrack>[track],
     );
     addTearDown(session.shutdown);
-    fixture.playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
     await tester.pumpWidget(
       fixture.build(
@@ -10844,25 +10287,10 @@ void main() {
   testWidgets(
     'Windows playlist context menu pins item to top and unpins it',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
 
-      final trackA = MusicTrack(
-        path: '/library/Work A/01.mp3',
-        displayName: 'Track A',
-        groupKey: '/library/Work A',
-        groupTitle: 'Work A',
-        groupSubtitle: '/library/Work A',
-        isSingle: false,
-      );
-      final trackB = MusicTrack(
-        path: '/library/Work B/01.mp3',
-        displayName: 'Track B',
-        groupKey: '/library/Work B',
-        groupTitle: 'Work B',
-        groupSubtitle: '/library/Work B',
-        isSingle: false,
-      );
+      final trackA = testMusicTrack(name: 'Track A', path: '/library/Work A/01.mp3', groupKey: '/library/Work A', groupTitle: 'Work A');
+      final trackB = testMusicTrack(name: 'Track B', path: '/library/Work B/01.mp3', groupKey: '/library/Work B', groupTitle: 'Work B');
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         trackA,
         trackB,
@@ -10878,13 +10306,7 @@ void main() {
       addTearDown(sessionA.shutdown);
       addTearDown(sessionB.shutdown);
 
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[sessionA, sessionB],
-        playingSessionCount: 0,
-        focusedSessionId: sessionA.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[sessionA, sessionB], focusedSessionId: sessionA.id);
 
       await tester.pumpWidget(
         fixture.build(
@@ -10989,14 +10411,7 @@ void main() {
       );
       addTearDown(fixture.dispose);
 
-      final trackWithCover = MusicTrack(
-        path: '/library/CoverWork/01.mp3',
-        displayName: 'Track With Cover',
-        groupKey: '/library/CoverWork',
-        groupTitle: 'CoverWork',
-        groupSubtitle: '/library/CoverWork',
-        isSingle: false,
-      );
+      final trackWithCover = testMusicTrack(name: 'Track With Cover', path: '/library/CoverWork/01.mp3', groupKey: '/library/CoverWork', groupTitle: 'CoverWork');
       final trackWithoutCover = MusicTrack(
         path: '/library/SingleTrack/single.mp3',
         displayName: 'Track No Cover',
@@ -11033,17 +10448,11 @@ void main() {
       addTearDown(sessionNoCover.shutdown);
       addTearDown(sessionQueueCover.shutdown);
 
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[
+      _syncSessions(fixture.playbackService, <PlaybackSession>[
           sessionCover,
           sessionNoCover,
           sessionQueueCover,
-        ],
-        playingSessionCount: 0,
-        focusedSessionId: sessionCover.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+        ], focusedSessionId: sessionCover.id);
 
       // Pin all three sessions
       await fixture.settingsRepository.togglePlaylistSessionPinned(
@@ -11204,15 +10613,7 @@ void main() {
   testWidgets(
     'empty and uncovered playback queues keep a themed placeholder cover',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
+      _mockOkChannel(notificationsChannel);
       final fixture = AppRuntimeWidgetTestFixture(
         coverArtworkCacheService: _RecordingPlaybackCoverCacheService(),
       );
@@ -11221,13 +10622,7 @@ void main() {
         'Empty queue',
       );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await tester.pumpAndSettle();
       final cover = find.byKey(const ValueKey('playback_queue_cover_grid'));
@@ -11269,13 +10664,7 @@ void main() {
           ],
         );
       fixture.playbackService.markActiveSessionsDirty();
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: cover, matching: find.byType(AppBrandIcon)),
@@ -11395,25 +10784,9 @@ void main() {
   testWidgets(
     'playlist cards switch from loading spinners to static retry icons',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        notificationsChannel,
-        (_) async => <String, Object?>{'ok': true, 'value': null},
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-      );
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      final track = MusicTrack(
-        path: '/library/work/loading.mp3',
-        displayName: 'Loading track',
-        groupKey: '/library/work',
-        groupTitle: 'Work',
-        groupSubtitle: '/library/work',
-        isSingle: false,
-      );
+      _mockOkChannel(notificationsChannel);
+      final fixture = _createFixture();
+      final track = testMusicTrack(name: 'Loading track', path: '/library/work/loading.mp3', groupKey: '/library/work', groupTitle: 'Work');
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
@@ -11439,13 +10812,7 @@ void main() {
             ..beginPreparation(showLoading: true, autoPlay: false);
       addTearDown(trackSession.shutdown);
       addTearDown(queueSession.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[trackSession, queueSession],
-        playingSessionCount: 2,
-        focusedSessionId: trackSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[trackSession, queueSession], focusedSessionId: trackSession.id, playingSessionCount: 2);
 
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await tester.pump();
@@ -11456,13 +10823,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('loading')), findsNothing);
       await tester.pump(PlaybackSession.loadingIndicatorThreshold);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[trackSession, queueSession],
-        playingSessionCount: 2,
-        focusedSessionId: trackSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[trackSession, queueSession], focusedSessionId: trackSession.id, playingSessionCount: 2);
       await tester.pump();
       expect(find.byKey(const ValueKey('loading')), findsNWidgets(2));
 
@@ -11519,13 +10880,7 @@ void main() {
           error: 'playback failed',
         );
       addTearDown(session.shutdown);
-      fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
 
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await pumpFiniteTransitions(tester);
@@ -11651,13 +11006,7 @@ void main() {
       customQueueTracks: [track],
     );
     addTearDown(session.shutdown);
-    fixture.playbackService.syncSlice(
-      activeSessions: [session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
     await tester.pumpWidget(fixture.build(const PlaylistTab()));
     await tester.pumpAndSettle();
     Future<Object> imageKey(AsyncLocalCoverImage cover) =>
@@ -11767,13 +11116,7 @@ void main() {
               },
             };
           });
-      void sync() => fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      void sync() => _syncSessions(fixture.playbackService, [session], focusedSessionId: session.id);
       sync();
       await tester.pumpWidget(
         fixture.build(
@@ -12107,13 +11450,7 @@ void main() {
           ..loadedPath = track.path
           ..setOptimisticDuration(const Duration(minutes: 2))
           ..setOptimisticState(playing: true);
-        setup.fixture.playbackService.syncSlice(
-          activeSessions: [session],
-          playingSessionCount: 1,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(setup.fixture.playbackService, [session], focusedSessionId: session.id, playingSessionCount: 1);
         await tester.pumpAndSettle();
 
         final exit = find.byKey(const ValueKey('fullscreen_video_exit'));
@@ -12459,13 +11796,7 @@ void main() {
             ..setOptimisticDuration(
               const Duration(hours: 15, minutes: 59, seconds: 59),
             );
-          setup.fixture.playbackService.syncSlice(
-            activeSessions: [session],
-            playingSessionCount: 0,
-            focusedSessionId: session.id,
-            coverGeneration: 0,
-            isInitialized: true,
-          );
+          _syncSessions(setup.fixture.playbackService, [session], focusedSessionId: session.id);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           final safe = Rect.fromLTRB(
@@ -12616,13 +11947,7 @@ void main() {
       final session = setup.session
         ..loadedPath = track.path
         ..setOptimisticDuration(const Duration(minutes: 2));
-      setup.fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(setup.fixture.playbackService, [session], focusedSessionId: session.id);
       await tester.pumpAndSettle();
 
       final outer = tester.element(find.byType(SessionVideoFullscreenPage));
@@ -12808,13 +12133,7 @@ void main() {
       final session = setup.session
         ..loadedPath = track.path
         ..setOptimisticState(playing: true);
-      setup.fixture.playbackService.syncSlice(
-        activeSessions: [session],
-        playingSessionCount: 1,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(setup.fixture.playbackService, [session], focusedSessionId: session.id, playingSessionCount: 1);
       await tester.pumpAndSettle();
       final inlineViewport = find.byType(
         SessionVideoViewport,
@@ -12912,8 +12231,7 @@ void main() {
     'single-file queue cover fills the card and switcher shows an audio entry',
     (WidgetTester tester) async {
       setTestViewport(tester, const Size(500, 1000));
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final playbackService = fixture.playbackService;
       final settingsRepository = fixture.settings;
@@ -12944,13 +12262,7 @@ void main() {
             ),
           ],
         );
-      playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[queueSession],
-        playingSessionCount: 0,
-        focusedSessionId: queueSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -13200,18 +12512,8 @@ void main() {
   testWidgets(
     'standalone subtitle panel ignores stale paths and late completion',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      final session = PlaybackSession(
-        id: 'standalone-subtitle',
-        currentTrackPath: '/subtitle/old.mp3',
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(session.shutdown);
+      final fixture = _createFixture();
+      final session = _createSession(id: 'standalone-subtitle', currentTrackPath: '/subtitle/old.mp3');
       final pending = <String, Completer<SubtitleTrack?>>{};
       var loadCalls = 0;
       final subtitleService = PlaybackSubtitleService(
@@ -13299,13 +12601,7 @@ void main() {
 
       result.session.beginPreparation(showLoading: true, autoPlay: true);
       result.fixture.playbackService.markActiveSessionsDirty();
-      result.fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[result.session],
-        playingSessionCount: 1,
-        focusedSessionId: result.session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(result.fixture.playbackService, <PlaybackSession>[result.session], focusedSessionId: result.session.id, playingSessionCount: 1);
       await pumpUntilFound(tester, placeholderFinder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 110));
@@ -13333,13 +12629,7 @@ void main() {
         autoPlay: true,
       );
       result.fixture.playbackService.markActiveSessionsDirty();
-      result.fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[result.session],
-        playingSessionCount: 0,
-        focusedSessionId: result.session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(result.fixture.playbackService, <PlaybackSession>[result.session], focusedSessionId: result.session.id);
       await pumpUntilFound(
         tester,
         find.byKey(const ValueKey('subtitle_empty')),
@@ -13928,8 +13218,7 @@ void main() {
           text: 'Cue $index',
         ),
       );
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       await tester.pumpWidget(
         fixture.build(
           Center(
@@ -14114,13 +13403,7 @@ void main() {
         final queue = fixture.runtimeGraph.playback.createPlaybackQueue(
           'Right-click selection queue',
         );
-        fixture.playbackService.syncSlice(
-          activeSessions: [session, queue, temporary],
-          playingSessionCount: 0,
-          focusedSessionId: session.id,
-          coverGeneration: 0,
-          isInitialized: true,
-        );
+        _syncSessions(fixture.playbackService, [session, queue, temporary], focusedSessionId: session.id);
         await tester.pumpWidget(fixture.build(const PlaylistTab()));
         await pumpFiniteTransitions(tester);
 
@@ -14219,8 +13502,7 @@ void main() {
       tester.view.physicalSize = const Size(500, 420) * dpr;
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final tracks = [
         for (var index = 0; index < 12; index++)
           testMusicTrack(
@@ -14237,13 +13519,7 @@ void main() {
             ..state = const PlayerState(false, ProcessingState.ready),
       ];
       fixture.playbackService.markSessionStateDirty();
-      fixture.playbackService.syncSlice(
-        activeSessions: sessions,
-        playingSessionCount: 0,
-        focusedSessionId: sessions.first.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, sessions, focusedSessionId: sessions.first.id);
       final tabIndex = ValueNotifier(0);
       addTearDown(tabIndex.dispose);
       await tester.pumpWidget(
@@ -14360,8 +13636,7 @@ void main() {
         tester,
         windows ? const Size(960, 600) : const Size(340, 800),
       );
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final calls = <MethodCall>[];
       mockMethodChannel(nativePlaybackChannel, (call) async {
         calls.add(call);
@@ -14376,13 +13651,7 @@ void main() {
       fixture.library.addTracks([track], persist: false);
       final queue = fixture.playback.createPlaybackQueue('Selected queue');
       await fixture.playback.addTrackToPlaybackQueue(queue.id, track);
-      fixture.playbackService.syncSlice(
-        activeSessions: [queue],
-        playingSessionCount: 0,
-        focusedSessionId: queue.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [queue], focusedSessionId: queue.id);
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await tester.pumpAndSettle();
       await tester.longPress(find.text('Selected queue'));
@@ -14487,13 +13756,7 @@ void main() {
               ],
             );
       fixture.playbackService.markSessionStateDirty();
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[trackSession, queueSession],
-        playingSessionCount: 1,
-        focusedSessionId: queueSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[trackSession, queueSession], focusedSessionId: queueSession.id, playingSessionCount: 1);
 
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       final trackTitle = find.text(track.displayName);
@@ -14851,13 +14114,7 @@ void main() {
       await pumpFiniteTransitions(tester);
       expect(batchHeader, findsNothing);
       fixture.playbackService.removeSessions(<String>[queueSession.id]);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[trackSession],
-        playingSessionCount: trackSession.effectivePlaying ? 1 : 0,
-        focusedSessionId: trackSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[trackSession], focusedSessionId: trackSession.id, playingSessionCount: trackSession.effectivePlaying ? 1 : 0);
       await pumpFiniteTransitions(tester);
       expect(batchHeader, findsNothing);
       expect(find.byType(TopPageHeader), findsOneWidget);
@@ -14891,13 +14148,7 @@ void main() {
       final temporary = fixture.runtimeGraph.playback.createTrackSession(
         tracks[1],
       )..isTemporary = true;
-      fixture.playbackService.syncSlice(
-        activeSessions: [saved, temporary],
-        playingSessionCount: 0,
-        focusedSessionId: temporary.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, [saved, temporary], focusedSessionId: temporary.id);
       await tester.pumpWidget(fixture.build(const PlaylistTab()));
       await tester.pumpAndSettle();
 
@@ -15019,13 +14270,7 @@ void main() {
       temporaryTrack,
       isTemporary: true,
     );
-    fixture.playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[session1, session2, temporary],
-      playingSessionCount: 0,
-      focusedSessionId: session1.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, <PlaybackSession>[session1, session2, temporary], focusedSessionId: session1.id);
 
     await tester.pumpWidget(fixture.build(const PlaylistTab()));
     await tester.pumpAndSettle();
@@ -15051,13 +14296,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(temporarySelected, findsOneWidget);
 
-    fixture.playbackService.syncSlice(
-      activeSessions: [temporary, session1, session2],
-      playingSessionCount: 0,
-      focusedSessionId: session1.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, [temporary, session1, session2], focusedSessionId: session1.id);
     await tester.pumpAndSettle();
     expect(temporarySelected, findsOneWidget);
 
@@ -15119,8 +14358,7 @@ void main() {
     (WidgetTester tester) async {
       setTestViewport(tester, const Size(500, 1000));
 
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final track = MusicTrack(
         path: '/music/track1.mp3',
         displayName: 'Track 1',
@@ -15132,24 +14370,9 @@ void main() {
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
-      final trackSession = PlaybackSession(
-        id: 'source-1',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(trackSession.shutdown);
+      final trackSession = _createSession(id: 'source-1', currentTrackPath: track.path);
       fixture.playbackService.registerSession(trackSession);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[trackSession],
-        playingSessionCount: 0,
-        focusedSessionId: trackSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[trackSession], focusedSessionId: trackSession.id);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(
@@ -15208,8 +14431,7 @@ void main() {
   testWidgets('playback queue defaults to cross-folder loop mode', (
     tester,
   ) async {
-    final fixture = AppRuntimeWidgetTestFixture();
-    addTearDown(fixture.dispose);
+    final fixture = _createFixture();
 
     final queueSession = fixture.runtimeGraph.playback.createPlaybackQueue(
       'Test Queue',
@@ -15218,13 +14440,7 @@ void main() {
     expect(queueSession.loopMode, SessionLoopMode.crossSequential);
     expect(queueSession.nonSingleLoopMode, SessionLoopMode.crossSequential);
 
-    fixture.playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[queueSession],
-      playingSessionCount: 0,
-      focusedSessionId: queueSession.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(fixture.playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id);
 
     await tester.pumpWidget(
       fixture.build(
@@ -15711,11 +14927,7 @@ void main() {
     testWidgets(
       'detail feature indicators fade independently (reduced: $reducedMotion)',
       (tester) async {
-        tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
-            FakeAccessibilityFeatures(disableAnimations: reducedMotion);
-        addTearDown(
-          tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
+        _setReducedMotion(tester, reducedMotion);
         final result = await _pumpSubtitleDetail(
           tester: tester,
           subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
@@ -15779,15 +14991,7 @@ void main() {
     for (final topInset in [0.0, 24.0]) {
       testWidgets('detail cover clears the close button on ${platform.name} '
           '${screenSize.width} with top inset $topInset', (tester) async {
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          notificationsChannel,
-          (_) async => <String, Object?>{'ok': true, 'value': null},
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(notificationsChannel, null),
-        );
+        _mockOkChannel(notificationsChannel);
         debugDefaultTargetPlatformOverride = platform;
         try {
           final horizontalSafeInset =
@@ -16803,51 +16007,18 @@ void main() {
     'landscape secondary controls remember collapsed and expanded state across sessions',
     (tester) async {
       await AppPreferences.init();
-      tester.view.devicePixelRatio = 3;
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.windows
+      _setPhysicalViewport(tester, defaultTargetPlatform == TargetPlatform.windows
           ? const Size(2880, 1800)
-          : const Size(2400, 1080);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+          : const Size(2400, 1080));
 
-      final track = MusicTrack(
-        path: '/library/remember/track.mp3',
-        displayName: 'Remember track',
-        groupKey: '/library/remember',
-        groupTitle: 'Remember work',
-        groupSubtitle: '/library/remember',
-        isSingle: false,
-      );
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final track = testMusicTrack(name: 'Remember track', path: '/library/remember/track.mp3', groupKey: '/library/remember', groupTitle: 'Remember work');
+      final fixture = _createFixture();
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
-      final firstSession = PlaybackSession(
-        id: 'remember-session-1',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      final secondSession = PlaybackSession(
-        id: 'remember-session-2',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
+      final firstSession = _createSession(id: 'remember-session-1', currentTrackPath: track.path, autoShutdown: false);
+      final secondSession = _createSession(id: 'remember-session-2', currentTrackPath: track.path, autoShutdown: false);
       fixture.playbackService.registerSession(firstSession);
       fixture.playbackService.registerSession(secondSession);
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[firstSession, secondSession],
-        playingSessionCount: 0,
-        focusedSessionId: firstSession.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[firstSession, secondSession], focusedSessionId: firstSession.id);
 
       final secondaryControlsFinder = find.byKey(
         const ValueKey('playback_secondary_controls'),
@@ -17088,16 +16259,8 @@ void main() {
   testWidgets(
     'playlist rows match library cover corners and ignore horizontal drags',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      final track = MusicTrack(
-        path: '/library/Work/01.mp3',
-        displayName: 'Track Title Line 1\nTrack Title Line 2',
-        groupKey: '/library/Work',
-        groupTitle: 'Work Folder Line',
-        groupSubtitle: '/library/Work',
-        isSingle: false,
-      );
+      final fixture = _createFixture();
+      final track = testMusicTrack(name: 'Track Title Line 1\nTrack Title Line 2', path: '/library/Work/01.mp3', groupKey: '/library/Work', groupTitle: 'Work Folder Line');
       fixture.runtimeGraph.library.addTracks(<MusicTrack>[
         track,
       ], persist: false);
@@ -17107,13 +16270,7 @@ void main() {
       );
       addTearDown(session.shutdown);
 
-      fixture.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(fixture.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
       await tester.pumpWidget(
         fixture.build(
@@ -17192,8 +16349,7 @@ void main() {
   testWidgets(
     'playlist item work title scrolls marquee on hover in Windows',
     (tester) async {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _createFixture();
       final runtimeGraph = fixture.runtimeGraph;
       final playbackService = fixture.playbackService;
       final languageProvider = fixture.languageProvider;
@@ -17209,24 +16365,9 @@ void main() {
         groupTitle: longWorkTitle,
       );
       runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
-      final session = PlaybackSession(
-        id: 'session-hover-test',
-        currentTrackPath: track.path,
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-      );
-      addTearDown(session.shutdown);
+      final session = _createSession(id: 'session-hover-test', currentTrackPath: track.path);
       playbackService.registerSession(session);
-      playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 0,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
       await tester.pumpWidget(
         buildAppRuntimeTestApp(

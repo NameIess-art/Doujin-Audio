@@ -866,16 +866,21 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     var holdForSnackBar = false;
     final paths = ref.read(audioPathCoordinatorProvider);
     final i18n = widget.i18n;
+    void showFailure(String key) {
+      if (!anchor.mounted) return;
+      holdForSnackBar = true;
+      showAppSnackBar(
+        anchor,
+        i18n.tr(key),
+        onDismissed: (_) => hold(_Hold.playlist, false),
+      );
+    }
+
     try {
       final prepared = await paths.prepareSessionSwitcher(widget.session.id);
       if (!mounted || !anchor.mounted) return;
       if (prepared == null) {
-        holdForSnackBar = true;
-        showAppSnackBar(
-          anchor,
-          i18n.tr('no_audio_files'),
-          onDismissed: (_) => hold(_Hold.playlist, false),
-        );
+        showFailure('no_audio_files');
         return;
       }
 
@@ -894,14 +899,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (anchor.mounted) {
-        holdForSnackBar = true;
-        showAppSnackBar(
-          anchor,
-          i18n.tr('operation_failed_retry'),
-          onDismissed: (_) => hold(_Hold.playlist, false),
-        );
-      }
+      showFailure('operation_failed_retry');
     } finally {
       if (mounted) setState(() => _openingTrackSwitcher = false);
       if (!holdForSnackBar) hold(_Hold.playlist, false);
@@ -1015,6 +1013,16 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           ? 'pause'
           : 'play',
     );
+    Widget seekButton(String label, IconData icon, Duration offset) =>
+        _FloatingControl(
+          main: true,
+          label: i18n.tr(label),
+          icon: icon,
+          onPressed: canSeek
+              ? () =>
+                    unawaited(playback.seekSessionByOffset(session.id, offset))
+              : null,
+        );
     final transport = Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
@@ -1031,18 +1039,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 : null,
           ),
         ),
-        _FloatingControl(
-          main: true,
-          label: i18n.tr('rewind_5s'),
-          icon: Icons.replay_5_rounded,
-          onPressed: canSeek
-              ? () => unawaited(
-                  playback.seekSessionByOffset(
-                    session.id,
-                    const Duration(seconds: -5),
-                  ),
-                )
-              : null,
+        seekButton(
+          'rewind_5s',
+          Icons.replay_5_rounded,
+          const Duration(seconds: -5),
         ),
         DecoratedBox(
           decoration: sessionDetailPlayButtonDecoration(
@@ -1107,18 +1107,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
             ),
           ),
         ),
-        _FloatingControl(
-          main: true,
-          label: i18n.tr('forward_5s'),
-          icon: Icons.forward_5_rounded,
-          onPressed: canSeek
-              ? () => unawaited(
-                  playback.seekSessionByOffset(
-                    session.id,
-                    const Duration(seconds: 5),
-                  ),
-                )
-              : null,
+        seekButton(
+          'forward_5s',
+          Icons.forward_5_rounded,
+          const Duration(seconds: 5),
         ),
         _FloatingControl(
           main: true,
@@ -1131,6 +1123,35 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       ],
     );
     final hold = widget.hold;
+
+    Widget toolButton(Icon icon, String label, VoidCallback? onPressed) =>
+        TextButton.icon(
+          style: _toolStyle(colors),
+          onPressed: _openingTrackSwitcher ? null : onPressed,
+          icon: icon,
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+
+    Widget subtitleButton(BuildContext context, Widget? child) {
+      final trackPath = session.currentTrackPath;
+      final available =
+          trackPath.isNotEmpty &&
+          widget.subtitles.overlaySubtitleAvailability(trackPath).available ==
+              true;
+      final expanded = available && widget.showSubtitles;
+      return _FloatingControl(
+        label: i18n.tr(
+          !available
+              ? 'no_subtitle_for_track'
+              : expanded
+              ? 'floating_subtitles_collapse'
+              : 'floating_subtitles_expand',
+        ),
+        icon: expanded ? Icons.subtitles_rounded : Icons.subtitles_off_rounded,
+        active: expanded,
+        onPressed: available ? widget.onToggleSubtitles : null,
+      );
+    }
 
     final controls = Padding(
       key: const ValueKey('transport'),
@@ -1160,20 +1181,12 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                         child: Row(
                           children: [
                             Flexible(
-                              child: TextButton.icon(
-                                style: _toolStyle(colors),
-                                onPressed: canSwitch && !_openingTrackSwitcher
+                              child: toolButton(
+                                const Icon(Icons.queue_music_rounded, size: 17),
+                                i18n.tr('floating_tracks'),
+                                canSwitch
                                     ? () => unawaited(_switchAudio(context))
                                     : null,
-                                icon: const Icon(
-                                  Icons.queue_music_rounded,
-                                  size: 17,
-                                ),
-                                label: Text(
-                                  i18n.tr('floating_tracks'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
                               ),
                             ),
                             if (widget.sessions.length > 1)
@@ -1182,23 +1195,12 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                                   message: i18n.tr(
                                     'floating_playback_sessions',
                                   ),
-                                  child: TextButton.icon(
-                                    style: _toolStyle(colors),
-                                    onPressed: _openingTrackSwitcher
-                                        ? null
-                                        : _showSessions,
-                                    icon: const Icon(
-                                      Icons.layers_rounded,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      i18n.tr(
-                                        'floating_playback_session_count',
-                                        {'count': widget.sessions.length},
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                  child: toolButton(
+                                    const Icon(Icons.layers_rounded, size: 16),
+                                    i18n.tr('floating_playback_session_count', {
+                                      'count': widget.sessions.length,
+                                    }),
+                                    _showSessions,
                                   ),
                                 ),
                               ),
@@ -1216,32 +1218,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                       ),
                       ListenableBuilder(
                         listenable: widget.subtitles,
-                        builder: (context, _) {
-                          final trackPath = session.currentTrackPath;
-                          final available =
-                              trackPath.isNotEmpty &&
-                              widget.subtitles
-                                      .overlaySubtitleAvailability(trackPath)
-                                      .available ==
-                                  true;
-                          final expanded = available && widget.showSubtitles;
-                          return _FloatingControl(
-                            label: i18n.tr(
-                              !available
-                                  ? 'no_subtitle_for_track'
-                                  : expanded
-                                  ? 'floating_subtitles_collapse'
-                                  : 'floating_subtitles_expand',
-                            ),
-                            icon: expanded
-                                ? Icons.subtitles_rounded
-                                : Icons.subtitles_off_rounded,
-                            active: expanded,
-                            onPressed: available
-                                ? widget.onToggleSubtitles
-                                : null,
-                          );
-                        },
+                        builder: subtitleButton,
                       ),
                     ],
                   ),
@@ -1640,8 +1617,8 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     final tracks = _tracks;
     final selected =
         tracks?.indexWhere((node) => node.selected) ??
-        widget.sessions.indexWhere((entry) => entry.id == widget.session.id);
-    final count = tracks?.length ?? widget.sessions.length;
+        sessions.indexWhere((entry) => entry.id == widget.session.id);
+    final count = tracks?.length ?? sessions.length;
     return _FloatingMenu(
       title: i18n.tr(
         tracks == null ? 'floating_playback_sessions' : 'switch_audio',

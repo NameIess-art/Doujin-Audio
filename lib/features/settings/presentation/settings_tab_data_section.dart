@@ -8,13 +8,13 @@ const List<int> _settingsCacheLimitOptions = <int>[
   2 * 1024 * 1024 * 1024,
 ];
 
-List<Widget> _buildSettingsDataSection({
+List<_SettingsSectionCard> _buildSettingsDataSection({
   required AppLanguageProvider i18n,
   required SettingsCommandController settingsController,
   required ColorScheme cs,
   required VoidCallback onClearApplicationCache,
 }) {
-  return <Widget>[
+  return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_data'),
       leadingContent: defaultTargetPlatform == TargetPlatform.windows
@@ -36,37 +36,18 @@ List<Widget> _buildSettingsDataSection({
                       AppCacheService.defaultMaxCacheBytes,
                 ),
               );
-              return ListTile(
+              return _settingsChoice<int>(
                 leading: _settingsIcon(Icons.storage_rounded, cs.primary),
-                title: _settingsDropdownRow(
-                  label: _settingsTitle(i18n.tr('max_cache_size')),
-                  dropdown: _settingsDropdown<int>(
-                    value: _settingsCacheLimitOptions.contains(maxCacheBytes)
-                        ? maxCacheBytes
-                        : AppCacheService.defaultMaxCacheBytes,
-                    onChanged: (value) {
-                      if (value != null) {
-                        unawaited(
-                          saveSettingsWithFeedback(
-                            context,
-                            () => settingsController.setMaxCacheBytes(value),
-                          ),
-                        );
-                      }
-                    },
-                    items: _settingsCacheLimitOptions
-                        .map(
-                          (value) => DropdownMenuItem<int>(
-                            value: value,
-                            child: _settingsDropdownText(
-                              AppCacheService.formatBytes(value),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
+                title: i18n.tr('max_cache_size'),
+                value: _settingsCacheLimitOptions.contains(maxCacheBytes)
+                    ? maxCacheBytes
+                    : AppCacheService.defaultMaxCacheBytes,
+                values: _settingsCacheLimitOptions,
+                labelFor: AppCacheService.formatBytes,
+                onChanged: _saveChoice(
+                  context,
+                  settingsController.setMaxCacheBytes,
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               );
             },
           ),

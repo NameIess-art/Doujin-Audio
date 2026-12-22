@@ -151,65 +151,8 @@ class SettingsState {
   final bool reduceAnimations;
   final bool isInitialized;
 
-  @override
-  bool operator ==(Object other) {
-    return other is SettingsState &&
-        other.networkRouteSettings == networkRouteSettings &&
-        other.translationSettings == translationSettings &&
-        other.selectedAsrModelId == selectedAsrModelId &&
-        other.asmrApiDomain == asmrApiDomain &&
-        other.autoCheckUpdates == autoCheckUpdates &&
-        other.dlsiteMetadataLanguage == dlsiteMetadataLanguage &&
-        other.librarySortCriterion == librarySortCriterion &&
-        other.librarySortAscending == librarySortAscending &&
-        other.libraryGroupByLibrary == libraryGroupByLibrary &&
-        listEquals(other.pinnedLibraryPaths, pinnedLibraryPaths) &&
-        listEquals(other.librarySearchHistory, librarySearchHistory) &&
-        listEquals(other.asmrSearchHistory, asmrSearchHistory) &&
-        other.playlistSortCriterion == playlistSortCriterion &&
-        other.playlistSortAscending == playlistSortAscending &&
-        other.playlistGroupByLibrary == playlistGroupByLibrary &&
-        listEquals(other.pinnedPlaylistSessionIds, pinnedPlaylistSessionIds) &&
-        listEquals(other.customEqPresets, customEqPresets) &&
-        other.maxCacheBytes == maxCacheBytes &&
-        other.asmrPlaybackCacheEnabled == asmrPlaybackCacheEnabled &&
-        other.recordPlaybackProgress == recordPlaybackProgress &&
-        other.privatePlayback == privatePlayback &&
-        other.headphonesOnly == headphonesOnly &&
-        other.allowVideoPlayback == allowVideoPlayback &&
-        other.hapticFeedbackEnabled == hapticFeedbackEnabled &&
-        other.showLocalLibrary == showLocalLibrary &&
-        other.showAsmrOne == showAsmrOne &&
-        other.showMyPage == showMyPage &&
-        other.workNameDisplay == workNameDisplay &&
-        other.workLibraryDisplayMode == workLibraryDisplayMode &&
-        other.listeningChartStyle == listeningChartStyle &&
-        other.startupPage == startupPage &&
-        other.coverImageResolution == coverImageResolution &&
-        other.preferEmbeddedCover == preferEmbeddedCover &&
-        other.audioWaveformEnabled == audioWaveformEnabled &&
-        other.asmrDownloadDestinationRoot == asmrDownloadDestinationRoot &&
-        other.asmrDownloadConflictPolicy == asmrDownloadConflictPolicy &&
-        other.asmrDownloadRetryCount == asmrDownloadRetryCount &&
-        other.asmrDownloadThreadCount == asmrDownloadThreadCount &&
-        other.asmrDownloadSaveMetadata == asmrDownloadSaveMetadata &&
-        other.asmrDownloadSaveCover == asmrDownloadSaveCover &&
-        listEquals(
-          other.asmrDownloadFolderNameFields,
-          asmrDownloadFolderNameFields,
-        ) &&
-        other.audioDeviceDisconnectBehavior == audioDeviceDisconnectBehavior &&
-        other.audioFocusStrategy == audioFocusStrategy &&
-        other.transientAudioFocusLossBehavior ==
-            transientAudioFocusLossBehavior &&
-        other.interruptionResumeBehavior == interruptionResumeBehavior &&
-        other.sleepModeAutoTrigger == sleepModeAutoTrigger &&
-        other.reduceAnimations == reduceAnimations &&
-        other.isInitialized == isInitialized;
-  }
-
-  @override
-  int get hashCode => Object.hashAll(<Object?>[
+  // Records compare scalar fields by value. Lists require element-wise equality.
+  Record get _scalars => (
     networkRouteSettings,
     translationSettings,
     selectedAsrModelId,
@@ -219,14 +162,9 @@ class SettingsState {
     librarySortCriterion,
     librarySortAscending,
     libraryGroupByLibrary,
-    Object.hashAll(pinnedLibraryPaths),
-    Object.hashAll(librarySearchHistory),
-    Object.hashAll(asmrSearchHistory),
     playlistSortCriterion,
     playlistSortAscending,
     playlistGroupByLibrary,
-    Object.hashAll(pinnedPlaylistSessionIds),
-    Object.hashAll(customEqPresets),
     maxCacheBytes,
     asmrPlaybackCacheEnabled,
     recordPlaybackProgress,
@@ -250,7 +188,6 @@ class SettingsState {
     asmrDownloadThreadCount,
     asmrDownloadSaveMetadata,
     asmrDownloadSaveCover,
-    Object.hashAll(asmrDownloadFolderNameFields),
     audioDeviceDisconnectBehavior,
     audioFocusStrategy,
     transientAudioFocusLossBehavior,
@@ -258,5 +195,34 @@ class SettingsState {
     sleepModeAutoTrigger,
     reduceAnimations,
     isInitialized,
-  ]);
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsState &&
+          _scalars == other._scalars &&
+          listEquals(pinnedLibraryPaths, other.pinnedLibraryPaths) &&
+          listEquals(librarySearchHistory, other.librarySearchHistory) &&
+          listEquals(asmrSearchHistory, other.asmrSearchHistory) &&
+          listEquals(
+            pinnedPlaylistSessionIds,
+            other.pinnedPlaylistSessionIds,
+          ) &&
+          listEquals(customEqPresets, other.customEqPresets) &&
+          listEquals(
+            asmrDownloadFolderNameFields,
+            other.asmrDownloadFolderNameFields,
+          );
+
+  @override
+  int get hashCode => Object.hash(
+    _scalars,
+    Object.hashAll(pinnedLibraryPaths),
+    Object.hashAll(librarySearchHistory),
+    Object.hashAll(asmrSearchHistory),
+    Object.hashAll(pinnedPlaylistSessionIds),
+    Object.hashAll(customEqPresets),
+    Object.hashAll(asmrDownloadFolderNameFields),
+  );
 }

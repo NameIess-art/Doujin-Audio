@@ -407,9 +407,12 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       () => '${range(period)}\n${listeningDurationText(i18n, period.duration)}',
     );
 
+    String shortYear(DateTime date) =>
+        (date.year % 100).toString().padLeft(2, '0');
+
     String label(ListeningPeriod period) {
       final date = period.start;
-      final year = (date.year % 100).toString().padLeft(2, '0');
+      final year = shortYear(date);
       return switch (interval) {
         ListeningInterval.day ||
         ListeningInterval.week => '${date.month}/${date.day}',
@@ -462,7 +465,8 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       );
     }
 
-    final colors = Theme.of(context).colorScheme;
+    final colors = theme.colorScheme;
+    final axisStyle = labelStyle.copyWith(color: colors.onSurfaceVariant);
     final heatmapFillColors = heatmap && !skeleton
         ? List<Color>.generate(
             5,
@@ -501,39 +505,59 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       );
     }
 
+    int firstRowIndex(int reversedColumn) =>
+        periods.length - (reversedColumn + 1) * _heatmapRows;
+
+    DateTime periodStartAt(int index) => index >= 0
+        ? periods[index].start
+        : _moveListeningPeriod(periods.first.start, interval, index);
+
     String heatmapColumnLabel(int reversedColumn) {
-      final oldestIndex =
-          periods.length -
-          1 -
-          (reversedColumn * _heatmapRows + _heatmapRows - 1);
-      final newestIndex = periods.length - 1 - (reversedColumn * _heatmapRows);
-      DateTime periodStartAt(int idx) => idx >= 0
-          ? periods[idx].start
-          : _moveListeningPeriod(periods.first.start, interval, idx);
-      final newest = periodStartAt(newestIndex);
-      final oldest = periodStartAt(oldestIndex);
-      final prevNewest = periodStartAt(
-        periods.length - 1 - ((reversedColumn + 1) * _heatmapRows),
-      );
-      if (interval == ListeningInterval.year) {
-        return newest.year != prevNewest.year
-            ? (newest.year % 100).toString().padLeft(2, '0')
-            : '';
+      final first = firstRowIndex(reversedColumn);
+      final newest = periodStartAt(first + _heatmapRows - 1);
+      final prevNewest = periodStartAt(first - 1);
+      if (interval == ListeningInterval.year ||
+          interval == ListeningInterval.month) {
+        return newest.year != prevNewest.year ? shortYear(newest) : '';
       }
-      if (interval == ListeningInterval.month) {
-        if (newest.year != prevNewest.year) {
-          return (newest.year % 100).toString().padLeft(2, '0');
-        }
-        return '';
-      }
+      final oldest = periodStartAt(first);
       if (newest.month != prevNewest.month || oldest.month != newest.month) {
         if (newest.month == 1 || newest.year != prevNewest.year) {
-          return '${(newest.year % 100).toString().padLeft(2, '0')}/${newest.month}';
+          return '${shortYear(newest)}/${newest.month}';
         }
         return '${newest.month}';
       }
       return '';
     }
+
+    Widget axisLabel(String text) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(text, maxLines: 1, style: axisStyle),
+    );
+
+    Widget heatmapRows(
+      double width,
+      double cellSize,
+      double headerHeight,
+      Widget? header,
+      Widget Function(int) cell,
+    ) => SizedBox(
+      width: width,
+      child: Column(
+        children: [
+          SizedBox(height: headerHeight, child: header),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (var row = 0; row < _heatmapRows; row++)
+                  SizedBox(width: width, height: cellSize, child: cell(row)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
 
     Widget heatmapColumn(
       int reversedColumn,
@@ -541,52 +565,20 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       double monthHeaderHeight,
     ) {
       final header = skeleton ? '' : heatmapColumnLabel(reversedColumn);
+      final first = firstRowIndex(reversedColumn);
       return Align(
         alignment: Alignment.centerRight,
-        child: SizedBox(
-          width: cellSize,
-          child: Column(
-            children: [
-              SizedBox(
-                height: monthHeaderHeight,
-                child: header.isEmpty
-                    ? null
-                    : Align(
-                        alignment: Alignment.bottomLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            header,
-                            maxLines: 1,
-                            style: labelStyle.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-              ),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (var row = 0; row < _heatmapRows; row++)
-                      SizedBox(
-                        width: cellSize,
-                        height: cellSize,
-                        child: heatmapCell(
-                          periods.length -
-                              1 -
-                              (reversedColumn * _heatmapRows +
-                                  _heatmapRows -
-                                  1 -
-                                  row),
-                        ),
-                      ),
-                  ],
+        child: heatmapRows(
+          cellSize,
+          cellSize,
+          monthHeaderHeight,
+          header.isEmpty
+              ? null
+              : Align(
+                  alignment: Alignment.bottomLeft,
+                  child: axisLabel(header),
                 ),
-              ),
-            ],
-          ),
+          (row) => heatmapCell(first + row),
         ),
       );
     }
@@ -596,46 +588,15 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       final narrowWeekdays = localizations.narrowWeekdays;
       return Padding(
         padding: const EdgeInsets.only(right: 4),
-        child: SizedBox(
-          width: 16,
-          child: Column(
-            children: [
-              SizedBox(height: monthHeaderHeight),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (var row = 0; row < _heatmapRows; row++)
-                      SizedBox(
-                        width: 16,
-                        height: cellSize,
-                        child: row.isEven
-                            ? Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    narrowWeekdays[DateTime(
-                                          latestDay.year,
-                                          latestDay.month,
-                                          latestDay.day -
-                                              (_heatmapRows - 1 - row),
-                                        ).weekday %
-                                        7],
-                                    maxLines: 1,
-                                    style: labelStyle.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        child: heatmapRows(16, cellSize, monthHeaderHeight, null, (row) {
+          if (row.isOdd) return const SizedBox.shrink();
+          final day = DateTime(
+            latestDay.year,
+            latestDay.month,
+            latestDay.day - (_heatmapRows - 1 - row),
+          );
+          return Center(child: axisLabel(narrowWeekdays[day.weekday % 7]));
+        }),
       );
     }
 
@@ -645,10 +606,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            i18n.tr('my_heatmap_less'),
-            style: labelStyle.copyWith(color: colors.onSurfaceVariant),
-          ),
+          Text(i18n.tr('my_heatmap_less'), style: axisStyle),
           const SizedBox(width: 6),
           for (var level = 0; level <= 4; level++)
             Container(
@@ -661,10 +619,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
               ),
             ),
           const SizedBox(width: 6),
-          Text(
-            i18n.tr('my_heatmap_more'),
-            style: labelStyle.copyWith(color: colors.onSurfaceVariant),
-          ),
+          Text(i18n.tr('my_heatmap_more'), style: axisStyle),
         ],
       ),
     );
@@ -1076,7 +1031,8 @@ class _BarListeningChartState extends State<_BarListeningChart>
   ) {
     final fontSize = labelStyle.fontSize ?? 12.0;
     final lineHeight = labelStyle.height ?? 1.2;
-    final scaled = MediaQuery.textScalerOf(context).scale(fontSize) * lineHeight;
+    final scaled =
+        MediaQuery.textScalerOf(context).scale(fontSize) * lineHeight;
     return (scaled + 4.0).clamp(20.0, 56.0);
   }
 
@@ -1449,21 +1405,24 @@ class _BarFill extends StatelessWidget {
   final Color activeColor;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Set<WidgetState>>(
-    valueListenable: pointerStates,
-    builder: (context, value, _) {
-      final active =
-          selected ||
-          value.contains(WidgetState.pressed) ||
-          value.contains(WidgetState.hovered);
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: active ? activeColor : color,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
-        ),
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<Set<WidgetState>>(
+        valueListenable: pointerStates,
+        builder: (context, value, _) {
+          final active =
+              selected ||
+              value.contains(WidgetState.pressed) ||
+              value.contains(WidgetState.hovered);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: active ? activeColor : color,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(5),
+              ),
+            ),
+          );
+        },
       );
-    },
-  );
 }
 
 class _HeatmapPeriodCell extends StatefulWidget {

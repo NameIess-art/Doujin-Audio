@@ -18,28 +18,20 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     with _AsmrWorkSelectionMixin<AsmrSearchPage> {
   @override
   bool get _rebuildOnSelectionChange => true;
-  final TextEditingController _controller = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
+  final _draft = AppSearchDraftController();
   final Map<AsmrCategoryType, ScrollController> _scrollControllers = {
     for (final category in kAsmrSelectableCategories)
       category: WindowsSmoothScrollController(keepScrollOffset: false),
   };
   final _suggestionsScrollController = WindowsSmoothScrollController();
   late final ValueNotifier<int> _activeCategoryIndex;
-  String? _submittedQuery;
-  String get _query => _submittedQuery ?? '';
-  SearchFilters _filters = emptySearchFilters;
-  final ValueNotifier<String> _inputQuery = ValueNotifier('');
-  final ValueNotifier<_AsmrSuggestionSelection> _suggestionSelection =
-      ValueNotifier(const _AsmrSuggestionSelection());
-  bool _matchAll = true;
+  String get _query => _draft.submittedQuery ?? '';
   late final ValueNotifier<(AsmrSearchSuggestions?, Object?, bool)>
       _suggestions;
   late final Listenable _remoteSuggestionChanges;
   bool _showSearchPlaceholder = false;
   int _requestSerial = 0;
   bool _refreshPending = false;
-  bool _wasComposing = false;
   ModalRoute<dynamic>? _route;
   bool _wasCurrent = true;
   late final String _refreshCommitKey =
@@ -70,14 +62,13 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       _searchController?.isLoadingSearchSuggestions ?? false,
     ));
     _remoteSuggestionChanges = Listenable.merge([
-      _suggestionSelection,
+      _draft.suggestionSelection,
       _suggestions,
     ]);
     _searchController?.addListener(_handleSuggestionsChanged);
     _searchController?.beginSearchSession();
     _languageProvider = ref.read(appLanguageProviderInstanceProvider);
     _languageProvider.addListener(_handleLanguageChanged);
-    _controller.addListener(_handleControllerChanged);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -90,40 +81,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
         unawaited(_onSubmitted(legacySearchElements(widget.initialQuery)));
       }
     });
-  }
-
-  void _handleControllerChanged() {
-    final composing = _controller.value.composing;
-    final isComposing = composing.isValid && !composing.isCollapsed;
-    if (_wasComposing && !isComposing) {
-      _wasComposing = false;
-      // When IME commits without changing text, onChanged will not fire.
-      if (_inputQuery.value == _controller.text) {
-        _syncSuggestionSelection();
-      }
-      return;
-    }
-    _wasComposing = isComposing;
-  }
-
-  void _syncSuggestionSelection({bool allowDuringComposing = false}) {
-    if (!allowDuringComposing) {
-      final composing = _controller.value.composing;
-      if (composing.isValid && !composing.isCollapsed) return;
-    }
-    final draftQuery = _inputQuery.value;
-    final parsedDraft = parseSearchElements(draftQuery);
-    final selected = _matchAll ? parsedDraft?.all : parsedDraft?.any;
-    final selectedLower = selected == null || selected.isEmpty
-        ? const <String>{}
-        : <String>{for (final item in selected) item.toLowerCase()};
-    final next = _AsmrSuggestionSelection(
-      canonicalDraft: canonicalElementQuery(draftQuery),
-      selectedLowerTerms: selectedLower,
-    );
-    if (_suggestionSelection.value != next) {
-      _suggestionSelection.value = next;
-    }
   }
 
   void _handleLanguageChanged() {
@@ -158,71 +115,55 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   }
 
   void _onChanged(String value) {
-    final needsPageBuild =
-        _submittedQuery != null ||
-        canSubmitSearch(_inputQuery.value, _filters) !=
-            canSubmitSearch(value, _filters);
+    final hadSubmitted = _draft.submittedQuery != null;
     UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
     _refreshPending = false;
-    if (_submittedQuery != null) {
+    if (hadSubmitted) {
       _searchController?.setSearchQuery('', _category);
       _resetScroll();
     }
-    void updateDraft() {
-      _inputQuery.value = value;
-      _syncSuggestionSelection();
-      _submittedQuery = null;
+    final needsPageBuild = _draft.updateDraft(value);
+    void clearTransient() {
       _requestSerial++;
       _showSearchPlaceholder = false;
       _clearSelection();
     }
 
     if (needsPageBuild) {
-      setState(updateDraft);
+      setState(clearTransient);
     } else {
-      updateDraft();
+      clearTransient();
     }
   }
 
   void _editSearch() {
     UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
     _refreshPending = false;
-    if (_submittedQuery != null) {
+    if (_draft.submittedQuery != null) {
       _searchController?.setSearchQuery('', _category);
       _resetScroll();
     }
     setState(() {
-      _submittedQuery = null;
+      _draft.clearSubmitted();
       _requestSerial++;
       _showSearchPlaceholder = false;
       _clearSelection();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _focusNode.requestFocus();
-      _controller.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _controller.text.length,
-      );
-    });
+    _draft.requestFocusPostFrame(() => mounted, selectAll: true);
   }
 
   void _setDraft(String query) {
-    _controller.value = TextEditingValue(
-      text: query,
-      selection: TextSelection.collapsed(offset: query.length),
-    );
+    _draft.setTextValue(query);
     _onChanged(query);
   }
 
   void _toggleSuggestion(String value) {
-    final elements = parseSearchElements(_controller.text);
-    if (elements == null) return;
-    _setDraft(toggleSearchElement(elements, value, matchAll: _matchAll));
+    final next = _draft.toggleElementText(value);
+    if (next != null) _setDraft(next);
   }
 
   void _removeElement(String query) {
-    if (query.isEmpty && _filters == emptySearchFilters) {
+    if (query.isEmpty && !_draft.hasActiveFilters) {
       _setDraft('');
     } else {
       unawaited(_onSubmitted(query, recordHistory: false));
@@ -230,31 +171,35 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   }
 
   Future<void> _onSubmitted(String value, {bool recordHistory = true}) async {
-    if (!canSubmitSearch(value, _filters)) return;
-    final query = canonicalElementQuery(value);
+    final parsed = value == _draft.draftQuery.value
+        ? _draft.parsedDraftElements
+        : parseSearchElements(value);
+    if (!AppSearchDraftController.canSubmitElements(parsed, _draft.filters)) {
+      return;
+    }
+    final query = parsed == null ? '' : formatSearchElements(parsed);
     final current = _searchController?.categoryViewState(
       _category,
       searchQuery: query,
       searchSession: true,
     );
-    if (_submittedQuery == query &&
+    if (_draft.submittedQuery == query &&
         (_refreshPending ||
             current?.isLoading == true ||
             current?.isRefreshing == true)) {
       return;
     }
-    _controller.value = TextEditingValue(
-      text: query,
-      selection: TextSelection.collapsed(offset: query.length),
-    );
-    _inputQuery.value = query;
-    _syncSuggestionSelection(allowDuringComposing: true);
+    _draft
+      ..parsedDraftElements = parsed
+      ..canonicalDraftQuery = query
+      ..draftQuery.value = query
+      ..setTextValue(query)
+      ..syncSuggestionSelection(allowDuringComposing: true)
+      ..submittedQuery = query
+      ..parsedSubmittedElements = query.isEmpty ? null : parsed;
     _searchController?.setSearchQuery(query, _category);
     _resetScroll();
-    setState(() {
-      _submittedQuery = query;
-      _clearSelection();
-    });
+    setState(_clearSelection);
     FocusManager.instance.primaryFocus?.unfocus();
     _scheduleRefresh(showSearchPlaceholder: true);
     if (!recordHistory || query.isEmpty) return;
@@ -280,25 +225,17 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   }
 
   void _clearFilters() {
-    if (_filters == emptySearchFilters) return;
+    if (!_draft.hasActiveFilters) return;
     setState(() {
-      _filters = emptySearchFilters;
-      if (_query.isEmpty) {
-        _submittedQuery = null;
+      _draft.clearFilters();
+      if (_draft.submittedQuery == null) {
         _showSearchPlaceholder = false;
       }
       _clearSelection();
     });
   }
 
-  void _closeOrClear() {
-    if (_submittedQuery == null && _controller.text.isEmpty) {
-      Navigator.of(context).maybePop();
-      return;
-    }
-    _controller.clear();
-    _onChanged('');
-  }
+  void _closeOrClear() => _draft.closeOrClear(context, () => _onChanged(''));
 
   void _selectCategory(AsmrCategoryType category) {
     if (_category == category) return;
@@ -308,7 +245,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     if (_isSelectionMode) setState(_clearSelection);
     final targetIndex = kAsmrSelectableCategories.indexOf(category);
     if (targetIndex >= 0) _activeCategoryIndex.value = targetIndex;
-    if (_submittedQuery != null) {
+    if (_draft.submittedQuery != null) {
       _searchController?.setSearchQuery(_query, category);
       _scheduleRefresh(showSearchPlaceholder: true);
     }
@@ -322,15 +259,15 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       searchSession: true,
       selectedWorkIds: _selectedWorkIds,
     );
-    return _filters == emptySearchFilters
+    return !_draft.hasActiveFilters
         ? works
         : works
-              .where((work) => work.matchesFilters(_filters))
+              .where((work) => work.matchesFilters(_draft.filters))
               .toList(growable: false);
   }
 
   void _scheduleRefresh({bool showSearchPlaceholder = false}) {
-    if (_submittedQuery == null) return;
+    if (_draft.submittedQuery == null) return;
     _requestSerial++;
     _refreshPending = true;
     if (showSearchPlaceholder) {
@@ -364,7 +301,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   }) async {
     UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
     _refreshPending = false;
-    final query = _submittedQuery;
+    final query = _draft.submittedQuery;
     if (query == null) return;
     final category = _category;
     final controller = ref.read(asmrLibraryControllerProvider);
@@ -453,24 +390,22 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
             SliverToBoxAdapter(child: SizedBox(height: topInset)),
             SliverToBoxAdapter(
               child: ValueListenableBuilder<String>(
-                valueListenable: _inputQuery,
+                valueListenable: _draft.draftQuery,
                 builder: (context, draftQuery, _) => AppSearchElementTabs(
                   draft: draftQuery,
-                  matchAll: _matchAll,
-                  onSelected: (value) {
-                    setState(() => _matchAll = value);
-                    _syncSuggestionSelection(allowDuringComposing: true);
-                  },
+                  matchAll: _draft.matchAll,
+                  onSelected: (value) =>
+                      setState(() => _draft.setMatchAll(value)),
                   translate: i18n.tr,
-                  filters: _filters,
+                  filters: _draft.filters,
                   showListenStatus: false,
                   onFiltersChanged: (value) =>
-                      setState(() => _filters = value),
+                      setState(() => _draft.filters = value),
                 ),
               ),
             ),
-            ValueListenableBuilder<_AsmrSuggestionSelection>(
-              valueListenable: _suggestionSelection,
+            ValueListenableBuilder<AppSearchSuggestionSelection>(
+              valueListenable: _draft.suggestionSelection,
               builder: (context, selection, _) {
                 final canonicalDraft = selection.canonicalDraft;
                 return AppSearchSuggestionSection(
@@ -501,7 +436,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                     ? null
                     : localizedAsmrCatalogErrorText(i18n, error);
                 final selectedDraftElements =
-                    _suggestionSelection.value.selectedLowerTerms;
+                    _draft.suggestionSelection.value.selectedLowerTerms;
                 bool isSuggestionSelected(String value) =>
                     selectedDraftElements.isNotEmpty &&
                     selectedDraftElements.contains(value.toLowerCase());
@@ -572,13 +507,9 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
     _suggestionsScrollController.dispose();
     _searchController?.removeListener(_handleSuggestionsChanged);
     _suggestions.dispose();
-    _inputQuery.dispose();
-    _suggestionSelection.dispose();
+    _draft.dispose();
     _searchController?.endSearchSession();
     _languageProvider.removeListener(_handleLanguageChanged);
-    _controller.removeListener(_handleControllerChanged);
-    _controller.dispose();
-    _focusNode.dispose();
     for (final controller in _scrollControllers.values) {
       controller.dispose();
     }
@@ -612,10 +543,12 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
         : null;
     final visible = loaded == null
         ? const <AsmrWork>[]
-        : _filters == emptySearchFilters
+        : !_draft.hasActiveFilters
         ? loaded
-        : loaded.where((work) => work.matchesFilters(_filters)).toList(growable: false);
-    final resultsBody = _submittedQuery == null
+        : loaded
+              .where((work) => work.matchesFilters(_draft.filters))
+              .toList(growable: false);
+    final resultsBody = _draft.submittedQuery == null
         ? null
         : AppFadeThroughIndexedStack.lazy(
             key: const ValueKey<String>('asmr_search_category_stack'),
@@ -623,7 +556,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
             itemCount: kAsmrSelectableCategories.length,
             contentRevision: (
               _query,
-              _filters,
+              _draft.filters,
               i18n.language,
               _showSearchPlaceholder,
               topInset,
@@ -634,17 +567,17 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
               return _AsmrCategoryList(
                 key: ValueKey<String>('asmr_search_${category.name}'),
                 isActive: () => category == _category,
-                isPageActive: () => _submittedQuery != null,
+                isPageActive: () => _draft.submittedQuery != null,
                 category: category,
                 isLoadPending: category == _category && _showSearchPlaceholder,
                 scrollController: _scrollControllers[category]!,
                 searchQuery: _query,
-                filters: _filters,
+                filters: _draft.filters,
                 searchSession: true,
                 topInset: topInset,
                 bottomInset: resultsBottomInset,
                 onRefresh: () => _refresh(force: true),
-                onClearFilters: _filters == emptySearchFilters
+                onClearFilters: !_draft.hasActiveFilters
                     ? null
                     : _clearFilters,
                 onEditSearch: _editSearch,
@@ -658,8 +591,8 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       child: resultsBody,
       builder: (context, _, resultsBody) {
         return AppSearchPageScaffold<AsmrCategoryType>(
-          controller: _controller,
-          focusNode: _focusNode,
+          controller: _draft.textController,
+          focusNode: _draft.focusNode,
           requestInitialFocus: widget.initialQuery.isEmpty,
           hintText: i18n.tr('asmr_search_hint'),
           onScrollMetricsChanged: ref
@@ -671,16 +604,14 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
           onChanged: _onChanged,
           onSubmitted: (value) => unawaited(_onSubmitted(value)),
           onCloseOrClear: _closeOrClear,
-          committedElements: _query.isEmpty
-              ? null
-              : parseSearchElements(_query),
+          committedElements: _draft.parsedSubmittedElements,
           onRemoveElement: _removeElement,
           translate: i18n.tr,
           accentColor: accent,
-          showConfirmButton: _submittedQuery == null,
+          showConfirmButton: _draft.submittedQuery == null,
           confirmLabel: i18n.tr('confirm'),
-          onConfirm: canSubmitSearch(_inputQuery.value, _filters)
-              ? () => unawaited(_onSubmitted(_controller.text))
+          onConfirm: _draft.canSubmitDraft
+              ? () => unawaited(_onSubmitted(_draft.textController.text))
               : null,
           controlsOverlay: _isSelectionMode
               ? ValueListenableBuilder<({bool active, Set<String> ids})>(
@@ -715,17 +646,17 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       builder: (context) {
         _route = ModalRoute.of(context);
         final isCurrent = _route?.isCurrent != false;
-        if (isCurrent && _submittedQuery == null) {
+        if (isCurrent && _draft.submittedQuery == null) {
           UiInteractionCoordinator.instance.scheduleCommitFrame();
         }
         final resumed = isCurrent && !_wasCurrent;
         _wasCurrent = isCurrent;
         if (isCurrent &&
-            (_refreshPending || (resumed && _submittedQuery != null))) {
+            (_refreshPending || (resumed && _draft.submittedQuery != null))) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted ||
                 _route?.isCurrent == false ||
-                _submittedQuery == null) {
+                _draft.submittedQuery == null) {
               return;
             }
             // A search opened from a work detail can replace the active query.
@@ -753,25 +684,4 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       },
     );
   }
-}
-
-@immutable
-class _AsmrSuggestionSelection {
-  const _AsmrSuggestionSelection({
-    this.canonicalDraft = '',
-    this.selectedLowerTerms = const <String>{},
-  });
-
-  final String canonicalDraft;
-  final Set<String> selectedLowerTerms;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _AsmrSuggestionSelection &&
-      other.canonicalDraft == canonicalDraft &&
-      setEquals(other.selectedLowerTerms, selectedLowerTerms);
-
-  @override
-  int get hashCode =>
-      Object.hash(canonicalDraft, Object.hashAllUnordered(selectedLowerTerms));
 }

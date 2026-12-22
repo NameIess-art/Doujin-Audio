@@ -31,10 +31,22 @@ class SubtitleRgbControls extends StatelessWidget {
   final TextStyle? labelStyle;
   @override
   Widget build(BuildContext context) {
-    final int r = ((currentColor?.r ?? defaultColor.r) * 255).round();
-    final int g = ((currentColor?.g ?? defaultColor.g) * 255).round();
-    final int b = ((currentColor?.b ?? defaultColor.b) * 255).round();
-    final int a = ((currentColor?.a ?? defaultColor.a) * 255).round();
+    final color = currentColor ?? defaultColor;
+    final r = (color.r * 255).round();
+    final g = (color.g * 255).round();
+    final b = (color.b * 255).round();
+    final a = (color.a * 255).round();
+
+    Widget channel(String name, int value, Color Function(int) update) =>
+        _RgbSliderRow(
+          group: label,
+          label: name,
+          onChangeStart: onChangeStart,
+          onChangeEnd: onChangeEnd,
+          value: value,
+          cs: cs,
+          onChanged: (v) => onChanged(update(v.round())),
+        );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -73,39 +85,9 @@ class SubtitleRgbControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        _RgbSliderRow(
-          group: label,
-          label: 'R',
-          onChangeStart: onChangeStart,
-          onChangeEnd: onChangeEnd,
-          value: r,
-          cs: cs,
-          onChanged: (v) {
-            onChanged(Color.fromARGB(a, v.round(), g, b));
-          },
-        ),
-        _RgbSliderRow(
-          group: label,
-          label: 'G',
-          onChangeStart: onChangeStart,
-          onChangeEnd: onChangeEnd,
-          value: g,
-          cs: cs,
-          onChanged: (v) {
-            onChanged(Color.fromARGB(a, r, v.round(), b));
-          },
-        ),
-        _RgbSliderRow(
-          group: label,
-          label: 'B',
-          onChangeStart: onChangeStart,
-          onChangeEnd: onChangeEnd,
-          value: b,
-          cs: cs,
-          onChanged: (v) {
-            onChanged(Color.fromARGB(a, r, g, v.round()));
-          },
-        ),
+        channel('R', r, (v) => Color.fromARGB(a, v, g, b)),
+        channel('G', g, (v) => Color.fromARGB(a, r, v, b)),
+        channel('B', b, (v) => Color.fromARGB(a, r, g, v)),
       ],
     );
   }

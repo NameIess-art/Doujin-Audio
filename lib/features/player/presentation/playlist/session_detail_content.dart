@@ -545,23 +545,21 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
     _timeSegments.handleManualSeek(widget.session.id, position);
   }
 
-  void _setDraftStartToCurrent() {
+  void _setDraftToCurrent({required bool isStart}) {
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
     );
-    setState(() {
-      _draftStart = _clampToDuration(_currentSessionPosition);
-      _draftColorValue ??= _timeSegments.nextColor(_segmentLabels);
-    });
-    unawaited(_trySaveSegmentDraft());
+    _updateDraftTime(_currentSessionPosition, isStart: isStart);
   }
 
-  void _setDraftEndToCurrent() {
-    unawaited(
-      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-    );
+  void _updateDraftTime(Duration value, {required bool isStart}) {
+    final time = _clampToDuration(value);
     setState(() {
-      _draftEnd = _clampToDuration(_currentSessionPosition);
+      if (isStart) {
+        _draftStart = time;
+      } else {
+        _draftEnd = time;
+      }
       _draftColorValue ??= _timeSegments.nextColor(_segmentLabels);
     });
     unawaited(_trySaveSegmentDraft());
@@ -595,15 +593,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         trackKey != _segmentTrackKey) {
       return;
     }
-    setState(() {
-      if (isStart) {
-        _draftStart = _clampToDuration(next);
-      } else {
-        _draftEnd = _clampToDuration(next);
-      }
-      _draftColorValue ??= _timeSegments.nextColor(_segmentLabels);
-    });
-    unawaited(_trySaveSegmentDraft());
+    _updateDraftTime(next, isStart: isStart);
   }
 
   Future<void> _trySaveSegmentDraft() async {
@@ -693,14 +683,17 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
   }
 
   void _upsertVisibleSegmentLabel(TimeSegmentLabel label) {
-    _segmentLabels = [
-      for (final current in _segmentLabels)
-        if (current.id != label.id) current,
-      label,
-    ]..sort((a, b) {
-      final startOrder = a.start.compareTo(b.start);
-      return startOrder != 0 ? startOrder : a.createdAt.compareTo(b.createdAt);
-    });
+    _segmentLabels =
+        [
+          for (final current in _segmentLabels)
+            if (current.id != label.id) current,
+          label,
+        ]..sort((a, b) {
+          final startOrder = a.start.compareTo(b.start);
+          return startOrder != 0
+              ? startOrder
+              : a.createdAt.compareTo(b.createdAt);
+        });
   }
 
   Future<void> _deleteSegment(TimeSegmentLabel target) async {
@@ -799,11 +792,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
           .resolveWorkForTrack(track!);
       if (remoteWork != null) {
         unawaited(
-          openRemoteLibraryWorkDetail(
-            context,
-            remoteWork,
-            returnToMain: true,
-          ),
+          openRemoteLibraryWorkDetail(context, remoteWork, returnToMain: true),
         );
       }
       return;
@@ -982,45 +971,31 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         subtitleEnabled: widget.subtitleEnabled,
         onOpenSubtitleMenu: openSubtitleMenu,
       ),
-      segmentPanelBuilder: (key) => _buildSegmentPanel(
-        playback: playback,
-        session: session,
-        labels: visibleSegmentLabels,
+      segmentPanelBuilder: (key) => TimeSegmentPanel(
         key: key,
+        session: session,
+        playback: playback,
+        labels: visibleSegmentLabels,
+        selectedId: _selectedSegmentId,
+        showEditor: _segmentEditorVisible,
+        loading: _segmentLoading,
+        nameController: _segmentNameController,
+        draftStart: _draftStart,
+        draftEnd: _draftEnd,
+        loopSegmentId: _timeSegments.loopLabelIdForSession(
+          session.id,
+          trackKey: _segmentTrackKey,
+        ),
+        onSelect: _selectSegment,
+        onAdd: _startNewSegment,
+        onSetStart: () => _setDraftToCurrent(isStart: true),
+        onSetEnd: () => _setDraftToCurrent(isStart: false),
+        onEditStart: () => _editDraftTime(isStart: true),
+        onEditEnd: () => _editDraftTime(isStart: false),
+        onDelete: _deleteSegment,
+        onToggleLoop: _toggleSegmentLoop,
+        onClose: collapseSegmentPanel,
       ),
-    );
-  }
-
-  Widget _buildSegmentPanel({
-    required PlaybackFacade playback,
-    required PlaybackSessionSnapshot session,
-    required List<TimeSegmentLabel> labels,
-    required Key key,
-  }) {
-    return TimeSegmentPanel(
-      key: key,
-      session: session,
-      playback: playback,
-      labels: labels,
-      selectedId: _selectedSegmentId,
-      showEditor: _segmentEditorVisible,
-      loading: _segmentLoading,
-      nameController: _segmentNameController,
-      draftStart: _draftStart,
-      draftEnd: _draftEnd,
-      loopSegmentId: _timeSegments.loopLabelIdForSession(
-        session.id,
-        trackKey: _segmentTrackKey,
-      ),
-      onSelect: _selectSegment,
-      onAdd: _startNewSegment,
-      onSetStart: _setDraftStartToCurrent,
-      onSetEnd: _setDraftEndToCurrent,
-      onEditStart: () => _editDraftTime(isStart: true),
-      onEditEnd: () => _editDraftTime(isStart: false),
-      onDelete: _deleteSegment,
-      onToggleLoop: _toggleSegmentLoop,
-      onClose: collapseSegmentPanel,
     );
   }
 }

@@ -23,6 +23,16 @@ abstract final class PathDisplay {
     return name.isEmpty ? displayPath : name;
   }
 
+  static const String japaneseAsmrSiteFolder = 'japaneseasmr.com';
+
+  static String withoutJapaneseAsmrSiteFolder(String relativePath) {
+    const prefix = '$japaneseAsmrSiteFolder/';
+    final normalized = relativePath.replaceAll('\\', '/');
+    return normalized.toLowerCase().startsWith(prefix)
+        ? normalized.substring(prefix.length)
+        : relativePath;
+  }
+
   static String folderName(String value) {
     final name = fileName(value);
     return name.isEmpty ? displayPathFor(value) : name;

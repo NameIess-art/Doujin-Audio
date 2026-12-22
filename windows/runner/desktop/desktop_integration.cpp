@@ -223,25 +223,31 @@ constexpr auto kSettingsKey = L"Software\\DoujinAudio";
 const Value* Find(const Map& map, const char* key) {
   const auto it = map.find(Value(key)); return it == map.end() ? nullptr : &it->second;
 }
+template <typename T>
+const T& Required(const Map& map, const char* key) {
+  const auto value = std::get_if<T>(Find(map, key));
+  if (!value) throw std::invalid_argument(key);
+  return *value;
+}
 std::string RequiredText(const Map& map, const char* key) {
-  const auto value = Find(map,key);
-  const auto text = value ? std::get_if<std::string>(value) : nullptr;
-  if (!text || text->empty()) throw std::invalid_argument(key);
-  return *text;
+  const auto& text = Required<std::string>(map, key);
+  if (text.empty()) throw std::invalid_argument(key);
+  return text;
 }
 bool RequiredBool(const Map& map, const char* key) {
-  const auto value = Find(map,key);
-  const auto flag = value ? std::get_if<bool>(value) : nullptr;
-  if (!flag) throw std::invalid_argument(key);
-  return *flag;
+  return Required<bool>(map, key);
 }
-int RequiredDimension(const Map& map, const char* key) {
-  const auto value = Find(map, key);
-  const auto dimension = value ? std::get_if<int32_t>(value) : nullptr;
-  if (!dimension || *dimension <= 0 || *dimension > SHRT_MAX)
-    throw std::invalid_argument(key);
-  return *dimension;
+int RequiredDimension(const Map& map, const char* key, int maximum = SHRT_MAX) {
+  const auto dimension = Required<int32_t>(map, key);
+  if (dimension <= 0 || dimension > maximum) throw std::invalid_argument(key);
+  return dimension;
 }
+void CloseNativeMenu(bool& open) {
+  if (!open) return;
+  open = false;
+  EndMenu();
+}
+
 UINT SafeWindowDpi(HWND window) {
   const UINT dpi = window ? GetDpiForWindow(window) : 0;
   return dpi > 0 ? dpi : 96;
@@ -443,18 +449,28 @@ struct DesktopIntegration::AsyncIoState {
           return window != nullptr;
         };
         switch (request->op) {
-          case Op::kOpenFolder: {
+          case Op::kOpenFolder:
+          case Op::kInstallUpdate: {
+            const bool install = request->op == Op::kInstallUpdate;
             std::error_code ec;
             const auto status = std::filesystem::status(request->path, ec);
             if (ec && status.type() != std::filesystem::file_type::not_found) {
               error = ec.message();
-              if (error.empty()) error = "Unable to inspect path";
+              if (error.empty()) error = install ? "Unable to inspect installer path" : "Unable to inspect path";
               break;
             }
-            const bool directory = std::filesystem::is_directory(status);
+            const bool directory = !install && std::filesystem::is_directory(status);
             if (!directory && !std::filesystem::is_regular_file(status)) {
               error_code = "invalid_argument";
               error = "path";
+              break;
+            }
+            if (install) {
+              if (is_active()) ShellOpen(request->path.wstring());
+              value = Value(Map{
+                  {Value("ok"), Value(true)},
+                  {Value("needsPermission"), Value(false)},
+              });
               break;
             }
             if (is_active()) {
@@ -493,26 +509,6 @@ struct DesktopIntegration::AsyncIoState {
           case Op::kOpenReleasePage: {
             if (is_active()) ShellOpen(request->target);
             value = Value(true);
-            break;
-          }
-          case Op::kInstallUpdate: {
-            std::error_code ec;
-            const auto status = std::filesystem::status(request->path, ec);
-            if (ec && status.type() != std::filesystem::file_type::not_found) {
-              error = ec.message();
-              if (error.empty()) error = "Unable to inspect installer path";
-              break;
-            }
-            if (!std::filesystem::is_regular_file(status)) {
-              error_code = "invalid_argument";
-              error = "path";
-              break;
-            }
-            if (is_active()) ShellOpen(request->path.wstring());
-            value = Value(Map{
-                {Value("ok"), Value(true)},
-                {Value("needsPermission"), Value(false)},
-            });
             break;
           }
         }
@@ -846,24 +842,14 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
         const auto& args = Arguments(call);
         const auto source = RequiredText(args, "source");
         const auto destination = RequiredText(args, "destination");
-        const auto max_edge_val = Find(args, "maxEdge");
-        const auto max_edge =
-            max_edge_val ? std::get_if<int32_t>(max_edge_val) : nullptr;
-        if (!max_edge || *max_edge < 1 || *max_edge > 4096) {
-          throw std::invalid_argument("maxEdge");
-        }
-        int quality = 88;
-        if (const auto q_val = Find(args, "quality")) {
-          const auto q = std::get_if<int32_t>(q_val);
-          if (!q || *q < 1 || *q > 100) throw std::invalid_argument("quality");
-          quality = *q;
-        }
+        const auto max_edge = RequiredDimension(args, "maxEdge", 4096);
+        const int quality = Find(args, "quality") ? RequiredDimension(args, "quality", 100) : 88;
         auto request = std::make_shared<AsyncIoState::Request>();
         request->op = AsyncIoState::Op::kCreateImageThumbnail;
         request->path = std::filesystem::path(winrt::to_hstring(source).c_str());
         request->dest_path =
             std::filesystem::path(winrt::to_hstring(destination).c_str());
-        request->max_edge = *max_edge;
+        request->max_edge = max_edge;
         request->quality = quality;
         request->result = std::move(result);
         AsyncIoState::Submit(async_io_, std::move(request));
@@ -877,32 +863,29 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
   auto add = [&](const char* name, auto handler) {
     auto channel = std::make_unique<Channel>(messenger,name,&flutter::StandardMethodCodec::GetInstance());
     channel->SetMethodCallHandler([handler](const auto& call, auto result) {
-      try { handler(call,*result); }
+      try { handler(call, result); }
       catch (const std::invalid_argument& e) { result->Error("invalid_argument",e.what()); }
       catch (const winrt::hresult_error& e) { result->Error("platform_error",winrt::to_string(e.message())); }
       catch (const std::exception& e) { result->Error("platform_error",e.what()); }
     });
     channels_.push_back(std::move(channel));
   };
-  add("doujin_audio/subtitle_overlay",[this](const auto& call, Result& result) {
+  add("doujin_audio/subtitle_overlay",[this](const auto& call, auto& reply) {
+    auto& result = *reply;
     const auto& name = call.method_name(); const auto& args = Arguments(call);
     if (name == "canDrawOverlays") Success(result,Value(true));
     else if (name == "startOverlay") { subtitles_->Show(true); Success(result,Value(true)); }
     else if (name == "stopOverlay") { subtitles_->Show(false); Success(result); }
     else if (name == "updateSubtitle") {
-      const auto raw = Find(args, "entries");
-      const auto entries = raw ? std::get_if<flutter::EncodableList>(raw) : nullptr;
-      if (!entries) throw std::invalid_argument("entries");
+      const auto& entries = Required<flutter::EncodableList>(args, "entries");
       std::vector<SubtitleWindow::Entry> content;
-      content.reserve(entries->size());
-      for (const auto& entry : *entries) {
+      content.reserve(entries.size());
+      for (const auto& entry : entries) {
         const auto data = std::get_if<Map>(&entry);
         if (!data) throw std::invalid_argument("entry");
-        const auto value = Find(*data, "text");
-        const auto text = value ? std::get_if<std::string>(value) : nullptr;
-        if (!text) throw std::invalid_argument("text");
+        const auto& text = Required<std::string>(*data, "text");
         content.push_back({
-            std::wstring(winrt::to_hstring(*text)),
+            std::wstring(winrt::to_hstring(text)),
             Find(*data, "source")
                 ? std::wstring(winrt::to_hstring(RequiredText(*data, "source")))
                 : std::wstring{},
@@ -913,7 +896,8 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     } else if (name == "updateStyle") { subtitles_->Style(args); Success(result); }
     else result.NotImplemented();
   });
-  add("doujin_audio/notifications",[this](const auto& call, Result& result) {
+  add("doujin_audio/notifications",[this](const auto& call, auto& reply) {
+    auto& result = *reply;
     const auto& name = call.method_name();
     if (name == "syncUnifiedPlaybackNotifications") {
       media_->Update(Arguments(call));
@@ -926,7 +910,8 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     RefreshPower();
     Success(result);
   });
-  add("doujin_audio/app_lifecycle",[this](const auto& call, Result& result) {
+  add("doujin_audio/app_lifecycle",[this](const auto& call, auto& reply) {
+    auto& result = *reply;
     if (call.method_name() == "terminateForPendingRestore") {
       Success(result); Action("exit");
     } else if (call.method_name() == "syncAppTheme") {
@@ -957,46 +942,35 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       }
     } else if (call.method_name() == "syncTrayMenu") {
       const auto& args = Arguments(call);
-      const std::wstring play(winrt::to_hstring(RequiredText(args, "play")));
-      const std::wstring pause(winrt::to_hstring(RequiredText(args, "pause")));
-      tray_labels_ = {
-          std::wstring(winrt::to_hstring(RequiredText(args, "open"))),
-          std::wstring(winrt::to_hstring(RequiredText(args, "toggle"))),
-          std::wstring(winrt::to_hstring(RequiredText(args, "previous"))),
-          std::wstring(winrt::to_hstring(RequiredText(args, "next"))),
-          std::wstring(winrt::to_hstring(RequiredText(args, "exit"))),
+      const auto label = [&args](const char* key) {
+        return std::wstring(winrt::to_hstring(RequiredText(args, key)));
       };
+      const auto play = label("play");
+      const auto pause = label("pause");
+      tray_labels_ = {label("open"), label("toggle"), label("previous"), label("next"), label("exit")};
       media_->SetThumbnailLabels({tray_labels_[2], play, pause, tray_labels_[3]});
       Success(result);
     } else result.NotImplemented();
   });
-  auto update = std::make_unique<Channel>(messenger,"doujin_audio/update",&flutter::StandardMethodCodec::GetInstance());
-  update->SetMethodCallHandler([this](const auto& call, auto result) {
-    try {
-      const auto& name = call.method_name();
-      const auto& args = Arguments(call);
-      if (name == "getAppVersion") {
-        std::string version_name(FLUTTER_VERSION);
-        const auto plus = version_name.find('+');
-        if (plus != std::string::npos) version_name.erase(plus);
-        Success(*result,Value(Map{{Value("versionName"),Value(version_name)},
-          {Value("buildNumber"),Value(FLUTTER_VERSION_BUILD)}, {Value("platform"),Value("windows")}}));
-      } else if (name == "openReleasePage") {
-        OpenReleasePage(args, result);
-      } else if (name == "installWindowsUpdate") {
-        InstallWindowsUpdate(args, result);
-        // The installer asks the running app to exit only when the user commits installation.
-      } else {
-        result->NotImplemented();
-      }
-    } catch (const std::invalid_argument& e) { result->Error("invalid_argument",e.what()); }
-      catch (const winrt::hresult_error& e) { result->Error("platform_error",winrt::to_string(e.message())); }
-      catch (const std::exception& e) { result->Error("platform_error",e.what()); }
+  add("doujin_audio/update", [this](const auto& call, auto& result) {
+    const auto& name = call.method_name();
+    const auto& args = Arguments(call);
+    if (name == "getAppVersion") {
+      std::string version_name(FLUTTER_VERSION);
+      const auto plus = version_name.find('+');
+      if (plus != std::string::npos) version_name.erase(plus);
+      Success(*result,Value(Map{{Value("versionName"),Value(version_name)},
+        {Value("buildNumber"),Value(FLUTTER_VERSION_BUILD)}, {Value("platform"),Value("windows")}}));
+    } else if (name == "openReleasePage") {
+      OpenReleasePage(args, result);
+    } else if (name == "installWindowsUpdate") {
+      InstallWindowsUpdate(args, result);
+      // The installer asks the running app to exit only when the user commits installation.
+    } else {
+      result->NotImplemented();
+    }
   });
-  channels_.push_back(std::move(update));
-  auto power = std::make_unique<Channel>(messenger,"doujin_audio/power",&flutter::StandardMethodCodec::GetInstance());
-  power->SetMethodCallHandler([this](const auto& call, auto result) {
-    try {
+  add("doujin_audio/power", [this](const auto& call, auto& result) {
     const auto& name = call.method_name(); const auto& args = Arguments(call);
     if (name == "syncPlaybackTimerAlarms") {
       scheduled_tasks_->Sync(args, result);
@@ -1005,14 +979,8 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       screen_on_ = RequiredBool(args,"enabled");
       RefreshPower(); Success(*result,Value(true));
     } else result->NotImplemented();
-    } catch (const std::invalid_argument& e) { result->Error("invalid_argument",e.what()); }
-      catch (const winrt::hresult_error& e) { result->Error("platform_error",winrt::to_string(e.message())); }
-      catch (const std::exception& e) { result->Error("platform_error",e.what()); }
   });
-  channels_.push_back(std::move(power));
-  auto file_cache = std::make_unique<Channel>(messenger,"doujin_audio/file_cache",&flutter::StandardMethodCodec::GetInstance());
-  file_cache->SetMethodCallHandler([this](const auto& call, auto result) {
-    try {
+  add("doujin_audio/file_cache", [this](const auto& call, auto& result) {
     if (call.method_name() == "openContainingFolder") {
       OpenContainingFolder(Arguments(call),result);
       return;
@@ -1022,11 +990,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       return;
     }
     result->NotImplemented();
-    } catch (const std::invalid_argument& e) { result->Error("invalid_argument",e.what()); }
-      catch (const winrt::hresult_error& e) { result->Error("platform_error",winrt::to_string(e.message())); }
-      catch (const std::exception& e) { result->Error("platform_error",e.what()); }
   });
-  channels_.push_back(std::move(file_cache));
 }
 DesktopIntegration::~DesktopIntegration() {
   if (desktop_) desktop_->SetMethodCallHandler(nullptr);
@@ -1034,10 +998,7 @@ DesktopIntegration::~DesktopIntegration() {
     if (channel) channel->SetMethodCallHandler(nullptr);
   }
   *alive_ = false;
-  if (native_menu_open_) {
-    native_menu_open_ = false;
-    EndMenu();
-  }
+  CloseNativeMenu(native_menu_open_);
   if (content_) RemoveWindowSubclass(content_, ContentProc, 0);
   std::vector<std::shared_ptr<AsyncIoState::Request>> pending;
   {
@@ -1206,10 +1167,7 @@ void DesktopIntegration::Action(const std::string& action) {
 void DesktopIntegration::EndSession() {
   if (ending_session_) return;
   ending_session_ = true;
-  if (native_menu_open_) {
-    native_menu_open_ = false;
-    EndMenu();
-  }
+  CloseNativeMenu(native_menu_open_);
   if (!quitting_) SavePlacement();
   if (subtitles_) subtitles_->SavePlacement();
   struct Completion { bool finished = false; bool success = false; };
@@ -1246,10 +1204,7 @@ void DesktopIntegration::EndSession() {
         QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }
   }
-  if (native_menu_open_) {
-    native_menu_open_ = false;
-    EndMenu();
-  }
+  CloseNativeMenu(native_menu_open_);
   if (subtitles_) subtitles_->SavePlacement();
   RemoveTray(true);
   SetThreadExecutionState(ES_CONTINUOUS);

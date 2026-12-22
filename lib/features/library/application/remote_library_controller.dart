@@ -16,10 +16,10 @@ import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/natural_sort.dart';
 import '../../../core/media/playback_media_reference.dart';
+import '../../../core/media/remote_media_file.dart';
 import '../../../core/network/remote_source_headers.dart';
 import '../../../core/network/webdav_client.dart';
 import '../../../core/persistence/app_preferences.dart';
-import '../../asmr/domain/asmr_models.dart';
 import '../../data_support/application/cross_platform_sync_service.dart';
 import '../../data_support/domain/cross_platform_sync_models.dart';
 import '../../player/application/playback_session_launcher.dart';
@@ -232,10 +232,10 @@ class RemoteLibraryController extends ChangeNotifier {
   bool canEnterSource(String sourceId) =>
       _reachabilityBySourceId[sourceId] == true;
 
-  List<AsmrTrackFile>? cachedTreeFor(RemoteLibraryWork work) =>
+  List<RemoteMediaFile>? cachedTreeFor(RemoteLibraryWork work) =>
       _existingWorkDirectories(work)?.tree;
 
-  List<AsmrTrackFile>? cachedWebDavDirectory(
+  List<RemoteMediaFile>? cachedWebDavDirectory(
     RemoteLibraryWork work,
     String path,
   ) => _existingWorkDirectories(work)?.directories[path]?.entries;
@@ -1184,7 +1184,7 @@ class RemoteLibraryController extends ChangeNotifier {
     }
   }
 
-  Future<List<AsmrTrackFile>> loadWebDavWorkDirectory(
+  Future<List<RemoteMediaFile>> loadWebDavWorkDirectory(
     RemoteLibraryWork work,
     String path, {
     bool forceRefresh = false,
@@ -1235,7 +1235,7 @@ class RemoteLibraryController extends ChangeNotifier {
     return operation;
   }
 
-  Future<List<AsmrTrackFile>> ensureWorkTree(
+  Future<List<RemoteMediaFile>> ensureWorkTree(
     RemoteLibraryWork work, {
     bool forceRefresh = false,
   }) async {
@@ -1255,7 +1255,7 @@ class RemoteLibraryController extends ChangeNotifier {
     ).whenComplete(() => cache.pendingTree = null);
   }
 
-  Future<List<AsmrTrackFile>> _loadCompleteWorkTree(
+  Future<List<RemoteMediaFile>> _loadCompleteWorkTree(
     RemoteMediaSource source,
     RemoteLibraryWork work,
     _RemoteWorkDirectories cache,
@@ -1976,7 +1976,7 @@ class RemoteLibraryController extends ChangeNotifier {
     return launcher.playDirect(loadPlayableTracks(work));
   }
 
-  Future<bool> playTrack(RemoteLibraryWork work, AsmrTrackFile target) async {
+  Future<bool> playTrack(RemoteLibraryWork work, RemoteMediaFile target) async {
     final launcher = _requirePlaybackLauncher;
     final epoch = ++_directPlayEpoch;
     final pending = loadPlayableTracks(work, startAt: target).then((tracks) {
@@ -1987,7 +1987,7 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<bool> addTrackToPlaylist(
     RemoteLibraryWork work,
-    AsmrTrackFile target,
+    RemoteMediaFile target,
   ) async {
     final launcher = _requirePlaybackLauncher;
     final tracks = await loadPlayableTracks(work, startAt: target);
@@ -2053,14 +2053,14 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<List<MusicTrack>> loadPlayableTracks(
     RemoteLibraryWork work, {
-    AsmrTrackFile? startAt,
+    RemoteMediaFile? startAt,
   }) async {
     final tree = await ensureWorkTree(work);
-    final mediaFiles = <AsmrTrackFile>[];
-    final subtitleByStem = <String, AsmrTrackFile>{};
-    final allSubtitlesInFolder = <String, List<AsmrTrackFile>>{};
+    final mediaFiles = <RemoteMediaFile>[];
+    final subtitleByStem = <String, RemoteMediaFile>{};
+    final allSubtitlesInFolder = <String, List<RemoteMediaFile>>{};
 
-    void collect(List<AsmrTrackFile> nodes, String folderKey) {
+    void collect(List<RemoteMediaFile> nodes, String folderKey) {
       for (final node in nodes) {
         if (node.isFolder) {
           collect(node.children, node.relativePath);
@@ -2069,7 +2069,7 @@ class RemoteLibraryController extends ChangeNotifier {
         if (node.isSubtitle) {
           subtitleByStem.putIfAbsent(node.stemKey, () => node);
           allSubtitlesInFolder
-              .putIfAbsent(folderKey, () => <AsmrTrackFile>[])
+              .putIfAbsent(folderKey, () => <RemoteMediaFile>[])
               .add(node);
           continue;
         }
@@ -2088,7 +2088,7 @@ class RemoteLibraryController extends ChangeNotifier {
         (f) => f.relativePath == startAt.relativePath || f.hash == startAt.hash,
       );
       if (idx > 0) {
-        ordered = <AsmrTrackFile>[
+        ordered = <RemoteMediaFile>[
           ...mediaFiles.sublist(idx),
           ...mediaFiles.sublist(0, idx),
         ];
@@ -2117,7 +2117,7 @@ class RemoteLibraryController extends ChangeNotifier {
       final folderKey = path.posix.dirname(file.relativePath);
       final siblingSubs =
           allSubtitlesInFolder[folderKey == '.' ? '' : folderKey] ??
-          const <AsmrTrackFile>[];
+          const <RemoteMediaFile>[];
 
       final synced = syncedByPath[file.relativePath];
       final lastPlayedAtMs = synced?.lastPlayedAtMs ?? 0;
@@ -2190,10 +2190,10 @@ class RemoteLibraryController extends ChangeNotifier {
     return built;
   }
 
-  AsmrTrackFile? _matchSubtitleForMedia(
-    AsmrTrackFile media,
-    Map<String, AsmrTrackFile> subtitleByStem,
-    Map<String, List<AsmrTrackFile>> subtitlesInFolder,
+  RemoteMediaFile? _matchSubtitleForMedia(
+    RemoteMediaFile media,
+    Map<String, RemoteMediaFile> subtitleByStem,
+    Map<String, List<RemoteMediaFile>> subtitlesInFolder,
   ) {
     final direct = subtitleByStem[media.stemKey];
     if (direct != null) return direct;
@@ -2337,7 +2337,7 @@ class RemoteLibraryController extends ChangeNotifier {
     );
   }
 
-  Future<List<AsmrTrackFile>> _fetchLanWorkTree(
+  Future<List<RemoteMediaFile>> _fetchLanWorkTree(
     RemoteMediaSource source,
     RemoteLibraryWork work,
   ) async {
@@ -2350,9 +2350,9 @@ class RemoteLibraryController extends ChangeNotifier {
       ),
     );
     final rawTree = json['tree'];
-    if (rawTree is! List) return const <AsmrTrackFile>[];
+    if (rawTree is! List) return const <RemoteMediaFile>[];
 
-    AsmrTrackFile mapNode(Map<String, dynamic> node, String parentPath) {
+    RemoteMediaFile mapNode(Map<String, dynamic> node, String parentPath) {
       final title = node['title']?.toString() ?? '';
       final relPath = parentPath.isEmpty ? title : '$parentPath/$title';
       final rawStream = node['mediaStreamUrl']?.toString();
@@ -2364,7 +2364,7 @@ class RemoteLibraryController extends ChangeNotifier {
           .map((c) => mapNode(Map<String, dynamic>.from(c), relPath))
           .toList(growable: false);
       final durationSec = (node['duration'] as num?)?.toDouble() ?? 0;
-      return AsmrTrackFile(
+      return RemoteMediaFile(
         hash: node['hash']?.toString() ?? relPath,
         title: title,
         type: node['type']?.toString() ?? 'file',
@@ -2966,8 +2966,8 @@ final class _RemoteWorkDirectories {
   final directories = <String, WebDavWorkDirectory>{};
   final pendingDirectories = <String, Future<WebDavWorkDirectory>>{};
   final clients = <WebDavClient>{};
-  List<AsmrTrackFile>? tree;
-  Future<List<AsmrTrackFile>>? pendingTree;
+  List<RemoteMediaFile>? tree;
+  Future<List<RemoteMediaFile>>? pendingTree;
   bool seenInCatalog = false;
 
   bool get isLoading => pendingTree != null || pendingDirectories.isNotEmpty;

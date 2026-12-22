@@ -1,6 +1,6 @@
 part of 'settings_tab.dart';
 
-List<Widget> _buildSettingsUpdateSection({
+List<_SettingsSectionCard> _buildSettingsUpdateSection({
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
   required ColorScheme cs,
@@ -8,7 +8,7 @@ List<Widget> _buildSettingsUpdateSection({
   required Future<AppVersionInfo> currentVersion,
   required VoidCallback onCheckForUpdates,
 }) {
-  return <Widget>[
+  return [
     if (defaultTargetPlatform != TargetPlatform.windows)
       _SettingsSectionCard(
         title: i18n.tr('settings_group_permissions'),
@@ -37,7 +37,7 @@ List<Widget> _buildSettingsUpdateSection({
             );
           },
         ),
-        _settingsSwitchTile(
+        _SettingsSwitchTile(
           title: i18n.tr('auto_check_updates'),
           icon: Icons.update_rounded,
           iconColor: cs.primary,

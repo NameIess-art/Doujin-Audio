@@ -1417,22 +1417,8 @@ void main() {
             .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
               return <String, Object?>{'ok': true, 'value': null};
             });
-        final first = MusicTrack(
-          path: r'C:\Audio\Work\01.mp3',
-          displayName: '01',
-          groupKey: r'C:\Audio\Work',
-          groupTitle: 'Work',
-          groupSubtitle: r'C:\Audio\Work',
-          isSingle: false,
-        );
-        final second = MusicTrack(
-          path: r'C:\Audio\Work\02.mp3',
-          displayName: '02',
-          groupKey: r'C:\Audio\Work',
-          groupTitle: 'Work',
-          groupSubtitle: r'C:\Audio\Work',
-          isSingle: false,
-        );
+        final first = testMusicTrack(name: '01', path: r'C:\Audio\Work\01.mp3', groupKey: r'C:\Audio\Work', groupTitle: 'Work');
+        final second = testMusicTrack(name: '02', path: r'C:\Audio\Work\02.mp3', groupKey: r'C:\Audio\Work', groupTitle: 'Work');
         runtimeGraph.library.addTracks(
           <MusicTrack>[first, second],
           persist: false,

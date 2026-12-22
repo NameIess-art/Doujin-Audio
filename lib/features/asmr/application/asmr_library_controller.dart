@@ -1630,9 +1630,9 @@ class AsmrLibraryController extends ChangeNotifier
         ),
       );
       if (_isWorkRequestCurrent(key)) {
-        final sortedTree = isAsmrTrackTreeSortedNaturally(tree)
+        final sortedTree = isRemoteMediaTreeSortedNaturally(tree)
             ? tree
-            : await compute(sortAsmrTrackTreeNaturally, tree);
+            : await compute(sortRemoteMediaTreeNaturally, tree);
         // Account, language or cache invalidation can occur during fallback sorting.
         if (_isWorkRequestCurrent(key)) {
           _workContent.clearTrackTreeError(work.workKey);

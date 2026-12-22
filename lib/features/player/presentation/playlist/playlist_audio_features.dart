@@ -79,65 +79,56 @@ class AudioFeaturesPage extends ConsumerWidget {
     );
     final effects = detail.$1 ?? session.audioEffects;
     final channelSwapEnabled = detail.$2 ?? session.channelSwapEnabled;
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    Widget feature(
+      String name,
+      String description,
+      IconData icon,
+      bool enabled,
+      Future<void> Function(String, bool) update,
+    ) => FeatureSwitchTile(
+      title: i18n.tr(name),
+      subtitle: i18n.tr(description),
+      icon: icon,
+      value: enabled,
+      onChanged: (value) {
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+        unawaited(update(session.id, value));
+      },
+    );
     return ListView(
       padding: consoleContentPadding.copyWith(top: topInset + 6),
       children: [
-        FeatureSwitchTile(
-          title: i18n.tr('skip_silence'),
-          subtitle: i18n.tr('skip_silence_desc'),
-          icon: Icons.keyboard_double_arrow_right_rounded,
-          value: effects.skipSilenceEnabled,
-          onChanged: (value) {
-            AppInteractionFeedback.trigger(
-              AppInteractionFeedbackType.selection,
-            );
-            unawaited(playback.setSessionSkipSilence(session.id, value));
-          },
+        feature(
+          'skip_silence',
+          'skip_silence_desc',
+          Icons.keyboard_double_arrow_right_rounded,
+          effects.skipSilenceEnabled,
+          playback.setSessionSkipSilence,
         ),
         const SizedBox(height: 10),
-        FeatureSwitchTile(
-          title: i18n.tr('noise_reduction'),
-          subtitle: i18n.tr('noise_reduction_desc'),
-          icon: Icons.noise_control_off_rounded,
-          value: effects.noiseReductionEnabled,
-          onChanged: (value) {
-            AppInteractionFeedback.trigger(
-              AppInteractionFeedbackType.selection,
-            );
-            unawaited(playback.setSessionNoiseReduction(session.id, value));
-          },
+        feature(
+          'noise_reduction',
+          'noise_reduction_desc',
+          Icons.noise_control_off_rounded,
+          effects.noiseReductionEnabled,
+          playback.setSessionNoiseReduction,
         ),
         const SizedBox(height: 10),
-        FeatureSwitchTile(
-          title: i18n.tr('volume_normalization'),
-          subtitle: i18n.tr('volume_normalization_desc'),
-          icon: Icons.compress_rounded,
-          value: effects.volumeNormalizationEnabled,
-          onChanged: (value) {
-            AppInteractionFeedback.trigger(
-              AppInteractionFeedbackType.selection,
-            );
-            unawaited(
-              playback.setSessionVolumeNormalization(session.id, value),
-            );
-          },
+        feature(
+          'volume_normalization',
+          'volume_normalization_desc',
+          Icons.compress_rounded,
+          effects.volumeNormalizationEnabled,
+          playback.setSessionVolumeNormalization,
         ),
         const SizedBox(height: 10),
-        FeatureSwitchTile(
-          title: i18n.tr('channel_swap'),
-          subtitle: i18n.tr('channel_swap_desc'),
-          icon: Icons.swap_horiz_rounded,
-          value: channelSwapEnabled,
-          onChanged: (value) {
-            AppInteractionFeedback.trigger(
-              AppInteractionFeedbackType.selection,
-            );
-            unawaited(playback.setSessionChannelSwap(session.id, value));
-          },
+        feature(
+          'channel_swap',
+          'channel_swap_desc',
+          Icons.swap_horiz_rounded,
+          channelSwapEnabled,
+          playback.setSessionChannelSwap,
         ),
       ],
     ).withWindowsSmoothScroll();
@@ -459,10 +450,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
       }),
     );
     final current = Offset(panning, frontBack);
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
     final left = i18n.tr('sound_field_left');
     final right = i18n.tr('sound_field_right');
     final front = i18n.tr('sound_field_front');
@@ -560,6 +548,14 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                       padArea.maxHeight - buttonHeight * 2,
                     );
                     final padSize = math.min(availableWidth, availableHeight);
+                    Widget sideButton(
+                      String label,
+                      LogicalKeyboardKey key,
+                      String glyph,
+                    ) => SizedBox(
+                      width: sideWidth,
+                      child: Center(child: direction(label, key, glyph: glyph)),
+                    );
                     return Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -568,15 +564,10 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              SizedBox(
-                                width: sideWidth,
-                                child: Center(
-                                  child: direction(
-                                    left,
-                                    LogicalKeyboardKey.arrowLeft,
-                                    glyph: 'L',
-                                  ),
-                                ),
+                              sideButton(
+                                left,
+                                LogicalKeyboardKey.arrowLeft,
+                                'L',
                               ),
                               SizedBox.square(
                                 dimension: padSize,
@@ -586,15 +577,10 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                                   valueBuilder: describePosition,
                                 ),
                               ),
-                              SizedBox(
-                                width: sideWidth,
-                                child: Center(
-                                  child: direction(
-                                    right,
-                                    LogicalKeyboardKey.arrowRight,
-                                    glyph: 'R',
-                                  ),
-                                ),
+                              sideButton(
+                                right,
+                                LogicalKeyboardKey.arrowRight,
+                                'R',
                               ),
                             ],
                           ),
@@ -671,10 +657,7 @@ class EqualizerPage extends ConsumerWidget {
       ...initialEffects.eqBandLevels.keys,
     }.toList()..sort();
 
-    final i18n = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appLanguageProviderInstanceProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
     final removalState = ref.watch(undoableRemovalStateProvider);
     final customPresets =
         (ref.watch(
@@ -691,9 +674,10 @@ class EqualizerPage extends ConsumerWidget {
         ? eqPresetValue
         : null;
 
-    final isCustomPresetSelected = customPresets.any(
-      (preset) => preset.id == selectedPresetId,
-    );
+    final customPreset = customPresets
+        .where((preset) => preset.id == selectedPresetId)
+        .firstOrNull;
+    final isCustomPresetSelected = customPreset != null;
 
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
@@ -760,9 +744,13 @@ class EqualizerPage extends ConsumerWidget {
           },
         ),
         const SizedBox(height: 12),
-        ...frequencies.map(
-          (frequencyHz) => Consumer(
+        for (final frequencyHz in frequencies)
+          Consumer(
             builder: (context, ref, _) {
+              final commitKey = 'session_eq:${session.id}:$frequencyHz';
+              void setGain(double value) => unawaited(
+                playback.setSessionEqBandLevel(session.id, frequencyHz, value),
+              );
               final value =
                   ref.watch(
                     sessionDetailTransportProvider(session.id).select(
@@ -787,34 +775,21 @@ class EqualizerPage extends ConsumerWidget {
                         );
                         UiInteractionCoordinator.instance
                             .scheduleThrottledCommit(
-                              key: 'session_eq:${session.id}:$frequencyHz',
-                              commit: () => unawaited(
-                                playback.setSessionEqBandLevel(
-                                  session.id,
-                                  frequencyHz,
-                                  nextValue,
-                                ),
-                              ),
+                              key: commitKey,
+                              commit: () => setGain(nextValue),
                             );
                       }
                     : null,
                 onChangeEnd: (value) {
                   AppInteractionFeedback.resetContinuous();
                   UiInteractionCoordinator.instance.cancelThrottledCommit(
-                    'session_eq:${session.id}:$frequencyHz',
+                    commitKey,
                   );
-                  unawaited(
-                    playback.setSessionEqBandLevel(
-                      session.id,
-                      frequencyHz,
-                      value,
-                    ),
-                  );
+                  setGain(value);
                 },
               );
             },
           ),
-        ),
         const SizedBox(height: 12),
         Consumer(
           builder: (context, ref, _) {
@@ -826,22 +801,10 @@ class EqualizerPage extends ConsumerWidget {
                 return bandLevels.values.any((gainDb) => gainDb.abs() >= 0.001);
               }),
             );
-            final presetAction =
-                isCustomPresetSelected && selectedPresetId != null
-                ? () {
-                    final selectedPreset = customPresets
-                        .where((preset) => preset.id == selectedPresetId)
-                        .firstOrNull;
-                    if (selectedPreset != null) {
-                      unawaited(
-                        _stageEqualizerPresetRemoval(
-                          context,
-                          ref,
-                          selectedPreset,
-                        ),
-                      );
-                    }
-                  }
+            final presetAction = customPreset != null
+                ? () => unawaited(
+                    _stageEqualizerPresetRemoval(context, ref, customPreset),
+                  )
                 : (hasAdjustedEqBands
                       ? () => _showSavePresetDialog(
                           context,

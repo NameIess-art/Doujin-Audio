@@ -122,6 +122,80 @@ void _restoreWindow() {
     ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 }
 
+void _setPhysicalViewport(
+  WidgetTester tester,
+  Size physicalSize, {
+  double dpr = 3,
+}) {
+  tester.view.devicePixelRatio = dpr;
+  tester.view.physicalSize = physicalSize;
+  addTearDown(() {
+    tester.view.resetDevicePixelRatio();
+    tester.view.resetPhysicalSize();
+  });
+}
+
+Future<void> _pumpAsmrTab(
+  WidgetTester tester,
+  AppRuntimeWidgetTestFixture harness,
+  AsmrLibraryController controller, {
+  bool wait = true,
+}) async {
+  await tester.pumpWidget(
+    harness.build(
+      const AsmrTab(),
+      overrides: [asmrLibraryControllerProvider.overrideWithValue(controller)],
+    ),
+  );
+  if (wait) await _waitForAsmrContent(tester);
+}
+
+PlaybackSession _createSession({
+  required String id,
+  required String currentTrackPath,
+  SessionLoopMode loopMode = SessionLoopMode.single,
+  SessionLoopMode nonSingleLoopMode = SessionLoopMode.single,
+  double volume = 1,
+  DateTime? createdAt,
+  PlayerState state = const PlayerState(false, ProcessingState.ready),
+  List<MusicTrack>? customQueueTracks,
+  PlaybackQueueDefinition? playbackQueue,
+  bool isTemporary = false,
+  bool autoShutdown = true,
+}) {
+  final session = PlaybackSession(
+    id: id,
+    currentTrackPath: currentTrackPath,
+    loopMode: loopMode,
+    nonSingleLoopMode: nonSingleLoopMode,
+    volume: volume,
+    createdAt: createdAt ?? DateTime(2026),
+    state: state,
+    customQueueTracks: customQueueTracks,
+    playbackQueue: playbackQueue,
+    isTemporary: isTemporary,
+  );
+  if (autoShutdown) addTearDown(session.shutdown);
+  return session;
+}
+
+void _syncSessions(
+  PlaybackSessionService playbackService,
+  List<PlaybackSession> activeSessions, {
+  String? focusedSessionId,
+  int playingSessionCount = 0,
+  int coverGeneration = 0,
+  bool isInitialized = true,
+}) {
+  playbackService.syncSlice(
+    activeSessions: activeSessions,
+    playingSessionCount: playingSessionCount,
+    focusedSessionId: focusedSessionId,
+    coverGeneration: coverGeneration,
+    isInitialized: isInitialized,
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -153,7 +227,7 @@ void main() {
   testWidgets('portrait My and settings keep separate retained pages', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     await _pumpAppShell(tester, includePlaybackSession: false);
     final my = find.byKey(const ValueKey('main_destination_nav_my'));
     final playlist = find.byKey(const ValueKey('main_destination_nav_sessions'));
@@ -210,7 +284,7 @@ void main() {
     ) async {
       debugDefaultTargetPlatformOverride = platform;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      _setLogicalTestViewSize(tester, size);
+      setTestViewport(tester, size);
       final harness = await _pumpAppShell(
         tester,
         includePlaybackSession: false,
@@ -342,7 +416,7 @@ void main() {
   testWidgets(
     'My page display switch updates navigation and startup choices',
     (tester) async {
-      _setLogicalTestViewSize(
+      setTestViewport(
         tester,
         defaultTargetPlatform == TargetPlatform.windows
             ? const Size(1280, 800)
@@ -420,7 +494,7 @@ void main() {
   testWidgets(
     'destination visibility preserves open tabs as their indices move',
     (tester) async {
-      _setLogicalTestViewSize(
+      setTestViewport(
         tester,
         defaultTargetPlatform == TargetPlatform.windows
             ? const Size(1280, 800)
@@ -462,7 +536,7 @@ void main() {
     testWidgets(
       'startup $startup restores destination $restored with My visible $showMy',
       (tester) async {
-        _setLogicalTestViewSize(tester, const Size(390, 820));
+        setTestViewport(tester, const Size(390, 820));
         final browse = BrowsePageStateStore();
         if (restored != null) browse.update('main', {'destination': restored});
         await _pumpAppShell(
@@ -488,23 +562,14 @@ void main() {
   testWidgets(
     'cached pages update language without losing state',
     (tester) async {
-      _setLogicalTestViewSize(
+      setTestViewport(
         tester,
         defaultTargetPlatform == TargetPlatform.windows
             ? const Size(1280, 800)
             : const Size(390, 820),
       );
       final sessions = List<PlaybackSession>.generate(12, (index) {
-        final session = PlaybackSession(
-          id: 'language_session_$index',
-          currentTrackPath: '/audio/language-$index.mp3',
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.single,
-          volume: 1,
-          createdAt: DateTime(2026, 1, index + 1),
-          state: const PlayerState(false, ProcessingState.idle),
-        );
-        addTearDown(session.shutdown);
+        final session = _createSession(id: 'language_session_$index', currentTrackPath: '/audio/language-$index.mp3', createdAt: DateTime(2026, 1, index + 1), state: const PlayerState(false, ProcessingState.idle));
         return session;
       });
       final harness = await _pumpAppShell(
@@ -586,7 +651,7 @@ void main() {
     'main pages load on demand and retain state without activating paused playback sessions',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      _setLogicalTestViewSize(tester, const Size(390, 820));
+      setTestViewport(tester, const Size(390, 820));
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final playbackCalls = <String>[];
       final subtitleLoads = <MethodCall>[];
@@ -607,16 +672,7 @@ void main() {
         messenger.setMockMethodCallHandler(fileCacheChannel, null);
       });
       final sessions = List<PlaybackSession>.generate(12, (index) {
-        final session = PlaybackSession(
-          id: 'cold_page_session_$index',
-          currentTrackPath: 'content://test/audio-$index.mp3',
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.single,
-          volume: 1,
-          createdAt: DateTime(2026, 1, index + 1),
-          state: const PlayerState(false, ProcessingState.idle),
-        );
-        addTearDown(session.shutdown);
+        final session = _createSession(id: 'cold_page_session_$index', currentTrackPath: 'content://test/audio-$index.mp3', createdAt: DateTime(2026, 1, index + 1), state: const PlayerState(false, ProcessingState.idle));
         return session;
       });
       final harness = await _pumpAppShell(
@@ -690,7 +746,7 @@ void main() {
   );
 
   testWidgets('app shell renders portrait tab navigation', (tester) async {
-    _setLogicalTestViewSize(tester, const Size(390, 800));
+    setTestViewport(tester, const Size(390, 800));
     final previousHaptics = AppInteractionFeedback.hapticFeedbackEnabled;
     addTearDown(() {
       AppInteractionFeedback.hapticFeedbackEnabled = previousHaptics;
@@ -931,7 +987,7 @@ void main() {
   testWidgets('Windows floating player entry enables for paused playlist audio', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(1280, 800));
+    setTestViewport(tester, const Size(1280, 800));
     final harness = await _pumpAppShell(tester, includePlaybackSession: false);
     final entry = find.byKey(const ValueKey('open_floating_player'));
     final icon = find.descendant(of: entry, matching: find.byType(Icon));
@@ -939,17 +995,7 @@ void main() {
     final disabledColor = tester.widget<Icon>(icon).color;
 
     for (final isTemporary in [false, true]) {
-      final session = PlaybackSession(
-        id: 'floating_session_$isTemporary',
-        currentTrackPath: '/audio/paused.mp3',
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(false, ProcessingState.ready),
-        isTemporary: isTemporary,
-      );
-      addTearDown(session.shutdown);
+      final session = _createSession(id: 'floating_session_$isTemporary', currentTrackPath: '/audio/paused.mp3', isTemporary: isTemporary);
       harness.playbackService.registerSession(session);
       await tester.pumpAndSettle();
       expect(tester.widget<AppEntryInkWell>(entry).onTap, isNotNull);
@@ -960,17 +1006,7 @@ void main() {
       expect(tester.widget<AppEntryInkWell>(entry).onTap, isNull);
     }
 
-    final queue = PlaybackSession(
-      id: 'floating_queue_without_current_track',
-      currentTrackPath: '',
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(false, ProcessingState.idle),
-      playbackQueue: PlaybackQueueDefinition(name: 'Saved queue', entries: []),
-    );
-    addTearDown(queue.shutdown);
+    final queue = _createSession(id: 'floating_queue_without_current_track', currentTrackPath: '', state: const PlayerState(false, ProcessingState.idle), playbackQueue: PlaybackQueueDefinition(name: 'Saved queue', entries: []));
     harness.playbackService.registerSession(queue);
     await tester.pumpAndSettle();
     expect(tester.widget<AppEntryInkWell>(entry).onTap, isNull);
@@ -1011,7 +1047,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    _setLogicalTestViewSize(tester, const Size(1280, 800));
+    setTestViewport(tester, const Size(1280, 800));
     await _pumpAppShell(tester, showWindowsTitleBar: true);
     final main = find.byType(MainScreen, skipOffstage: false);
     final titleBar = find.byType(WindowsWindowTitleBar, skipOffstage: false);
@@ -1426,7 +1462,7 @@ void main() {
   testWidgets('capsule dock motion keeps static content out of frame rebuilds', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 800));
+    setTestViewport(tester, const Size(390, 800));
     await _pumpAppShell(tester);
     final rebuilds = <String, int>{};
     const libraryDestinationKey = ValueKey<String>(
@@ -1512,12 +1548,7 @@ void main() {
   testWidgets('capsule dock toggles between page icons and embedded playback', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+    _setPhysicalViewport(tester, const Size(1080, 2400));
 
     await _pumpAppShell(tester);
 
@@ -1807,7 +1838,7 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await _pumpAppShell(tester);
 
@@ -1936,12 +1967,7 @@ void main() {
   testWidgets(
     'capsule dock slides circular playback in and out at a fixed size',
     (tester) async {
-      tester.view.devicePixelRatio = 3;
-      tester.view.physicalSize = const Size(1080, 2400);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      _setPhysicalViewport(tester, const Size(1080, 2400));
 
       final harness = await _pumpAppShell(
         tester,
@@ -1962,35 +1988,11 @@ void main() {
       final initialNavRect = tester.getRect(navigation);
       expect(initialNavWidth, greaterThan(200));
 
-      final session = PlaybackSession(
-        id: 'anim_test_session',
-        currentTrackPath: '/audio/anim_test.mp3',
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(true, ProcessingState.ready),
-      );
-      addTearDown(session.shutdown);
-      final nextSession = PlaybackSession(
-        id: 'anim_next_session',
-        currentTrackPath: '/audio/anim_next.mp3',
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(true, ProcessingState.ready),
-      );
-      addTearDown(nextSession.shutdown);
+      final session = _createSession(id: 'anim_test_session', currentTrackPath: '/audio/anim_test.mp3', state: const PlayerState(true, ProcessingState.ready));
+      final nextSession = _createSession(id: 'anim_next_session', currentTrackPath: '/audio/anim_next.mp3', state: const PlayerState(true, ProcessingState.ready));
 
       harness.playbackService.registerSession(session);
-      harness.playbackService.syncSlice(
-        activeSessions: <PlaybackSession>[session],
-        playingSessionCount: 1,
-        focusedSessionId: session.id,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(harness.playbackService, <PlaybackSession>[session], focusedSessionId: session.id, playingSessionCount: 1);
 
       // Let stream deliver and trigger forward animation
       await tester.pump(const Duration(milliseconds: 16));
@@ -2000,13 +2002,7 @@ void main() {
       for (var frame = 0; frame < 18; frame++) {
         if (frame == 2) {
           harness.playbackService.registerSession(nextSession);
-          harness.playbackService.syncSlice(
-            activeSessions: <PlaybackSession>[session, nextSession],
-            playingSessionCount: 2,
-            focusedSessionId: nextSession.id,
-            coverGeneration: 0,
-            isInitialized: true,
-          );
+          _syncSessions(harness.playbackService, <PlaybackSession>[session, nextSession], focusedSessionId: nextSession.id, playingSessionCount: 2);
           ProviderScope.containerOf(tester.element(find.byType(MainScreen)))
               .read(playlistUiControllerProvider)
               .requestCarouselSnap(nextSession.id);
@@ -2055,13 +2051,7 @@ void main() {
       );
 
       harness.playbackService.removeSessions([session.id, nextSession.id]);
-      harness.playbackService.syncSlice(
-        activeSessions: const <PlaybackSession>[],
-        playingSessionCount: 0,
-        focusedSessionId: null,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(harness.playbackService, const <PlaybackSession>[]);
 
       // Let stream deliver and trigger reverse animation
       await tester.pump(const Duration(milliseconds: 16));
@@ -2093,7 +2083,7 @@ void main() {
   testWidgets('mobile playback dock restores its layout on app restart', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     await _pumpAppShell(tester);
     final card = find.byKey(const ValueKey('mobile_dock_playback'));
     final menu = find.byKey(const ValueKey('mobile_dock_navigation'));
@@ -2122,7 +2112,7 @@ void main() {
   testWidgets('long press moves the mobile dock without remounting the cover', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     await _pumpAppShell(tester);
     final card = find.byKey(const ValueKey('mobile_dock_playback'));
     final surface = find.byKey(const ValueKey('mobile_bottom_capsule_surface'));
@@ -2244,7 +2234,7 @@ void main() {
   testWidgets('raised home playback ink stays inside the capsule', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     final captureKey = GlobalKey();
     await _pumpAppShell(tester, captureKey: captureKey);
     final card = find.byKey(const ValueKey('mobile_dock_playback'));
@@ -2294,31 +2284,16 @@ void main() {
   testWidgets('raised dock slides horizontally in the upper row', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     final harness = await _pumpAppShell(tester, includePlaybackSession: false);
-    final session = PlaybackSession(
-      id: 'raised_slide_session',
-      currentTrackPath: '/audio/raised.mp3',
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(true, ProcessingState.ready),
-    );
-    addTearDown(session.shutdown);
+    final session = _createSession(id: 'raised_slide_session', currentTrackPath: '/audio/raised.mp3', state: const PlayerState(true, ProcessingState.ready));
     void setPlayback(bool active) {
       if (active) {
         harness.playbackService.registerSession(session);
       } else {
         harness.playbackService.removeSessions([session.id]);
       }
-      harness.playbackService.syncSlice(
-        activeSessions: active ? [session] : [],
-        playingSessionCount: active ? 1 : 0,
-        focusedSessionId: active ? session.id : null,
-        coverGeneration: 0,
-        isInitialized: true,
-      );
+      _syncSessions(harness.playbackService, active ? [session] : [], focusedSessionId: active ? session.id : null, playingSessionCount: active ? 1 : 0);
     }
 
     final card = find.byKey(const ValueKey('mobile_dock_playback'));
@@ -2373,21 +2348,12 @@ void main() {
       (tester) async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
-        _setLogicalTestViewSize(tester, size);
+        setTestViewport(tester, size);
         final harness = await _pumpAppShell(
           tester,
           includePlaybackSession: false,
         );
-        final session = PlaybackSession(
-          id: 'cold_menu_session',
-          currentTrackPath: '/audio/cold_menu.mp3',
-          loopMode: SessionLoopMode.single,
-          nonSingleLoopMode: SessionLoopMode.single,
-          volume: 1,
-          createdAt: DateTime(2026),
-          state: const PlayerState(false, ProcessingState.idle),
-        );
-        addTearDown(session.shutdown);
+        final session = _createSession(id: 'cold_menu_session', currentTrackPath: '/audio/cold_menu.mp3', state: const PlayerState(false, ProcessingState.idle));
         final preparation = session.beginPreparation(
           showLoading: true,
           autoPlay: true,
@@ -2462,12 +2428,7 @@ void main() {
   testWidgets('unrelated routes do not show a routed playback dock', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+    _setPhysicalViewport(tester, const Size(1080, 2400));
 
     await _pumpAppShell(tester);
     final mainDockRect = tester.getRect(
@@ -2743,12 +2704,7 @@ void main() {
   testWidgets(
     'playback menus keep the work detail dock behind playback detail',
     (tester) async {
-      tester.view.devicePixelRatio = 3;
-      tester.view.physicalSize = const Size(1800, 2400);
-      addTearDown(() {
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetPhysicalSize();
-      });
+      _setPhysicalViewport(tester, const Size(1800, 2400));
 
       final track = MusicTrack(
         path: '/audio/work/first.mp3',
@@ -2849,7 +2805,7 @@ void main() {
   testWidgets('playback detail preserves the shared cover placeholder', (
     tester,
   ) async {
-    _setLogicalTestViewSize(
+    setTestViewport(
       tester,
       defaultTargetPlatform == TargetPlatform.windows
           ? const Size(1280, 800)
@@ -2911,7 +2867,7 @@ void main() {
   testWidgets('Android main dock preserves cover flights across metrics events', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     final cover = (await tester.runAsync(() async {
       final folder = await Directory.systemTemp.createTemp('dock-cover-');
       addTearDown(() async {
@@ -3004,12 +2960,7 @@ void main() {
           platformCalls.add(call);
           return null;
         });
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+    _setPhysicalViewport(tester, const Size(1080, 2400));
 
     await _pumpAppShell(tester);
     final navigator = Navigator.of(tester.element(find.byType(MainScreen)));
@@ -3074,7 +3025,7 @@ void main() {
   testWidgets('capsule fade passes pointer input through and hides in tiny mode', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     await _pumpAppShell(tester, includePlaybackSession: false);
     final mask = find.byKey(
       const ValueKey<String>('mobile_bottom_capsule_fade_mask'),
@@ -3118,12 +3069,7 @@ void main() {
   testWidgets('capsule dock keeps a fixed height without playback', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+    _setPhysicalViewport(tester, const Size(1080, 2400));
 
     await _pumpAppShell(tester, includePlaybackSession: false);
 
@@ -3177,12 +3123,7 @@ void main() {
   testWidgets('work detail dock starts from the main dock cover position', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(() {
-      tester.view.resetDevicePixelRatio();
-      tester.view.resetPhysicalSize();
-    });
+    _setPhysicalViewport(tester, const Size(1080, 2400));
 
     await _pumpAppShell(tester);
     final mainCover = find.byKey(
@@ -3238,7 +3179,7 @@ void main() {
     testWidgets(
       'first playback created in work detail returns to the $layout dock',
       (tester) async {
-        _setLogicalTestViewSize(tester, const Size(390, 820));
+        setTestViewport(tester, const Size(390, 820));
         SharedPreferences.setMockInitialValues({
           AppPreferences.onboardingCompletedKey: true,
           'mobile_playback_expanded': expanded,
@@ -3345,7 +3286,7 @@ void main() {
   testWidgets('raised playback card folds down and returns without a gap', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 820));
+    setTestViewport(tester, const Size(390, 820));
     final captureKey = GlobalKey();
     await _pumpAppShell(tester, captureKey: captureKey);
     final mainCard = find.byKey(const ValueKey('mobile_dock_playback'));
@@ -3502,7 +3443,7 @@ void main() {
   testWidgets('mobile destination long press does not show its name', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 800));
+    setTestViewport(tester, const Size(390, 800));
     final harness = await _pumpAppShell(tester, includePlaybackSession: false);
     final destination = find.byKey(
       const ValueKey<String>('main_destination_nav_settings'),
@@ -3531,7 +3472,7 @@ void main() {
   testWidgets('Windows app shows button names after a hover delay', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(1280, 800));
+    setTestViewport(tester, const Size(1280, 800));
     final harness = await _pumpAppShell(
       tester,
       includePlaybackSession: false,
@@ -3674,7 +3615,7 @@ void main() {
   testWidgets(
     'search dock animates from home and stays above work detail transitions',
     (tester) async {
-      _setLogicalTestViewSize(tester, const Size(390, 820));
+      setTestViewport(tester, const Size(390, 820));
       const systemPadding = FakeViewPadding(bottom: 30);
       tester.view.padding = systemPadding;
       tester.view.viewPadding = systemPadding;
@@ -3792,7 +3733,7 @@ void main() {
   testWidgets(
     'search from a work detail tag keeps the same playback card above the page',
     (tester) async {
-      _setLogicalTestViewSize(tester, const Size(390, 820));
+      setTestViewport(tester, const Size(390, 820));
       const tag = 'Search tag from work detail';
       final harness = await _pumpAppShell(
         tester,
@@ -4631,14 +4572,7 @@ void main() {
         )..initializationWait = initialization.future;
         addTearDown(fixture.dispose);
         addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpAsmrTab(tester, fixture, controller, wait: false);
         ProviderScope.containerOf(
           tester.element(find.byType(AsmrTab)),
         ).read(browsePageStateStoreProvider).update(
@@ -4860,14 +4794,7 @@ void main() {
       final harness = AppRuntimeWidgetTestFixture();
       addTearDown(harness.dispose);
 
-      await tester.pumpWidget(
-        harness.build(
-          const AsmrTab(),
-          overrides: [
-            asmrLibraryControllerProvider.overrideWithValue(controller),
-          ],
-        ),
-      );
+      await _pumpAsmrTab(tester, harness, controller, wait: false);
       await tester.pump();
       await tester.pump();
 
@@ -4943,14 +4870,7 @@ void main() {
         addTearDown(controller.dispose);
         final harness = AppRuntimeWidgetTestFixture();
         addTearDown(harness.dispose);
-        await tester.pumpWidget(
-          harness.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpAsmrTab(tester, harness, controller, wait: false);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('asmr_search_button')),
@@ -5025,14 +4945,7 @@ void main() {
         addTearDown(controller.dispose);
         final harness = AppRuntimeWidgetTestFixture();
         addTearDown(harness.dispose);
-        await tester.pumpWidget(
-          harness.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpAsmrTab(tester, harness, controller, wait: false);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('asmr_search_button')),
@@ -5068,7 +4981,7 @@ void main() {
   testWidgets('ASMR search loading and manual refresh keep expected content', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(400, 240));
+    setTestViewport(tester, const Size(400, 240));
     final controller = _QueuedEmptyAsmrLibraryController(
       services: createTestAsmrServices(),
       delayCollectedSearch: true,
@@ -5077,15 +4990,7 @@ void main() {
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
 
-    await tester.pumpWidget(
-      harness.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
-    await _waitForAsmrContent(tester);
+    await _pumpAsmrTab(tester, harness, controller);
 
     await tester.tap(find.byKey(const ValueKey<String>('asmr_search_button')));
     await _waitForSearchRoute(tester);
@@ -5183,15 +5088,7 @@ void main() {
     addTearDown(controller.dispose);
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
-    await tester.pumpWidget(
-      harness.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
-    await _waitForAsmrContent(tester);
+    await _pumpAsmrTab(tester, harness, controller);
     expect(find.text('Loaded work', findRichText: true), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('asmr_search_button')));
@@ -5447,15 +5344,7 @@ void main() {
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
 
-    await tester.pumpWidget(
-      harness.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
-    await _waitForAsmrContent(tester);
+    await _pumpAsmrTab(tester, harness, controller);
 
     await tester.tap(find.text('Loaded work', findRichText: true));
     final folder = find.text('Disc 1', skipOffstage: false);
@@ -5507,15 +5396,7 @@ void main() {
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
 
-    await tester.pumpWidget(
-      harness.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
-    await _waitForAsmrContent(tester);
+    await _pumpAsmrTab(tester, harness, controller);
     await tester.tap(find.text('Loaded work', findRichText: true));
     for (
       var i = 0;
@@ -5563,7 +5444,7 @@ void main() {
   testWidgets('ASMR download summary stays above content with a long title', (
     WidgetTester tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(390, 800));
+    setTestViewport(tester, const Size(390, 800));
     final work = AsmrWork(
       id: 42,
       title:
@@ -5648,21 +5529,14 @@ void main() {
       testWidgets(
         'hidden ASMR category retains its subtree on $platform, search=$inSearch',
         (tester) async {
-          _setLogicalTestViewSize(tester, const Size(360, 650));
+          setTestViewport(tester, const Size(360, 650));
           final fixture = AppRuntimeWidgetTestFixture();
           final controller = _QueuedEmptyAsmrLibraryController(
             services: createTestAsmrServices(),
           );
           addTearDown(fixture.dispose);
           addTearDown(controller.dispose);
-          await tester.pumpWidget(
-            fixture.build(
-              const AsmrTab(),
-              overrides: [
-                asmrLibraryControllerProvider.overrideWithValue(controller),
-              ],
-            ),
-          );
+          await _pumpAsmrTab(tester, fixture, controller, wait: false);
           await tester.pumpAndSettle();
           if (inSearch) {
             await tester.tap(
@@ -5759,14 +5633,7 @@ void main() {
         );
         addTearDown(fixture.dispose);
         addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          fixture.build(
-            const AsmrTab(),
-            overrides: [
-              asmrLibraryControllerProvider.overrideWithValue(controller),
-            ],
-          ),
-        );
+        await _pumpAsmrTab(tester, fixture, controller, wait: false);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('asmr_search_button')),
@@ -5822,14 +5689,7 @@ void main() {
           final source = Object();
           interaction.beginInteraction(source);
           addTearDown(() => interaction.cancelInteraction(source));
-          await tester.pumpWidget(
-            fixture.build(
-              const AsmrTab(),
-              overrides: [
-                asmrLibraryControllerProvider.overrideWithValue(controller),
-              ],
-            ),
-          );
+          await _pumpAsmrTab(tester, fixture, controller, wait: false);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
           expect(controller.loadMoreCount, 0);
@@ -5856,15 +5716,7 @@ void main() {
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
 
-    await tester.pumpWidget(
-      harness.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
-    await _waitForAsmrContent(tester);
+    await _pumpAsmrTab(tester, harness, controller);
 
     final collectedList = find.byKey(
       const ValueKey(AsmrCategoryType.collected),
@@ -5903,15 +5755,7 @@ void main() {
     final harness = AppRuntimeWidgetTestFixture();
     addTearDown(harness.dispose);
 
-    await tester.pumpWidget(
-      harness.build(
-        const AsmrTab(),
-        overrides: [
-          asmrLibraryControllerProvider.overrideWithValue(controller),
-        ],
-      ),
-    );
-    await _waitForAsmrContent(tester);
+    await _pumpAsmrTab(tester, harness, controller);
 
     final collectedList = find.byKey(
       const ValueKey(AsmrCategoryType.collected),
@@ -6192,7 +6036,7 @@ void main() {
   testWidgets(
     'MusicPlayerApp phone orientation follows visible page routes',
     (tester) async {
-      _setLogicalTestViewSize(tester, const Size(390, 820));
+      setTestViewport(tester, const Size(390, 820));
       tester.view.display.size = const Size(1170, 2460);
       tester.view.display.devicePixelRatio = 3;
       tester.view.physicalSize = const Size(1170, 2460);
@@ -6263,19 +6107,10 @@ void main() {
     (tester) async {
       const portrait = Size(640, 1024);
       const landscape = Size(1024, 640);
-      _setLogicalTestViewSize(tester, portrait);
+      setTestViewport(tester, portrait);
       final orientations = <List<DeviceOrientation>>[];
       final modes = <SystemUiMode>[];
-      final session = PlaybackSession(
-        id: 'sleep_session',
-        currentTrackPath: '/audio/sleep.mp3',
-        loopMode: SessionLoopMode.single,
-        nonSingleLoopMode: SessionLoopMode.single,
-        volume: 1,
-        createdAt: DateTime(2026),
-        state: const PlayerState(true, ProcessingState.ready),
-      );
-      addTearDown(session.shutdown);
+      final session = _createSession(id: 'sleep_session', currentTrackPath: '/audio/sleep.mp3', state: const PlayerState(true, ProcessingState.ready));
       await _pumpAppShell(
         tester,
         additionalPlaybackSessions: [session],
@@ -6323,7 +6158,7 @@ void main() {
     testWidgets(
       'MusicPlayerApp route orientation applies on large displays on $platform',
       (tester) async {
-        _setLogicalTestViewSize(tester, const Size(390, 820));
+        setTestViewport(tester, const Size(390, 820));
         tester.view.display.size = const Size(1600, 2560);
         tester.view.display.devicePixelRatio = 2;
         tester.view.physicalSize = platform == TargetPlatform.windows
@@ -6626,7 +6461,7 @@ void main() {
   });
 
   testWidgets('Windows menu icons stay visible when collapsed', (tester) async {
-    _setLogicalTestViewSize(tester, const Size(1280, 800));
+    setTestViewport(tester, const Size(1280, 800));
     await _pumpAppShell(tester, includePlaybackSession: false);
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -6714,7 +6549,7 @@ void main() {
       'with bars hidden before rotation $hideBeforeRotation',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        _setLogicalTestViewSize(tester, const Size(800, 1400));
+        setTestViewport(tester, const Size(800, 1400));
         tester.view.padding = const FakeViewPadding(top: 32);
         tester.view.viewPadding = const FakeViewPadding(top: 32);
         addTearDown(() {
@@ -6881,7 +6716,7 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    _setLogicalTestViewSize(tester, const Size(1400, 800));
+    setTestViewport(tester, const Size(1400, 800));
     tester.view.viewPadding = const FakeViewPadding(top: 24);
     tester.view.padding = const FakeViewPadding(top: 24);
     addTearDown(() {
@@ -6905,7 +6740,7 @@ void main() {
     'playback detail keeps immersive mode across rotations and restores system bars on close',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      _setLogicalTestViewSize(tester, const Size(800, 1400));
+      setTestViewport(tester, const Size(800, 1400));
       tester.view.padding = const FakeViewPadding(top: 32);
       tester.view.viewPadding = const FakeViewPadding(top: 32);
       final platformCalls = <MethodCall>[];
@@ -7000,7 +6835,7 @@ void main() {
       'before open $hideBeforeOpen',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        _setLogicalTestViewSize(tester, const Size(1400, 800));
+        setTestViewport(tester, const Size(1400, 800));
         tester.view.padding = const FakeViewPadding(top: 24);
         tester.view.viewPadding = const FakeViewPadding(top: 24);
         addTearDown(() {
@@ -7361,7 +7196,7 @@ void main() {
         'keyboard motion retains app shell and forwards routed insets '
         '${platform.name} $size dialog=$dialog',
         (tester) async {
-          _setLogicalTestViewSize(tester, size);
+          setTestViewport(tester, size);
           addTearDown(tester.view.resetViewInsets);
           await _pumpAppShell(tester);
           await _tapSettingsDestination(tester);
@@ -7486,13 +7321,7 @@ void main() {
     addTearDown(session.shutdown);
     runtimeGraph.library.addTracks([track], persist: false);
     playbackService.registerSession(session);
-    playbackService.syncSlice(
-      activeSessions: [session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, [session], focusedSessionId: session.id);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -7597,13 +7426,7 @@ void main() {
     session.beginLoadingIndicatorThreshold(threshold: Duration.zero);
     session.setOptimisticState(playing: true);
     playbackService.markActiveSessionsDirty();
-    playbackService.syncSlice(
-      activeSessions: [session],
-      playingSessionCount: 1,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, [session], focusedSessionId: session.id, playingSessionCount: 1);
     await tester.pump();
 
     expect(
@@ -7627,13 +7450,7 @@ void main() {
       processingState: ProcessingState.buffering,
     );
     playbackService.markActiveSessionsDirty();
-    playbackService.syncSlice(
-      activeSessions: [session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, [session], focusedSessionId: session.id);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
 
@@ -7650,13 +7467,7 @@ void main() {
       processingState: ProcessingState.ready,
     );
     playbackService.markActiveSessionsDirty();
-    playbackService.syncSlice(
-      activeSessions: [session],
-      playingSessionCount: 1,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, [session], focusedSessionId: session.id, playingSessionCount: 1);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 1));
@@ -7718,24 +7529,8 @@ void main() {
       groupSubtitle: 'Second',
       isSingle: true,
     );
-    final firstSession = PlaybackSession(
-      id: 'first_session',
-      currentTrackPath: firstTrack.path,
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(true, ProcessingState.ready),
-    );
-    final secondSession = PlaybackSession(
-      id: 'second_session',
-      currentTrackPath: secondTrack.path,
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(false, ProcessingState.ready),
-    );
+    final firstSession = _createSession(id: 'first_session', currentTrackPath: firstTrack.path, state: const PlayerState(true, ProcessingState.ready), autoShutdown: false);
+    final secondSession = _createSession(id: 'second_session', currentTrackPath: secondTrack.path, autoShutdown: false);
     addTearDown(() => unawaited(runtimeGraph.runtime.dispose()));
     addTearDown(firstSession.shutdown);
     addTearDown(secondSession.shutdown);
@@ -7849,7 +7644,7 @@ void main() {
     final previousPlatform = debugDefaultTargetPlatformOverride;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
-    _setLogicalTestViewSize(tester, const Size(420, 840));
+    setTestViewport(tester, const Size(420, 840));
     final harness = await _pumpAppShell(tester, includePlaybackSession: false);
 
     double currentInset() => tester
@@ -7857,24 +7652,9 @@ void main() {
         .bottomInset;
 
     final withoutCard = currentInset();
-    final session = PlaybackSession(
-      id: 'inset-session',
-      currentTrackPath: '/audio/inset.mp3',
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: 1,
-      createdAt: DateTime(2026),
-      state: const PlayerState(true, ProcessingState.ready),
-    );
-    addTearDown(session.shutdown);
+    final session = _createSession(id: 'inset-session', currentTrackPath: '/audio/inset.mp3', state: const PlayerState(true, ProcessingState.ready));
     harness.playbackService.registerSession(session);
-    harness.playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(harness.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
     for (
       var frame = 0;
@@ -7888,13 +7668,7 @@ void main() {
     expect(withCard, closeTo(withoutCard, 0.1));
 
     harness.playbackService.removeSessions([session.id]);
-    harness.playbackService.syncSlice(
-      activeSessions: const <PlaybackSession>[],
-      playingSessionCount: 0,
-      focusedSessionId: null,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(harness.playbackService, const <PlaybackSession>[]);
     for (
       var frame = 0;
       frame < 10 && find.byType(ActiveSessionCarousel).evaluate().isNotEmpty;
@@ -7914,7 +7688,7 @@ void main() {
     final previousPlatform = debugDefaultTargetPlatformOverride;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
-    _setLogicalTestViewSize(tester, const Size(420, 840));
+    setTestViewport(tester, const Size(420, 840));
     await _pumpAppShell(tester);
 
     double currentInset() =>
@@ -7957,13 +7731,7 @@ void main() {
     restarted.playbackService.removeSessions(
       restarted.playbackService.activeSessions.map((s) => s.id).toList(),
     );
-    restarted.playbackService.syncSlice(
-      activeSessions: const <PlaybackSession>[],
-      playingSessionCount: 0,
-      focusedSessionId: null,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(restarted.playbackService, const <PlaybackSession>[]);
     await tester.pumpAndSettle();
     expect(currentInset(), closeTo(oneLayerInset, 0.1));
     expect(currentBottomPadding(), closeTo(oneLayerInset + 16, 0.1));
@@ -7981,7 +7749,7 @@ void main() {
     addTearDown(() {
       debugDefaultTargetPlatformOverride = previousPlatform;
     });
-    _setLogicalTestViewSize(tester, const Size(1080, 2400));
+    setTestViewport(tester, const Size(1080, 2400));
     final track = MusicTrack(
       path: '/imports/standalone.mp3',
       displayName: 'Standalone audio',
@@ -8026,7 +7794,7 @@ void main() {
     addTearDown(() {
       debugDefaultTargetPlatformOverride = previousPlatform;
     });
-    _setLogicalTestViewSize(tester, const Size(1080, 2400));
+    setTestViewport(tester, const Size(1080, 2400));
     final track = MusicTrack(
       path: 'https://asmr.one/media/work/detail-track.mp3',
       displayName: 'ASMR detail track',
@@ -8081,7 +7849,7 @@ void main() {
     addTearDown(() {
       debugDefaultTargetPlatformOverride = previousPlatform;
     });
-    _setLogicalTestViewSize(tester, const Size(1080, 2400));
+    setTestViewport(tester, const Size(1080, 2400));
     final track = MusicTrack(
       path: 'https://asmr.one/media/work/color-hierarchy.mp3',
       displayName: 'Color hierarchy track',
@@ -8157,7 +7925,7 @@ void main() {
   testWidgets(
     'playback detail prepares its full entrance and retains the final return frame',
     (tester) async {
-      _setLogicalTestViewSize(
+      setTestViewport(
         tester,
         defaultTargetPlatform == TargetPlatform.windows
             ? const Size(1400, 800)
@@ -8244,7 +8012,7 @@ void main() {
       addTearDown(
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
-      _setLogicalTestViewSize(tester, const Size(1400, 800));
+      setTestViewport(tester, const Size(1400, 800));
       await _pumpAppShell(tester);
       final navigator = Navigator.of(tester.element(find.byType(MainScreen)));
       final route = buildSessionDetailRoute(sessionId: 'orientation_session');
@@ -8285,7 +8053,7 @@ void main() {
       addTearDown(() {
         debugDefaultTargetPlatformOverride = previousPlatform;
       });
-      _setLogicalTestViewSize(tester, const Size(1080, 2400));
+      setTestViewport(tester, const Size(1080, 2400));
       final harness = await _pumpAppShell(tester);
       unawaited(
         tester
@@ -8498,7 +8266,7 @@ void main() {
   testWidgets('playback queue loop mode includes folder scope selection', (
     tester,
   ) async {
-    _setLogicalTestViewSize(tester, const Size(1080, 2400));
+    setTestViewport(tester, const Size(1080, 2400));
     final harness = await _pumpAppShell(tester);
     final session = harness.playbackService.sessions['orientation_session']!;
     session.playbackQueue = PlaybackQueueDefinition(
@@ -8506,13 +8274,7 @@ void main() {
       entries: const <PlaybackQueueEntry>[],
     );
     harness.playbackService.markSessionStateDirty();
-    harness.playbackService.syncSlice(
-      activeSessions: <PlaybackSession>[session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(harness.playbackService, <PlaybackSession>[session], focusedSessionId: session.id);
 
     unawaited(
       showLoopModeBottomSheet(
@@ -8564,7 +8326,7 @@ void main() {
     addTearDown(() {
       debugDefaultTargetPlatformOverride = previousPlatform;
     });
-    _setLogicalTestViewSize(tester, const Size(1080, 2400));
+    setTestViewport(tester, const Size(1080, 2400));
     final harness = await _pumpAppShell(tester, playbackVolume: 2);
     unawaited(
       tester
@@ -8607,7 +8369,7 @@ void main() {
     addTearDown(() {
       debugDefaultTargetPlatformOverride = previousPlatform;
     });
-    _setLogicalTestViewSize(tester, const Size(1080, 2400));
+    setTestViewport(tester, const Size(1080, 2400));
     final harness = await _pumpAppShell(tester);
     unawaited(
       tester
@@ -8644,7 +8406,7 @@ void main() {
   testWidgets(
     'playback detail ignores swipe and closes with the platform back action',
     (tester) async {
-      _setLogicalTestViewSize(tester, const Size(1080, 2400));
+      setTestViewport(tester, const Size(1080, 2400));
       await _pumpAppShell(tester);
       final navigator = tester.state<NavigatorState>(
         find.byType(Navigator).first,
@@ -8687,7 +8449,7 @@ void main() {
       'theme changes snap with $motionSource reduced motion and retain pages',
       (tester) async {
         await AppPreferences.init();
-        _setLogicalTestViewSize(
+        setTestViewport(
           tester,
           defaultTargetPlatform == TargetPlatform.windows
               ? const Size(1280, 800)
@@ -8759,7 +8521,7 @@ void main() {
       'sidebar snaps without overflow with $motionSource reduced motion',
       (tester) async {
         await AppPreferences.init();
-        _setLogicalTestViewSize(tester, const Size(1280, 800));
+        setTestViewport(tester, const Size(1280, 800));
         await _pumpAppShell(tester, includePlaybackSession: false);
         final mainScreen = find.byType(MainScreen);
         final container = ProviderScope.containerOf(
@@ -9583,10 +9345,6 @@ final class _QueuedEmptyAsmrLibraryController extends AsmrLibraryController
   }
 }
 
-void _setLogicalTestViewSize(WidgetTester tester, Size size) {
-  setTestViewport(tester, size);
-}
-
 Future<_AppShellHarness> _pumpAppShell(
   WidgetTester tester, {
   GlobalKey? captureKey,
@@ -9648,25 +9406,9 @@ Future<_AppShellHarness> _pumpAppShell(
         persist: false,
       );
     }
-    final session = PlaybackSession(
-      id: 'orientation_session',
-      currentTrackPath: playbackTrack?.path ?? '/audio/orientation.mp3',
-      loopMode: SessionLoopMode.single,
-      nonSingleLoopMode: SessionLoopMode.single,
-      volume: playbackVolume,
-      createdAt: DateTime(2026),
-      state: const PlayerState(false, ProcessingState.ready),
-      isTemporary: true,
-    );
-    addTearDown(session.shutdown);
+    final session = _createSession(id: 'orientation_session', currentTrackPath: playbackTrack?.path ?? '/audio/orientation.mp3', volume: playbackVolume, isTemporary: true);
     playbackService.registerSession(session);
-    playbackService.syncSlice(
-      activeSessions: [session],
-      playingSessionCount: 0,
-      focusedSessionId: session.id,
-      coverGeneration: 0,
-      isInitialized: true,
-    );
+    _syncSessions(playbackService, [session], focusedSessionId: session.id);
   }
 
   for (final session in additionalPlaybackSessions) {

@@ -4,7 +4,6 @@ import '../../work_collection/presentation/collection_play_actions.dart';
 import '../../work_collection/presentation/collection_actions.dart';
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show SynchronousFuture, ValueListenable, compute, listEquals, setEquals;
@@ -31,7 +30,6 @@ import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/sliver_masonry_grid.dart';
 import '../../../core/widgets/swipe_reveal_card.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -831,29 +829,12 @@ class _RemoteLibraryBrowseViewState
           onRefresh: _refresh,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final innerWidth = math.max(
-                0.0,
-                constraints.maxWidth -
-                    LibraryLikeCardMetrics.listHorizontalPadding * 2,
+              final metrics = ResponsiveLibraryCardGridMetrics.resolve(
+                constraints.maxWidth,
+                isGridMode: isGridMode,
               );
-              final columns = isGridMode
-                  ? responsiveLibraryGridColumnCount(innerWidth)
-                  : responsiveLibraryCardColumnCount(innerWidth);
-              final gridCardWidth = isGridMode
-                  ? responsiveLibraryGridCardWidth(
-                      constraints.maxWidth,
-                      columnCount: columns,
-                    )
-                  : null;
-              final gridContentWidth = gridCardWidth == null
-                  ? null
-                  : math.max(
-                      1.0,
-                      gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
-                    );
-              final rowCount = isGridMode || columns <= 1
-                  ? works.length
-                  : (works.length + columns - 1) ~/ columns;
+              final columns = metrics.columns;
+              final gridContentWidth = metrics.gridContentWidth;
               final physics = AlwaysScrollableScrollPhysics(
                 parent: GlassRefreshIndicatorScrollPhysics(
                   isIndicatorVisible: () =>
@@ -984,12 +965,7 @@ class _RemoteLibraryBrowseViewState
 
               return WorkCardThemeScope.provide(
                 context,
-                listTagLineMaxWidth: isGridMode
-                    ? null
-                    : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                        constraints.maxWidth,
-                        columnCount: columns,
-                      ),
+                listTagLineMaxWidth: metrics.listTagLineMaxWidth,
                 child: LibraryCardRenderScope(
                   i18n: i18n,
                   language: language,
@@ -1011,92 +987,27 @@ class _RemoteLibraryBrowseViewState
                           LibraryLikeCardMetrics.listHorizontalPadding,
                           widget.bottomPadding,
                         ),
-                        sliver: isGridMode
-                            ? SliverMasonryGrid.builder(
-                                key: _masonryGridKey,
-                                crossAxisCount: columns,
-                                layoutKey: works,
-                                estimatedItemExtent:
-                                    LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                      gridContentWidth!,
-                                    ),
-                                addAutomaticKeepAlives: false,
-                                itemCount: works.length,
-                                itemBuilder: (context, index) {
-                                  final work = works[index];
-                                  return _buildCard(
-                                    work,
-                                    displayMode: displayMode,
-                                    gridContentWidth: gridContentWidth,
-                                    isOffline: isOffline,
-                                    isHidden:
-                                        hiddenKeys.isNotEmpty &&
-                                        hiddenKeys.contains(
-                                          remoteWorkRemovalKey(work),
-                                        ),
-                                  );
-                                },
-                              )
-                            : SliverFixedExtentList(
-                                itemExtent:
-                                    LibraryLikeCardMetrics.rootTileHeight,
-                                delegate: SliverChildBuilderDelegate(
-                                  (context, rowIndex) {
-                                    if (columns <= 1) {
-                                      final work = works[rowIndex];
-                                      return _buildCard(
-                                        work,
-                                        isOffline: isOffline,
-                                        isHidden:
-                                            hiddenKeys.isNotEmpty &&
-                                            hiddenKeys.contains(
-                                              remoteWorkRemovalKey(work),
-                                            ),
-                                      );
-                                    }
-                                    final start = rowIndex * columns;
-                                    return Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        for (
-                                          var col = 0;
-                                          col < columns;
-                                          col++
-                                        ) ...[
-                                          if (col > 0)
-                                            const SizedBox(
-                                              width:
-                                                  kResponsiveLibraryCardSpacing,
-                                            ),
-                                          Expanded(
-                                            child: start + col < works.length
-                                                ? RepaintBoundary(
-                                                    child: _buildCard(
-                                                      works[start + col],
-                                                      isOffline: isOffline,
-                                                      isHidden:
-                                                          hiddenKeys
-                                                              .isNotEmpty &&
-                                                          hiddenKeys.contains(
-                                                            remoteWorkRemovalKey(
-                                                              works[start +
-                                                                  col],
-                                                            ),
-                                                          ),
-                                                    ),
-                                                  )
-                                                : const SizedBox.shrink(),
-                                          ),
-                                        ],
-                                      ],
-                                    );
-                                  },
-                                  childCount: rowCount,
-                                  addAutomaticKeepAlives: false,
-                                  addRepaintBoundaries: columns <= 1,
-                                ),
-                              ),
+                        sliver: buildResponsiveLibraryCardsSliver(
+                          masonryKey: _masonryGridKey,
+                          isGridMode: isGridMode,
+                          metrics: metrics,
+                          layoutKey: works,
+                          itemCount: works.length,
+                          itemBuilder: (_, index) {
+                            final work = works[index];
+                            return _buildCard(
+                              work,
+                              displayMode: displayMode,
+                              gridContentWidth: gridContentWidth,
+                              isOffline: isOffline,
+                              isHidden:
+                                  hiddenKeys.isNotEmpty &&
+                                  hiddenKeys.contains(
+                                    remoteWorkRemovalKey(work),
+                                  ),
+                            );
+                          },
+                        ),
                       ),
                     ],
                   ),
@@ -1558,24 +1469,44 @@ class _RemoteSourceEditDialogState
     });
   }
 
-  Future<void> _testConnection() async {
+  Future<void> _submit({required bool test}) async {
     if (_testing || _saving) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final rawUrl = _urlController.text.trim();
     if (rawUrl.isEmpty) return;
-    setState(() => _testing = true);
+    setState(() {
+      _testing = test;
+      _saving = !test;
+    });
     try {
-      await ref
-          .read(remoteLibraryControllerProvider)
-          .testConnection(
-            type: _type,
-            baseUrl: rawUrl,
-            username: _usernameController.text.trim(),
-            secret: _secretController.text.isEmpty
-                ? null
-                : _secretController.text,
-            existingSourceId: widget.existing?.id,
-          );
+      final ctrl = ref.read(remoteLibraryControllerProvider);
+      final id = widget.existing?.id;
+      final username = _usernameController.text.trim();
+      final secret = _secretController.text.isEmpty
+          ? null
+          : _secretController.text;
+      if (!test) {
+        final saved = await ctrl.addOrUpdateSource(
+          id: id,
+          type: _type,
+          name: _nameController.text.trim(),
+          baseUrl: rawUrl,
+          username: username,
+          secret: secret,
+        );
+        if (mounted) {
+          ctrl.selectSource(saved.id);
+          Navigator.of(context).pop();
+        }
+        return;
+      }
+      await ctrl.testConnection(
+        type: _type,
+        baseUrl: rawUrl,
+        username: username,
+        secret: secret,
+        existingSourceId: id,
+      );
       if (!mounted) return;
       showAppSnackBar(
         context,
@@ -1584,57 +1515,25 @@ class _RemoteSourceEditDialogState
       );
     } on Object catch (error) {
       if (!mounted) return;
-      final isAuth =
-          error is HttpException &&
-          error.message.contains('remote_source_unauthorized');
+      final message = switch (error) {
+        HttpException(:final message)
+            when test && message.contains('remote_source_unauthorized') =>
+          'remote_source_auth_failed',
+        _ when test => 'remote_source_test_failed',
+        RemoteMediaSourceConflict.duplicate => 'remote_source_duplicate',
+        HttpException(message: 'remote_source_unauthorized') =>
+          'remote_source_auth_failed',
+        HttpException(message: 'lan_pair_failed') => 'lan_pair_failed',
+        RemoteMediaSourceConflict.localServer => 'remote_source_local_server',
+        _ => 'network_invalid_value',
+      };
       showAppSnackBar(
         context,
-        i18n.tr(
-          isAuth ? 'remote_source_auth_failed' : 'remote_source_test_failed',
-        ),
+        i18n.tr(message),
         tone: AppFeedbackTone.destructive,
       );
     } finally {
-      if (mounted) setState(() => _testing = false);
-    }
-  }
-
-  Future<void> _save() async {
-    if (_saving || _testing) return;
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final rawUrl = _urlController.text.trim();
-    if (rawUrl.isEmpty) return;
-    setState(() => _saving = true);
-    try {
-      final ctrl = ref.read(remoteLibraryControllerProvider);
-      final saved = await ctrl.addOrUpdateSource(
-        id: widget.existing?.id,
-        type: _type,
-        name: _nameController.text.trim(),
-        baseUrl: rawUrl,
-        username: _usernameController.text.trim(),
-        secret: _secretController.text.isEmpty ? null : _secretController.text,
-      );
-      if (mounted) {
-        ctrl.selectSource(saved.id);
-        Navigator.of(context).pop();
-      }
-    } on Object catch (error) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        i18n.tr(switch (error) {
-          RemoteMediaSourceConflict.duplicate => 'remote_source_duplicate',
-          HttpException(message: 'remote_source_unauthorized') =>
-            'remote_source_auth_failed',
-          HttpException(message: 'lan_pair_failed') => 'lan_pair_failed',
-          RemoteMediaSourceConflict.localServer => 'remote_source_local_server',
-          _ => 'network_invalid_value',
-        }),
-        tone: AppFeedbackTone.destructive,
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _testing = _saving = false);
     }
   }
 
@@ -1643,6 +1542,8 @@ class _RemoteSourceEditDialogState
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final isEditing = widget.existing != null;
     final tokens = AppDesignTokens.of(context);
+    final isLan = _type == RemoteMediaSourceType.windowsLan;
+    final canSubmit = !_saving && _urlController.text.trim().isNotEmpty;
 
     return AppDialog(
       title: i18n.tr(
@@ -1661,7 +1562,7 @@ class _RemoteSourceEditDialogState
                 ChoiceChip(
                   showCheckmark: false,
                   label: Text(i18n.tr('remote_source_type_lan')),
-                  selected: _type == RemoteMediaSourceType.windowsLan,
+                  selected: isLan,
                   onSelected: (_) {
                     setState(() => _type = RemoteMediaSourceType.windowsLan);
                     if (_discovered.isEmpty) unawaited(_discoverLan());
@@ -1676,7 +1577,7 @@ class _RemoteSourceEditDialogState
                 ),
               ],
             ),
-          if (_type == RemoteMediaSourceType.windowsLan)
+          if (isLan)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: 8),
               child: Text(
@@ -1684,7 +1585,7 @@ class _RemoteSourceEditDialogState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (!isEditing && _type == RemoteMediaSourceType.windowsLan) ...[
+          if (!isEditing && isLan) ...[
             const SizedBox(height: 12),
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -1754,11 +1655,11 @@ class _RemoteSourceEditDialogState
             autocorrect: false,
             decoration: InputDecoration(
               labelText: i18n.tr(
-                _type == RemoteMediaSourceType.windowsLan
+                isLan
                     ? 'remote_source_lan_address'
                     : 'remote_source_webdav_url',
               ),
-              hintText: _type == RemoteMediaSourceType.windowsLan
+              hintText: isLan
                   ? 'http://192.168.1.10:42871'
                   : 'http://192.168.1.20:5244/dav/Audio',
             ),
@@ -1783,9 +1684,7 @@ class _RemoteSourceEditDialogState
             enableSuggestions: false,
             decoration: InputDecoration(
               labelText: i18n.tr(
-                _type == RemoteMediaSourceType.windowsLan
-                    ? 'remote_source_access_code'
-                    : 'network_proxy_password',
+                isLan ? 'remote_source_access_code' : 'network_proxy_password',
               ),
               hintText: widget.existing?.secretConfigured == true
                   ? i18n.tr('network_password_keep')
@@ -1809,9 +1708,7 @@ class _RemoteSourceEditDialogState
       actions: AppDialogActions(
         leading: AppConnectionTestButton(
           tooltip: i18n.tr('network_test'),
-          onPressed: _saving || _urlController.text.trim().isEmpty
-              ? null
-              : _testConnection,
+          onPressed: canSubmit ? () => _submit(test: true) : null,
           isTesting: _testing,
         ),
         children: [
@@ -1820,9 +1717,9 @@ class _RemoteSourceEditDialogState
             label: i18n.tr('cancel'),
           ),
           AppPrimaryButton(
-            onPressed: _saving || _testing || _urlController.text.trim().isEmpty
-                ? null
-                : _save,
+            onPressed: canSubmit && !_testing
+                ? () => _submit(test: false)
+                : null,
             label: i18n.tr('confirm'),
           ),
         ],

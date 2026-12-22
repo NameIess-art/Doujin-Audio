@@ -635,32 +635,28 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           },
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               unawaited(Navigator.of(context).maybePop()),
-          const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
-              _adjustFontScale(0.15),
+          for (final key in [
+            LogicalKeyboardKey.equal,
+            LogicalKeyboardKey.add,
+            LogicalKeyboardKey.numpadAdd,
+          ])
+            SingleActivator(key, control: true): () => _adjustFontScale(0.15),
           const SingleActivator(
             LogicalKeyboardKey.equal,
             control: true,
             shift: true,
           ): () =>
               _adjustFontScale(0.15),
-          const SingleActivator(LogicalKeyboardKey.add, control: true): () =>
-              _adjustFontScale(0.15),
-          const SingleActivator(
-            LogicalKeyboardKey.numpadAdd,
-            control: true,
-          ): () =>
-              _adjustFontScale(0.15),
-          const SingleActivator(LogicalKeyboardKey.minus, control: true): () =>
-              _adjustFontScale(-0.15),
-          const SingleActivator(
+          for (final key in [
+            LogicalKeyboardKey.minus,
             LogicalKeyboardKey.numpadSubtract,
-            control: true,
-          ): () =>
-              _adjustFontScale(-0.15),
-          const SingleActivator(LogicalKeyboardKey.digit0, control: true):
-              _resetFontScale,
-          const SingleActivator(LogicalKeyboardKey.numpad0, control: true):
-              _resetFontScale,
+          ])
+            SingleActivator(key, control: true): () => _adjustFontScale(-0.15),
+          for (final key in [
+            LogicalKeyboardKey.digit0,
+            LogicalKeyboardKey.numpad0,
+          ])
+            SingleActivator(key, control: true): _resetFontScale,
         },
         child: Focus(autofocus: true, child: page),
       );
@@ -700,14 +696,13 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       );
     } else {
       final file = _currentFile;
-      if (file == null) {
+      if (file == null || (!file.isPdf && _document?.isEmpty != false)) {
         content = Padding(
-          padding: EdgeInsets.only(
-            top: contentTopInset,
-            bottom: bottomPadding,
-          ),
+          padding: EdgeInsets.only(top: contentTopInset, bottom: bottomPadding),
           child: AppEmptyState(
-            key: const ValueKey('text_empty_file'),
+            key: file == null
+                ? const ValueKey('text_empty_file')
+                : const ValueKey('text_empty_doc'),
             icon: AppDesignTokens.textFileIcon,
             title: i18n.tr('empty_file'),
           ),
@@ -723,18 +718,6 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           onRetry: _loadFile,
           contentTopInset: contentTopInset,
           bottomPadding: bottomPadding,
-        );
-      } else if (_document?.isEmpty != false) {
-        content = Padding(
-          padding: EdgeInsets.only(
-            top: contentTopInset,
-            bottom: bottomPadding,
-          ),
-          child: AppEmptyState(
-            key: const ValueKey('text_empty_doc'),
-            icon: AppDesignTokens.textFileIcon,
-            title: i18n.tr('empty_file'),
-          ),
         );
       } else {
         content = KeyedSubtree(
@@ -856,7 +839,8 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                   leftPadding,
                   contentTopInset,
                   rightPadding,
-                  bottomPadding + (widget.files.length > 1 ? 76 : AppSpacing.lg),
+                  bottomPadding +
+                      (widget.files.length > 1 ? 76 : AppSpacing.lg),
                 ),
                 sliver: SliverList.builder(
                   itemCount: markdown

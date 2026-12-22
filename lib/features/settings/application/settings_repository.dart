@@ -27,29 +27,26 @@ class SettingsRepository {
     Future<void> Function(String?)? writeProxyPassword,
     Future<String?> Function()? readTranslationApiKey,
     Future<void> Function(String?)? writeTranslationApiKey,
-  }) : _readProxyPassword = readProxyPassword ?? _readSecureProxyPassword,
-       _writeProxyPassword = writeProxyPassword ?? _writeSecureProxyPassword,
+  }) : _readProxyPassword =
+           readProxyPassword ?? (() => _storage.read(key: proxyPasswordKey)),
+       _writeProxyPassword =
+           writeProxyPassword ??
+           ((value) => _writeSecret(proxyPasswordKey, value)),
        _readTranslationApiKey =
-           readTranslationApiKey ?? _readSecureTranslationApiKey,
+           readTranslationApiKey ??
+           (() => _storage.read(key: translationApiKey)),
        _writeTranslationApiKey =
-           writeTranslationApiKey ?? _writeSecureTranslationApiKey;
+           writeTranslationApiKey ??
+           ((value) => _writeSecret(translationApiKey, value));
 
   static const proxyPasswordKey = 'network_proxy_password_v1';
   static const translationApiKey = 'translation_llm_api_key_v1';
-  static Future<String?> _readSecureProxyPassword() =>
-      const FlutterSecureStorage().read(key: proxyPasswordKey);
-  static Future<void> _writeSecureProxyPassword(String? value) => value == null
-      ? const FlutterSecureStorage().delete(key: proxyPasswordKey)
-      : const FlutterSecureStorage().write(key: proxyPasswordKey, value: value);
-  static Future<String?> _readSecureTranslationApiKey() =>
-      const FlutterSecureStorage().read(key: translationApiKey);
-  static Future<void> _writeSecureTranslationApiKey(String? value) =>
-      value == null
-      ? const FlutterSecureStorage().delete(key: translationApiKey)
-      : const FlutterSecureStorage().write(
-          key: translationApiKey,
-          value: value,
-        );
+  static const _storage = FlutterSecureStorage();
+
+  static Future<void> _writeSecret(String key, String? value) => value == null
+      ? _storage.delete(key: key)
+      : _storage.write(key: key, value: value);
+
   final Future<void> Function(NetworkRouteSettings, String?)?
   onNetworkRouteChanged;
   FutureOr<void> Function(TranslationServiceSettings, String?)?
@@ -118,14 +115,17 @@ class SettingsRepository {
     SettingsState(),
   );
 
+  static Map<String, dynamic> _decodePlayback(Object? value) =>
+      (value as Map<Object?, Object?>).map(
+        (key, value) => MapEntry(key.toString(), value),
+      );
+
   bool loadPersistedPresentationStateSync() {
     if (!AppPreferences.isInitialized || _activeQueueCount > 0) return false;
     _resetValues();
     final playback = AppPreferences.readJsonSync<Map<String, dynamic>>(
       _playbackSettingsKey,
-      (value) => (value as Map<Object?, Object?>).map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
+      _decodePlayback,
     );
     _applyPlaybackSettings(playback);
     syncSlice(isInitialized: true);
@@ -147,13 +147,10 @@ class SettingsRepository {
     _resetValues();
     final playback = await AppPreferences.readJson<Map<String, dynamic>>(
       _playbackSettingsKey,
-      (value) => (value as Map<Object?, Object?>).map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
+      _decodePlayback,
     );
     _applyPlaybackSettings(playback);
     await _applyRuntimeSettings(enforceCacheLimit: enforceCacheLimit);
-    syncSlice(isInitialized: true);
   }
 
   Future<void> _applyRuntimeSettings({required bool enforceCacheLimit}) async {
@@ -169,161 +166,163 @@ class SettingsRepository {
   }
 
   void _applyPlaybackSettings(Map<String, dynamic>? playback) {
-    if (playback != null) {
-      networkRouteSettings = NetworkRouteSettings.fromJson(
-        playback['networkRouteSettings'],
-      );
-      translationSettings = TranslationServiceSettings.fromJson(
-        playback['translationSettings'],
-      );
-      selectedAsrModelId = SubtitleModelStore.resolveAsrModel(
-        playback['selectedAsrModelId'] as String?,
-      ).id;
-      if (asmrApiDomains.contains(playback['asmrApiDomain'])) {
-        asmrApiDomain = playback['asmrApiDomain'] as String;
-      }
-      startupPage = StartupPage.values.firstWhere(
-        (value) => value.name == playback['startupPage'],
-        orElse: () => StartupPage.library,
-      );
-      // Older builds used "my" for the combined tab and stored its active page.
-      if (startupPage == StartupPage.my &&
-          playback['mySettingsPageMode'] == 'settings') {
-        startupPage = StartupPage.settings;
-      }
-      autoCheckUpdates = playback['autoCheckUpdates'] as bool? ?? false;
-      privatePlayback = playback['privatePlayback'] as bool? ?? false;
-      headphonesOnly = playback['headphonesOnly'] as bool? ?? false;
-      recordPlaybackProgress =
-          playback['recordPlaybackProgress'] as bool? ?? true;
-      allowVideoPlayback = playback['allowVideoPlayback'] as bool? ?? true;
-      asmrPlaybackCacheEnabled =
-          playback['asmrPlaybackCacheEnabled'] as bool? ?? true;
-      hapticFeedbackEnabled =
-          playback['hapticFeedbackEnabled'] as bool? ?? true;
-      AppInteractionFeedbackSettings.hapticFeedbackEnabled =
-          hapticFeedbackEnabled;
-      showLocalLibrary = playback['showLocalLibrary'] as bool? ?? true;
-      showAsmrOne = playback['showAsmrOne'] as bool? ?? true;
-      showMyPage = playback['showMyPage'] as bool? ?? true;
-      if (!showMyPage && startupPage == StartupPage.my) {
-        startupPage = StartupPage.playlist;
-      }
-      workNameDisplay = WorkNameDisplay.values.firstWhere(
-        (value) => value.name == playback['workNameDisplay'],
-        orElse: () => WorkNameDisplay.workTitle,
-      );
-      workLibraryDisplayMode = WorkLibraryDisplayMode.values.firstWhere(
-        (value) => value.name == playback['workLibraryDisplayMode'],
-        orElse: () => WorkLibraryDisplayMode.list,
-      );
-      listeningChartStyle = ListeningChartStyle.values.firstWhere(
-        (value) => value.name == playback['listeningChartStyle'],
-        orElse: () => ListeningChartStyle.bar,
-      );
-      if (!showLocalLibrary && !showAsmrOne) {
-        showLocalLibrary = true;
-      }
-      coverImageResolution = CoverImageResolution.values.firstWhere(
-        (value) => value.name == playback['coverImageResolution'],
-        orElse: () => CoverImageResolution.balanced,
-      );
-      audioWaveformEnabled =
-          playback['audioWaveformEnabled'] as bool? ?? false;
-      // Older builds stored this preference under the audio-only key.
-      preferEmbeddedCover =
-          playback['preferEmbeddedCover'] as bool? ??
-          playback['preferEmbeddedAudioCover'] as bool? ??
-          false;
-      asmrDownloadDestinationRoot = _optionalString(
-        playback['asmrDownloadDestinationRoot'],
-      );
-      asmrDownloadConflictPolicy = AsmrDownloadConflictPolicy.values.firstWhere(
-        (value) => value.name == playback['asmrDownloadConflictPolicy'],
-        orElse: () => AsmrDownloadConflictPolicy.overwrite,
-      );
-      asmrDownloadSaveMetadata =
-          playback['asmrDownloadSaveMetadata'] as bool? ?? true;
-      asmrDownloadSaveCover =
-          playback['asmrDownloadSaveCover'] as bool? ?? true;
-      asmrDownloadRetryCount = normalizeAsmrDownloadRetryCount(
-        (playback['asmrDownloadRetryCount'] as num?)?.toInt() ??
-            kDefaultAsmrDownloadRetryCount,
-      );
-      asmrDownloadThreadCount = normalizeAsmrDownloadThreadCount(
-        (playback['asmrDownloadThreadCount'] as num?)?.toInt() ??
-            kDefaultAsmrDownloadThreadCount,
-      );
-      asmrDownloadFolderNameFields = decodeAsmrDownloadFolderNameFields(
-        playback['asmrDownloadFolderNameFields'],
-      );
-      audioDeviceDisconnectBehavior = AudioDeviceDisconnectBehavior.values
-          .firstWhere(
-            (value) => value.name == playback['audioDeviceDisconnectBehavior'],
-            orElse: () => AudioDeviceDisconnectBehavior.pause,
-          );
-      audioFocusStrategy = AudioFocusStrategy.values.firstWhere(
-        (value) => value.name == playback['audioFocusStrategy'],
-        orElse: () => AudioFocusStrategy.standard,
-      );
-      transientAudioFocusLossBehavior = TransientAudioFocusLossBehavior.values
-          .firstWhere(
-            (value) =>
-                value.name == playback['transientAudioFocusLossBehavior'],
-            orElse: () => TransientAudioFocusLossBehavior.duck,
-          );
-      interruptionResumeBehavior = InterruptionResumeBehavior.values.firstWhere(
-        (value) => value.name == playback['interruptionResumeBehavior'],
-        orElse: () => InterruptionResumeBehavior.resume,
-      );
-      sleepModeAutoTrigger = SleepModeAutoTrigger.values.firstWhere(
-        (value) => value.name == playback['sleepModeAutoTrigger'],
-        orElse: () => SleepModeAutoTrigger.manual,
-      );
-      reduceAnimations = playback['reduceAnimations'] as bool? ?? false;
-      dlsiteMetadataLanguage = ContentLanguagePreference.fromName(
-        playback['dlsiteMetadataLanguage'],
-      );
-      librarySortCriterion = LibrarySortCriterion.values.firstWhere(
-        (value) => value.name == playback['librarySortCriterion'],
-        orElse: () => LibrarySortCriterion.name,
-      );
-      librarySortAscending = playback['librarySortAscending'] as bool? ?? true;
-      libraryGroupByLibrary =
-          playback['libraryGroupByLibrary'] as bool? ?? false;
-      playlistSortCriterion = PlaylistSortCriterion.values.firstWhere(
-        (value) => value.name == playback['playlistSortCriterion'],
-        orElse: () => PlaylistSortCriterion.name,
-      );
-      playlistSortAscending =
-          playback['playlistSortAscending'] as bool? ?? true;
-      playlistGroupByLibrary =
-          playback['playlistGroupByLibrary'] as bool? ?? false;
-      final pinnedLibList = playback['pinnedLibraryPaths'];
-      if (pinnedLibList is List) {
-        pinnedLibraryPaths = pinnedLibList.map((e) => e.toString()).toList();
-      } else {
-        pinnedLibraryPaths = <String>[];
-      }
-      final pinnedList = playback['pinnedPlaylistSessionIds'];
-      if (pinnedList is List) {
-        pinnedPlaylistSessionIds = pinnedList.map((e) => e.toString()).toList();
-      } else {
-        pinnedPlaylistSessionIds = <String>[];
-      }
-      customEqPresets = _decodeEqPresets(playback['customEqPresets']);
-      librarySearchHistory = _decodeSearchHistory(
-        playback['librarySearchHistory'],
-        legacy: playback['searchHistoryFormat'] != 2,
-      );
-      asmrSearchHistory = _decodeSearchHistory(
-        playback['asmrSearchHistory'],
-        legacy: playback['searchHistoryFormat'] != 2,
-      );
-      maxCacheBytes =
-          (playback['maxCacheBytes'] as num?)?.toInt() ??
-          AppCacheService.defaultMaxCacheBytes;
+    if (playback == null) return;
+    T readEnum<T extends Enum>(String key, List<T> values, T fallback) =>
+        values.firstWhere(
+          (value) => value.name == playback[key],
+          orElse: () => fallback,
+        );
+    List<String> readStrings(String key) {
+      final items = playback[key];
+      return items is List
+          ? items.map((item) => item.toString()).toList()
+          : <String>[];
     }
+
+    networkRouteSettings = NetworkRouteSettings.fromJson(
+      playback['networkRouteSettings'],
+    );
+    translationSettings = TranslationServiceSettings.fromJson(
+      playback['translationSettings'],
+    );
+    selectedAsrModelId = SubtitleModelStore.resolveAsrModel(
+      playback['selectedAsrModelId'] as String?,
+    ).id;
+    if (asmrApiDomains.contains(playback['asmrApiDomain'])) {
+      asmrApiDomain = playback['asmrApiDomain'] as String;
+    }
+    startupPage = readEnum('startupPage', StartupPage.values, startupPage);
+    // Older builds used "my" for the combined tab and stored its active page.
+    if (startupPage == StartupPage.my &&
+        playback['mySettingsPageMode'] == 'settings') {
+      startupPage = StartupPage.settings;
+    }
+    autoCheckUpdates = playback['autoCheckUpdates'] as bool? ?? false;
+    privatePlayback = playback['privatePlayback'] as bool? ?? false;
+    headphonesOnly = playback['headphonesOnly'] as bool? ?? false;
+    recordPlaybackProgress =
+        playback['recordPlaybackProgress'] as bool? ?? true;
+    allowVideoPlayback = playback['allowVideoPlayback'] as bool? ?? true;
+    asmrPlaybackCacheEnabled =
+        playback['asmrPlaybackCacheEnabled'] as bool? ?? true;
+    hapticFeedbackEnabled = playback['hapticFeedbackEnabled'] as bool? ?? true;
+    AppInteractionFeedbackSettings.hapticFeedbackEnabled =
+        hapticFeedbackEnabled;
+    showLocalLibrary = playback['showLocalLibrary'] as bool? ?? true;
+    showAsmrOne = playback['showAsmrOne'] as bool? ?? true;
+    showMyPage = playback['showMyPage'] as bool? ?? true;
+    if (!showMyPage && startupPage == StartupPage.my) {
+      startupPage = StartupPage.playlist;
+    }
+    workNameDisplay = readEnum(
+      'workNameDisplay',
+      WorkNameDisplay.values,
+      workNameDisplay,
+    );
+    workLibraryDisplayMode = readEnum(
+      'workLibraryDisplayMode',
+      WorkLibraryDisplayMode.values,
+      workLibraryDisplayMode,
+    );
+    listeningChartStyle = readEnum(
+      'listeningChartStyle',
+      ListeningChartStyle.values,
+      listeningChartStyle,
+    );
+    if (!showLocalLibrary && !showAsmrOne) {
+      showLocalLibrary = true;
+    }
+    coverImageResolution = readEnum(
+      'coverImageResolution',
+      CoverImageResolution.values,
+      coverImageResolution,
+    );
+    audioWaveformEnabled = playback['audioWaveformEnabled'] as bool? ?? false;
+    // Older builds stored this preference under the audio-only key.
+    preferEmbeddedCover =
+        playback['preferEmbeddedCover'] as bool? ??
+        playback['preferEmbeddedAudioCover'] as bool? ??
+        false;
+    asmrDownloadDestinationRoot = _optionalString(
+      playback['asmrDownloadDestinationRoot'],
+    );
+    asmrDownloadConflictPolicy = readEnum(
+      'asmrDownloadConflictPolicy',
+      AsmrDownloadConflictPolicy.values,
+      asmrDownloadConflictPolicy,
+    );
+    asmrDownloadSaveMetadata =
+        playback['asmrDownloadSaveMetadata'] as bool? ?? true;
+    asmrDownloadSaveCover = playback['asmrDownloadSaveCover'] as bool? ?? true;
+    asmrDownloadRetryCount = normalizeAsmrDownloadRetryCount(
+      (playback['asmrDownloadRetryCount'] as num?)?.toInt() ??
+          kDefaultAsmrDownloadRetryCount,
+    );
+    asmrDownloadThreadCount = normalizeAsmrDownloadThreadCount(
+      (playback['asmrDownloadThreadCount'] as num?)?.toInt() ??
+          kDefaultAsmrDownloadThreadCount,
+    );
+    asmrDownloadFolderNameFields = decodeAsmrDownloadFolderNameFields(
+      playback['asmrDownloadFolderNameFields'],
+    );
+    audioDeviceDisconnectBehavior = readEnum(
+      'audioDeviceDisconnectBehavior',
+      AudioDeviceDisconnectBehavior.values,
+      audioDeviceDisconnectBehavior,
+    );
+    audioFocusStrategy = readEnum(
+      'audioFocusStrategy',
+      AudioFocusStrategy.values,
+      audioFocusStrategy,
+    );
+    transientAudioFocusLossBehavior = readEnum(
+      'transientAudioFocusLossBehavior',
+      TransientAudioFocusLossBehavior.values,
+      transientAudioFocusLossBehavior,
+    );
+    interruptionResumeBehavior = readEnum(
+      'interruptionResumeBehavior',
+      InterruptionResumeBehavior.values,
+      interruptionResumeBehavior,
+    );
+    sleepModeAutoTrigger = readEnum(
+      'sleepModeAutoTrigger',
+      SleepModeAutoTrigger.values,
+      sleepModeAutoTrigger,
+    );
+    reduceAnimations = playback['reduceAnimations'] as bool? ?? false;
+    dlsiteMetadataLanguage = ContentLanguagePreference.fromName(
+      playback['dlsiteMetadataLanguage'],
+    );
+    librarySortCriterion = readEnum(
+      'librarySortCriterion',
+      LibrarySortCriterion.values,
+      librarySortCriterion,
+    );
+    librarySortAscending = playback['librarySortAscending'] as bool? ?? true;
+    libraryGroupByLibrary = playback['libraryGroupByLibrary'] as bool? ?? false;
+    playlistSortCriterion = readEnum(
+      'playlistSortCriterion',
+      PlaylistSortCriterion.values,
+      playlistSortCriterion,
+    );
+    playlistSortAscending = playback['playlistSortAscending'] as bool? ?? true;
+    playlistGroupByLibrary =
+        playback['playlistGroupByLibrary'] as bool? ?? false;
+    pinnedLibraryPaths = readStrings('pinnedLibraryPaths');
+    pinnedPlaylistSessionIds = readStrings('pinnedPlaylistSessionIds');
+    customEqPresets = _decodeEqPresets(playback['customEqPresets']);
+    librarySearchHistory = _decodeSearchHistory(
+      playback['librarySearchHistory'],
+      legacy: playback['searchHistoryFormat'] != 2,
+    );
+    asmrSearchHistory = _decodeSearchHistory(
+      playback['asmrSearchHistory'],
+      legacy: playback['searchHistoryFormat'] != 2,
+    );
+    maxCacheBytes =
+        (playback['maxCacheBytes'] as num?)?.toInt() ??
+        AppCacheService.defaultMaxCacheBytes;
   }
 
   Future<void> resetPersistedState() => _enqueue(_resetPersistedState);
@@ -532,10 +531,7 @@ class SettingsRepository {
 
   Future<void> setSelectedAsrModelId(String modelId) {
     final normalized = SubtitleModelStore.resolveAsrModel(modelId).id;
-    return _setValue(
-      unchanged: () => selectedAsrModelId == normalized,
-      update: () => selectedAsrModelId = normalized,
-    );
+    return _setValue(() => selectedAsrModelId = normalized);
   }
 
   Future<void> setNetworkRouteSettings(
@@ -580,10 +576,8 @@ class SettingsRepository {
         networkRouteSettings = committed;
       },
       rollbackLogKey: 'settings_rollback_proxy_password_failed',
-      afterSave: (secret) => _applyNetworkRoute(
-        resolvedSecret: secret,
-        hasResolvedSecret: true,
-      ),
+      afterSave: (secret) =>
+          _applyNetworkRoute(resolvedSecret: secret, hasResolvedSecret: true),
     );
   }
 
@@ -591,10 +585,7 @@ class SettingsRepository {
     if (!asmrApiDomains.contains(domain)) {
       throw ArgumentError.value(domain, 'domain');
     }
-    return _setValue(
-      unchanged: () => asmrApiDomain == domain,
-      update: () => asmrApiDomain = domain,
-    );
+    return _setValue(() => asmrApiDomain = domain);
   }
 
   Future<void> setAsmrDownloadDestinationRoot(String? destinationRoot) =>
@@ -606,43 +597,34 @@ class SettingsRepository {
     required LibrarySortCriterion criterion,
     required bool ascending,
     required bool groupByLibrary,
-  }) => _setValue(
-    unchanged: () =>
-        librarySortCriterion == criterion &&
-        librarySortAscending == ascending &&
-        libraryGroupByLibrary == groupByLibrary,
-    update: () {
-      librarySortCriterion = criterion;
-      librarySortAscending = ascending;
-      libraryGroupByLibrary = groupByLibrary;
-    },
-  );
+  }) => _setValue(() {
+    librarySortCriterion = criterion;
+    librarySortAscending = ascending;
+    libraryGroupByLibrary = groupByLibrary;
+  });
 
   Future<void> setPlaylistSortOptions({
     required PlaylistSortCriterion criterion,
     required bool ascending,
     required bool groupByLibrary,
-  }) => _setValue(
-    unchanged: () =>
-        playlistSortCriterion == criterion &&
-        playlistSortAscending == ascending &&
-        playlistGroupByLibrary == groupByLibrary,
-    update: () {
-      playlistSortCriterion = criterion;
-      playlistSortAscending = ascending;
-      playlistGroupByLibrary = groupByLibrary;
-    },
-  );
+  }) => _setValue(() {
+    playlistSortCriterion = criterion;
+    playlistSortAscending = ascending;
+    playlistGroupByLibrary = groupByLibrary;
+  });
+
+  List<String> _togglePinned(List<String> pinned, Set<String> targets) {
+    if (targets.isEmpty) return pinned;
+    return pinned.toSet().containsAll(targets)
+        ? pinned.where((value) => !targets.contains(value)).toList()
+        : <String>{...pinned, ...targets}.toList();
+  }
 
   Future<void> toggleLibraryPathsPinned(Iterable<String> paths) {
-    final normalized = paths.map(PathMatcher.normalize).toList(growable: false);
-    return _change(() async {
-      if (normalized.isEmpty) return;
-      final allPinned = normalized.every(pinnedLibraryPaths.contains);
-      pinnedLibraryPaths = allPinned
-          ? pinnedLibraryPaths.where((p) => !normalized.contains(p)).toList()
-          : <String>{...pinnedLibraryPaths, ...normalized}.toList();
-    });
+    final targets = paths.map(PathMatcher.normalize).toSet();
+    return _setValue(
+      () => pinnedLibraryPaths = _togglePinned(pinnedLibraryPaths, targets),
+    );
   }
 
   Future<void> toggleLibraryPathPinned(String path) =>
@@ -660,18 +642,24 @@ class SettingsRepository {
     pinnedLibraryPaths = updated;
   });
 
+  Future<void> _updateHistory(
+    bool online,
+    List<String> Function(List<String>) update,
+  ) => _setValue(() {
+    if (online) {
+      asmrSearchHistory = update(asmrSearchHistory);
+    } else {
+      librarySearchHistory = update(librarySearchHistory);
+    }
+  });
+
   Future<void> recordSearchQuery(String query, {required bool online}) {
     final normalized = canonicalElementQuery(query);
     if (normalized.isEmpty) return Future<void>.value();
-    return _change(() async {
-      final history = online ? asmrSearchHistory : librarySearchHistory;
-      final next = _decodeSearchHistory(<String>[normalized, ...history]);
-      if (online) {
-        asmrSearchHistory = next;
-      } else {
-        librarySearchHistory = next;
-      }
-    });
+    return _updateHistory(
+      online,
+      (history) => _decodeSearchHistory([normalized, ...history]),
+    );
   }
 
   Future<bool> removeSearchHistoryEntry(
@@ -681,34 +669,22 @@ class SettingsRepository {
     final normalized = canonicalElementQuery(query).toLowerCase();
     if (normalized.isEmpty) return false;
     var removed = false;
-    await _change(() async {
-      final history = online ? asmrSearchHistory : librarySearchHistory;
+    await _updateHistory(online, (history) {
       final index = history.indexWhere(
         (entry) => entry.toLowerCase() == normalized,
       );
-      if (index == -1) return;
-      final next = List<String>.unmodifiable(history.toList()..removeAt(index));
-      if (online) {
-        asmrSearchHistory = next;
-      } else {
-        librarySearchHistory = next;
-      }
+      if (index == -1) return history;
       removed = true;
+      return List<String>.unmodifiable(history.toList()..removeAt(index));
     });
     return removed;
   }
 
   Future<List<String>> clearSearchHistory({required bool online}) async {
-    var removed = const <String>[];
-    await _change(() async {
-      removed = List<String>.unmodifiable(
-        online ? asmrSearchHistory : librarySearchHistory,
-      );
-      if (online) {
-        asmrSearchHistory = const <String>[];
-      } else {
-        librarySearchHistory = const <String>[];
-      }
+    late final List<String> removed;
+    await _updateHistory(online, (history) {
+      removed = List<String>.unmodifiable(history);
+      return const <String>[];
     });
     return removed;
   }
@@ -716,15 +692,10 @@ class SettingsRepository {
   Future<void> restoreSearchHistory(
     List<String> removed, {
     required bool online,
-  }) => _change(() async {
-    final history = online ? asmrSearchHistory : librarySearchHistory;
-    final restored = _decodeSearchHistory(<String>[...history, ...removed]);
-    if (online) {
-      asmrSearchHistory = restored;
-    } else {
-      librarySearchHistory = restored;
-    }
-  });
+  }) => _updateHistory(
+    online,
+    (history) => _decodeSearchHistory([...history, ...removed]),
+  );
 
   Future<void> unpinPlaylistSessions(Iterable<String> sessionIds) {
     final targets = sessionIds.toSet();
@@ -736,18 +707,13 @@ class SettingsRepository {
   }
 
   Future<void> togglePlaylistSessionsPinned(Iterable<String> sessionIds) {
-    final ids = sessionIds.toList(growable: false);
-    return _change(() async {
-      if (ids.isEmpty) return;
-      final pinnedSet = pinnedPlaylistSessionIds.toSet();
-      final allPinned = ids.every(pinnedSet.contains);
-      final idSet = ids.toSet();
-      pinnedPlaylistSessionIds = allPinned
-          ? pinnedPlaylistSessionIds
-                .where((id) => !idSet.contains(id))
-                .toList()
-          : <String>{...pinnedPlaylistSessionIds, ...ids}.toList();
-    });
+    final targets = sessionIds.toSet();
+    return _setValue(
+      () => pinnedPlaylistSessionIds = _togglePinned(
+        pinnedPlaylistSessionIds,
+        targets,
+      ),
+    );
   }
 
   Future<void> togglePlaylistSessionPinned(String sessionId) =>
@@ -787,37 +753,25 @@ class SettingsRepository {
     },
   );
 
-  Future<void> setAutoCheckUpdates(bool enabled) => _setValue(
-    unchanged: () => autoCheckUpdates == enabled,
-    update: () => autoCheckUpdates = enabled,
-  );
+  Future<void> setAutoCheckUpdates(bool enabled) =>
+      _setValue(() => autoCheckUpdates = enabled);
 
   Future<void> setDlsiteMetadataLanguage(ContentLanguagePreference language) =>
-      _setValue(
-        unchanged: () => dlsiteMetadataLanguage == language,
-        update: () => dlsiteMetadataLanguage = language,
-      );
+      _setValue(() => dlsiteMetadataLanguage = language);
 
   Future<void> setMaxCacheBytes(
     int bytes, {
     Future<void> Function()? afterSave,
-  }) => _setValue(
-    unchanged: () => maxCacheBytes == bytes,
-    update: () => maxCacheBytes = bytes,
-    afterSave: afterSave,
-  );
+  }) => _setValue(() => maxCacheBytes = bytes, afterSave: afterSave);
 
-  Future<void> setAsmrPlaybackCacheEnabled(bool enabled) => _setValue(
-    unchanged: () => asmrPlaybackCacheEnabled == enabled,
-    update: () => asmrPlaybackCacheEnabled = enabled,
-  );
+  Future<void> setAsmrPlaybackCacheEnabled(bool enabled) =>
+      _setValue(() => asmrPlaybackCacheEnabled = enabled);
 
   Future<void> setPrivatePlayback(
     bool enabled, {
     Future<void> Function()? afterSave,
   }) => _setValue(
-    unchanged: () => privatePlayback == enabled,
-    update: () => privatePlayback = enabled,
+    () => privatePlayback = enabled,
     afterSave: afterSave,
     applyWhenUnchanged: true,
   );
@@ -826,29 +780,22 @@ class SettingsRepository {
     bool enabled, {
     Future<void> Function()? afterSave,
   }) => _setValue(
-    unchanged: () => headphonesOnly == enabled,
-    update: () => headphonesOnly = enabled,
+    () => headphonesOnly = enabled,
     afterSave: afterSave,
     applyWhenUnchanged: true,
   );
 
-  Future<void> setRecordPlaybackProgress(bool enabled) => _setValue(
-    unchanged: () => recordPlaybackProgress == enabled,
-    update: () => recordPlaybackProgress = enabled,
-  );
+  Future<void> setRecordPlaybackProgress(bool enabled) =>
+      _setValue(() => recordPlaybackProgress = enabled);
 
-  Future<void> setAllowVideoPlayback(bool enabled) => _setValue(
-    unchanged: () => allowVideoPlayback == enabled,
-    update: () => allowVideoPlayback = enabled,
-  );
+  Future<void> setAllowVideoPlayback(bool enabled) =>
+      _setValue(() => allowVideoPlayback = enabled);
 
-  Future<void> setHapticFeedbackEnabled(bool enabled) => _setValue(
-    unchanged: () => hapticFeedbackEnabled == enabled,
-    update: () {
-      hapticFeedbackEnabled = enabled;
-      AppInteractionFeedbackSettings.hapticFeedbackEnabled = enabled;
-    },
-  );
+  Future<void> setHapticFeedbackEnabled(bool enabled) => _setValue(() {
+    if (hapticFeedbackEnabled == enabled) return;
+    hapticFeedbackEnabled = enabled;
+    AppInteractionFeedbackSettings.hapticFeedbackEnabled = enabled;
+  });
 
   Future<void> setShowLocalLibrary(bool enabled) => _change(() async {
     if (!enabled && !showAsmrOne) return;
@@ -880,74 +827,45 @@ class SettingsRepository {
   Future<void> setCoverImageResolution(
     CoverImageResolution resolution, {
     Future<void> Function()? afterSave,
-  }) => _setValue(
-    unchanged: () => coverImageResolution == resolution,
-    update: () => coverImageResolution = resolution,
-    afterSave: afterSave,
-  );
+  }) =>
+      _setValue(() => coverImageResolution = resolution, afterSave: afterSave);
 
-  Future<void> setWorkNameDisplay(WorkNameDisplay mode) => _setValue(
-    unchanged: () => workNameDisplay == mode,
-    update: () => workNameDisplay = mode,
-  );
+  Future<void> setWorkNameDisplay(WorkNameDisplay mode) =>
+      _setValue(() => workNameDisplay = mode);
 
   Future<void> setWorkLibraryDisplayMode(WorkLibraryDisplayMode mode) =>
-      _setValue(
-        unchanged: () => workLibraryDisplayMode == mode,
-        update: () => workLibraryDisplayMode = mode,
-      );
+      _setValue(() => workLibraryDisplayMode = mode);
 
-  Future<void> setListeningChartStyle(ListeningChartStyle style) => _setValue(
-    unchanged: () => listeningChartStyle == style,
-    update: () => listeningChartStyle = style,
-  );
+  Future<void> setListeningChartStyle(ListeningChartStyle style) =>
+      _setValue(() => listeningChartStyle = style);
 
-  Future<void> setAudioWaveformEnabled(bool enabled) => _setValue(
-    unchanged: () => audioWaveformEnabled == enabled,
-    update: () => audioWaveformEnabled = enabled,
-  );
+  Future<void> setAudioWaveformEnabled(bool enabled) =>
+      _setValue(() => audioWaveformEnabled = enabled);
 
   Future<void> setPreferEmbeddedCover(
     bool enabled, {
     Future<void> Function()? afterSave,
-  }) => _setValue(
-    unchanged: () => preferEmbeddedCover == enabled,
-    update: () => preferEmbeddedCover = enabled,
-    afterSave: afterSave,
-  );
+  }) => _setValue(() => preferEmbeddedCover = enabled, afterSave: afterSave);
 
   Future<void> setAsmrDownloadConflictPolicy(
     AsmrDownloadConflictPolicy policy,
-  ) => _setValue(
-    unchanged: () => asmrDownloadConflictPolicy == policy,
-    update: () => asmrDownloadConflictPolicy = policy,
-  );
+  ) => _setValue(() => asmrDownloadConflictPolicy = policy);
 
-  Future<void> setAsmrDownloadSaveMetadata(bool enabled) => _setValue(
-    unchanged: () => asmrDownloadSaveMetadata == enabled,
-    update: () => asmrDownloadSaveMetadata = enabled,
-  );
+  Future<void> setAsmrDownloadSaveMetadata(bool enabled) =>
+      _setValue(() => asmrDownloadSaveMetadata = enabled);
 
   Future<void> setAsmrDownloadRetryCount(int count) {
     final normalized = normalizeAsmrDownloadRetryCount(count);
-    return _setValue(
-      unchanged: () => asmrDownloadRetryCount == normalized,
-      update: () => asmrDownloadRetryCount = normalized,
-    );
+    return _setValue(() => asmrDownloadRetryCount = normalized);
   }
 
   Future<void> setAsmrDownloadThreadCount(int count) {
     final normalized = normalizeAsmrDownloadThreadCount(count);
-    return _setValue(
-      unchanged: () => asmrDownloadThreadCount == normalized,
-      update: () => asmrDownloadThreadCount = normalized,
-    );
+    return _setValue(() => asmrDownloadThreadCount = normalized);
   }
 
-  Future<void> setAsmrDownloadSaveCover(bool enabled) => _setValue(
-    unchanged: () => asmrDownloadSaveCover == enabled,
-    update: () => asmrDownloadSaveCover = enabled,
-  );
+  Future<void> setAsmrDownloadSaveCover(bool enabled) =>
+      _setValue(() => asmrDownloadSaveCover = enabled);
 
   Future<void> setAsmrDownloadFolderNameFields(
     Iterable<AsmrDownloadFolderNameField> fields,
@@ -962,8 +880,7 @@ class SettingsRepository {
     AudioDeviceDisconnectBehavior behavior, {
     Future<void> Function()? afterSave,
   }) => _setValue(
-    unchanged: () => audioDeviceDisconnectBehavior == behavior,
-    update: () => audioDeviceDisconnectBehavior = behavior,
+    () => audioDeviceDisconnectBehavior = behavior,
     afterSave: afterSave,
     applyWhenUnchanged: true,
   );
@@ -972,8 +889,7 @@ class SettingsRepository {
     AudioFocusStrategy strategy, {
     Future<void> Function()? afterSave,
   }) => _setValue(
-    unchanged: () => audioFocusStrategy == strategy,
-    update: () => audioFocusStrategy = strategy,
+    () => audioFocusStrategy = strategy,
     afterSave: afterSave,
     applyWhenUnchanged: true,
   );
@@ -982,8 +898,7 @@ class SettingsRepository {
     TransientAudioFocusLossBehavior behavior, {
     Future<void> Function()? afterSave,
   }) => _setValue(
-    unchanged: () => transientAudioFocusLossBehavior == behavior,
-    update: () => transientAudioFocusLossBehavior = behavior,
+    () => transientAudioFocusLossBehavior = behavior,
     afterSave: afterSave,
     applyWhenUnchanged: true,
   );
@@ -992,32 +907,23 @@ class SettingsRepository {
     InterruptionResumeBehavior behavior, {
     Future<void> Function()? afterSave,
   }) => _setValue(
-    unchanged: () => interruptionResumeBehavior == behavior,
-    update: () => interruptionResumeBehavior = behavior,
+    () => interruptionResumeBehavior = behavior,
     afterSave: afterSave,
     applyWhenUnchanged: true,
   );
 
-  Future<void> setReduceAnimations(bool enabled) => _setValue(
-    unchanged: () => reduceAnimations == enabled,
-    update: () => reduceAnimations = enabled,
-  );
+  Future<void> setReduceAnimations(bool enabled) =>
+      _setValue(() => reduceAnimations = enabled);
 
   Future<void> setSleepModeAutoTrigger(SleepModeAutoTrigger trigger) =>
-      _setValue(
-        unchanged: () => sleepModeAutoTrigger == trigger,
-        update: () => sleepModeAutoTrigger = trigger,
-      );
+      _setValue(() => sleepModeAutoTrigger = trigger);
 
-  Future<void> _setValue({
-    required bool Function() unchanged,
-    required void Function() update,
+  Future<void> _setValue(
+    void Function() update, {
     Future<void> Function()? afterSave,
     bool applyWhenUnchanged = false,
   }) => _change(
-    () async {
-      if (!unchanged()) update();
-    },
+    () async => update(),
     afterSave: afterSave == null ? null : (_) => afterSave(),
     applyWhenUnchanged: applyWhenUnchanged,
   );
@@ -1036,15 +942,14 @@ class SettingsRepository {
     _activeQueueCount++;
     final operation = _writeTail.then((_) => action());
     if (trackPendingWrite) _pendingWrites.add(operation);
+    void complete() {
+      _activeQueueCount--;
+      if (trackPendingWrite) _pendingWrites.remove(operation);
+    }
+
     _writeTail = operation.then<void>(
-      (_) {
-        _activeQueueCount--;
-        if (trackPendingWrite) _pendingWrites.remove(operation);
-      },
-      onError: (Object _, StackTrace _) {
-        _activeQueueCount--;
-        if (trackPendingWrite) _pendingWrites.remove(operation);
-      },
+      (_) => complete(),
+      onError: (Object _, StackTrace _) => complete(),
     );
     return operation;
   }
@@ -1166,6 +1071,10 @@ class SettingsRepository {
 
   SettingsState _snapshot({required bool isInitialized}) {
     final previous = slice.state;
+    // SettingsState freezes changed lists. Retain identity for unchanged selectors.
+    List<T> reuse<T>(List<T> old, List<T> current) =>
+        listEquals(old, current) ? old : current;
+
     return SettingsState(
       networkRouteSettings: networkRouteSettings,
       translationSettings: translationSettings,
@@ -1176,31 +1085,23 @@ class SettingsRepository {
       librarySortCriterion: librarySortCriterion,
       librarySortAscending: librarySortAscending,
       libraryGroupByLibrary: libraryGroupByLibrary,
-      pinnedLibraryPaths:
-          listEquals(previous.pinnedLibraryPaths, pinnedLibraryPaths)
-          ? previous.pinnedLibraryPaths
-          : pinnedLibraryPaths,
-      librarySearchHistory:
-          listEquals(previous.librarySearchHistory, librarySearchHistory)
-          ? previous.librarySearchHistory
-          : librarySearchHistory,
-      asmrSearchHistory:
-          listEquals(previous.asmrSearchHistory, asmrSearchHistory)
-          ? previous.asmrSearchHistory
-          : asmrSearchHistory,
+      pinnedLibraryPaths: reuse(
+        previous.pinnedLibraryPaths,
+        pinnedLibraryPaths,
+      ),
+      librarySearchHistory: reuse(
+        previous.librarySearchHistory,
+        librarySearchHistory,
+      ),
+      asmrSearchHistory: reuse(previous.asmrSearchHistory, asmrSearchHistory),
       playlistSortCriterion: playlistSortCriterion,
       playlistSortAscending: playlistSortAscending,
       playlistGroupByLibrary: playlistGroupByLibrary,
-      pinnedPlaylistSessionIds:
-          listEquals(
-            previous.pinnedPlaylistSessionIds,
-            pinnedPlaylistSessionIds,
-          )
-          ? previous.pinnedPlaylistSessionIds
-          : pinnedPlaylistSessionIds,
-      customEqPresets: listEquals(previous.customEqPresets, customEqPresets)
-          ? previous.customEqPresets
-          : List<EqPreset>.unmodifiable(customEqPresets),
+      pinnedPlaylistSessionIds: reuse(
+        previous.pinnedPlaylistSessionIds,
+        pinnedPlaylistSessionIds,
+      ),
+      customEqPresets: reuse(previous.customEqPresets, customEqPresets),
       maxCacheBytes: maxCacheBytes,
       asmrPlaybackCacheEnabled: asmrPlaybackCacheEnabled,
       recordPlaybackProgress: recordPlaybackProgress,
@@ -1224,15 +1125,10 @@ class SettingsRepository {
       asmrDownloadThreadCount: asmrDownloadThreadCount,
       asmrDownloadSaveMetadata: asmrDownloadSaveMetadata,
       asmrDownloadSaveCover: asmrDownloadSaveCover,
-      asmrDownloadFolderNameFields:
-          listEquals(
-            previous.asmrDownloadFolderNameFields,
-            asmrDownloadFolderNameFields,
-          )
-          ? previous.asmrDownloadFolderNameFields
-          : List<AsmrDownloadFolderNameField>.unmodifiable(
-              asmrDownloadFolderNameFields,
-            ),
+      asmrDownloadFolderNameFields: reuse(
+        previous.asmrDownloadFolderNameFields,
+        asmrDownloadFolderNameFields,
+      ),
       audioDeviceDisconnectBehavior: audioDeviceDisconnectBehavior,
       audioFocusStrategy: audioFocusStrategy,
       transientAudioFocusLossBehavior: transientAudioFocusLossBehavior,

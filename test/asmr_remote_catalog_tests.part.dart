@@ -66,24 +66,15 @@ void registerAsmrRemoteCatalogTests({
       await preferences.saveVoiceActorPreferences(voices);
       await preferences.saveCirclePreferences(circles);
       final api = _InterestRecallApi();
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        persistenceRepository: _FakeTestPersistenceRepository(const []),
-        apiService: api,
-      );
+      final controller = _catalogController(preferences, api);
       await controller.ensureCategoryLoaded(AsmrCategoryType.recommendation);
       expect(api.searchKeywords.toSet(), {'sleep', 'mika', 'dream'});
       expect(
-        controller
-            .worksFor(AsmrCategoryType.recommendation)
-            .map((work) => work.id)
-            .toSet(),
+        controller.workIds(AsmrCategoryType.recommendation).toSet(),
         containsAll([101, 102, 103]),
       );
       expect(
-        controller
-            .worksFor(AsmrCategoryType.recommendation)
-            .any((work) => work.id == 999),
+        controller.worksFor(AsmrCategoryType.recommendation).any((work) => work.id == 999),
         isFalse,
       );
       api.searchKeywords.clear();
@@ -171,11 +162,7 @@ void registerAsmrRemoteCatalogTests({
     () async {
       await resetPrefs();
       final api = _FakeAsmrApiService();
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        apiService: api,
-        persistenceRepository: _FakeTestPersistenceRepository(const []),
-      );
+      final controller = _catalogController(preferences, api);
       controller.beginSearchSession();
       await controller.ensureCategoryLoaded(
         AsmrCategoryType.sales,
@@ -189,22 +176,17 @@ void registerAsmrRemoteCatalogTests({
               AsmrCategoryType.sales,
               searchQuery: 'Sleep Induction, Voice Actor',
               searchSession: true,
-            )
-            .activeQuery,
+            ).activeQuery,
         'Sleep Induction, Voice Actor',
       );
-      controller.setSearchQuery(
-        'Sleep Induction Voice Actor',
-        AsmrCategoryType.sales,
-      );
+      controller.setSearchQuery('Sleep Induction Voice Actor', AsmrCategoryType.sales);
       expect(
         controller
             .categoryViewState(
               AsmrCategoryType.sales,
               searchQuery: 'Sleep Induction Voice Actor',
               searchSession: true,
-            )
-            .hasAttemptedLoad,
+            ).hasAttemptedLoad,
         isFalse,
       );
     },
@@ -225,11 +207,7 @@ void registerAsmrRemoteCatalogTests({
           await release.future;
         },
       );
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        apiService: api,
-        persistenceRepository: _FakeTestPersistenceRepository(const []),
-      );
+      final controller = _catalogController(preferences, api);
       addTearDown(controller.dispose);
       controller.beginSearchSession();
       final pending = controller.ensureCategoryLoaded(
@@ -303,14 +281,8 @@ void registerAsmrRemoteCatalogTests({
       expect(api.fetchWorkOrders, contains('dl_count:desc'));
       expect(api.fetchWorkOrders, contains('rate_average_2dp:desc'));
       expect(api.fetchWorkOrders, contains('release:desc'));
-      expect(
-        controller.categoryViewState(AsmrCategoryType.recommendation).hasMore,
-        isFalse,
-      );
-      expect(
-        controller.worksFor(AsmrCategoryType.recommendation).first.title,
-        'Sleep Match',
-      );
+      expect(controller.categoryViewState(AsmrCategoryType.recommendation).hasMore, isFalse);
+      expect(controller.worksFor(AsmrCategoryType.recommendation).first.title, 'Sleep Match');
     },
   );
 
@@ -319,82 +291,40 @@ void registerAsmrRemoteCatalogTests({
     final api = _FakeAsmrApiService(
       failingFetchOrders: const <String>{'release'},
     );
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     await controller.refreshCategory(AsmrCategoryType.recommendation);
 
-    expect(
-      controller
-          .categoryViewState(AsmrCategoryType.recommendation)
-          .operationError,
-      isNull,
-    );
-    expect(
-      controller
-          .worksFor(AsmrCategoryType.recommendation)
-          .map((work) => work.id),
-      containsAll(<int>[9, 10, 11]),
-    );
-    expect(
-      controller
-          .worksFor(AsmrCategoryType.recommendation)
-          .map((work) => work.id),
-      isNot(contains(12)),
-    );
+    expect(controller.categoryViewState(AsmrCategoryType.recommendation).operationError, isNull);
+    expect(controller.workIds(AsmrCategoryType.recommendation), containsAll(<int>[9, 10, 11]));
+    expect(controller.workIds(AsmrCategoryType.recommendation), isNot(contains(12)));
   });
 
   test('ASMR review count category uses review count ordering', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService();
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     await controller.refreshCategory(AsmrCategoryType.reviews);
 
     expect(api.fetchWorkOrders, contains('review_count:desc'));
-    expect(
-      controller.worksFor(AsmrCategoryType.reviews).map((work) => work.id),
-      <int>[13],
-    );
+    expect(controller.workIds(AsmrCategoryType.reviews), <int>[13]);
   });
 
   test('ASMR empty category stays loaded until invalidated', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService(recommendationWorks: const <AsmrWork>[]);
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).hasAttemptedLoad,
-      isFalse,
-    );
+    expect(controller.categoryViewState(AsmrCategoryType.release).hasAttemptedLoad, isFalse);
     expect(controller.hasLoadedCategory(AsmrCategoryType.release), isFalse);
 
     await controller.refreshCategory(AsmrCategoryType.release);
 
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).hasAttemptedLoad,
-      isTrue,
-    );
+    expect(controller.categoryViewState(AsmrCategoryType.release).hasAttemptedLoad, isTrue);
     expect(controller.hasLoadedCategory(AsmrCategoryType.release), isTrue);
     expect(controller.worksFor(AsmrCategoryType.release), isEmpty);
 
@@ -405,29 +335,14 @@ void registerAsmrRemoteCatalogTests({
   test('ASMR category retries transient handshake failures', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService(transientFetchFailuresRemaining: 1);
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     await controller.refreshCategory(AsmrCategoryType.release);
 
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).operationError,
-      isNull,
-    );
-    expect(
-      api.fetchWorkRequests.where((request) => request == 'release:desc:1'),
-      hasLength(2),
-    );
-    expect(
-      controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
-      <int>[12],
-    );
+    expect(controller.categoryViewState(AsmrCategoryType.release).operationError, isNull);
+    expect(api.fetchWorkRequests.where((request) => request == 'release:desc:1'), hasLength(2));
+    expect(controller.workIds(AsmrCategoryType.release), <int>[12]);
   });
 
   test(
@@ -440,9 +355,7 @@ void registerAsmrRemoteCatalogTests({
         preferencesStore: preferences,
         apiService: api,
         authService: auth,
-        persistenceRepository: _FakeTestPersistenceRepository(
-          const <MusicTrack>[],
-        ),
+        persistenceRepository: _FakeTestPersistenceRepository(const <MusicTrack>[]),
       );
 
       await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
@@ -456,14 +369,9 @@ void registerAsmrRemoteCatalogTests({
       await controller.refreshCategory(AsmrCategoryType.release);
 
       expect(api.fetchWorkRequests, <String>['release:desc:1']);
-      expect(
-        controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
-        <int>[12],
-      );
+      expect(controller.workIds(AsmrCategoryType.release), <int>[12]);
 
-      auth.complete(
-        const AsmrAuthSession(token: 'token', userName: 'restored'),
-      );
+      auth.complete(const AsmrAuthSession(token: 'token', userName: 'restored'));
       await controller.restoreAsmrAccountSession();
 
       expect(controller.isAsmrAccountLoggedIn, isTrue);
@@ -474,109 +382,59 @@ void registerAsmrRemoteCatalogTests({
   test('ASMR refresh commits business state while interacting', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService();
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     final coordinator = UiInteractionCoordinator.instance;
     coordinator.resetForTest();
     final source = Object();
     final notifications = <bool>[];
     controller.addListener(
-      () => notifications.add(
-        controller.categoryViewState(AsmrCategoryType.release).isLoading,
-      ),
+      () => notifications.add(controller.categoryViewState(AsmrCategoryType.release).isLoading),
     );
 
     coordinator.beginInteraction(source);
     await controller.refreshCategory(AsmrCategoryType.release);
 
     expect(notifications, isNotEmpty);
-    expect(
-      controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
-      <int>[12],
-    );
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).isLoading,
-      isFalse,
-    );
+    expect(controller.workIds(AsmrCategoryType.release), <int>[12]);
+    expect(controller.categoryViewState(AsmrCategoryType.release).isLoading, isFalse);
 
     coordinator.finishInteractionsForTest();
 
     expect(notifications, isNotEmpty);
-    expect(
-      controller.worksFor(AsmrCategoryType.release).map((work) => work.id),
-      <int>[12],
-    );
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).isLoading,
-      isFalse,
-    );
+    expect(controller.workIds(AsmrCategoryType.release), <int>[12]);
+    expect(controller.categoryViewState(AsmrCategoryType.release).isLoading, isFalse);
     coordinator.resetForTest();
   });
 
   test('ASMR recommendation search uses ordinary search candidates', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService();
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
-    await controller.refreshCategory(
-      AsmrCategoryType.recommendation,
-      searchQuery: 'sleep',
-    );
+    await controller.refreshCategory(AsmrCategoryType.recommendation, searchQuery: 'sleep');
 
     expect(api.searchKeywords, everyElement('sleep'));
     expect(
       controller
-          .categoryViewState(
-            AsmrCategoryType.recommendation,
-            searchQuery: 'sleep',
-          )
-          .activeQuery,
+          .categoryViewState(AsmrCategoryType.recommendation, searchQuery: 'sleep').activeQuery,
       'sleep',
     );
-    expect(
-      controller
-          .worksFor(AsmrCategoryType.recommendation)
-          .map((work) => work.id),
-      contains(21),
-    );
+    expect(controller.workIds(AsmrCategoryType.recommendation), contains(21));
   });
 
   test('ASMR recommendation refresh changes full result order', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService(largeRecommendationPool: true);
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     await controller.refreshCategory(AsmrCategoryType.recommendation);
-    final firstIds = controller
-        .worksFor(AsmrCategoryType.recommendation)
-        .map((work) => work.id)
-        .toList(growable: false);
+    final firstIds = controller.workIds(AsmrCategoryType.recommendation).toList(growable: false);
     expect(firstIds, hasLength(320));
 
     await controller.refreshCategory(AsmrCategoryType.recommendation);
-    final secondIds = controller
-        .worksFor(AsmrCategoryType.recommendation)
-        .map((work) => work.id)
-        .toList(growable: false);
+    final secondIds = controller.workIds(AsmrCategoryType.recommendation).toList(growable: false);
 
     expect(secondIds, hasLength(firstIds.length));
     expect(firstIds.toSet(), secondIds.toSet());
@@ -586,13 +444,7 @@ void registerAsmrRemoteCatalogTests({
   test('ASMR recommendation loads extra candidate pages', () async {
     await resetPrefs();
     final api = _FakeAsmrApiService(largeRecommendationPool: true);
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     await controller.refreshCategory(AsmrCategoryType.recommendation);
@@ -605,17 +457,8 @@ void registerAsmrRemoteCatalogTests({
 
   test('ASMR recommendation rotates one page within eight requests', () async {
     await resetPrefs();
-    final api = _FakeAsmrApiService(
-      largeRecommendationPool: true,
-      recommendationPageCount: 4,
-    );
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final api = _FakeAsmrApiService(largeRecommendationPool: true, recommendationPageCount: 4);
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     Set<int>? previousIds;
@@ -633,14 +476,8 @@ void registerAsmrRemoteCatalogTests({
         expect(requests, contains('$order:1'));
         expect(requests, contains('$order:$secondPage'));
       }
-      expect(
-        controller.worksFor(AsmrCategoryType.recommendation),
-        hasLength(320),
-      );
-      final ids = controller
-          .worksFor(AsmrCategoryType.recommendation)
-          .map((work) => work.id)
-          .toSet();
+      expect(controller.worksFor(AsmrCategoryType.recommendation), hasLength(320));
+      final ids = controller.workIds(AsmrCategoryType.recommendation).toSet();
       if (previousIds != null) {
         expect(ids.difference(previousIds), isNotEmpty);
       }
@@ -655,29 +492,15 @@ void registerAsmrRemoteCatalogTests({
       recommendationPageCount: 4,
       pagedSearchWorks: true,
     );
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
-    await controller.refreshCategory(
-      AsmrCategoryType.recommendation,
-      searchQuery: 'sleep',
-    );
-    await controller.refreshCategory(
-      AsmrCategoryType.recommendation,
-      searchQuery: 'sleep',
-    );
+    await controller.refreshCategory(AsmrCategoryType.recommendation, searchQuery: 'sleep');
+    await controller.refreshCategory(AsmrCategoryType.recommendation, searchQuery: 'sleep');
 
     expect(api.searchWorkRequests, hasLength(16));
     expect(
-      api.searchWorkRequests.every(
-        (request) => request.endsWith(':1') || request.endsWith(':2'),
-      ),
+      api.searchWorkRequests.every((request) => request.endsWith(':1') || request.endsWith(':2')),
       isTrue,
     );
   });
@@ -695,29 +518,15 @@ void registerAsmrRemoteCatalogTests({
           }
         },
       );
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        apiService: api,
-        persistenceRepository: _FakeTestPersistenceRepository(
-          const <MusicTrack>[],
-        ),
-      );
+      final controller = _catalogController(preferences, api);
       await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
       await controller.refreshCategory(AsmrCategoryType.recommendation);
       await controller.refreshCategory(AsmrCategoryType.recommendation);
 
       expect(api.fetchWorkRequests, contains('create_date:desc:3'));
-      expect(
-        controller
-            .worksFor(AsmrCategoryType.recommendation)
-            .map((work) => work.id),
-        contains(1),
-      );
-      expect(
-        controller.worksFor(AsmrCategoryType.recommendation),
-        hasLength(280),
-      );
+      expect(controller.workIds(AsmrCategoryType.recommendation), contains(1));
+      expect(controller.worksFor(AsmrCategoryType.recommendation), hasLength(280));
     },
   );
 
@@ -746,13 +555,7 @@ void registerAsmrRemoteCatalogTests({
         await blocker.future;
       },
     );
-    final controller = createTestAsmrController(
-      preferencesStore: preferences,
-      apiService: api,
-      persistenceRepository: _FakeTestPersistenceRepository(
-        const <MusicTrack>[],
-      ),
-    );
+    final controller = _catalogController(preferences, api);
     await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
     final refresh = controller.refreshCategory(AsmrCategoryType.recommendation);
@@ -774,10 +577,7 @@ void registerAsmrRemoteCatalogTests({
     }
 
     await refresh;
-    expect(
-      controller.categoryViewState(AsmrCategoryType.release).operationError,
-      isNull,
-    );
+    expect(controller.categoryViewState(AsmrCategoryType.release).operationError, isNull);
     expect(api.fetchWorkRequests, contains('create_date:desc:2'));
     expect(api.fetchWorkRequests, contains('dl_count:desc:2'));
     expect(api.fetchWorkRequests, contains('rate_average_2dp:desc:2'));
@@ -788,17 +588,8 @@ void registerAsmrRemoteCatalogTests({
     'ASMR recommendation stops candidate paging after refresh window',
     () async {
       await resetPrefs();
-      final api = _FakeAsmrApiService(
-        largeRecommendationPool: true,
-        recommendationPageCount: 20,
-      );
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        apiService: api,
-        persistenceRepository: _FakeTestPersistenceRepository(
-          const <MusicTrack>[],
-        ),
-      );
+      final api = _FakeAsmrApiService(largeRecommendationPool: true, recommendationPageCount: 20);
+      final controller = _catalogController(preferences, api);
       await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
       await controller.refreshCategory(AsmrCategoryType.recommendation);
@@ -815,16 +606,8 @@ void registerAsmrRemoteCatalogTests({
     'ASMR recommendation hides favorite history and local-owned works',
     () async {
       await resetPrefs();
-      final favorite = _work(
-        id: 31,
-        title: 'Favorite Sleep',
-        tags: <String>['sleep'],
-      );
-      final history = _work(
-        id: 32,
-        title: 'History Sleep',
-        tags: <String>['sleep'],
-      );
+      final favorite = _work(id: 31, title: 'Favorite Sleep', tags: <String>['sleep']);
+      final history = _work(id: 32, title: 'History Sleep', tags: <String>['sleep']);
       await preferences.saveAccountSyncState(
         favoriteWorks: <AsmrWork>[favorite],
         historyWorks: <AsmrWork>[history],
@@ -842,76 +625,41 @@ void registerAsmrRemoteCatalogTests({
         preferencesStore: preferences,
         apiService: api,
         persistenceRepository: _FakeTestPersistenceRepository(<MusicTrack>[
-          _track(
-            groupTitle: 'Local Circle',
-            groupSubtitle: 'RJ000033',
-            tags: <String>['sleep'],
-          ),
+          _track(groupTitle: 'Local Circle', groupSubtitle: 'RJ000033', tags: <String>['sleep']),
         ]),
       );
       await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
       await controller.refreshCategory(AsmrCategoryType.recommendation);
 
-      expect(
-        controller
-            .worksFor(AsmrCategoryType.recommendation)
-            .map((work) => work.id),
-        <int>[34],
-      );
+      expect(controller.workIds(AsmrCategoryType.recommendation), <int>[34]);
     },
   );
 
   test(
     'ASMR category view state caches local filtered works until revision changes',
     () async {
-      final favorite = _work(
-        id: 41,
-        title: 'Sleep Favorite',
-        tags: <String>['sleep'],
-      );
+      final favorite = _work(id: 41, title: 'Sleep Favorite', tags: <String>['sleep']);
       await resetPrefs();
       await preferences.saveAccountSyncState(
         favoriteWorks: <AsmrWork>[favorite],
         historyWorks: const <AsmrWork>[],
         operations: const <AsmrSyncOperation>[],
       );
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        persistenceRepository: _FakeTestPersistenceRepository(
-          const <MusicTrack>[],
-        ),
-      );
+      final controller = _catalogController(preferences);
       await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
 
-      await controller.ensureCategoryLoaded(
-        AsmrCategoryType.favorites,
-        searchQuery: 'sleep',
-      );
-      final first = controller.categoryViewState(
-        AsmrCategoryType.favorites,
-        searchQuery: 'sleep',
-      );
-      final second = controller.categoryViewState(
-        AsmrCategoryType.favorites,
-        searchQuery: 'sleep',
-      );
+      await controller.ensureCategoryLoaded(AsmrCategoryType.favorites, searchQuery: 'sleep');
+      final first = controller.categoryViewState(AsmrCategoryType.favorites, searchQuery: 'sleep');
+      final second = controller.categoryViewState(AsmrCategoryType.favorites, searchQuery: 'sleep');
 
       expect(first, second);
       expect(identical(first.works, second.works), isTrue);
       expect(first.works.map((work) => work.id), <int>[41]);
 
-      await controller.toggleFavorite(
-        _work(id: 42, title: 'Sleep New', tags: <String>['sleep']),
-      );
-      await controller.ensureCategoryLoaded(
-        AsmrCategoryType.favorites,
-        searchQuery: 'sleep',
-      );
-      final third = controller.categoryViewState(
-        AsmrCategoryType.favorites,
-        searchQuery: 'sleep',
-      );
+      await controller.toggleFavorite(_work(id: 42, title: 'Sleep New', tags: <String>['sleep']));
+      await controller.ensureCategoryLoaded(AsmrCategoryType.favorites, searchQuery: 'sleep');
+      final third = controller.categoryViewState(AsmrCategoryType.favorites, searchQuery: 'sleep');
 
       expect(third.revision, greaterThan(first.revision));
       expect(identical(first.works, third.works), isFalse);
@@ -932,12 +680,7 @@ void registerAsmrRemoteCatalogTests({
         historyWorks: <AsmrWork>[historyMatch, historyMiss],
         operations: const <AsmrSyncOperation>[],
       );
-      final controller = createTestAsmrController(
-        preferencesStore: preferences,
-        persistenceRepository: _FakeTestPersistenceRepository(
-          const <MusicTrack>[],
-        ),
-      );
+      final controller = _catalogController(preferences);
       await controller.initialize(defaultLanguage: AsmrContentLanguage.en);
       addTearDown(controller.dispose);
       final container = ProviderContainer(
@@ -947,27 +690,15 @@ void registerAsmrRemoteCatalogTests({
       );
       addTearDown(container.dispose);
 
-      Future<List<int>> workIds(
-        AsmrCategoryType category,
-        String searchQuery,
-      ) async {
-        await controller.ensureCategoryLoaded(
-          category,
-          searchQuery: searchQuery,
-        );
-        final request = (
-          category: category,
-          searchQuery: searchQuery,
-          searchSession: false,
-        );
+      Future<List<int>> workIds(AsmrCategoryType category, String searchQuery) async {
+        await controller.ensureCategoryLoaded(category, searchQuery: searchQuery);
+        final request = (category: category, searchQuery: searchQuery, searchSession: false);
         final subscription = container.listen(
           asmrCategoryStateProvider(request),
           (_, _) {},
         );
         UiInteractionCoordinator.instance.flushPendingCommitsForTest();
-        final state = await container.read(
-          asmrCategoryStateProvider(request).future,
-        );
+        final state = await container.read(asmrCategoryStateProvider(request).future);
         subscription.close();
         return state!.works.map((work) => work.id).toList(growable: false);
       }

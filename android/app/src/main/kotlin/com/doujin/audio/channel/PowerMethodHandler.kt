@@ -188,30 +188,15 @@ internal class PowerMethodHandler(
                 errorCode = "background_diagnostics_failed",
                 block = ::getBackgroundRunDiagnostics
             )
-            PowerMethods.EXECUTE_TIMER_EXPIRED_NOW -> {
+            PowerMethods.EXECUTE_TIMER_EXPIRED_NOW, PowerMethods.EXECUTE_AUTO_RESUME_NOW -> {
                 val generation = call.argumentReader().requiredIntInRange("generation", 0..Int.MAX_VALUE)
-                if (closed.get()) {
-                    envelope.error(ChannelErrorCodes.SERVICE_UNAVAILABLE, "Power handler is unavailable.", null)
-                    return
-                }
+                if (rejectIfClosed(envelope)) return
+                val action = if (call.method == PowerMethods.EXECUTE_TIMER_EXPIRED_NOW) {
+                    PlaybackTimerAlarmScheduler.actionTimerExpired
+                } else PlaybackTimerAlarmScheduler.actionAutoResume
                 PlaybackTimerAlarmScheduler.executeNow(
                     activity.applicationContext,
-                    PlaybackTimerAlarmScheduler.actionTimerExpired,
-                    generation,
-                    onComplete = { executed ->
-                        if (!closed.get()) envelope.success(executed)
-                    }
-                )
-            }
-            PowerMethods.EXECUTE_AUTO_RESUME_NOW -> {
-                val generation = call.argumentReader().requiredIntInRange("generation", 0..Int.MAX_VALUE)
-                if (closed.get()) {
-                    envelope.error(ChannelErrorCodes.SERVICE_UNAVAILABLE, "Power handler is unavailable.", null)
-                    return
-                }
-                PlaybackTimerAlarmScheduler.executeNow(
-                    activity.applicationContext,
-                    PlaybackTimerAlarmScheduler.actionAutoResume,
+                    action,
                     generation,
                     onComplete = { executed ->
                         if (!closed.get()) envelope.success(executed)
@@ -220,17 +205,15 @@ internal class PowerMethodHandler(
             }
             PowerMethods.SYNC_PLAYBACK_TIMER_ALARMS -> {
                 val arguments = parsePlaybackTimerSyncArguments(call)
-                if (closed.get()) {
-                    envelope.error(ChannelErrorCodes.SERVICE_UNAVAILABLE, "Power handler is unavailable.", null)
-                    return
-                }
+                if (rejectIfClosed(envelope)) return
                 timerSync.sync(arguments) { error ->
                     if (closed.get()) return@sync
                     if (error == null) envelope.success(null)
                     else envelope.error("timer_sync_failed", error.message, null)
                 }
             }
-            PowerMethods.SET_KEEP_SCREEN_ON -> envelope.success(setKeepScreenOn(call))
+            PowerMethods.SET_KEEP_SCREEN_ON ->
+                envelope.success(setKeepScreenOn(call.argumentReader().requiredBoolean("enabled")))
             else -> result.notImplemented()
             }
         } catch (error: IllegalArgumentException) {
@@ -248,15 +231,21 @@ internal class PowerMethodHandler(
         }
     }
 
+    private fun rejectIfClosed(
+        envelope: ChannelEnvelopeResult,
+        errorCode: String = ChannelErrorCodes.SERVICE_UNAVAILABLE
+    ): Boolean {
+        if (!closed.get()) return false
+        envelope.error(errorCode, "Power handler is unavailable.", null)
+        return true
+    }
+
     private fun runAsync(
         envelope: ChannelEnvelopeResult,
         errorCode: String,
         block: () -> Any?
     ) {
-        if (closed.get()) {
-            envelope.error(errorCode, "Power handler is unavailable.", null)
-            return
-        }
+        if (rejectIfClosed(envelope, errorCode)) return
         val accepted = taskExecutor.submit(block) { taskResult ->
             if (closed.get()) return@submit
             mainHandler.post {
@@ -293,22 +282,14 @@ internal class PowerMethodHandler(
 
     private fun openManageAllFilesAccessSettings(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return openApplicationDetailsSettings()
-        return openSettings(
-            Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:${activity.packageName}")
-            )
-        ) || openSettings(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) ||
+        return openPackageSettings(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION) ||
+            openSettings(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) ||
             openApplicationDetailsSettings()
     }
 
     private fun openBatteryOptimizationSettings(): Boolean {
-        return openSettings(
-            Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:${activity.packageName}")
-            )
-        ) || openSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||
+        return openPackageSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) ||
+            openSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||
             openApplicationDetailsSettings()
     }
 
@@ -387,11 +368,7 @@ internal class PowerMethodHandler(
 
     private fun openExactAlarmSettings(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return openApplicationDetailsSettings()
-        return openSettings(
-            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                data = Uri.parse("package:${activity.packageName}")
-            }
-        ) || openApplicationDetailsSettings()
+        return openPackageSettings(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) || openApplicationDetailsSettings()
     }
 
     private fun getNativeTimerRuntimeState(): Map<String, Any?>? {
@@ -475,6 +452,9 @@ internal class PowerMethodHandler(
         return intent.resolveActivity(appContext.packageManager) != null
     }
 
+    private fun openPackageSettings(action: String) =
+        openSettings(Intent(action, Uri.parse("package:${activity.packageName}")))
+
     private fun openApplicationDetailsSettings(): Boolean {
         return openSettings(
             Intent(
@@ -494,8 +474,7 @@ internal class PowerMethodHandler(
         }
     }
 
-    private fun setKeepScreenOn(call: MethodCall): Boolean {
-        val enabled = call.argumentReader().requiredBoolean("enabled")
+    private fun setKeepScreenOn(enabled: Boolean): Boolean {
         return try {
             activity.runOnUiThread {
                 if (enabled) {
@@ -513,12 +492,7 @@ internal class PowerMethodHandler(
     fun dispose() {
         closed.set(true)
         timerSync.close()
-        try {
-            activity.runOnUiThread {
-                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        } catch (_: Exception) {
-        }
+        setKeepScreenOn(false)
     }
 
     private companion object {

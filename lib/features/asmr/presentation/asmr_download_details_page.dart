@@ -72,53 +72,40 @@ class _AsmrDownloadDetailsPageState
   int _rowDepth(_DownloadDetailsRow row) =>
       row.depth + (row.emptyFolder ? 1 : 0);
 
-  List<_DownloadDetailsRow> _expandedChildren(AsmrTrackFile node, int depth) {
-    if (!node.isFolder || _collapsedPaths.contains(node.relativePath)) {
-      return const <_DownloadDetailsRow>[];
-    }
+  void _appendChildren(
+    List<_DownloadDetailsRow> rows,
+    AsmrTrackFile node,
+    int depth,
+  ) {
+    if (!node.isFolder || _collapsedPaths.contains(node.relativePath)) return;
     if (node.children.isEmpty) {
-      return <_DownloadDetailsRow>[
-        (node: node, depth: depth, emptyFolder: true),
-      ];
+      rows.add((node: node, depth: depth, emptyFolder: true));
+      return;
     }
-    final result = <_DownloadDetailsRow>[];
-    void visit(AsmrTrackFile child, int childDepth) {
-      result.add((node: child, depth: childDepth, emptyFolder: false));
-      if (!child.isFolder || _collapsedPaths.contains(child.relativePath)) {
-        return;
-      }
-      if (child.children.isEmpty) {
-        result.add((node: child, depth: childDepth, emptyFolder: true));
-      } else {
-        for (final grandChild in child.children) {
-          visit(grandChild, childDepth + 1);
-        }
-      }
-    }
-
     for (final child in node.children) {
-      visit(child, depth + 1);
+      rows.add((node: child, depth: depth + 1, emptyFolder: false));
+      _appendChildren(rows, child, depth + 1);
     }
-    return result;
   }
 
   void _toggleFolder(String path) {
     setState(() {
-      final index = _rowIndices[ValueKey<String>('asmr_download_node_row_$path')];
+      final index =
+          _rowIndices[ValueKey<String>('asmr_download_node_row_$path')];
       final opening = _collapsedPaths.remove(path);
       if (!opening) _collapsedPaths.add(path);
       List<_DownloadDetailsRow>? outgoing;
       if (index != null && index < _rows.length) {
         final row = _rows[index];
+        final children = <_DownloadDetailsRow>[];
+        if (opening) _appendChildren(children, row.node, row.depth);
         outgoing = replaceFileTreeDescendants<_DownloadDetailsRow, Key>(
           _rows,
           _rowIndices,
           parent: index,
           keyOf: _rowKey,
           depthOf: _rowDepth,
-          children: opening
-              ? _expandedChildren(row.node, row.depth)
-              : const <_DownloadDetailsRow>[],
+          children: children,
           outgoingRowLimit: opening
               ? 0
               : FileTreeExpansionMotion.outgoingRowLimit(
@@ -151,20 +138,9 @@ class _AsmrDownloadDetailsPageState
     if (identical(_rowsSource, roots)) return;
     if (_rowsSource != null) _motion.finish();
     final rows = <_DownloadDetailsRow>[];
-    void visit(AsmrTrackFile node, int depth) {
-      rows.add((node: node, depth: depth, emptyFolder: false));
-      if (!node.isFolder || _collapsedPaths.contains(node.relativePath)) return;
-      if (node.children.isEmpty) {
-        rows.add((node: node, depth: depth, emptyFolder: true));
-      } else {
-        for (final child in node.children) {
-          visit(child, depth + 1);
-        }
-      }
-    }
-
     for (final root in japaneseAsmrContentRoots(roots)) {
-      visit(root, 0);
+      rows.add((node: root, depth: 0, emptyFolder: false));
+      _appendChildren(rows, root, 0);
     }
     _rowsSource = roots;
     _rows = rows;
@@ -242,10 +218,7 @@ class _AsmrDownloadDetailsPageState
       final minRight = 16.0 + mediaPadding.right;
       final extra = math.max(
         0.0,
-        (availableWidth -
-                minLeft -
-                minRight -
-                tokens.readableContentMaxWidth) /
+        (availableWidth - minLeft - minRight - tokens.readableContentMaxWidth) /
             2,
       );
       return (left: minLeft + extra, right: minRight + extra);
@@ -346,220 +319,180 @@ class _AsmrDownloadDetailsPageState
       ),
     );
 
+    Widget buildTree(BuildContext context, BoxConstraints constraints) {
+      final insets = horizontalInsetsFor(constraints.maxWidth);
+      final rowAvailableWidth = math.max(
+        0.0,
+        constraints.maxWidth - insets.left - insets.right,
+      );
+      EdgeInsets treePadding(double top, double bottom) =>
+          EdgeInsets.fromLTRB(insets.left, top, insets.right, bottom);
+      final top = compactViewport ? 0.0 : listTopPadding;
+      return AppPageContentTransition.deferred(
+        placeholder: FileTreeSkeleton(
+          padding: treePadding(listTopPadding, bottomInset + 16),
+        ),
+        builder: (context) {
+          _ensureRows(tracks);
+          final rows = _motion.project(
+            context,
+            _rows,
+            parentIndex: (rows, path) {
+              if (identical(rows, _rows)) {
+                return _rowIndices[ValueKey('asmr_download_node_row_$path')];
+              }
+              final index = rows.indexWhere(
+                (row) => !row.emptyFolder && row.node.relativePath == path,
+              );
+              return index < 0 ? null : index;
+            },
+            // An empty notice aligns with its header, but moves as a child.
+            depth: _rowDepth,
+            minRowHeight: _minMotionRowHeight,
+          );
+          final indices = identical(rows, _rows)
+              ? _rowIndices
+              : _indicesFor(rows);
+          Widget buildRow(BuildContext context, int index) {
+            final row = rows[index];
+            final node = row.node;
+            final Widget tile;
+            if (row.emptyFolder) {
+              tile = FileTreeRow(
+                title: i18n.tr('asmr_download_empty_folder'),
+                depth: row.depth,
+                minHeight: _minMotionRowHeight,
+                availableWidth: rowAvailableWidth,
+                leading: const SizedBox(width: WorkImageEntryThumbnail.size),
+                titleColor: cs.onSurfaceVariant,
+              );
+            } else if (node.isFolder) {
+              final expanded = !_collapsedPaths.contains(node.relativePath);
+              final accent = Theme.of(context).colorScheme.primary;
+              tile = Semantics(
+                expanded: expanded,
+                child: FileTreeRow(
+                  title: node.title,
+                  titleMaxLines: 2,
+                  depth: row.depth,
+                  isFolder: true,
+                  availableWidth: rowAvailableWidth,
+                  onTap: () => _toggleFolder(node.relativePath),
+                  leading: asmrDownloadFileLeading(
+                    context,
+                    node,
+                    expanded: expanded,
+                    slotWidth: WorkImageEntryThumbnail.size,
+                  ),
+                  trailing: FileTreeExpansionArrow(
+                    expanded: expanded,
+                    color: expanded ? accent : cs.onSurfaceVariant,
+                  ),
+                ),
+              );
+            } else {
+              tile = _AsmrDownloadDetailsFileTile(
+                node: node,
+                depth: row.depth,
+                availableWidth: rowAvailableWidth,
+                workId: widget.workId,
+                i18n: i18n,
+                onRetryFile: downloadManager == null || !coreReady
+                    ? null
+                    : (relativePath) => downloadManager.retryFailedFile(
+                        widget.workId,
+                        relativePath,
+                      ),
+              );
+            }
+            return _motion.wrap(index, tile, key: _rowKey(row));
+          }
+
+          return CustomScrollView(
+            physics: const ClampingScrollPhysics(),
+            slivers: [
+              if (compactViewport)
+                SliverPadding(
+                  padding: treePadding(
+                    listTopPadding,
+                    AppPageHeaderMetrics.firstContentSpacing,
+                  ),
+                  sliver: SliverToBoxAdapter(child: summaryCard),
+                ),
+              if (tracks.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: treePadding(top, bottomInset),
+                    child: AppEmptyState(
+                      icon: Icons.folder_open_rounded,
+                      title: i18n.tr('asmr_download_no_files_selected'),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: treePadding(top, bottomInset + 16),
+                  sliver: SliverList.builder(
+                    itemCount: rows.length,
+                    findChildIndexCallback: (key) => indices[key],
+                    itemBuilder: buildRow,
+                  ),
+                ),
+            ],
+          ).withWindowsSmoothScroll();
+        },
+      );
+    }
+
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: cs.surface,
       body: ScrollActivityGate(
         child: PageHeaderInset(
           topInset: listTopPadding,
           child: Stack(
-          children: [
-            Positioned.fill(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final insets = horizontalInsetsFor(constraints.maxWidth);
-                  return AppPageContentTransition.deferred(
-                    placeholder: FileTreeSkeleton(
-                      padding: EdgeInsets.fromLTRB(
-                        insets.left,
-                        listTopPadding,
-                        insets.right,
-                        bottomInset + 16,
-                      ),
-                    ),
-                    builder: (context) {
-                      _ensureRows(tracks);
-                      final rows = _motion.project(
-                        context,
-                        _rows,
-                        parentIndex: (rows, path) {
-                          if (identical(rows, _rows)) {
-                            return _rowIndices[ValueKey(
-                              'asmr_download_node_row_$path',
-                            )];
-                          }
-                          final index = rows.indexWhere(
-                            (row) =>
-                                !row.emptyFolder &&
-                                row.node.relativePath == path,
-                          );
-                          return index < 0 ? null : index;
-                        },
-                        // An empty notice aligns with its header, but moves as a child.
-                        depth: (row) => row.depth + (row.emptyFolder ? 1 : 0),
-                        minRowHeight: 28,
-                      );
-                      final indices = identical(rows, _rows)
-                          ? _rowIndices
-                          : _indicesFor(rows);
-                      return CustomScrollView(
-                        physics: const ClampingScrollPhysics(),
-                        slivers: [
-                          if (compactViewport)
-                            SliverPadding(
+            children: [
+              Positioned.fill(child: LayoutBuilder(builder: buildTree)),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TopPageHeader(
+                  key: _headerKey,
+                  icon: Icons.info_outline_rounded,
+                  iconColor: cs.primary,
+                  leading: const AppHeaderBackButton(),
+                  title: i18n.tr('asmr_download_details_title'),
+                  trailing: downloadManager == null
+                      ? null
+                      : _AsmrDownloadDetailsHeaderActions(
+                          workId: widget.workId,
+                          i18n: i18n,
+                          coreReady: coreReady,
+                        ),
+                  additionalChild: compactViewport
+                      ? null
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            final insets = horizontalInsetsFor(
+                              constraints.maxWidth,
+                            );
+                            return Padding(
                               padding: EdgeInsets.fromLTRB(
                                 insets.left,
-                                listTopPadding,
+                                6,
                                 insets.right,
-                                AppPageHeaderMetrics.firstContentSpacing,
+                                0,
                               ),
-                              sliver: SliverToBoxAdapter(child: summaryCard),
-                            ),
-                          if (tracks.isEmpty)
-                            SliverFillRemaining(
-                              hasScrollBody: false,
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  insets.left,
-                                  compactViewport ? 0 : listTopPadding,
-                                  insets.right,
-                                  bottomInset,
-                                ),
-                                child: AppEmptyState(
-                                  icon: Icons.folder_open_rounded,
-                                  title: i18n.tr(
-                                    'asmr_download_no_files_selected',
-                                  ),
-                                ),
-                              ),
-                            )
-                          else
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                insets.left,
-                                compactViewport ? 0 : listTopPadding,
-                                insets.right,
-                                bottomInset + 16,
-                              ),
-                              sliver: SliverList.builder(
-                                itemCount: rows.length,
-                                findChildIndexCallback: (key) => indices[key],
-                                itemBuilder: (context, index) {
-                                  final row = rows[index];
-                                  final node = row.node;
-                                  final rowAvailableWidth = math.max(
-                                    0.0,
-                                    constraints.maxWidth -
-                                        insets.left -
-                                        insets.right,
-                                  );
-                                  final Widget tile;
-                                  if (row.emptyFolder) {
-                                    tile = FileTreeRow(
-                                      title: i18n.tr(
-                                        'asmr_download_empty_folder',
-                                      ),
-                                      depth: row.depth,
-                                      minHeight: 28,
-                                      availableWidth: rowAvailableWidth,
-                                      leading: const SizedBox(
-                                        width: WorkImageEntryThumbnail.size,
-                                      ),
-                                      titleColor: cs.onSurfaceVariant,
-                                    );
-                                  } else if (node.isFolder) {
-                                    final expanded = !_collapsedPaths.contains(
-                                      node.relativePath,
-                                    );
-                                    final accent = Theme.of(
-                                      context,
-                                    ).colorScheme.primary;
-                                    tile = Semantics(
-                                      expanded: expanded,
-                                      child: FileTreeRow(
-                                        title: node.title,
-                                        titleMaxLines: 2,
-                                        depth: row.depth,
-                                        isFolder: true,
-                                        availableWidth: rowAvailableWidth,
-                                        onTap: () =>
-                                            _toggleFolder(node.relativePath),
-                                        leading: asmrDownloadFileLeading(
-                                          context,
-                                          node,
-                                          expanded: expanded,
-                                          slotWidth:
-                                              WorkImageEntryThumbnail.size,
-                                        ),
-                                        trailing: FileTreeExpansionArrow(
-                                          expanded: expanded,
-                                          color: expanded
-                                              ? accent
-                                              : cs.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    );
-                                  } else {
-                                    tile = _AsmrDownloadDetailsFileTile(
-                                      node: node,
-                                      depth: row.depth,
-                                      availableWidth: rowAvailableWidth,
-                                      workId: widget.workId,
-                                      i18n: i18n,
-                                      onRetryFile:
-                                          downloadManager == null || !coreReady
-                                          ? null
-                                          : (relativePath) =>
-                                                downloadManager.retryFailedFile(
-                                                  widget.workId,
-                                                  relativePath,
-                                                ),
-                                    );
-                                  }
-                                  return _motion.wrap(
-                                    index,
-                                    tile,
-                                    key: _rowKey(row),
-                                  );
-                                },
-                              ),
-                            ),
-                        ],
-                      ).withWindowsSmoothScroll();
-                    },
-                  );
-                },
+                              child: summaryCard,
+                            );
+                          },
+                        ),
+                ),
               ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: TopPageHeader(
-                key: _headerKey,
-                icon: Icons.info_outline_rounded,
-                iconColor: Theme.of(context).colorScheme.primary,
-                leading: const AppHeaderBackButton(),
-                title: i18n.tr('asmr_download_details_title'),
-                trailing: downloadManager == null
-                    ? null
-                    : _AsmrDownloadDetailsHeaderActions(
-                        workId: widget.workId,
-                        i18n: i18n,
-                        coreReady: coreReady,
-                      ),
-                additionalChild: compactViewport
-                    ? null
-                    : LayoutBuilder(
-                        builder: (context, constraints) {
-                          final insets = horizontalInsetsFor(
-                            constraints.maxWidth,
-                          );
-                          return Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              insets.left,
-                              6,
-                              insets.right,
-                              0,
-                            ),
-                            child: summaryCard,
-                          );
-                        },
-                      ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -586,8 +519,7 @@ Future<void> promptAndRemoveAsmrDownloadTask({
   final currentTask = manager.getTask(workId);
   if (currentTask == null) return;
   final resumeOnUndo =
-      currentTask.isActive ||
-      currentTask.status == AsmrDownloadTaskStatus.idle;
+      currentTask.isActive || currentTask.status == AsmrDownloadTaskStatus.idle;
   // Pausing drains transfers and persistence. Show undo immediately;
   // both outcomes still wait for that work before changing the task.
   final pausing = manager.pauseTask(workId);
@@ -645,6 +577,32 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
     context: context,
     builder: (sheetContext) {
       final cs = Theme.of(sheetContext).colorScheme;
+      Widget option(
+        Key key,
+        String label,
+        AsmrDownloadTaskRemovalAction action,
+      ) {
+        final delete = action == AsmrDownloadTaskRemovalAction.deleteDownloaded;
+        return ListTile(
+          key: key,
+          leading: Icon(
+            delete
+                ? Icons.delete_forever_rounded
+                : Icons.remove_circle_outline_rounded,
+            color: delete ? cs.error : cs.primary,
+          ),
+          title: Text(label, style: delete ? TextStyle(color: cs.error) : null),
+          onTap: () {
+            unawaited(
+              AppInteractionFeedback.trigger(
+                AppInteractionFeedbackType.destructive,
+              ),
+            );
+            Navigator.of(sheetContext).pop(action);
+          },
+        );
+      }
+
       return Padding(
         padding: AppBottomSheet.bottomPadding,
         child: Theme(
@@ -667,48 +625,19 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        key: const ValueKey<String>(
+                      option(
+                        const ValueKey<String>(
                           'asmr_download_remove_entry_option',
                         ),
-                        leading: Icon(
-                          Icons.remove_circle_outline_rounded,
-                          color: cs.primary,
-                        ),
-                        title: Text(removeEntryLabel),
-                        onTap: () {
-                          unawaited(
-                            AppInteractionFeedback.trigger(
-                              AppInteractionFeedbackType.destructive,
-                            ),
-                          );
-                          Navigator.of(
-                            sheetContext,
-                          ).pop(AsmrDownloadTaskRemovalAction.removeEntry);
-                        },
+                        removeEntryLabel,
+                        AsmrDownloadTaskRemovalAction.removeEntry,
                       ),
-                      ListTile(
-                        key: const ValueKey<String>(
+                      option(
+                        const ValueKey<String>(
                           'asmr_download_delete_downloaded_option',
                         ),
-                        leading: Icon(
-                          Icons.delete_forever_rounded,
-                          color: cs.error,
-                        ),
-                        title: Text(
-                          deleteDownloadedLabel,
-                          style: TextStyle(color: cs.error),
-                        ),
-                        onTap: () {
-                          unawaited(
-                            AppInteractionFeedback.trigger(
-                              AppInteractionFeedbackType.destructive,
-                            ),
-                          );
-                          Navigator.of(
-                            sheetContext,
-                          ).pop(AsmrDownloadTaskRemovalAction.deleteDownloaded);
-                        },
+                        deleteDownloadedLabel,
+                        AsmrDownloadTaskRemovalAction.deleteDownloaded,
                       ),
                     ],
                   ),
@@ -912,7 +841,8 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       _ when state.paused => tokens.warning,
       _ => cs.primary,
     };
-    final double? progress = state.fraction ??
+    final double? progress =
+        state.fraction ??
         (total > 0
             ? (downloaded / total).clamp(0.0, 1.0)
             : (state.downloading &&

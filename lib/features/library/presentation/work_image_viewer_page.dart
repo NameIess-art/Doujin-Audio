@@ -219,7 +219,9 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
 
   @override
   void dispose() {
-    UiInteractionCoordinator.instance.cancelInteraction(_dragDismissInteraction);
+    UiInteractionCoordinator.instance.cancelInteraction(
+      _dragDismissInteraction,
+    );
     WidgetsBinding.instance.removeObserver(this);
     _chromeListenable.removeListener(_syncEffectiveChromeOpacity);
     _releaseFullscreen();
@@ -306,10 +308,9 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
         final travel = MediaQuery.sizeOf(context).height * 0.45;
         final targetOffset = direction * math.max(offset.abs() + 120.0, travel);
         const dismissDuration = Duration(milliseconds: 160);
-        _dragResetAnimation = Tween<double>(
-          begin: offset,
-          end: targetOffset,
-        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(_dragResetController);
+        _dragResetAnimation = Tween<double>(begin: offset, end: targetOffset)
+            .chain(CurveTween(curve: Curves.easeOutCubic))
+            .animate(_dragResetController);
         _dragResetController.duration = dismissDuration;
         _fullscreenFade.duration = dismissDuration;
         // Finish the vertical fly-off and fade to transparent before popping so
@@ -318,18 +319,15 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
           Future.wait<void>([
             _dragResetController.forward(from: 0).orCancel,
             _fullscreenFade.reverse().orCancel,
-          ]).then(
-            (_) async {
-              if (!mounted) return;
-              final popped = await Navigator.of(context).maybePop();
-              if (!popped && mounted) {
-                _isDismissing = false;
-                _fullscreenFade.value = 1;
-                _animateDragBack();
-              }
-            },
-            onError: (_) {},
-          ),
+          ]).then((_) async {
+            if (!mounted) return;
+            final popped = await Navigator.of(context).maybePop();
+            if (!popped && mounted) {
+              _isDismissing = false;
+              _fullscreenFade.value = 1;
+              _animateDragBack();
+            }
+          }, onError: (_) {}),
         );
         return;
       }
@@ -539,8 +537,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
 
   void _scheduleLayoutMeasurement(Object layoutKey) {
     final hasMeasured =
-        _headerHeight > 0 &&
-        (widget.images.length <= 1 || _switcherHeight > 0);
+        _headerHeight > 0 && (widget.images.length <= 1 || _switcherHeight > 0);
     if (hasMeasured && _lastLayoutMeasurementKey == layoutKey) return;
     _lastLayoutMeasurementKey = layoutKey;
     if (_layoutMeasurementScheduled) return;
@@ -729,6 +726,21 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
             PathMatcher.equalsNormalized(currentImage.path, coverPath));
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
+    Widget switcherButton({required bool previous}) => IconButton(
+      key: previous
+          ? const ValueKey<String>('image_viewer_prev_button')
+          : const ValueKey<String>('image_viewer_next_button'),
+      style: appCompactIconButtonStyle(
+        size:
+            AppPageHeaderMetrics.buttonSize -
+            HeaderFloatingButton.highlightInset * 2,
+      ),
+      icon: Icon(
+        previous ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+      ),
+      tooltip: i18n.tr(previous ? 'previous' : 'next'),
+      onPressed: previous ? _goToPrevious : _goToNext,
+    );
     _scheduleLayoutMeasurement((
       widget.images.length > 1,
       widget.onSetAsCover != null,
@@ -1015,7 +1027,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
               ),
             if (View.of(context).physicalSize.aspectRatio > 1)
               Positioned(
-                left: MediaQuery.paddingOf(context).left + 16,
+                left: mediaPadding.left + 16,
                 bottom: bottomInset + 20,
                 child: wrapChrome(
                   slideOffsetY: 16,
@@ -1057,46 +1069,19 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconButton(
-                            key: const ValueKey<String>(
-                              'image_viewer_prev_button',
-                            ),
-                            style: appCompactIconButtonStyle(
-                              size:
-                                  AppPageHeaderMetrics.buttonSize -
-                                  HeaderFloatingButton.highlightInset * 2,
-                            ),
-                            icon: const Icon(Icons.chevron_left_rounded),
-                            tooltip: i18n.tr('previous'),
-                            onPressed: _goToPrevious,
-                          ),
+                          switcherButton(previous: true),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                             child: Text(
                               '${_currentIndex + 1} / ${widget.images.length}',
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.5,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                  ),
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                                color: cs.onSurface,
+                              ),
                             ),
                           ),
-                          IconButton(
-                            key: const ValueKey<String>(
-                              'image_viewer_next_button',
-                            ),
-                            style: appCompactIconButtonStyle(
-                              size:
-                                  AppPageHeaderMetrics.buttonSize -
-                                  HeaderFloatingButton.highlightInset * 2,
-                            ),
-                            icon: const Icon(Icons.chevron_right_rounded),
-                            tooltip: i18n.tr('next'),
-                            onPressed: _goToNext,
-                          ),
+                          switcherButton(previous: false),
                         ],
                       ),
                     ),

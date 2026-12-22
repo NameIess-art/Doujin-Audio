@@ -1,7 +1,6 @@
 import 'dart:async';
-import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show compute, setEquals;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,14 +13,10 @@ import '../../../core/media/natural_sort.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../../core/ui/visual_settings_providers.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/mobile_overlay_inset.dart';
-import '../../../core/widgets/sliver_masonry_grid.dart';
-import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
@@ -96,12 +91,7 @@ final _remoteSuggestionsProvider = FutureProvider.autoDispose
 }
 
 class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
-  final _controller = TextEditingController();
-  final _focusNode = FocusNode();
-  final _draftQuery = ValueNotifier<String>('');
-  final _suggestionSelection = ValueNotifier<_LibrarySuggestionSelection>(
-    const _LibrarySuggestionSelection(),
-  );
+  final _draft = AppSearchDraftController();
   final _resultsScrollController = WindowsSmoothScrollController(
     keepScrollOffset: false,
   );
@@ -117,12 +107,6 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   PlaybackSubtitleService? _observedSubtitleService;
   int? _observedAvailabilityRevision;
   int _subtitleRevision = 0;
-  SearchElements? _parsedDraftElements = emptySearchElements;
-  String _canonicalDraftQuery = '';
-  SearchElements? _parsedSubmittedElements;
-  String? _submittedQuery;
-  SearchFilters _filters = emptySearchFilters;
-  bool _matchAll = true;
   int _queryRevision = 0;
   bool _isSelectionMode = false;
   ({int queryRevision, String? sourceId, bool selecting})? _resultsHeader;
@@ -134,38 +118,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   int? _categorySnapshotStructureRevision;
   int? _categorySnapshotDetailRevision;
 
-  bool _canSubmitElements(SearchElements? elements, SearchFilters filters) =>
-      elements != null &&
-      (elements.all.isNotEmpty ||
-          elements.any.isNotEmpty ||
-          filters != emptySearchFilters);
-
-  bool get _canSubmitDraft =>
-      _canSubmitElements(_parsedDraftElements, _filters);
-
-  void _syncSuggestionSelection({bool allowDuringComposing = false}) {
-    if (!allowDuringComposing) {
-      final composing = _controller.value.composing;
-      if (composing.isValid && !composing.isCollapsed) return;
-    }
-    final elements = _parsedDraftElements;
-    final selected = _matchAll ? elements?.all : elements?.any;
-    final selectedLower = selected == null || selected.isEmpty
-        ? const <String>{}
-        : <String>{for (final term in selected) term.toLowerCase()};
-    final next = _LibrarySuggestionSelection(
-      canonicalDraft: _canonicalDraftQuery,
-      selectedLowerTerms: selectedLower,
-    );
-    if (_suggestionSelection.value != next) {
-      _suggestionSelection.value = next;
-    }
-  }
-
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_handleControllerChanged);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     // Warm up local category suggestions concurrently with the push transition
     // when opening the suggestions view, keeping FutureBuilder error handling.
@@ -190,21 +145,13 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     });
   }
 
-  void _handleControllerChanged() {
-    if (_controller.text != _draftQuery.value) return;
-    final composing = _controller.value.composing;
-    if (!composing.isValid || composing.isCollapsed) {
-      _syncSuggestionSelection();
-    }
-  }
-
   void _handleSubtitlesChanged() {
     final availabilityRevision = _observedSubtitleService?.availabilityRevision;
     if (availabilityRevision == _observedAvailabilityRevision) return;
     _observedAvailabilityRevision = availabilityRevision;
     _searchIndex.invalidateSubtitleCache();
     if (!mounted) return;
-    if (_submittedQuery != null && _filters.hasSubtitle != null) {
+    if (_draft.submittedQuery != null && _draft.filters.hasSubtitle != null) {
       setState(() => _subtitleRevision++);
     }
   }
@@ -224,15 +171,15 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
 
   _SelectionTreeKey _selectionKey(LibraryFacade library) => (
     _queryRevision,
-    _filters,
+    _draft.filters,
     library.structureRevision,
     library.detailCacheService.revision,
-    _filters.hasSubtitle == null ? 0 : _subtitleRevision,
+    _draft.filters.hasSubtitle == null ? 0 : _subtitleRevision,
   );
 
   List<LibraryNode> get _currentSearchTree {
     final selection = _searchSelection;
-    if (_submittedQuery == null ||
+    if (_draft.submittedQuery == null ||
         selection == null ||
         selection.$1 != _selectionKey(ref.read(libraryFacadeProvider))) {
       return const [];
@@ -241,7 +188,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }
 
   void _acceptSearchTree(_SelectionTreeKey key, List<LibraryNode> tree) {
-    if (_submittedQuery == null ||
+    if (_draft.submittedQuery == null ||
         key != _selectionKey(ref.read(libraryFacadeProvider))) {
       return;
     }
@@ -261,32 +208,18 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     });
   }
 
-  bool _handleHardwareKey(KeyEvent event) {
-    if (!mounted ||
-        !_isSelectionMode ||
-        event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape ||
-        !shouldHandleSelectionEscape(context)) {
-      return false;
-    }
-    _exitSelectionMode();
-    return true;
-  }
+  bool _handleHardwareKey(KeyEvent event) => handleSelectionEscapeKey(
+    event,
+    mounted: mounted,
+    isSelectionMode: _isSelectionMode,
+    context: context,
+    onExit: _exitSelectionMode,
+  );
 
   void _onChanged(String value) {
-    final wasEnabled = _canSubmitDraft;
-    final parsed = parseSearchElements(value);
-    _parsedDraftElements = parsed;
-    _canonicalDraftQuery = parsed == null ? '' : formatSearchElements(parsed);
-    final enabled = _canSubmitElements(parsed, _filters);
-    _draftQuery.value = value;
-    _syncSuggestionSelection();
-    if (_submittedQuery == null && !_isSelectionMode && enabled == wasEnabled) {
-      return;
-    }
+    final needsRebuild = _draft.updateDraft(value);
+    if (!needsRebuild && !_isSelectionMode) return;
     setState(() {
-      _submittedQuery = null;
-      _parsedSubmittedElements = null;
       _queryRevision++;
       _searchSelection = null;
       _clearSelection();
@@ -294,21 +227,17 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }
 
   void _setDraft(String text) {
-    _controller.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    _draft.setTextValue(text);
     _onChanged(text);
   }
 
   void _toggleTerm(String element) {
-    final elements = _parsedDraftElements;
-    if (elements == null) return;
-    _setDraft(toggleSearchElement(elements, element, matchAll: _matchAll));
+    final next = _draft.toggleElementText(element);
+    if (next != null) _setDraft(next);
   }
 
   void _removeElement(String query) {
-    if (query.isEmpty && _filters == emptySearchFilters) {
+    if (query.isEmpty && !_draft.hasActiveFilters) {
       _setDraft('');
     } else {
       _onSubmitted(query, recordHistory: false);
@@ -316,22 +245,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }
 
   void _onSubmitted(String value, {bool recordHistory = true}) {
-    final parsed = value == _draftQuery.value
-        ? _parsedDraftElements
-        : parseSearchElements(value);
-    if (!_canSubmitElements(parsed, _filters)) return;
-    final query = parsed == null ? '' : formatSearchElements(parsed);
-    _parsedDraftElements = parsed;
-    _canonicalDraftQuery = query;
-    _draftQuery.value = query;
-    _controller.value = TextEditingValue(
-      text: query,
-      selection: TextSelection.collapsed(offset: query.length),
-    );
-    _syncSuggestionSelection(allowDuringComposing: true);
+    final query = _draft.commitSubmit(value);
+    if (query == null) return;
     setState(() {
-      _submittedQuery = query;
-      _parsedSubmittedElements = query.isEmpty ? null : parsed;
       _queryRevision++;
       _searchSelection = null;
       _clearSelection();
@@ -351,14 +267,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     );
   }
 
-  void _closeOrClear() {
-    if (_submittedQuery == null && _controller.text.isEmpty) {
-      Navigator.of(context).maybePop();
-      return;
-    }
-    _controller.clear();
-    _onChanged('');
-  }
+  void _closeOrClear() => _draft.closeOrClear(context, () => _onChanged(''));
 
   void _clearSelection() {
     _isSelectionMode = false;
@@ -429,36 +338,26 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
 
   void _clearFilters() {
     setState(() {
-      _filters = emptySearchFilters;
+      final wasEmptySubmit = _draft.submittedQuery == '';
+      _draft.clearFilters();
       _queryRevision++;
       _clearSelection();
-      if (_submittedQuery == '') {
-        _submittedQuery = null;
-        _parsedSubmittedElements = null;
-        _searchSelection = null;
-      }
+      if (wasEmptySubmit) _searchSelection = null;
     });
   }
 
   void _editSearch() {
     setState(() {
-      _submittedQuery = null;
-      _parsedSubmittedElements = null;
+      _draft.clearSubmitted();
       _searchSelection = null;
       _clearSelection();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusNode.requestFocus();
-    });
+    _draft.requestFocusPostFrame(() => mounted);
   }
 
   @override
   void dispose() {
-    _controller.removeListener(_handleControllerChanged);
-    _controller.dispose();
-    _focusNode.dispose();
-    _draftQuery.dispose();
-    _suggestionSelection.dispose();
+    _draft.dispose();
     _resultsScrollController.dispose();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _suggestionsScrollController.dispose();
@@ -471,7 +370,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   void _updateResultsHeader(String? sourceId) {
     final previous = _resultsHeader;
     if (previous != null && previous.sourceId != sourceId) _clearSelection();
-    final current = _submittedQuery == null
+    final current = _draft.submittedQuery == null
         ? null
         : (
             queryRevision: _queryRevision,
@@ -523,12 +422,12 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     final resultsTopInset = effectiveSelectionMode
         ? topInset + AppPageHeaderMetrics.secondRowOffset
         : topInset;
-    final query = _submittedQuery;
+    final query = _draft.submittedQuery;
     final remoteProvider = selectedRemoteSource != null && query != null
         ? remoteLibrarySearchProjectionProvider((
             sourceId: selectedRemoteSource.id,
             query: query,
-            filters: _filters,
+            filters: _draft.filters,
           ))
         : null;
     final remoteResults = remoteProvider == null
@@ -536,8 +435,8 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         : ref.watch(remoteProvider);
     final selectionKey = _selectionKey(libraryFacade);
     Widget scaffold = AppSearchPageScaffold<AudioLibraryCategoryType>(
-      controller: _controller,
-      focusNode: _focusNode,
+      controller: _draft.textController,
+      focusNode: _draft.focusNode,
       requestInitialFocus: widget.initialQuery.isEmpty,
       hintText: i18n.tr('search_audio_placeholder'),
       onScrollMetricsChanged: ref
@@ -545,12 +444,14 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
           .viewportChanged,
       onChanged: _onChanged,
       onSubmitted: _onSubmitted,
-      committedElements: _parsedSubmittedElements,
+      committedElements: _draft.parsedSubmittedElements,
       onRemoveElement: _removeElement,
       translate: i18n.tr,
       onCloseOrClear: _closeOrClear,
       showConfirmButton: query == null,
-      onConfirm: _canSubmitDraft ? () => _onSubmitted(_controller.text) : null,
+      onConfirm: _draft.canSubmitDraft
+          ? () => _onSubmitted(_draft.textController.text)
+          : null,
       confirmLabel: i18n.tr('confirm'),
       controlsOverlay: effectiveSelectionMode
           ? (isRemote
@@ -603,7 +504,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                     : LibrarySearchAllResults(
                         key: const ValueKey('library_search_confirmed'),
                         query: query,
-                        filters: _filters,
+                        filters: _draft.filters,
                         queryRevision: _queryRevision,
                         structureRevision: structureRevision,
                         detailRevision: detailRevision,
@@ -645,104 +546,27 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     required bool isLoading,
     required bool failed,
     required VoidCallback onRetry,
-  }) => CustomScrollView(
-    key: key,
-    controller: _suggestionsScrollController,
-    slivers: [
-      SliverToBoxAdapter(child: SizedBox(height: topInset)),
-      SliverToBoxAdapter(
-        child: ValueListenableBuilder<String>(
-          valueListenable: _draftQuery,
-          builder: (context, draft, _) => AppSearchElementTabs(
-            draft: draft,
-            matchAll: _matchAll,
-            onSelected: (value) {
-              setState(() => _matchAll = value);
-              _syncSuggestionSelection(allowDuringComposing: true);
-            },
-            translate: i18n.tr,
-            filters: _filters,
-            onFiltersChanged: (value) => setState(() => _filters = value),
-          ),
-        ),
-      ),
-      ValueListenableBuilder<_LibrarySuggestionSelection>(
-        valueListenable: _suggestionSelection,
-        builder: (context, selection, _) {
-          final selectedLowerSet = selection.selectedLowerTerms;
-          final canonicalDraft = selection.canonicalDraft;
-          bool isSelected(String element) =>
-              selectedLowerSet.isNotEmpty &&
-              selectedLowerSet.contains(element.toLowerCase());
-
-          AppSearchSuggestionSection section(
-            String key,
-            String title,
-            List<String> items,
-            String emptyText, {
-            bool metadata = false,
-            bool isHistory = false,
-            VoidCallback? onClear,
-          }) => AppSearchSuggestionSection(
-            key: ValueKey(key),
-            title: title,
-            items: items,
-            isSelected: isHistory
-                ? (item) => item == canonicalDraft
-                : isSelected,
-            onToggle: isHistory ? _onSubmitted : _toggleTerm,
-            buildItemMenu: isHistory
-                ? (item) => buildSearchHistoryMenu(context, item, online: false)
-                : null,
-            emptyText: emptyText,
-            expandLabel: i18n.tr('expand'),
-            collapseLabel: i18n.tr('collapse'),
-            onClear: onClear,
-            clearLabel: i18n.tr('clear'),
-            isLoading: metadata && isLoading,
-            errorText: metadata && failed
-                ? i18n.tr('operation_failed_retry')
-                : null,
-            retryLabel: i18n.tr('retry'),
-            onRetry: metadata && failed ? onRetry : null,
-          );
-
-          return SliverMainAxisGroup(
-            slivers: [
-              section(
-                'library_search_history',
-                i18n.tr('search_history'),
-                history,
-                i18n.tr('search_history_empty'),
-                isHistory: true,
-                onClear: () => unawaited(
-                  clearSearchHistoryWithFeedback(context, online: false),
-                ),
-              ),
-              section(
-                'library_search_voices',
-                i18n.tr('library_category_voice_actors'),
-                voiceTerms,
-                i18n.tr('library_category_no_voice_actors'),
-                metadata: true,
-              ),
-              section(
-                'library_search_tags',
-                i18n.tr('library_category_tags'),
-                tagTerms,
-                i18n.tr('library_category_no_tags'),
-                metadata: true,
-              ),
-            ],
-          );
-        },
-      ),
-      SliverToBoxAdapter(
-        child: SizedBox(
-          height: AppSearchPageScaffold.contentBottomInset(context),
-        ),
-      ),
-    ],
+  }) => AppSearchSuggestionsView(
+    scrollViewKey: key,
+    scrollController: _suggestionsScrollController,
+    topInset: topInset,
+    draft: _draft,
+    translate: i18n.tr,
+    keyPrefix: 'library_search',
+    history: history,
+    voiceTerms: voiceTerms,
+    tagTerms: tagTerms,
+    onSubmitHistory: _onSubmitted,
+    onToggleTerm: _toggleTerm,
+    onClearHistory: () =>
+        unawaited(clearSearchHistoryWithFeedback(context, online: false)),
+    buildHistoryMenu: (item) =>
+        buildSearchHistoryMenu(context, item, online: false),
+    onMatchAllChanged: (value) => setState(() => _draft.setMatchAll(value)),
+    onFiltersChanged: (value) => setState(() => _draft.filters = value),
+    isLoading: isLoading,
+    failed: failed,
+    onRetry: onRetry,
   );
 
   Widget _buildRemoteSuggestions(RemoteMediaSource source, double topInset) {
@@ -796,7 +620,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     required VoidCallback onRetry,
   }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final hasActiveFilters = _filters != emptySearchFilters;
+    final hasActiveFilters = _draft.hasActiveFilters;
     if (!results.hasValue && !results.hasError) {
       return LibraryLoadingSkeleton(
         topInset: topInset,
@@ -836,62 +660,17 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         );
 
     if (filtered.isEmpty) {
-      final bottomInset =
-          math.max(
-            MediaQuery.paddingOf(context).bottom,
-            MobileOverlayInset.of(context),
-          ) +
-          AppSpacing.md;
-      return LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: math.max(
-                0.0,
-                constraints.maxHeight - topInset - bottomInset,
-              ),
-            ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppEmptyState(
-                    key: const ValueKey<String>('library_search_empty'),
-                    icon: Icons.search_off_rounded,
-                    title: i18n.tr('no_search_results'),
-                    message: i18n.tr('search_try_another_term'),
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      if (hasActiveFilters)
-                        AppPrimaryButton(
-                          expanded: false,
-                          key: const ValueKey<String>(
-                            'library_search_clear_filters_button',
-                          ),
-                          onPressed: _clearFilters,
-                          label: i18n.tr('clear_filters'),
-                        ),
-                      AppSecondaryButton(
-                        expanded: false,
-                        key: const ValueKey<String>(
-                          'library_search_edit_search_button',
-                        ),
-                        onPressed: _editSearch,
-                        label: i18n.tr('edit_search'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      return AppSearchEmptyResults(
+        keyPrefix: 'library_search',
+        topInset: topInset,
+        bottomInset: AppSearchPageScaffold.resultsBottomInset(context),
+        title: i18n.tr('no_search_results'),
+        message: i18n.tr('search_try_another_term'),
+        hasActiveFilters: hasActiveFilters,
+        clearFiltersLabel: i18n.tr('clear_filters'),
+        onClearFilters: _clearFilters,
+        editSearchLabel: i18n.tr('edit_search'),
+        onEditSearch: _editSearch,
       );
     }
 
@@ -900,37 +679,13 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       query: highlightQuery,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final innerWidth = math.max(
-            0.0,
-            constraints.maxWidth -
-                LibraryLikeCardMetrics.listHorizontalPadding * 2,
+          final metrics = ResponsiveLibraryCardGridMetrics.resolve(
+            constraints.maxWidth,
+            isGridMode: isGridMode,
           );
-          final columns = isGridMode
-              ? responsiveLibraryGridColumnCount(innerWidth)
-              : responsiveLibraryCardColumnCount(innerWidth);
-          final gridCardWidth = isGridMode
-              ? responsiveLibraryGridCardWidth(
-                  constraints.maxWidth,
-                  columnCount: columns,
-                )
-              : null;
-          final gridContentWidth = gridCardWidth == null
-              ? null
-              : math.max(
-                  1.0,
-                  gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
-                );
-          final rowCount = isGridMode || columns <= 1
-              ? filtered.length
-              : (filtered.length / columns).ceil();
           return WorkCardThemeScope.provide(
             context,
-            listTagLineMaxWidth: isGridMode
-                ? null
-                : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                    constraints.maxWidth,
-                    columnCount: columns,
-                  ),
+            listTagLineMaxWidth: metrics.listTagLineMaxWidth,
             child: LibraryCardRenderScope(
               i18n: i18n,
               language: language,
@@ -957,61 +712,16 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                         LibraryLikeCardMetrics.listHorizontalPadding,
                         AppSearchPageScaffold.resultsBottomInset(context),
                       ),
-                      sliver: isGridMode
-                          ? SliverMasonryGrid.builder(
-                              crossAxisCount: columns,
-                              layoutKey: filtered,
-                              estimatedItemExtent:
-                                  LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                    gridContentWidth!,
-                                  ),
-                              addAutomaticKeepAlives: false,
-                              itemCount: filtered.length,
-                              itemBuilder: (context, index) => buildCard(
-                                filtered[index],
-                                gridContentWidth: gridContentWidth,
-                              ),
-                            )
-                          : SliverFixedExtentList(
-                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                              delegate: SliverChildBuilderDelegate(
-                                (context, rowIndex) {
-                                  if (columns <= 1) {
-                                    return buildCard(filtered[rowIndex]);
-                                  }
-                                  final start = rowIndex * columns;
-                                  return Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        var col = 0;
-                                        col < columns;
-                                        col++
-                                      ) ...[
-                                        if (col > 0)
-                                          const SizedBox(
-                                            width:
-                                                kResponsiveLibraryCardSpacing,
-                                          ),
-                                        Expanded(
-                                          child: start + col < filtered.length
-                                              ? RepaintBoundary(
-                                                  child: buildCard(
-                                                    filtered[start + col],
-                                                  ),
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ],
-                                  );
-                                },
-                                childCount: rowCount,
-                                addAutomaticKeepAlives: false,
-                                addRepaintBoundaries: columns <= 1,
-                              ),
-                            ),
+                      sliver: buildResponsiveLibraryCardsSliver(
+                        isGridMode: isGridMode,
+                        metrics: metrics,
+                        layoutKey: filtered,
+                        itemCount: filtered.length,
+                        itemBuilder: (_, index) => buildCard(
+                          filtered[index],
+                          gridContentWidth: metrics.gridContentWidth,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1179,25 +889,4 @@ class _LibrarySearchResultsPhysics extends ClampingScrollPhysics {
       velocity: velocity,
     );
   }
-}
-
-@immutable
-class _LibrarySuggestionSelection {
-  const _LibrarySuggestionSelection({
-    this.canonicalDraft = '',
-    this.selectedLowerTerms = const <String>{},
-  });
-
-  final String canonicalDraft;
-  final Set<String> selectedLowerTerms;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _LibrarySuggestionSelection &&
-      other.canonicalDraft == canonicalDraft &&
-      setEquals(other.selectedLowerTerms, selectedLowerTerms);
-
-  @override
-  int get hashCode =>
-      Object.hash(canonicalDraft, Object.hashAllUnordered(selectedLowerTerms));
 }

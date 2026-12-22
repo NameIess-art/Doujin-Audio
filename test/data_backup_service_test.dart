@@ -15,7 +15,7 @@ import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_auth_service.dart';
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
-import 'package:doujin_audio/features/settings/application/app_update_service.dart';
+import 'package:doujin_audio/core/platform/update_platform_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -66,7 +66,7 @@ void main() {
         final exporter = DataBackupService(
           database: appDatabase,
           accountStore: accountStore,
-          appUpdateService: _FakeAppUpdateService(),
+          appVersionProvider: _testAppVersion,
           supportDirectoryProvider: () async => temporaryDirectory,
           platformName: 'test-platform',
         );
@@ -163,7 +163,7 @@ void main() {
         DataBackupService backupFor(AppDatabase database) => DataBackupService(
           database: database,
           accountStore: accountStore,
-          appUpdateService: _FakeAppUpdateService(),
+          appVersionProvider: _testAppVersion,
           supportDirectoryProvider: () async => temporaryDirectory,
           databasesPathProvider: () async => databaseDirectory.path,
           platformName: 'test-platform',
@@ -371,7 +371,7 @@ void main() {
       final service = DataBackupService(
         database: appDatabase,
         accountStore: accountStore,
-        appUpdateService: _FakeAppUpdateService(),
+        appVersionProvider: _testAppVersion,
         supportDirectoryProvider: () async => temporaryDirectory,
         beforeExport: () => Future.wait([
           settings.flushPendingWrites(),
@@ -445,7 +445,7 @@ void main() {
       final service = DataBackupService(
         database: appDatabase,
         accountStore: accountStore,
-        appUpdateService: _FakeAppUpdateService(),
+        appVersionProvider: _testAppVersion,
         supportDirectoryProvider: () async => temporaryDirectory,
         databasesPathProvider: () async => databaseDirectory.path,
         platformName: 'test-platform',
@@ -476,7 +476,7 @@ void main() {
     final service = DataBackupService(
       database: appDatabase,
       accountStore: accountStore,
-      appUpdateService: _FakeAppUpdateService(),
+      appVersionProvider: _testAppVersion,
       supportDirectoryProvider: () async => temporaryDirectory,
       databasesPathProvider: () async => databaseDirectory.path,
       platformName: 'test-platform',
@@ -521,7 +521,7 @@ void main() {
     await DataBackupService(
       database: appDatabase,
       accountStore: accountStore,
-      appUpdateService: _FakeAppUpdateService(),
+      appVersionProvider: _testAppVersion,
       supportDirectoryProvider: () async => temporaryDirectory,
     ).exportBackup('${temporaryDirectory.path}/backup.dabackup');
 
@@ -535,7 +535,7 @@ void main() {
     final source = await DataBackupService(
       database: appDatabase,
       accountStore: accountStore,
-      appUpdateService: _FakeAppUpdateService(),
+      appVersionProvider: _testAppVersion,
       supportDirectoryProvider: () async =>
           Directory('${temporaryDirectory.path}/source_support'),
       platformName: 'test-platform',
@@ -547,7 +547,7 @@ void main() {
     DataBackupService service() => DataBackupService(
       database: appDatabase,
       accountStore: accountStore,
-      appUpdateService: _FakeAppUpdateService(),
+      appVersionProvider: _testAppVersion,
       supportDirectoryProvider: () async => temporaryDirectory,
       platformName: 'test-platform',
       clock: () => DateTime.utc(2026, 8, 8),
@@ -555,12 +555,11 @@ void main() {
     final exporting = DataBackupService(
       database: appDatabase,
       accountStore: accountStore,
-      appUpdateService: _FakeAppUpdateService(
-        beforeRead: () async {
-          exportStarted.complete();
-          await resumeExport.future;
-        },
-      ),
+      appVersionProvider: () async {
+        exportStarted.complete();
+        await resumeExport.future;
+        return const AppVersionInfo(versionName: '0.17.0', buildNumber: 1700);
+      },
       supportDirectoryProvider: () async => temporaryDirectory,
     ).exportBackup('${temporaryDirectory.path}/concurrent.dabackup');
     await exportStarted.future;
@@ -679,7 +678,7 @@ void main() {
       final service = DataBackupService(
         database: appDatabase,
         accountStore: accountStore,
-        appUpdateService: _FakeAppUpdateService(),
+        appVersionProvider: _testAppVersion,
         supportDirectoryProvider: () async => temporaryDirectory,
         platformName: 'test-platform',
         clock: () => DateTime.utc(2026, 8, 8),
@@ -759,7 +758,7 @@ void main() {
         DataBackupService(
           database: appDatabase,
           accountStore: accountStore,
-          appUpdateService: _FakeAppUpdateService(),
+          appVersionProvider: _testAppVersion,
           supportDirectoryProvider: () async => temporaryDirectory,
           platformName: 'test-platform',
           maximumArchiveBytes: 1,
@@ -832,7 +831,7 @@ void main() {
       final service = DataBackupService(
         database: appDatabase,
         accountStore: accountStore,
-        appUpdateService: _FakeAppUpdateService(),
+        appVersionProvider: _testAppVersion,
         supportDirectoryProvider: () async => temporaryDirectory,
         databasesPathProvider: () async => databaseDirectory.path,
         platformName: 'test-platform',
@@ -974,7 +973,7 @@ void main() {
         final exporter = DataBackupService(
           database: appDatabase,
           accountStore: accountStore,
-          appUpdateService: _FakeAppUpdateService(),
+          appVersionProvider: _testAppVersion,
           supportDirectoryProvider: () async => temporaryDirectory,
           clock: () => DateTime.utc(2026, 11, 18),
           platformName: 'test-platform',
@@ -1115,7 +1114,7 @@ void main() {
         final service = DataBackupService(
           database: appDatabase,
           accountStore: accountStore,
-          appUpdateService: _FakeAppUpdateService(),
+          appVersionProvider: _testAppVersion,
           supportDirectoryProvider: () async => temporaryDirectory,
           databasesPathProvider: () async => databaseDirectory.path,
           platformName: 'test-platform',
@@ -1344,7 +1343,7 @@ void main() {
       final service = DataBackupService(
         database: appDatabase,
         accountStore: accountStore,
-        appUpdateService: _FakeAppUpdateService(),
+        appVersionProvider: _testAppVersion,
         supportDirectoryProvider: () async => temporaryDirectory,
         databasesPathProvider: () async => databaseDirectory.path,
         platformName: 'test-platform',
@@ -1448,7 +1447,7 @@ void main() {
         final exporter = DataBackupService(
           database: appDatabase,
           accountStore: accountStore,
-          appUpdateService: _FakeAppUpdateService(),
+          appVersionProvider: _testAppVersion,
           supportDirectoryProvider: () async => temporaryDirectory,
           databasesPathProvider: () async => databaseDirectory.path,
           platformName: 'test-platform',
@@ -1615,17 +1614,8 @@ class _FailingDeleteDirectory implements Directory {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _FakeAppUpdateService extends AppUpdateService {
-  _FakeAppUpdateService({this.beforeRead});
-
-  final Future<void> Function()? beforeRead;
-
-  @override
-  Future<AppVersionInfo> currentAppVersion() async {
-    await beforeRead?.call();
-    return const AppVersionInfo(versionName: '0.17.0', buildNumber: 1700);
-  }
-}
+Future<AppVersionInfo> _testAppVersion() async =>
+    const AppVersionInfo(versionName: '0.17.0', buildNumber: 1700);
 
 class _FailFirstRestoreAccountStore extends SecureAsmrTokenStore {
   bool failed = false;

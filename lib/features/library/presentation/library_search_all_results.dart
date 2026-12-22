@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/screen_view_models.dart';
-import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/audio_detail.dart';
@@ -16,11 +15,9 @@ import '../../player/presentation/playback_providers.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/visual_settings_providers.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
-import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/scroll_to_top_list.dart';
 import '../../../core/widgets/sliver_masonry_grid.dart';
@@ -353,68 +350,17 @@ class _LibrarySearchAllResultsState
     if (result == null) {
       content = const SizedBox.expand();
     } else if (result.tree.isEmpty) {
-      final hasRecoveryActions =
-          (hasActiveFilters && widget.onClearFilters != null) ||
-          widget.onEditSearch != null;
-      final bottomPadding =
-          math.max(
-            MediaQuery.paddingOf(context).bottom,
-            MobileOverlayInset.of(context),
-          ) +
-          AppSpacing.md;
-      content = LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          padding: EdgeInsets.only(top: topPadding, bottom: bottomPadding),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: math.max(
-                0.0,
-                constraints.maxHeight - topPadding - bottomPadding,
-              ),
-            ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppEmptyState(
-                    key: const ValueKey<String>('library_search_empty'),
-                    icon: Icons.search_off_rounded,
-                    title: i18n.tr('no_search_results'),
-                    message: i18n.tr('search_try_another_term'),
-                  ),
-                  if (hasRecoveryActions) ...[
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        if (hasActiveFilters && widget.onClearFilters != null)
-                          AppPrimaryButton(
-                            expanded: false,
-                            key: const ValueKey<String>(
-                              'library_search_clear_filters_button',
-                            ),
-                            onPressed: widget.onClearFilters,
-                            label: i18n.tr('clear_filters'),
-                          ),
-                        if (widget.onEditSearch != null)
-                          AppSecondaryButton(
-                            expanded: false,
-                            key: const ValueKey<String>(
-                              'library_search_edit_search_button',
-                            ),
-                            onPressed: widget.onEditSearch,
-                            label: i18n.tr('edit_search'),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
+      content = AppSearchEmptyResults(
+        keyPrefix: 'library_search',
+        topInset: topPadding,
+        bottomInset: AppSearchPageScaffold.resultsBottomInset(context),
+        title: i18n.tr('no_search_results'),
+        message: i18n.tr('search_try_another_term'),
+        hasActiveFilters: hasActiveFilters,
+        clearFiltersLabel: i18n.tr('clear_filters'),
+        onClearFilters: widget.onClearFilters,
+        editSearchLabel: i18n.tr('edit_search'),
+        onEditSearch: widget.onEditSearch,
       );
     } else {
       final visibleItems = result.initialRows;

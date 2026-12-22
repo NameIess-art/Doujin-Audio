@@ -783,13 +783,7 @@ class NativePlaybackService : MediaSessionService() {
                 focusSession(sessionId)
                 markPlaybackIntended(sessionId)
                 val player = ensureFocusedPlayer(nativeSession)
-                if (!establishForegroundPlaybackOrRollback(listOf(sessionId))) {
-                    return errorResult(FOREGROUND_PLAYBACK_UNAVAILABLE_ERROR)
-                }
-                if (!focusRecovery.requestForExplicitPlayback()) {
-                    rollbackPlaybackStart(listOf(sessionId), "audio_focus_denied")
-                    return errorResult("Audio focus was denied.")
-                }
+                explicitPlaybackError(sessionId)?.let { return errorResult(it) }
                 player.play()
             } else {
                 clearPlaybackIntent(sessionId)
@@ -958,13 +952,7 @@ class NativePlaybackService : MediaSessionService() {
         timerResumeFade.cancel()
         session.applyFadeMultiplier(1f)
         focusSession(sessionId)
-        if (!establishForegroundPlaybackOrRollback(listOf(sessionId))) {
-            return errorResult(FOREGROUND_PLAYBACK_UNAVAILABLE_ERROR)
-        }
-        if (!focusRecovery.requestForExplicitPlayback()) {
-            rollbackPlaybackStart(listOf(sessionId), "audio_focus_denied")
-            return errorResult("Audio focus was denied.")
-        }
+        explicitPlaybackError(sessionId)?.let { return errorResult(it) }
         notificationHost.pausedSession = null
         pausedSessionIds.forEach { pausedSessionId ->
             clearTrackStopForManualCommand(pausedSessionId)
@@ -989,6 +977,14 @@ class NativePlaybackService : MediaSessionService() {
         statePersistence.ensureTicker()
         syncForegroundState()
         return okResult(snapshot)
+    }
+
+    private fun explicitPlaybackError(sessionId: String): String? {
+        val ids = listOf(sessionId)
+        if (!establishForegroundPlaybackOrRollback(ids)) return FOREGROUND_PLAYBACK_UNAVAILABLE_ERROR
+        if (focusRecovery.requestForExplicitPlayback()) return null
+        rollbackPlaybackStart(ids, "audio_focus_denied")
+        return "Audio focus was denied."
     }
 
     fun pause(
@@ -1027,11 +1023,7 @@ class NativePlaybackService : MediaSessionService() {
         if (wasActiveOrNotified) {
             notificationHost.capturePausedNotificationIfIdle(session)
         }
-        val snapshot = retirePausedSession(session, allowWarmAudioRetention = true)
-        evictPlayersIfNeeded()
-        statePersistence.persistNow()
-        syncForegroundState()
-        return okResult(snapshot)
+        return finishRetirement(retirePausedSession(session, allowWarmAudioRetention = true))
     }
 
     fun stop(sessionId: String): Map<String, Any?> {
@@ -1048,7 +1040,10 @@ class NativePlaybackService : MediaSessionService() {
         val player = session.playerOrNull()
         player?.stop()
         player?.clearMediaItems()
-        val snapshot = retireSession(session, "idle")
+        return finishRetirement(retireSession(session, "idle"))
+    }
+
+    private fun finishRetirement(snapshot: Map<String, Any?>): Map<String, Any?> {
         evictPlayersIfNeeded()
         statePersistence.persistNow()
         syncForegroundState()
@@ -1059,7 +1054,14 @@ class NativePlaybackService : MediaSessionService() {
         val session = sessionManager.get(sessionId) ?: return errorResult("Unknown session.")
         playbackRecovery.resetHealth(sessionId, "seek", cancelRecovery = true)
         session.seekTo(positionMs)
-        val snapshot = statePublisher.publishSessionState(sessionId, includePositionChange = true)
+        return publishAndPersist(sessionId, includePositionChange = true)
+    }
+
+    private fun publishAndPersist(
+        sessionId: String,
+        includePositionChange: Boolean = false
+    ): Map<String, Any?> {
+        val snapshot = statePublisher.publishSessionState(sessionId, includePositionChange = includePositionChange)
         statePersistence.schedulePersist()
         return okResult(snapshot)
     }
@@ -1074,9 +1076,7 @@ class NativePlaybackService : MediaSessionService() {
     fun setVolume(sessionId: String, volume: Float): Map<String, Any?> {
         val session = sessionManager.get(sessionId) ?: return errorResult("Unknown session.")
         session.applyVolume(volume)
-        val snapshot = statePublisher.publishSessionState(sessionId)
-        statePersistence.schedulePersist()
-        return okResult(snapshot)
+        return publishAndPersist(sessionId)
     }
 
     fun setFadeMultiplier(sessionId: String, multiplier: Float): Map<String, Any?> {
@@ -1118,9 +1118,7 @@ class NativePlaybackService : MediaSessionService() {
     fun setSpeed(sessionId: String, speed: Float): Map<String, Any?> {
         val session = sessionManager.get(sessionId) ?: return errorResult("Unknown session.")
         session.applySpeed(speed)
-        val snapshot = statePublisher.publishSessionState(sessionId)
-        statePersistence.schedulePersist()
-        return okResult(snapshot)
+        return publishAndPersist(sessionId)
     }
 
     fun setTemporarySpeed(sessionId: String, speed: Float?): Map<String, Any?> {

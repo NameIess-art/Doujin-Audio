@@ -3,7 +3,7 @@ part of 'settings_tab.dart';
 class _AiSettingsControls extends ConsumerStatefulWidget {
   const _AiSettingsControls({required this.buildSections});
 
-  final Widget Function(List<Widget>) buildSections;
+  final Widget Function(List<_SettingsSectionCard>) buildSections;
 
   @override
   ConsumerState<_AiSettingsControls> createState() =>
@@ -358,59 +358,32 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
       _SettingsSectionCard(
         title: i18n.tr('settings_group_translation_service'),
         children: [
-          ListTile(
+          _settingsChoice<TranslationProviderKind>(
             key: const ValueKey('translation_provider_tile'),
             leading: _settingsIcon(Icons.translate_rounded, cs.primary),
-            title: _settingsDropdownRow(
-              label: _settingsTitle(i18n.tr('translation_provider')),
-              dropdown: _settingsDropdown<TranslationProviderKind>(
-                value: _provider,
-                onChanged: _saving
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          unawaited(_selectProvider(value, savedTranslation));
-                        }
-                      },
-                items: [
-                  for (final provider in TranslationProviderKind.values)
-                    DropdownMenuItem<TranslationProviderKind>(
-                      value: provider,
-                      child: _settingsDropdownText(providerLabels[provider]!),
-                    ),
-                ],
-              ),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            title: i18n.tr('translation_provider'),
+            value: _provider,
+            values: TranslationProviderKind.values,
+            labelFor: (provider) => providerLabels[provider]!,
+            onChanged: _saving
+                ? null
+                : (value) =>
+                      unawaited(_selectProvider(value, savedTranslation)),
           ),
           if (isCustom) ...[
-            ListTile(
+            _settingsChoice<CustomTranslationScope>(
               key: const ValueKey('translation_scope_tile'),
               leading: _settingsIcon(Icons.layers_outlined, cs.primary),
-              title: _settingsDropdownRow(
-                label: _settingsTitle(i18n.tr('translation_scope_label')),
-                dropdown: _settingsDropdown<CustomTranslationScope>(
-                  value: _scope,
-                  onChanged: _saving
-                      ? null
-                      : (value) {
-                          if (value != null) {
-                            setState(() {
-                              _scope = value;
-                              _testOutcome = null;
-                            });
-                          }
-                        },
-                  items: [
-                    for (final scope in CustomTranslationScope.values)
-                      DropdownMenuItem<CustomTranslationScope>(
-                        value: scope,
-                        child: _settingsDropdownText(scopeLabels[scope]!),
-                      ),
-                  ],
-                ),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: i18n.tr('translation_scope_label'),
+              value: _scope,
+              values: CustomTranslationScope.values,
+              labelFor: (scope) => scopeLabels[scope]!,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                      _scope = value;
+                      _testOutcome = null;
+                    }),
             ),
             cardBlock(
               Column(
@@ -418,20 +391,16 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                 children: [
                   ListenableBuilder(
                     listenable: _endpoint,
-                    builder: (context, _) => TextField(
+                    builder: (context, _) => _settingsTextField(
                       key: const ValueKey('translation_endpoint_field'),
-                      contextMenuBuilder: buildAppEditableTextMenu,
                       controller: _endpoint,
                       onChanged: (_) => _clearTestOutcome(),
                       enabled: !_saving,
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: i18n.tr('translation_api_endpoint'),
-                        hintText: kDefaultOllamaApiBaseUrl,
-                        errorText: _validateCustom && isEndpointInvalid()
-                            ? i18n.tr('network_invalid_value')
-                            : null,
-                      ),
+                      label: i18n.tr('translation_api_endpoint'),
+                      hint: kDefaultOllamaApiBaseUrl,
+                      error: _validateCustom && isEndpointInvalid()
+                          ? i18n.tr('network_invalid_value')
+                          : null,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -444,61 +413,48 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextField(
+                          _settingsTextField(
                             key: const ValueKey('translation_api_key_field'),
-                            contextMenuBuilder: buildAppEditableTextMenu,
                             controller: _apiKey,
                             onChanged: (_) => _clearTestOutcome(),
                             enabled: !_saving,
-                            obscureText: _obscureApiKey,
-                            enableSuggestions: false,
-                            autocorrect: false,
-                            decoration: InputDecoration(
-                              labelText: i18n.tr('translation_api_key'),
-                              hintText: i18n.tr(
-                                hasStoredKey
-                                    ? 'translation_api_key_keep'
-                                    : 'translation_api_key_optional_hint',
-                              ),
-                              suffixIcon: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (hasStoredKey && keyVal.text.isEmpty)
-                                    IconButton(
-                                      key: const ValueKey(
-                                        'translation_clear_api_key',
-                                      ),
-                                      tooltip: i18n.tr(
-                                        'translation_api_key_clear',
-                                      ),
-                                      onPressed: _saving
-                                          ? null
-                                          : () => setState(() {
-                                              _clearStoredApiKey = true;
-                                              _testOutcome = null;
-                                            }),
-                                      icon: const Icon(Icons.clear_rounded),
-                                    ),
+                            obscure: _obscureApiKey,
+                            label: i18n.tr('translation_api_key'),
+                            hint: i18n.tr(
+                              hasStoredKey
+                                  ? 'translation_api_key_keep'
+                                  : 'translation_api_key_optional_hint',
+                            ),
+                            suffixIcon: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (hasStoredKey && keyVal.text.isEmpty)
                                   IconButton(
+                                    key: const ValueKey(
+                                      'translation_clear_api_key',
+                                    ),
                                     tooltip: i18n.tr(
-                                      _obscureApiKey
-                                          ? 'show_password'
-                                          : 'hide_password',
+                                      'translation_api_key_clear',
                                     ),
                                     onPressed: _saving
                                         ? null
-                                        : () => setState(
-                                            () => _obscureApiKey =
-                                                !_obscureApiKey,
-                                          ),
-                                    icon: Icon(
-                                      _obscureApiKey
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                    ),
+                                        : () => setState(() {
+                                            _clearStoredApiKey = true;
+                                            _testOutcome = null;
+                                          }),
+                                    icon: const Icon(Icons.clear_rounded),
                                   ),
-                                ],
-                              ),
+                                _secretVisibilityButton(
+                                  i18n,
+                                  _obscureApiKey,
+                                  _saving
+                                      ? null
+                                      : () => setState(
+                                          () =>
+                                              _obscureApiKey = !_obscureApiKey,
+                                        ),
+                                ),
+                              ],
                             ),
                           ),
                           if (_clearStoredApiKey && keyVal.text.isEmpty) ...[
@@ -521,20 +477,16 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       Expanded(
                         child: ValueListenableBuilder<TextEditingValue>(
                           valueListenable: _model,
-                          builder: (context, _, _) => TextField(
+                          builder: (context, _, _) => _settingsTextField(
                             key: const ValueKey('translation_model_field'),
-                            contextMenuBuilder: buildAppEditableTextMenu,
                             controller: _model,
                             onChanged: (_) => _clearTestOutcome(),
                             enabled: !_saving,
-                            autocorrect: false,
-                            decoration: InputDecoration(
-                              labelText: i18n.tr('translation_model_name'),
-                              hintText: 'qwen2.5:7b / gpt-4o-mini',
-                              errorText: _validateCustom && isModelInvalid()
-                                  ? i18n.tr('network_invalid_value')
-                                  : null,
-                            ),
+                            label: i18n.tr('translation_model_name'),
+                            hint: 'qwen2.5:7b / gpt-4o-mini',
+                            error: _validateCustom && isModelInvalid()
+                                ? i18n.tr('network_invalid_value')
+                                : null,
                           ),
                         ),
                       ),
@@ -673,28 +625,31 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       );
                     },
                   ),
-                  Row(
-                    children: [
-                      AppConnectionTestButton(
-                        key: const ValueKey('translation_test_button'),
-                        tooltip: i18n.tr('translation_test_connection'),
-                        isTesting: _testing,
-                        onPressed: _saving
-                            ? null
-                            : () => _testTranslation(savedTranslation),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: AppPrimaryButton(
-                          key: const ValueKey('translation_save_button'),
-                          label: i18n.tr('translation_apply_settings'),
-                          isLoading: _saving,
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AppConnectionTestButton(
+                          key: const ValueKey('translation_test_button'),
+                          tooltip: i18n.tr('translation_test_connection'),
+                          isTesting: _testing,
                           onPressed: _saving
                               ? null
-                              : () => _applyCustomSettings(savedTranslation),
+                              : () => _testTranslation(savedTranslation),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: AppPrimaryButton(
+                            key: const ValueKey('translation_save_button'),
+                            label: i18n.tr('translation_apply_settings'),
+                            isLoading: _saving,
+                            onPressed: _saving
+                                ? null
+                                : () => _applyCustomSettings(savedTranslation),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   if (_testOutcome case final outcome?) ...[
                     const SizedBox(height: 12),
@@ -798,14 +753,13 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                 onChanged: unavailableReason != null
                     ? null
                     : (value) {
-                        if (value != null) {
-                          unawaited(
-                            saveSettingsWithFeedback(
-                              context,
-                              () => _settings.setSelectedAsrModelId(value),
-                            ),
-                          );
-                        }
+                        if (value == null) return;
+                        unawaited(
+                          saveSettingsWithFeedback(
+                            context,
+                            () => _settings.setSelectedAsrModelId(value),
+                          ),
+                        );
                       },
                 items: [
                   for (final item in SubtitleModelStore.builtInAsrModels)

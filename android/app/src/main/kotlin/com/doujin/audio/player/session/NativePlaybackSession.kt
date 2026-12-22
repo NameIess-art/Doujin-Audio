@@ -264,18 +264,7 @@ internal class NativePlaybackSession(
         _player = p
         syncPauseAtTrackEnd()
 
-        val descriptors = queue.takeIf { it.isNotEmpty() }
-            ?: uri?.let {
-                listOf(
-                    NativeMediaItemDescriptor(
-                        path = path ?: it,
-                        uri = it,
-                        title = title,
-                        subtitle = subtitle,
-                        artUri = artUri
-                    )
-                )
-            }
+        val descriptors = queue.takeIf { it.isNotEmpty() } ?: uri?.let(::singleItemQueue)
         if (!descriptors.isNullOrEmpty()) {
             if (queue.isEmpty()) {
                 queue = descriptors
@@ -286,11 +275,7 @@ internal class NativePlaybackSession(
                 currentQueueIndexFor(descriptors),
                 lastPositionMs
             )
-            applyVolumeToPlayer(p)
-            applySpeedToPlayer(p)
-            applyAudioEffectsToPlayer(p)
-            applyWakeModeToPlayer(p)
-            applyQueuePlaybackMode(p)
+            applyPlayerSettings(p)
             p.playWhenReady = lastPlayWhenReady
             p.prepare()
         }
@@ -314,14 +299,22 @@ internal class NativePlaybackSession(
         lastBufferedPositionMs = maxOf(lastBufferedPositionMs, targetPositionMs)
     }
 
+    private fun singleItemQueue(currentUri: String) = listOf(
+        NativeMediaItemDescriptor(path ?: currentUri, currentUri, title, subtitle, artUri)
+    )
+
+    private fun capturePlayerState(p: ExoPlayer) {
+        lastPositionMs = p.currentPosition.coerceAtLeast(0L)
+        lastDurationMs = durationOrNull(p.duration)
+        lastBufferedPositionMs = p.bufferedPosition.coerceAtLeast(0L)
+        lastIsPlaying = p.isPlaying
+        lastPlayWhenReady = p.playWhenReady
+        lastPlaybackState = p.playbackStateName()
+    }
+
     fun releasePlayer() {
         _player?.let { p ->
-            lastPositionMs = p.currentPosition.coerceAtLeast(0L)
-            lastDurationMs = durationOrNull(p.duration)
-            lastBufferedPositionMs = p.bufferedPosition.coerceAtLeast(0L)
-            lastIsPlaying = p.isPlaying
-            lastPlayWhenReady = p.playWhenReady
-            lastPlaybackState = p.playbackStateName()
+            capturePlayerState(p)
             releasedPlayerError = p.playerError?.message
             syncCurrentMediaItemFromPlayer()
             p.release()
@@ -341,6 +334,15 @@ internal class NativePlaybackSession(
         return true
     }
 
+    private fun selectItem(index: Int, item: NativeMediaItemDescriptor) {
+        currentQueueIndex = index
+        path = item.path
+        uri = item.uri
+        title = item.title
+        subtitle = item.subtitle
+        artUri = item.artUri
+    }
+
     fun jumpInExistingQueue(args: NativePrepareSessionArguments) {
         val p = checkNotNull(_player) { "Cannot reuse queue without an active player." }
         isTemporary = args.isTemporary
@@ -348,12 +350,7 @@ internal class NativePlaybackSession(
         val targetIndex = args.queueStartIndex.coerceIn(0, queue.lastIndex)
         val target = queue[targetIndex]
         val targetPositionMs = args.startPositionMs.coerceAtLeast(0L)
-        currentQueueIndex = targetIndex
-        path = target.path
-        uri = target.uri
-        title = target.title
-        subtitle = target.subtitle
-        artUri = target.artUri
+        selectItem(targetIndex, target)
         lastPositionMs = targetPositionMs
         lastBufferedPositionMs = targetPositionMs
         lastDurationMs = null
@@ -444,12 +441,7 @@ internal class NativePlaybackSession(
         this.queue = descriptors
         this.discardedQueuePrefix = discardedQueuePrefix
         this.artworkOverrides.clear()
-        currentQueueIndex = queueStartIndex.coerceIn(0, descriptors.lastIndex)
-        this.path = descriptor.path
-        this.uri = descriptor.uri
-        this.title = descriptor.title
-        this.subtitle = descriptor.subtitle
-        this.artUri = descriptor.artUri
+        selectItem(queueStartIndex.coerceIn(0, descriptors.lastIndex), descriptor)
         this.lastPositionMs = startPositionMs.coerceAtLeast(0L)
         this.lastBufferedPositionMs = this.lastPositionMs
         this.lastDurationMs = null
@@ -477,14 +469,18 @@ internal class NativePlaybackSession(
             queueStartIndex.coerceIn(0, this.queue.lastIndex),
             startPositionMs.coerceAtLeast(0L)
         )
+        applyPlayerSettings(p)
+        p.playWhenReady = autoPlay
+        p.prepare()
+        syncCurrentMediaItemFromPlayer()
+    }
+
+    private fun applyPlayerSettings(p: ExoPlayer) {
         applyVolumeToPlayer(p)
         applySpeedToPlayer(p)
         applyAudioEffectsToPlayer(p)
         applyWakeModeToPlayer(p)
         applyQueuePlaybackMode(p)
-        p.playWhenReady = autoPlay
-        p.prepare()
-        syncCurrentMediaItemFromPlayer()
     }
 
     fun applyChannelMap() {
@@ -670,20 +666,19 @@ internal class NativePlaybackSession(
         val clampedStartIndex = queueStartIndex.coerceIn(0, queue.lastIndex)
         val selected = queue[clampedStartIndex]
         val p = _player
-        if (p != null && canUpdateQueueInPlace(p, selected)) {
-            applyInPlaceQueueUpdate(
-                player = p,
-                queue = queue,
-                queueStartIndex = clampedStartIndex,
-                selected = selected,
-                repeatOne = repeatOne,
-                repeatAll = repeatAll,
-                shuffleModeEnabled = shuffleModeEnabled,
-                preparedQueue = preparedQueue
-            )
-            return
+        val activePlayer = p?.takeIf { canUpdateQueueInPlace(it, selected) }
+        if (activePlayer != null) {
+            val structure = preparedQueue ?: NativePlaybackQueue(queue)
+            val items = structure.mediaItems
+            if (items.size == queue.size && clampedStartIndex in items.indices) {
+                applyInPlaceQueueUpdate(
+                    activePlayer, queue, clampedStartIndex, selected, repeatOne, repeatAll,
+                    shuffleModeEnabled, structure
+                )
+                return
+            }
         }
-        val currentPositionMs = if (selected.path == path) {
+        val currentPositionMs = if (activePlayer != null || selected.path == path) {
             p?.currentPosition?.coerceAtLeast(0L) ?: lastPositionMs
         } else 0L
         val shouldResume = p?.let { it.playWhenReady || it.isPlaying } ?: lastPlayWhenReady
@@ -729,40 +724,15 @@ internal class NativePlaybackSession(
         repeatOne: Boolean,
         repeatAll: Boolean,
         shuffleModeEnabled: Boolean,
-        preparedQueue: NativePlaybackQueue?
+        nextQueueStructure: NativePlaybackQueue
     ) {
-        val nextQueueStructure = preparedQueue ?: NativePlaybackQueue(queue)
         val nextItems = nextQueueStructure.mediaItems
-        if (nextItems.size != queue.size || queueStartIndex !in nextItems.indices) {
-            val currentPositionMs = player.currentPosition.coerceAtLeast(0L)
-            val shouldResume = player.playWhenReady || player.isPlaying
-            configure(
-                descriptor = selected,
-                queue = queue,
-                queueStartIndex = queueStartIndex,
-                startPositionMs = currentPositionMs,
-                volume = volume,
-                speed = speed,
-                repeatOne = repeatOne,
-                repeatAll = repeatAll,
-                shuffleModeEnabled = shuffleModeEnabled,
-                autoPlay = shouldResume,
-                deferPlayerCreation = false,
-                preparedQueue = preparedQueue
-            )
-            return
-        }
         val previousQueue = this.queue
         val activeIndex = player.currentMediaItemIndex
         this.queue = queue
         this.queueStructure = nextQueueStructure
         this.discardedQueuePrefix = false
-        this.currentQueueIndex = queueStartIndex
-        this.path = selected.path
-        this.uri = selected.uri
-        this.title = selected.title
-        this.subtitle = selected.subtitle
-        this.artUri = selected.artUri
+        selectItem(queueStartIndex, selected)
         this.repeatOne = repeatOne
         this.repeatAll = repeatAll
         this.shuffleModeEnabled = shuffleModeEnabled
@@ -864,15 +834,8 @@ internal class NativePlaybackSession(
         val p = _player
         val currentPositionMs = p?.currentPosition?.coerceAtLeast(0L) ?: lastPositionMs
         val shouldResume = p?.let { it.playWhenReady || it.isPlaying } ?: lastPlayWhenReady
-        val descriptors = preparedQueue?.descriptors ?: queue.takeIf { it.isNotEmpty() } ?: listOf(
-            NativeMediaItemDescriptor(
-                path = path ?: currentUri,
-                uri = currentUri,
-                title = title,
-                subtitle = subtitle,
-                artUri = artUri
-            )
-        )
+        val descriptors = preparedQueue?.descriptors ?: queue.takeIf { it.isNotEmpty() }
+            ?: singleItemQueue(currentUri)
         val currentIndex = p?.currentMediaItemIndex ?: currentQueueIndexFor(descriptors)
         if (rebuildPlayer && p != null) {
             beforeReleasePlayer?.invoke()
@@ -945,12 +908,7 @@ internal class NativePlaybackSession(
     fun refreshProgressAnchor() {
         val p = _player
         if (p != null) {
-            lastPositionMs = p.currentPosition.coerceAtLeast(0L)
-            lastDurationMs = durationOrNull(p.duration)
-            lastBufferedPositionMs = p.bufferedPosition.coerceAtLeast(0L)
-            lastIsPlaying = p.isPlaying
-            lastPlayWhenReady = p.playWhenReady
-            lastPlaybackState = p.playbackStateName()
+            capturePlayerState(p)
             syncCurrentMediaItemFromPlayer()
         }
         progressAnchor = NativePlaybackProgressAnchor(

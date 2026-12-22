@@ -471,26 +471,10 @@ class _MembersState extends ConsumerState<_Members> {
       ),
       content: LayoutBuilder(
         builder: (context, box) {
-          final innerWidth = math.max(
-            0.0,
-            box.maxWidth - LibraryLikeCardMetrics.listHorizontalPadding * 2,
+          final metrics = ResponsiveLibraryCardGridMetrics.resolve(
+            box.maxWidth,
+            isGridMode: grid,
           );
-          final columns = grid
-              ? responsiveLibraryGridColumnCount(innerWidth)
-              : responsiveLibraryCardColumnCount(innerWidth);
-          final gridCardWidth = grid
-              ? responsiveLibraryGridCardWidth(
-                  box.maxWidth,
-                  columnCount: columns,
-                )
-              : 0.0;
-          final coverLogicalWidth = grid
-              ? math.max(
-                  1.0,
-                  gridCardWidth - LibraryLikeCardMetrics.coverDistance * 2,
-                )
-              : null;
-          final rowCount = (items.length / columns).ceil();
           return LibraryCardRenderScope(
             i18n: lang,
             language: lang.language,
@@ -499,12 +483,7 @@ class _MembersState extends ConsumerState<_Members> {
             devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
             child: WorkCardThemeScope.provide(
               context,
-              listTagLineMaxWidth: grid
-                  ? null
-                  : LibraryLikeCardMetrics.listTagLineMaxWidth(
-                      box.maxWidth,
-                      columnCount: columns,
-                    ),
+              listTagLineMaxWidth: metrics.listTagLineMaxWidth,
               child: AnimatedReorder(
                 order: itemOrder,
                 child: CustomScrollView(
@@ -520,77 +499,27 @@ class _MembersState extends ConsumerState<_Members> {
                         LibraryLikeCardMetrics.listHorizontalPadding,
                         widget.bottomInset,
                       ),
-                      sliver: grid
-                          ? SliverMasonryGrid.builder(
-                              crossAxisCount: columns,
-                              addAutomaticKeepAlives: false,
-                              estimatedItemExtent:
-                                  LibraryLikeCardMetrics.estimatedGridTileExtent(
-                                    coverLogicalWidth!,
-                                  ),
-                              itemCount: items.length,
-                              findChildIndexCallback: (key) =>
-                                  key is ValueKey<String>
-                                  ? itemIndices[key.value]
-                                  : null,
-                              layoutKey: (
-                                group.id,
-                                grid,
-                                _filter,
-                                _sort,
-                                items.length,
-                              ),
-                              itemBuilder: (_, index) => _tile(
-                                items[index].work,
-                                coverLogicalWidth,
-                                animateSize: true,
-                              ),
-                            )
-                          : columns > 1
-                          ? SliverFixedExtentList.builder(
-                              itemExtent: LibraryLikeCardMetrics.rootTileHeight,
-                              addAutomaticKeepAlives: false,
-                              addRepaintBoundaries: false,
-                              itemCount: rowCount,
-                              itemBuilder: (_, rowIndex) => Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (var col = 0; col < columns; col++) ...[
-                                    if (col > 0)
-                                      const SizedBox(
-                                        width: kResponsiveLibraryCardSpacing,
-                                      ),
-                                    Expanded(
-                                      child:
-                                          rowIndex * columns + col <
-                                              items.length
-                                          ? RepaintBoundary(
-                                              child: _tile(
-                                                items[rowIndex * columns + col]
-                                                    .work,
-                                                null,
-                                                animateSize: false,
-                                              ),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            )
-                          : SliverList.builder(
-                              addAutomaticKeepAlives: false,
-                              itemCount: rowCount,
-                              findChildIndexCallback: (key) =>
-                                  key is ValueKey<String>
-                                  ? itemIndices[key.value]
-                                  : null,
-                              itemBuilder: (_, rowIndex) => _tile(
-                                items[rowIndex].work,
-                                null,
-                                animateSize: true,
-                              ),
-                            ),
+                      sliver: buildResponsiveLibraryCardsSliver(
+                        isGridMode: grid,
+                        metrics: metrics,
+                        useVariableHeightSingleColumnList: true,
+                        findChildIndexCallback: (key) => key is ValueKey<String>
+                            ? itemIndices[key.value]
+                            : null,
+                        layoutKey: (
+                          group.id,
+                          grid,
+                          _filter,
+                          _sort,
+                          items.length,
+                        ),
+                        itemCount: items.length,
+                        itemBuilder: (_, index) => _tile(
+                          items[index].work,
+                          metrics.gridContentWidth,
+                          animateSize: grid || metrics.columns <= 1,
+                        ),
+                      ),
                     ),
                   ],
                 ),

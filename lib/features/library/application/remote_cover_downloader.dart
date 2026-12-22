@@ -31,8 +31,14 @@ final class RemoteCoverDownloader {
   final Duration _requestTimeout;
   final Duration _downloadIdleTimeout;
   final int _maxFileBytes;
-  final List<({Completer<void> completer, int Function()? priority, bool Function()? isCurrent})>
-      _remoteDownloadWaiters = [];
+  final List<
+    ({
+      Completer<void> completer,
+      int Function()? priority,
+      bool Function()? isCurrent,
+    })
+  >
+  _remoteDownloadWaiters = [];
   HttpClient? _remoteHttpClient;
   int _activeRemoteDownloads = 0;
   bool _disposed = false;
@@ -70,7 +76,8 @@ final class RemoteCoverDownloader {
       // Pick the highest-priority (lowest integer) waiter; on ties prefer LIFO
       // so the newest visible cards preempt scrolled-past covers.
       var bestIndex = _remoteDownloadWaiters.length - 1;
-      var bestPriority = _remoteDownloadWaiters[bestIndex].priority?.call() ?? 0;
+      var bestPriority =
+          _remoteDownloadWaiters[bestIndex].priority?.call() ?? 0;
       for (var i = _remoteDownloadWaiters.length - 2; i >= 0; i--) {
         final p = _remoteDownloadWaiters[i].priority?.call() ?? 0;
         if (p < bestPriority) {
@@ -99,17 +106,20 @@ final class RemoteCoverDownloader {
     final client = _remoteHttpClient ??= HttpClient();
     client.connectionTimeout = _requestTimeout;
     var currentUri = Uri.parse(remoteUrl);
-    for (var redirectCount = 0; redirectCount <= _maxRedirects; redirectCount++) {
+    for (
+      var redirectCount = 0;
+      redirectCount <= _maxRedirects;
+      redirectCount++
+    ) {
       if (!isCurrent()) return null;
-      final request = await client
-          .getUrl(currentUri)
-          .timeout(_requestTimeout);
+      final request = await client.getUrl(currentUri).timeout(_requestTimeout);
       onRequest(request);
       // Resolve redirects explicitly so per-origin auth headers are only
       // attached to matching hosts and never leaked across 302 targets.
       request.followRedirects = false;
-      for (final header
-          in remoteCoverRequestHeadersForUrl(currentUri.toString()).entries) {
+      for (final header in remoteCoverRequestHeadersForUrl(
+        currentUri.toString(),
+      ).entries) {
         request.headers.set(header.key, header.value);
       }
       final response = await request.close().timeout(_requestTimeout);
@@ -126,6 +136,23 @@ final class RemoteCoverDownloader {
     return null;
   }
 
+  bool _accepts(HttpClientResponse response) =>
+      response.statusCode >= 200 &&
+      response.statusCode < 300 &&
+      response.contentLength <= _maxFileBytes;
+
+  int _checkChunk(List<int> header, int received, List<int> chunk) {
+    final total = received + chunk.length;
+    if (total > _maxFileBytes) throw const _RemoteCoverTooLargeException();
+    if (header.length < 64) {
+      header.addAll(chunk.take(64 - header.length));
+      if (header.length == 64 && detectCoverMimeType('', header) == null) {
+        throw const _RemoteCoverInvalidFormatException();
+      }
+    }
+    return total;
+  }
+
   Future<Uint8List?> fetch(String remoteUrl) async {
     HttpClientRequest? activeRequest;
     try {
@@ -135,9 +162,7 @@ final class RemoteCoverDownloader {
         isCurrent: () => !_disposed,
       );
       if (response == null) return null;
-      if (response.statusCode < 200 ||
-          response.statusCode >= 300 ||
-          response.contentLength > _maxFileBytes) {
+      if (!_accepts(response)) {
         // Unread response bodies retain their connections. Cancel rather than
         // drain a rejected body, which may be oversized or never finish.
         await response.listen(null).cancel();
@@ -148,18 +173,7 @@ final class RemoteCoverDownloader {
       final headerBytes = <int>[];
       var totalBytes = 0;
       await for (final chunk in response.timeout(_downloadIdleTimeout)) {
-        totalBytes += chunk.length;
-        if (totalBytes > _maxFileBytes) {
-          throw const _RemoteCoverTooLargeException();
-        }
-        if (headerBytes.length < 64) {
-          final remaining = 64 - headerBytes.length;
-          headerBytes.addAll(chunk.take(remaining));
-          if (headerBytes.length >= 64 &&
-              detectCoverMimeType('', headerBytes) == null) {
-            throw const _RemoteCoverInvalidFormatException();
-          }
-        }
+        totalBytes = _checkChunk(headerBytes, totalBytes, chunk);
         bytes.add(chunk);
       }
       if (totalBytes <= 0 || detectCoverMimeType('', headerBytes) == null) {
@@ -194,16 +208,12 @@ final class RemoteCoverDownloader {
         isCurrent: isCurrent,
       );
       if (response == null) return null;
-      if (!isCurrent() ||
-          response.statusCode < 200 ||
-          response.statusCode >= 300 ||
-          response.contentLength > _maxFileBytes) {
+      if (!isCurrent() || !_accepts(response)) {
         await response.listen(null).cancel();
         return null;
       }
 
       final headerBytes = <int>[];
-      var headerValidated = false;
       BytesBuilder? inMemoryBytes = BytesBuilder(copy: false);
       _DigestSink? digestSink;
       ByteConversionSink? hashSink;
@@ -232,23 +242,11 @@ final class RemoteCoverDownloader {
           throw const _RemoteCoverCancelledException();
         }
         if (chunk.isEmpty) continue;
-        totalBytes += chunk.length;
-        if (totalBytes > _maxFileBytes) {
-          throw const _RemoteCoverTooLargeException();
-        }
-        if (headerBytes.length < 64) {
-          final remaining = 64 - headerBytes.length;
-          headerBytes.addAll(chunk.take(remaining));
-          if (headerBytes.length >= 64) {
-            if (detectCoverMimeType('', headerBytes) == null) {
-              throw const _RemoteCoverInvalidFormatException();
-            }
-            headerValidated = true;
-          }
-        }
+        totalBytes = _checkChunk(headerBytes, totalBytes, chunk);
         final preferStaging =
             totalBytes > _maxInMemoryBytes ||
-            (headerValidated && response.contentLength > _maxInMemoryBytes);
+            (headerBytes.length == 64 &&
+                response.contentLength > _maxInMemoryBytes);
         if (staging == null && preferStaging) {
           await switchToStaging();
         }
@@ -341,8 +339,7 @@ final class RemoteCoverDownloader {
     }
     try {
       final file = File(value);
-      if (!await file.exists() || await file.length() <= 0) return false;
-      return true;
+      return await file.exists() && await file.length() > 0;
     } catch (_) {
       return false;
     }

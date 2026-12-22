@@ -159,28 +159,8 @@ extension AppDatabaseWorkIndex on AppDatabase {
     final targetList = targets.toList(growable: false);
     if (targetList.isEmpty) return Future.value(const []);
     return _runDatabaseReadSync((db) {
-      final ordered = [
-        for (final (type, path) in targetList)
-          (type, PathMatcher.equivalenceKey(path)),
-      ];
-      final rows = <String, Map<String, Object?>>{};
-      final byType = <String, Set<String>>{};
-      for (final (type, key) in ordered) {
-        byType.putIfAbsent(type, () => <String>{}).add(key);
-      }
-      for (final entry in byType.entries) {
-        for (final chunk in _stringChunks(entry.value)) {
-          final placeholders = _sqlPlaceholders(chunk.length);
-          final values = db.select(
-            'SELECT * FROM library_work_index '
-            'WHERE target_type = ? AND target_match_key IN ($placeholders)',
-            [entry.key, ...chunk],
-          );
-          for (final row in values) {
-            rows['${row['target_type']}\x1f${row['target_match_key']}'] = row;
-          }
-        }
-      }
+      final ordered = _normalizeTargetKeys(targetList);
+      final rows = _selectWorkIndexRowsByTargetKeysSync(db, ordered);
       return _hydrateWorkIndexRowsSync(db, [
         for (final (type, key) in ordered) ?rows['$type\x1f$key'],
       ]);
@@ -193,30 +173,12 @@ extension AppDatabaseWorkIndex on AppDatabase {
     final targetList = targets.toList(growable: false);
     if (targetList.isEmpty) return Future.value(const []);
     return _runDatabaseReadSync((db) {
-      final ordered = [
-        for (final (type, path) in targetList)
-          (type, PathMatcher.equivalenceKey(path)),
-      ];
-      final rowsByKey = <String, Map<String, Object?>>{};
+      final ordered = _normalizeTargetKeys(targetList);
       final entriesByKey = <String, List<LibraryWorkEntryRecord>>{};
-      final byType = <String, Set<String>>{};
-      for (final (type, matchKey) in ordered) {
-        byType.putIfAbsent(type, () => <String>{}).add(matchKey);
-      }
-      for (final entry in byType.entries) {
-        for (final chunk in _stringChunks(entry.value)) {
-          final placeholders = _sqlPlaceholders(chunk.length);
-          final args = <Object?>[entry.key, ...chunk];
-          final workRows = db.select(
-            'SELECT * FROM library_work_index '
-            'WHERE target_type = ? AND target_match_key IN ($placeholders)',
-            args,
-          );
-          for (final row in workRows) {
-            rowsByKey['${row['target_type']}\x1f${row['target_match_key']}'] =
-                row;
-          }
-          if (workRows.isEmpty) continue;
+      final rowsByKey = _selectWorkIndexRowsByTargetKeysSync(
+        db,
+        ordered,
+        onNonEmptyChunk: (placeholders, args) {
           final entryRows = db.select(
             'SELECT * FROM library_work_entries '
             'WHERE target_type = ? AND target_match_key IN ($placeholders) '
@@ -227,8 +189,8 @@ extension AppDatabaseWorkIndex on AppDatabase {
             final key = '${row['target_type']}\x1f${row['target_match_key']}';
             entriesByKey.putIfAbsent(key, () => []).add(_workEntryFromRow(row));
           }
-        }
-      }
+        },
+      );
       return [
         for (final (type, matchKey) in ordered)
           if (rowsByKey['$type\x1f$matchKey'] case final row?)
@@ -632,14 +594,47 @@ String? _firstMediaEntryPath(LibraryWorkIndexRecord work) {
   return trackPath == null || trackPath.isEmpty ? null : trackPath;
 }
 
-Map<String, Set<String>> _groupTargetKeysByType(
+List<(String, String)> _normalizeTargetKeys(
+  Iterable<(String, String)> targets,
+) => [
+  for (final (type, path) in targets) (type, PathMatcher.equivalenceKey(path)),
+];
+
+Iterable<({String placeholders, List<Object?> args})> _targetKeyChunkQueries(
   Iterable<(String, String)> targetKeys,
-) {
+) sync* {
   final byType = <String, Set<String>>{};
   for (final (type, matchKey) in targetKeys) {
     byType.putIfAbsent(type, () => <String>{}).add(matchKey);
   }
-  return byType;
+  for (final entry in byType.entries) {
+    for (final chunk in _stringChunks(entry.value)) {
+      yield (
+        placeholders: _sqlPlaceholders(chunk.length),
+        args: <Object?>[entry.key, ...chunk],
+      );
+    }
+  }
+}
+
+Map<String, Map<String, Object?>> _selectWorkIndexRowsByTargetKeysSync(
+  SyncSqliteDatabase db,
+  Iterable<(String, String)> targetKeys, {
+  void Function(String placeholders, List<Object?> args)? onNonEmptyChunk,
+}) {
+  final rows = <String, Map<String, Object?>>{};
+  for (final (:placeholders, :args) in _targetKeyChunkQueries(targetKeys)) {
+    final values = db.select(
+      'SELECT * FROM library_work_index '
+      'WHERE target_type = ? AND target_match_key IN ($placeholders)',
+      args,
+    );
+    for (final row in values) {
+      rows['${row['target_type']}\x1f${row['target_match_key']}'] = row;
+    }
+    if (values.isNotEmpty) onNonEmptyChunk?.call(placeholders, args);
+  }
+  return rows;
 }
 
 const _refreshMaterializedWorkDatesSqlPrefix = '''
@@ -664,19 +659,17 @@ const _refreshMaterializedWorkDatesSqlPrefix = '''
     )
 ''';
 
+String _refreshMaterializedWorkDatesSql(String placeholders) => '''
+  $_refreshMaterializedWorkDatesSqlPrefix
+  WHERE target_type = ? AND target_match_key IN ($placeholders)
+''';
+
 Future<void> _refreshMaterializedWorkDates(
   DatabaseExecutor db,
   Iterable<(String, String)> targetKeys,
 ) async {
-  for (final entry in _groupTargetKeysByType(targetKeys).entries) {
-    for (final chunk in _stringChunks(entry.value)) {
-      final placeholders = _sqlPlaceholders(chunk.length);
-      final args = <Object?>[entry.key, ...chunk];
-      await db.rawUpdate('''
-        $_refreshMaterializedWorkDatesSqlPrefix
-        WHERE target_type = ? AND target_match_key IN ($placeholders)
-      ''', args);
-    }
+  for (final (:placeholders, :args) in _targetKeyChunkQueries(targetKeys)) {
+    await db.rawUpdate(_refreshMaterializedWorkDatesSql(placeholders), args);
   }
 }
 
@@ -684,15 +677,8 @@ void _refreshMaterializedWorkDatesSync(
   SyncSqliteDatabase db,
   Iterable<(String, String)> targetKeys,
 ) {
-  for (final entry in _groupTargetKeysByType(targetKeys).entries) {
-    for (final chunk in _stringChunks(entry.value)) {
-      final placeholders = _sqlPlaceholders(chunk.length);
-      final args = <Object?>[entry.key, ...chunk];
-      db.rawUpdate('''
-        $_refreshMaterializedWorkDatesSqlPrefix
-        WHERE target_type = ? AND target_match_key IN ($placeholders)
-      ''', args);
-    }
+  for (final (:placeholders, :args) in _targetKeyChunkQueries(targetKeys)) {
+    db.rawUpdate(_refreshMaterializedWorkDatesSql(placeholders), args);
   }
 }
 
@@ -757,43 +743,43 @@ Future<void> _rebuildLibrarySearchFts(DatabaseExecutor db) async {
   await db.execute(_insertLibrarySearchFts);
 }
 
+List<int> _extractFtsRowIds(List<Map<String, Object?>> keyRows) => [
+  for (final row in keyRows) (row['fts_rowid']! as num).toInt(),
+];
+
 Future<void> _refreshLibrarySearchFtsForKeys(
   DatabaseExecutor db,
   Iterable<(String, String)> targetKeys,
 ) async {
-  for (final entry in _groupTargetKeysByType(targetKeys).entries) {
-    for (final chunk in _stringChunks(entry.value)) {
-      final placeholders = _sqlPlaceholders(chunk.length);
-      final args = <Object?>[entry.key, ...chunk];
-      final keyRows = await db.rawQuery(
-        'SELECT fts_rowid FROM library_search_fts_keys '
+  for (final (:placeholders, :args) in _targetKeyChunkQueries(targetKeys)) {
+    final keyRows = await db.rawQuery(
+      'SELECT fts_rowid FROM library_search_fts_keys '
+      'WHERE target_type = ? AND target_match_key IN ($placeholders)',
+      args,
+    );
+    if (keyRows.isNotEmpty) {
+      final rowIds = _extractFtsRowIds(keyRows);
+      await db.rawDelete(
+        'DELETE FROM library_search_fts '
+        'WHERE rowid IN (${_sqlPlaceholders(rowIds.length)})',
+        rowIds,
+      );
+      await db.rawDelete(
+        'DELETE FROM library_search_fts_keys '
         'WHERE target_type = ? AND target_match_key IN ($placeholders)',
         args,
       );
-      if (keyRows.isNotEmpty) {
-        final rowIds = [
-          for (final row in keyRows) (row['fts_rowid']! as num).toInt(),
-        ];
-        await db.rawDelete(
-          'DELETE FROM library_search_fts '
-          'WHERE rowid IN (${_sqlPlaceholders(rowIds.length)})',
-          rowIds,
-        );
-        await db.rawDelete(
-          'DELETE FROM library_search_fts_keys '
-          'WHERE target_type = ? AND target_match_key IN ($placeholders)',
-          args,
-        );
-      }
-      await db.rawInsert('''
-        $_insertLibrarySearchFtsKeys
-        WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)
-      ''', args);
-      await db.rawInsert('''
-        $_insertLibrarySearchFts
-        WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)
-      ''', args);
     }
+    await db.rawInsert(
+      '$_insertLibrarySearchFtsKeys '
+      'WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)',
+      args,
+    );
+    await db.rawInsert(
+      '$_insertLibrarySearchFts '
+      'WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)',
+      args,
+    );
   }
 }
 
@@ -801,39 +787,35 @@ void _refreshLibrarySearchFtsForKeysSync(
   SyncSqliteDatabase db,
   Iterable<(String, String)> targetKeys,
 ) {
-  for (final entry in _groupTargetKeysByType(targetKeys).entries) {
-    for (final chunk in _stringChunks(entry.value)) {
-      final placeholders = _sqlPlaceholders(chunk.length);
-      final args = <Object?>[entry.key, ...chunk];
-      final keyRows = db.select(
-        'SELECT fts_rowid FROM library_search_fts_keys '
+  for (final (:placeholders, :args) in _targetKeyChunkQueries(targetKeys)) {
+    final keyRows = db.select(
+      'SELECT fts_rowid FROM library_search_fts_keys '
+      'WHERE target_type = ? AND target_match_key IN ($placeholders)',
+      args,
+    );
+    if (keyRows.isNotEmpty) {
+      final rowIds = _extractFtsRowIds(keyRows);
+      db.rawDelete(
+        'DELETE FROM library_search_fts '
+        'WHERE rowid IN (${_sqlPlaceholders(rowIds.length)})',
+        rowIds,
+      );
+      db.rawDelete(
+        'DELETE FROM library_search_fts_keys '
         'WHERE target_type = ? AND target_match_key IN ($placeholders)',
         args,
       );
-      if (keyRows.isNotEmpty) {
-        final rowIds = [
-          for (final row in keyRows) (row['fts_rowid']! as num).toInt(),
-        ];
-        db.rawDelete(
-          'DELETE FROM library_search_fts '
-          'WHERE rowid IN (${_sqlPlaceholders(rowIds.length)})',
-          rowIds,
-        );
-        db.rawDelete(
-          'DELETE FROM library_search_fts_keys '
-          'WHERE target_type = ? AND target_match_key IN ($placeholders)',
-          args,
-        );
-      }
-      db.rawInsert('''
-        $_insertLibrarySearchFtsKeys
-        WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)
-      ''', args);
-      db.rawInsert('''
-        $_insertLibrarySearchFts
-        WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)
-      ''', args);
     }
+    db.rawInsert(
+      '$_insertLibrarySearchFtsKeys '
+      'WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)',
+      args,
+    );
+    db.rawInsert(
+      '$_insertLibrarySearchFts '
+      'WHERE w.target_type = ? AND w.target_match_key IN ($placeholders)',
+      args,
+    );
   }
 }
 

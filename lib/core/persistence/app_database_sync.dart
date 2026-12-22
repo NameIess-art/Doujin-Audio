@@ -1360,6 +1360,23 @@ Future<String> _ensureSyncDeviceIdInTxn(
   return created;
 }
 
+const String _audioDetailsTargetTypeFilter =
+    "target_type IN ('libraryRootFolder', 'singleAudioFile') AND rj_code != ''";
+
+Map<String, String> _buildTargetRjMap(Iterable<Map<String, Object?>> rows) {
+  final map = <String, String>{};
+  for (final row in rows) {
+    final targetPath = row['target_path'] as String? ?? '';
+    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
+      row['rj_code'] as String?,
+    );
+    if (targetPath.isNotEmpty && rj != null) {
+      map[PathMatcher.equivalenceKey(targetPath)] = rj;
+    }
+  }
+  return map;
+}
+
 Future<
   ({Map<String, String> rjByTargetKey, List<(String, String)> rjDetailTargets})
 >
@@ -1369,22 +1386,13 @@ _loadTargetRjMapAndTargets(DatabaseExecutor db) async {
     columns: const ['target_type', 'target_path', 'rj_code'],
     where: "rj_code != ''",
   );
-  final map = <String, String>{};
-  final targets = <(String, String)>[];
-  for (final row in rows) {
-    final targetType = row['target_type'] as String? ?? '';
-    final targetPath = row['target_path'] as String? ?? '';
-    if (targetType.isNotEmpty && targetPath.isNotEmpty) {
-      targets.add((targetType, targetPath));
-    }
-    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
-      row['rj_code'] as String?,
-    );
-    if (targetPath.isNotEmpty && rj != null) {
-      map[PathMatcher.equivalenceKey(targetPath)] = rj;
-    }
-  }
-  return (rjByTargetKey: map, rjDetailTargets: targets);
+  final targets = <(String, String)>[
+    for (final row in rows)
+      if ((row['target_type'] as String? ?? '').isNotEmpty &&
+          (row['target_path'] as String? ?? '').isNotEmpty)
+        (row['target_type']! as String, row['target_path']! as String),
+  ];
+  return (rjByTargetKey: _buildTargetRjMap(rows), rjDetailTargets: targets);
 }
 
 CrossPlatformTrackIdentity? _resolveIdentityFromPortableKey(String? key) {
@@ -1403,28 +1411,18 @@ Map<String, String> _loadTargetRjMapSync(
 }) {
   const fields = ['target_path', 'rj_code'];
   final rows = targets == null
-      ? db.select("SELECT target_path, rj_code FROM audio_details WHERE rj_code != ''")
+      ? db.select(
+          "SELECT target_path, rj_code FROM audio_details WHERE rj_code != ''",
+        )
       : _queryWhereInSync(
           db,
           'audio_details',
           'target_path',
           targets,
           columns: fields,
-          extraWhere:
-              "target_type IN ('libraryRootFolder', 'singleAudioFile') "
-              "AND rj_code != ''",
+          extraWhere: _audioDetailsTargetTypeFilter,
         );
-  final map = <String, String>{};
-  for (final row in rows) {
-    final targetPath = row['target_path'] as String? ?? '';
-    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
-      row['rj_code'] as String?,
-    );
-    if (targetPath.isNotEmpty && rj != null) {
-      map[PathMatcher.equivalenceKey(targetPath)] = rj;
-    }
-  }
-  return map;
+  return _buildTargetRjMap(rows);
 }
 
 Future<Map<String, String>> _loadTargetRjMap(
@@ -1440,21 +1438,9 @@ Future<Map<String, String>> _loadTargetRjMap(
           'target_path',
           targets,
           columns: fields,
-          extraWhere:
-              "target_type IN ('libraryRootFolder', 'singleAudioFile') "
-              "AND rj_code != ''",
+          extraWhere: _audioDetailsTargetTypeFilter,
         );
-  final map = <String, String>{};
-  for (final row in rows) {
-    final targetPath = row['target_path'] as String? ?? '';
-    final rj = CrossPlatformMediaIdentity.normalizeRjCode(
-      row['rj_code'] as String?,
-    );
-    if (targetPath.isNotEmpty && rj != null) {
-      map[PathMatcher.equivalenceKey(targetPath)] = rj;
-    }
-  }
-  return map;
+  return _buildTargetRjMap(rows);
 }
 
 // A legacy key embeds the local source ID. Only a known catalogue entry can
@@ -1653,12 +1639,9 @@ class _LocalTrackIdentityIndex {
       byWorkKey[workKey];
 }
 
-_LocalTrackIdentityIndex _loadLocalTrackIdentityIndexSync(
-  SyncSqliteDatabase db,
-  Map<String, String>? rjByTargetKey, {
+String _buildLocalTrackIdentitySql({
   List<String>? paths,
-  Set<String>? matchingWorks,
-  bool onlyWithSyncState = false,
+  required bool onlyWithSyncState,
 }) {
   final where = switch (paths) {
     final paths? => 'WHERE t.path IN (${_sqlPlaceholders(paths.length)})',
@@ -1672,7 +1655,7 @@ _LocalTrackIdentityIndex _loadLocalTrackIdentityIndexSync(
   final tracksWithPlayback = onlyWithSyncState
       ? 'track_playback_state p JOIN tracks t ON p.track_id = t.id'
       : 'tracks t LEFT JOIN track_playback_state p ON p.track_id = t.id';
-  final rows = db.select('''
+  return '''
     SELECT
       t.id AS track_id,
       t.path,
@@ -1692,18 +1675,33 @@ _LocalTrackIdentityIndex _loadLocalTrackIdentityIndexSync(
     LEFT JOIN track_remote_metadata r ON r.track_id = t.id
     $where
     ${onlyWithSyncState ? '' : 'ORDER BY t.id'}
-  ''', paths);
+  ''';
+}
+
+Set<String> _collectLocalTrackTargets(List<Map<String, Object?>> rows) => {
+  for (final row in rows) ...[
+    row['path'] as String,
+    row['group_key'] as String,
+  ],
+};
+
+_LocalTrackIdentityIndex _loadLocalTrackIdentityIndexSync(
+  SyncSqliteDatabase db,
+  Map<String, String>? rjByTargetKey, {
+  List<String>? paths,
+  Set<String>? matchingWorks,
+  bool onlyWithSyncState = false,
+}) {
+  final rows = db.select(
+    _buildLocalTrackIdentitySql(
+      paths: paths,
+      onlyWithSyncState: onlyWithSyncState,
+    ),
+    paths,
+  );
   final targetRj =
       rjByTargetKey ??
-      _loadTargetRjMapSync(
-        db,
-        targets: {
-          for (final row in rows) ...[
-            row['path'] as String,
-            row['group_key'] as String,
-          ],
-        },
-      );
+      _loadTargetRjMapSync(db, targets: _collectLocalTrackTargets(rows));
   return _indexLocalSyncTracks((
     rows: rows,
     targetRj: targetRj,
@@ -1718,51 +1716,16 @@ Future<_LocalTrackIdentityIndex> _loadLocalTrackIdentityIndex(
   Set<String>? matchingWorks,
   bool onlyWithSyncState = false,
 }) async {
-  final where = switch (paths) {
-    final paths? =>
-      'WHERE t.path IN (${List.filled(paths.length, '?').join(', ')})',
-    null when onlyWithSyncState =>
-      '''
-      WHERE p.last_played_position_ms > 0 OR p.last_played_at_ms > 0
-        OR p.favorite_updated_at_ms > 0 OR p.progress_updated_at_ms > 0 OR p.is_favorite != 0
-    ''',
-    null => '',
-  };
-  final tracksWithPlayback = onlyWithSyncState
-      ? 'track_playback_state p JOIN tracks t ON p.track_id = t.id'
-      : 'tracks t LEFT JOIN track_playback_state p ON p.track_id = t.id';
-  final rows = await db.rawQuery('''
-    SELECT
-      t.id AS track_id,
-      t.path,
-      t.display_name,
-      t.group_key,
-      t.group_title,
-      t.group_subtitle,
-      t.is_single,
-      p.last_played_position_ms,
-      p.last_played_at_ms,
-      p.is_favorite,
-      p.favorite_updated_at_ms,
-      p.progress_updated_at_ms,
-      r.remote_metadata_kind,
-      r.remote_metadata_json
-    FROM $tracksWithPlayback
-    LEFT JOIN track_remote_metadata r ON r.track_id = t.id
-    $where
-    ${onlyWithSyncState ? '' : 'ORDER BY t.id'}
-  ''', paths);
+  final rows = await db.rawQuery(
+    _buildLocalTrackIdentitySql(
+      paths: paths,
+      onlyWithSyncState: onlyWithSyncState,
+    ),
+    paths,
+  );
   final targetRj =
       rjByTargetKey ??
-      await _loadTargetRjMap(
-        db,
-        targets: {
-          for (final row in rows) ...[
-            row['path'] as String,
-            row['group_key'] as String,
-          ],
-        },
-      );
+      await _loadTargetRjMap(db, targets: _collectLocalTrackTargets(rows));
 
   final input = (rows: rows, targetRj: targetRj, matchingWorks: matchingWorks);
   if (rows.length >= 256) {

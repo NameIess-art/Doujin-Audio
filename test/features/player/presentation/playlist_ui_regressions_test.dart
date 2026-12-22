@@ -41,6 +41,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/app_runtime_test_fixture.dart';
 
+AppRuntimeWidgetTestFixture _fixture([NativePlaybackRepository? repository]) {
+  final fixture = AppRuntimeWidgetTestFixture(providedNativePlaybackRepository: repository);
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+AppOrientationController _videoOrientation() => AppOrientationController(
+  setPreferredOrientations: (_) async {},
+  setSystemUiMode: (_) async {},
+);
+
+MusicTrack _musicTrack(String name, String path, {String album = 'Music'}) =>
+    testMusicTrack(name: name, path: path, groupKey: '/music', groupTitle: album);
+
 void main() {
   AppRuntimeTestFixture.initialize(inMemoryDatabase: true);
 
@@ -52,8 +66,7 @@ void main() {
     testWidgets(
       'mounts with empty cues and transitions non-empty -> empty -> non-empty cleanly',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _fixture();
 
         await tester.pumpWidget(
           fixture.build(
@@ -66,16 +79,8 @@ void main() {
         expect(find.byKey(const ValueKey('subtitle_empty')), findsOneWidget);
 
         final populated = [
-          const SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 3),
-            text: 'Line 1',
-          ),
-          const SubtitleCue(
-            start: Duration(seconds: 4),
-            end: Duration(seconds: 6),
-            text: 'Line 2',
-          ),
+          const SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 3), text: 'Line 1'),
+          const SubtitleCue(start: Duration(seconds: 4), end: Duration(seconds: 6), text: 'Line 2'),
         ];
         await tester.pumpWidget(
           fixture.build(
@@ -87,10 +92,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(
-          find.byKey(const ValueKey('subtitle_timeline_text_1')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('subtitle_timeline_text_1')), findsOneWidget);
 
         await tester.pumpWidget(
           fixture.build(
@@ -135,8 +137,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 ''');
       });
 
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
+      final fixture = _fixture();
       final track = testMusicTrack(
         name: 'Sample',
         path: audioFile.path,
@@ -144,9 +145,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         groupTitle: 'Folder',
       );
       fixture.library.addTracks([track], persist: false);
-      final subtitleService = PlaybackSubtitleService(
-        trackResolver: fixture.library.trackByPath,
-      );
+      final subtitleService = PlaybackSubtitleService(trackResolver: fixture.library.trackByPath);
       addTearDown(subtitleService.dispose);
       final session = fixture.playback.createTrackSession(track)
         ..lastKnownPosition = const Duration(seconds: 12);
@@ -165,18 +164,14 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           SizedBox(
             width: 360,
             height: 260,
-            child: SessionSubtitlePanel(
-              session: fixture.playback.sessionSnapshotById(session.id)!,
-            ),
+            child: SessionSubtitlePanel(session: fixture.playback.sessionSnapshotById(session.id)!),
           ),
           subtitleService: subtitleService,
         ),
       );
       await tester.pumpAndSettle();
 
-      final timeline = tester.widget<TimelineSubtitleView>(
-        find.byType(TimelineSubtitleView),
-      );
+      final timeline = tester.widget<TimelineSubtitleView>(find.byType(TimelineSubtitleView));
       expect(timeline.cues.map((cue) => cue.text).toList(), [
         'Early line',
         'Middle line',
@@ -190,8 +185,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'rebuilds when loadedPath, loopMode, and currentTrackPath change',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _fixture();
 
         final firstVideo = testMusicTrack(
           name: 'Video 1',
@@ -213,10 +207,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         addTearDown(session.shutdown);
         fixture.playback.publishSessionState(session.id);
 
-        final orientation = AppOrientationController(
-          setPreferredOrientations: (_) async {},
-          setSystemUiMode: (_) async {},
-        );
+        final orientation = _videoOrientation();
         final lease = await orientation.enterVideoFullscreen();
         addTearDown(lease.release);
 
@@ -278,14 +269,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'large text keeps the sound-field pad usable without overflow',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'Balance',
-          path: '/music/balance.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture();
+        final track = _musicTrack('Balance', '/music/balance.mp3');
         fixture.library.addTracks([track], persist: false);
         final session = fixture.playback.createTrackSession(track);
         addTearDown(session.shutdown);
@@ -334,20 +319,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'P0-6: SessionProgressBar cancels drag state on track switch / unknown duration',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final track1 = testMusicTrack(
-          name: 'Track 1',
-          path: '/music/t1.mp3',
-          groupKey: '/music',
-          groupTitle: 'Album',
-        );
-        final track2 = testMusicTrack(
-          name: 'Track 2',
-          path: '/music/t2.mp3',
-          groupKey: '/music',
-          groupTitle: 'Album',
-        );
+        final fixture = _fixture();
+        final track1 = _musicTrack('Track 1', '/music/t1.mp3', album: 'Album');
+        final track2 = _musicTrack('Track 2', '/music/t2.mp3', album: 'Album');
         fixture.library.addTracks([track1, track2], persist: false);
         final session = fixture.playback.createTrackSession(track1)
           ..setOptimisticDuration(const Duration(seconds: 100));
@@ -380,13 +354,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpAndSettle();
 
         final sliderRect = tester.getRect(find.byType(Slider));
-        expect(
-          sliderRect.height,
-          greaterThanOrEqualTo(kMinInteractiveDimension),
-        );
-        final gesture = await tester.startGesture(
-          Offset(sliderRect.center.dx, sliderRect.top + 5),
-        );
+        expect(sliderRect.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        final gesture = await tester.startGesture(Offset(sliderRect.center.dx, sliderRect.top + 5));
         await gesture.moveBy(const Offset(30, 0));
         await tester.pump();
         expect(SessionProgressBar.isInteracting, isTrue);
@@ -409,8 +378,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'P0-7: SessionSubtitlePanel shows playback error even when subtitles are disabled and tappable enable when hidden',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _fixture();
         final remoteTrack = testMusicTrack(
           name: 'Remote Track',
           path: 'https://asmr.example/audio.mp3',
@@ -453,9 +421,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 
         expect(find.byKey(const ValueKey('subtitle_error')), findsOneWidget);
         expect(
-          find.text(
-            fixture.languageProvider.tr('asmr_playback_network_failed_retry'),
-          ),
+          find.text(fixture.languageProvider.tr('asmr_playback_network_failed_retry')),
           findsOneWidget,
         );
 
@@ -478,34 +444,22 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final container = ProviderScope.containerOf(
           tester.element(find.byType(SessionSubtitlePanel)),
         );
-        container
-            .read(subtitleSettingsProvider.notifier)
-            .toggleShowSubtitles(session.id);
-        expect(
-          container.read(subtitleSettingsProvider).isShowEnabled(session.id),
-          isFalse,
-        );
+        container.read(subtitleSettingsProvider.notifier).toggleShowSubtitles(session.id);
+        expect(container.read(subtitleSettingsProvider).isShowEnabled(session.id), isFalse);
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('subtitle_hidden')), findsOneWidget);
-        expect(
-          find.text(fixture.languageProvider.tr('subtitle_hidden_for_track')),
-          findsOneWidget,
-        );
+        expect(find.text(fixture.languageProvider.tr('subtitle_hidden_for_track')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('subtitle_hidden')));
         await tester.pump();
-        expect(
-          container.read(subtitleSettingsProvider).isShowEnabled(session.id),
-          isTrue,
-        );
+        expect(container.read(subtitleSettingsProvider).isShowEnabled(session.id), isTrue);
       },
     );
 
     testWidgets(
       'P0-7/P0-8/P1-11: SessionVideoFullscreenPage shows floating error feedback, center horizontal seek, hover-pinned controls, and subtitles',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _fixture();
 
         final video = testMusicTrack(
           name: 'Video',
@@ -546,10 +500,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         fixture.playback.publishSessionState(session.id);
 
-        final orientation = AppOrientationController(
-          setPreferredOrientations: (_) async {},
-          setSystemUiMode: (_) async {},
-        );
+        final orientation = _videoOrientation();
         final lease = await orientation.enterVideoFullscreen();
         addTearDown(lease.release);
 
@@ -566,10 +517,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pumpAndSettle();
 
         // Synchronized subtitle overlay renders in fullscreen.
-        expect(
-          find.byKey(const ValueKey('fullscreen_video_subtitle_overlay')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('fullscreen_video_subtitle_overlay')), findsOneWidget);
         expect(find.text('Fullscreen subtitle line'), findsOneWidget);
 
         // Hovering over bottom control bar keeps controls visible beyond 3s timeout.
@@ -577,28 +525,19 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await mouse.addPointer(location: Offset.zero);
         addTearDown(mouse.removePointer);
         await mouse.moveTo(
-          tester.getCenter(
-            find.byKey(const ValueKey('fullscreen_video_control_bar')),
-          ),
+          tester.getCenter(find.byKey(const ValueKey('fullscreen_video_control_bar'))),
         );
         await tester.pump(const Duration(seconds: 4));
         expect(
           tester
-              .widget<AnimatedOpacity>(
-                find.byKey(const ValueKey('fullscreen_video_controls')),
-              )
+              .widget<AnimatedOpacity>(find.byKey(const ValueKey('fullscreen_video_controls')))
               .opacity,
           1.0,
         );
 
         // Center 50% horizontal swipe triggers seek.
-        final gestureSurface = find.byKey(
-          const ValueKey('fullscreen_video_gesture_surface'),
-        );
-        await tester.dragFrom(
-          tester.getCenter(gestureSurface),
-          const Offset(120, 0),
-        );
+        final gestureSurface = find.byKey(const ValueKey('fullscreen_video_gesture_surface'));
+        await tester.dragFrom(tester.getCenter(gestureSurface), const Offset(120, 0));
         await tester.pump();
         expect(session.position, greaterThan(const Duration(seconds: 10)));
 
@@ -623,15 +562,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byType(AppFeedbackSurface), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('fullscreen_video_error_banner')),
-          findsNothing,
-        );
+        expect(find.byKey(const ValueKey('fullscreen_video_error_banner')), findsNothing);
         expect(find.text(fixture.languageProvider.tr('retry')), findsOneWidget);
-        expect(
-          tester.getTopLeft(find.byType(AppFeedbackSurface)).dy,
-          lessThan(100),
-        );
+        expect(tester.getTopLeft(find.byType(AppFeedbackSurface)).dy, lessThan(100));
 
         // Keyboard shortcut F exits fullscreen cleanly.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
@@ -651,10 +584,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 
         final videoDisplay = _FakeVideoDisplayGateway();
         final repo = _AcceptingPlaybackRepository();
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: repo,
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _fixture(repo);
 
         final video = testMusicTrack(
           name: 'Video',
@@ -698,13 +628,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         await tester.pumpAndSettle();
 
-        final surface = find.byKey(
-          const ValueKey('fullscreen_video_gesture_surface'),
-        );
+        final surface = find.byKey(const ValueKey('fullscreen_video_gesture_surface'));
         final surfaceRect = tester.getRect(surface);
-        final feedbackCard = find.byKey(
-          const ValueKey('fullscreen_video_feedback_card'),
-        );
+        final feedbackCard = find.byKey(const ValueKey('fullscreen_video_feedback_card'));
 
         void expectPureCircularFeedback(
           IconData expectedIcon, {
@@ -713,44 +639,26 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           expect(feedbackCard, findsOneWidget);
           final material = tester.widget<Material>(feedbackCard);
           expect(material.shape, const CircleBorder());
+          expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
           expect(
-            find.descendant(of: feedbackCard, matching: find.byType(Text)),
-            findsNothing,
-          );
-          expect(
-            find.descendant(
-              of: feedbackCard,
-              matching: find.byIcon(expectedIcon),
-            ),
+            find.descendant(of: feedbackCard, matching: find.byIcon(expectedIcon)),
             findsOneWidget,
           );
           expect(
-            find.descendant(
-              of: feedbackCard,
-              matching: find.byType(CircularProgressIndicator),
-            ),
+            find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
             hasProgressRing ? findsOneWidget : findsNothing,
           );
         }
 
         // Consecutive double-taps on the right side accumulate +5s -> +10s.
-        final rightDoubleTap = Offset(
-          surfaceRect.right - 40,
-          surfaceRect.center.dy,
-        );
+        final rightDoubleTap = Offset(surfaceRect.right - 40, surfaceRect.center.dy);
         await tester.tapAt(rightDoubleTap);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.tapAt(rightDoubleTap);
         await tester.pump(const Duration(milliseconds: 50));
         expect(session.position, const Duration(seconds: 35));
-        expectPureCircularFeedback(
-          Icons.forward_5_rounded,
-          hasProgressRing: false,
-        );
-        expect(
-          tester.getCenter(feedbackCard).dx,
-          greaterThan(surfaceRect.center.dx),
-        );
+        expectPureCircularFeedback(Icons.forward_5_rounded, hasProgressRing: false);
+        expect(tester.getCenter(feedbackCard).dx, greaterThan(surfaceRect.center.dx));
 
         await tester.tapAt(rightDoubleTap);
         await tester.pump(const Duration(milliseconds: 50));
@@ -759,23 +667,14 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         expect(session.position, const Duration(seconds: 40));
 
         // Double-tap on the left side skips -5s and shows left-aligned circular icon.
-        final leftDoubleTap = Offset(
-          surfaceRect.left + 40,
-          surfaceRect.center.dy,
-        );
+        final leftDoubleTap = Offset(surfaceRect.left + 40, surfaceRect.center.dy);
         await tester.tapAt(leftDoubleTap);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.tapAt(leftDoubleTap);
         await tester.pump(const Duration(milliseconds: 220));
         expect(session.position, const Duration(seconds: 35));
-        expectPureCircularFeedback(
-          Icons.replay_5_rounded,
-          hasProgressRing: false,
-        );
-        expect(
-          tester.getCenter(feedbackCard).dx,
-          lessThan(surfaceRect.center.dx),
-        );
+        expectPureCircularFeedback(Icons.replay_5_rounded, hasProgressRing: false);
+        expect(tester.getCenter(feedbackCard).dx, lessThan(surfaceRect.center.dx));
 
         final slider = find.descendant(
           of: find.byKey(const ValueKey('fullscreen_video_progress')),
@@ -797,14 +696,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump(const Duration(milliseconds: 50));
         await tester.tapAt(surfaceRect.center);
         await tester.pump(const Duration(milliseconds: 220));
-        expectPureCircularFeedback(
-          Icons.play_arrow_rounded,
-          hasProgressRing: false,
-        );
-        expect(
-          tester.getCenter(feedbackCard).dx,
-          closeTo(surfaceRect.center.dx, 0.1),
-        );
+        expectPureCircularFeedback(Icons.play_arrow_rounded, hasProgressRing: false);
+        expect(tester.getCenter(feedbackCard).dx, closeTo(surfaceRect.center.dx, 0.1));
 
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pump(const Duration(milliseconds: 220));
@@ -814,10 +707,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await hDrag.moveBy(const Offset(40, 0));
         await hDrag.moveBy(const Offset(80, 0));
         await tester.pump(const Duration(milliseconds: 50));
-        expectPureCircularFeedback(
-          Icons.fast_forward_rounded,
-          hasProgressRing: true,
-        );
+        expectPureCircularFeedback(Icons.fast_forward_rounded, hasProgressRing: true);
         await hDrag.up();
         await tester.pump();
         expect(session.position, greaterThan(const Duration(seconds: 35)));
@@ -832,15 +722,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await bDrag.moveBy(const Offset(0, -80));
         await tester.pump(const Duration(milliseconds: 50));
         expect(feedbackCard, findsOneWidget);
+        expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
         expect(
-          find.descendant(of: feedbackCard, matching: find.byType(Text)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: feedbackCard,
-            matching: find.byType(CircularProgressIndicator),
-          ),
+          find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget,
         );
         await bDrag.up();
@@ -857,15 +741,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await vDrag.moveBy(const Offset(0, 100));
         await tester.pump(const Duration(milliseconds: 50));
         expect(feedbackCard, findsOneWidget);
+        expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
         expect(
-          find.descendant(of: feedbackCard, matching: find.byType(Text)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: feedbackCard,
-            matching: find.byType(CircularProgressIndicator),
-          ),
+          find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget,
         );
         await vDrag.up();
@@ -916,10 +794,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         tester.view.physicalSize = const Size(400, 800);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _fixture(_AcceptingPlaybackRepository());
         final video = testMusicTrack(
           name: 'Rotation',
           path: '/videos/rotation.mp4',
@@ -931,16 +806,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           ..loadedPath = video.path;
         addTearDown(session.shutdown);
         fixture.playback.publishSessionState(session.id);
-        final orientation = AppOrientationController(
-          setPreferredOrientations: (_) async {},
-          setSystemUiMode: (_) async {},
-        );
+        final orientation = _videoOrientation();
         final lease = await orientation.enterVideoFullscreen();
         addTearDown(lease.release);
-        final animation = AnimationController(
-          vsync: tester,
-          duration: const Duration(seconds: 1),
-        );
+        final animation = AnimationController(vsync: tester, duration: const Duration(seconds: 1));
         final videoKey = GlobalKey();
         final videoSurface = find.byKey(videoKey);
         unawaited(animation.forward());
@@ -968,10 +837,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         expect(after.width, closeTo(before.width * 2, 0.01));
         expect(after.height, closeTo(before.height / 2, 0.01));
         await tester.pump(const Duration(milliseconds: 700));
-        expect(
-          tester.getRect(videoSurface),
-          const Rect.fromLTWH(0, 0, 800, 400),
-        );
+        expect(tester.getRect(videoSurface), const Rect.fromLTWH(0, 0, 800, 400));
         unawaited(animation.reverse());
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
@@ -998,10 +864,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _fixture(_AcceptingPlaybackRepository());
 
         final video = testMusicTrack(
           name: 'Video',
@@ -1016,10 +879,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         addTearDown(session.shutdown);
         fixture.playback.publishSessionState(session.id);
 
-        final orientation = AppOrientationController(
-          setPreferredOrientations: (_) async {},
-          setSystemUiMode: (_) async {},
-        );
+        final orientation = _videoOrientation();
         final lease = await orientation.enterVideoFullscreen();
         addTearDown(lease.release);
 
@@ -1034,47 +894,28 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         await tester.pumpAndSettle();
 
-        final surface = find.byKey(
-          const ValueKey('fullscreen_video_gesture_surface'),
-        );
+        final surface = find.byKey(const ValueKey('fullscreen_video_gesture_surface'));
         final center = tester.getCenter(surface);
 
         // Scroll up increases volume and displays circular ring icon without text.
         await tester.sendEventToBinding(
-          PointerScrollEvent(
-            position: center,
-            scrollDelta: const Offset(0, -120),
-          ),
+          PointerScrollEvent(position: center, scrollDelta: const Offset(0, -120)),
         );
         await tester.pump(const Duration(milliseconds: 50));
         expect(session.volume, greaterThan(1.0));
-        final feedbackCard = find.byKey(
-          const ValueKey('fullscreen_video_feedback_card'),
-        );
+        final feedbackCard = find.byKey(const ValueKey('fullscreen_video_feedback_card'));
         expect(feedbackCard, findsOneWidget);
+        expect(tester.widget<Material>(feedbackCard).shape, const CircleBorder());
+        expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
         expect(
-          tester.widget<Material>(feedbackCard).shape,
-          const CircleBorder(),
-        );
-        expect(
-          find.descendant(of: feedbackCard, matching: find.byType(Text)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: feedbackCard,
-            matching: find.byType(CircularProgressIndicator),
-          ),
+          find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget,
         );
 
         // Scroll down decreases volume.
         final raisedVolume = session.volume;
         await tester.sendEventToBinding(
-          PointerScrollEvent(
-            position: center,
-            scrollDelta: const Offset(0, 240),
-          ),
+          PointerScrollEvent(position: center, scrollDelta: const Offset(0, 240)),
         );
         await tester.pump(const Duration(milliseconds: 50));
         expect(session.volume, lessThan(raisedVolume));
@@ -1090,14 +931,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'P0-9: BedtimeCanvasPage blocks back pop with hint and shows waiting-trigger & auto-resume timer states',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _fixture();
         final i18n = fixture.languageProvider;
 
-        fixture.timer.configureTimer(
-          TimerMode.trigger,
-          const Duration(minutes: 20),
-        );
+        fixture.timer.configureTimer(TimerMode.trigger, const Duration(minutes: 20));
         await tester.pumpWidget(
           fixture.build(
             Builder(
@@ -1116,19 +953,13 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump(const Duration(milliseconds: 500));
 
         // Trigger waiting state displays instead of "No timer set".
-        expect(
-          find.text(i18n.tr('waiting_to_start_countdown')),
-          findsOneWidget,
-        );
+        expect(find.text(i18n.tr('waiting_to_start_countdown')), findsOneWidget);
 
         // Back attempt is blocked by PopScope and shows subtle hint.
         await tester.binding.handlePopRoute();
         await tester.pump();
         expect(find.byType(BedtimeCanvasPage), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('bedtime_back_blocked_hint')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('bedtime_back_blocked_hint')), findsOneWidget);
 
         // Auto-resume countdown state displays cleanly.
         fixture.timerService
@@ -1139,10 +970,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         fixture.timer.syncPresentationState();
         await tester.pump();
         await tester.pump();
-        expect(
-          find.textContaining(i18n.tr('waiting_for_auto_resume')),
-          findsOneWidget,
-        );
+        expect(find.textContaining(i18n.tr('waiting_for_auto_resume')), findsOneWidget);
 
         await tester.pump(const Duration(seconds: 3));
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1152,8 +980,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'P1-15: TimelineSubtitleView lets tapping focused cue seek while browsing and has >=44px seek button',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
+        final fixture = _fixture();
         final seeks = <Duration>[];
         final cues = [
           const SubtitleCue(
@@ -1191,30 +1018,21 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.tap(find.byKey(const ValueKey('subtitle_timeline_cue_1')));
         await tester.pumpAndSettle();
 
-        final seekButton = find.byKey(
-          const ValueKey('subtitle_timeline_seek_button'),
-        );
+        final seekButton = find.byKey(const ValueKey('subtitle_timeline_seek_button'));
         expect(seekButton, findsOneWidget);
         final buttonRect = tester.getRect(seekButton);
         expect(buttonRect.height, greaterThanOrEqualTo(44));
         expect(buttonRect.width, greaterThanOrEqualTo(44));
-        final seekPill = find.byKey(
-          const ValueKey('subtitle_timeline_seek_pill'),
-        );
+        final seekPill = find.byKey(const ValueKey('subtitle_timeline_seek_pill'));
         expect(seekPill, findsOneWidget);
         final pillRect = tester.getRect(seekPill);
         expect(pillRect.height, closeTo(32, 0.5));
-        expect(
-          find.ancestor(of: seekButton, matching: find.byType(InkWell)),
-          findsNothing,
-        );
+        expect(find.ancestor(of: seekButton, matching: find.byType(InkWell)), findsNothing);
 
         // Seek indicator row aligns vertically with the centered focused cue
         // without overlapping the cue text in portrait.
         final focusedCue = find.byKey(const ValueKey('subtitle_timeline_text_1'));
-        final dashes = find.byKey(
-          const ValueKey('subtitle_timeline_seek_dashes'),
-        );
+        final dashes = find.byKey(const ValueKey('subtitle_timeline_seek_dashes'));
         final scale = tester.widget<AnimatedScale>(
           find.ancestor(of: focusedCue, matching: find.byType(AnimatedScale)),
         );
@@ -1235,40 +1053,27 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     );
 
     test('P1-12: TimerFacade.extendCountdown supports positive and negative deltas safely', () {
-      final fixture = AppRuntimeWidgetTestFixture();
-      addTearDown(fixture.dispose);
-      fixture.timer.configureTimer(
-        TimerMode.manual,
-        const Duration(minutes: 10),
-      );
+      final fixture = _fixture();
+      fixture.timer.configureTimer(TimerMode.manual, const Duration(minutes: 10));
       fixture.timer.startCountdown();
       final beforeRemaining = fixture.timer.state.remaining!;
 
       // Subtracting 15m from 10m is ignored instead of expiring immediately.
       fixture.timer.extendCountdown(const Duration(minutes: -15));
       expect(fixture.timer.state.active, isTrue);
-      expect(
-        fixture.timer.state.remaining!.inSeconds,
-        closeTo(beforeRemaining.inSeconds, 2),
-      );
+      expect(fixture.timer.state.remaining!.inSeconds, closeTo(beforeRemaining.inSeconds, 2));
 
       // Subtracting 5m from 10m shortens remaining to ~5m.
       fixture.timer.extendCountdown(const Duration(minutes: -5));
       final afterMinus5 = fixture.timer.state.remaining!;
       expect(fixture.timer.state.active, isTrue);
-      expect(
-        afterMinus5.inSeconds,
-        closeTo(beforeRemaining.inSeconds - 300, 3),
-      );
+      expect(afterMinus5.inSeconds, closeTo(beforeRemaining.inSeconds - 300, 3));
 
       // Adding 15m extends remaining by ~15m.
       fixture.timer.extendCountdown(const Duration(minutes: 15));
       final afterPlus15 = fixture.timer.state.remaining!;
       expect(fixture.timer.state.active, isTrue);
-      expect(
-        afterPlus15.inSeconds,
-        greaterThanOrEqualTo(afterMinus5.inSeconds + 895),
-      );
+      expect(afterPlus15.inSeconds, greaterThanOrEqualTo(afterMinus5.inSeconds + 895));
       fixture.timer.cancelTimer();
     });
 
@@ -1278,12 +1083,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.binding.setSurfaceSize(const Size(360, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        fixture.timer.configureTimer(
-          TimerMode.manual,
-          const Duration(minutes: 10),
-        );
+        final fixture = _fixture();
+        fixture.timer.configureTimer(TimerMode.manual, const Duration(minutes: 10));
         fixture.timer.startCountdown();
 
         await tester.pumpWidget(
@@ -1292,10 +1093,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
               child: SizedBox(
                 width: 320,
                 height: 460,
-                child: TimerTab(
-                  compactOnly: true,
-                  initialCompactDetail: true,
-                ),
+                child: TimerTab(compactOnly: true, initialCompactDetail: true),
               ),
             ),
           ),
@@ -1344,10 +1142,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 
         await tester.tap(find.byKey(keys[3]));
         await tester.pump();
-        expect(
-          tester.widget<AppEntryInkWell>(find.byKey(keys[0])).onTap,
-          isNotNull,
-        );
+        expect(tester.widget<AppEntryInkWell>(find.byKey(keys[0])).onTap, isNotNull);
         fixture.timer.cancelTimer();
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -1358,16 +1153,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'playlist play/pause and detail volume mute crossfade without scale or rotation on Windows',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
-        );
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'Windows Icon Track',
-          path: '/music/windows_icon.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture(_AcceptingPlaybackRepository());
+        final track = _musicTrack('Windows Icon Track', '/music/windows_icon.mp3');
         fixture.library.addTracks([track], persist: false);
         final session = fixture.playback.createTrackSession(track)
           ..loadedPath = track.path;
@@ -1402,9 +1189,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
                     width: playbackSecondaryControlsWidth,
                     child: PlaybackSecondaryControlSurface(
                       child: SessionVolumeControls(
-                        session: fixture.playback.sessionSnapshotById(
-                          session.id,
-                        )!,
+                        session: fixture.playback.sessionSnapshotById(session.id)!,
                         playback: fixture.playback,
                         volumePreview: volumePreview,
                       ),
@@ -1422,10 +1207,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           matching: find.byType(IconButton),
         );
         expect(
-          find.descendant(
-            of: playButton,
-            matching: find.byType(AppPlaybackIconTransition),
-          ),
+          find.descendant(of: playButton, matching: find.byType(AppPlaybackIconTransition)),
           findsOneWidget,
         );
 
@@ -1433,10 +1215,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
         expect(
-          find.descendant(
-            of: find.byType(SessionListCard),
-            matching: find.byType(ScaleTransition),
-          ),
+          find.descendant(of: find.byType(SessionListCard), matching: find.byType(ScaleTransition)),
           findsNothing,
         );
         expect(
@@ -1449,26 +1228,15 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump(kAppPlaybackIconDuration);
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
 
-        final muteButton = find.byKey(
-          const ValueKey('session_volume_mute_button'),
-        );
+        final muteButton = find.byKey(const ValueKey('session_volume_mute_button'));
         await tester.tap(muteButton);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
         expect(
-          find.descendant(
-            of: muteButton,
-            matching: find.byType(ScaleTransition),
-          ),
+          find.descendant(of: muteButton, matching: find.byType(ScaleTransition)),
           findsNothing,
         );
-        expect(
-          find.descendant(
-            of: muteButton,
-            matching: find.byType(Transform),
-          ),
-          findsNothing,
-        );
+        expect(find.descendant(of: muteButton, matching: find.byType(Transform)), findsNothing);
         await tester.pump(kAppPlaybackIconDuration);
         expect(find.byIcon(Icons.volume_off_rounded), findsOneWidget);
 
@@ -1483,22 +1251,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'stagePlaybackSessionRemovals commits after widget disposal without StateError',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
-        );
-        addTearDown(fixture.dispose);
-        final track1 = testMusicTrack(
-          name: 'Track 1',
-          path: '/music/remove_1.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
-        final track2 = testMusicTrack(
-          name: 'Track 2',
-          path: '/music/remove_2.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture(_AcceptingPlaybackRepository());
+        final track1 = _musicTrack('Track 1', '/music/remove_1.mp3');
+        final track2 = _musicTrack('Track 2', '/music/remove_2.mp3');
         fixture.library.addTracks([track1, track2], persist: false);
         final session1 = fixture.playback.createTrackSession(track1);
         final session2 = fixture.playback.createTrackSession(track2);
@@ -1556,9 +1311,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
 
         await tester.runAsync(
-          () => removalService.commitPending().timeout(
-            const Duration(seconds: 3),
-          ),
+          () => removalService.commitPending().timeout(const Duration(seconds: 3)),
         );
         expect(fixture.playback.hasSession(session1.id), isFalse);
         expect(fixture.playback.hasSession(session2.id), isFalse);
@@ -1569,16 +1322,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'SessionProgressBar cancels an active pointer scrub without seeking',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
-        );
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'Seek cancel',
-          path: '/music/seek_cancel.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture(_AcceptingPlaybackRepository());
+        final track = _musicTrack('Seek cancel', '/music/seek_cancel.mp3');
         fixture.library.addTracks([track], persist: false);
         final session = fixture.playback.createTrackSession(track)
           ..duration = const Duration(minutes: 5)
@@ -1626,20 +1371,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'SessionProgressBar invokes onSeekCancel on cancelled drag and disposal',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final track1 = testMusicTrack(
-          name: 'Seek 1',
-          path: '/music/seek_1.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
-        final track2 = testMusicTrack(
-          name: 'Seek 2',
-          path: '/music/seek_2.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture();
+        final track1 = _musicTrack('Seek 1', '/music/seek_1.mp3');
+        final track2 = _musicTrack('Seek 2', '/music/seek_2.mp3');
         fixture.library.addTracks([track1, track2], persist: false);
         final session = fixture.playback.createTrackSession(track1)
           ..duration = const Duration(minutes: 5)
@@ -1666,9 +1400,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           ),
         );
 
-        await tester.pumpWidget(
-          buildBar(fixture.playback.sessionSnapshotById(session.id)!),
-        );
+        await tester.pumpWidget(buildBar(fixture.playback.sessionSnapshotById(session.id)!));
         await tester.pump();
 
         // Start drag on slider, then switch track mid-drag to trigger _cancelActiveDrag().
@@ -1681,9 +1413,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
 
         session.currentTrackPath = track2.path;
         fixture.playback.publishSessionState(session.id);
-        await tester.pumpWidget(
-          buildBar(fixture.playback.sessionSnapshotById(session.id)!),
-        );
+        await tester.pumpWidget(buildBar(fixture.playback.sessionSnapshotById(session.id)!));
         await tester.pump();
         expect(seekCancels, 1);
         expect(manualSeeks, 0);
@@ -1706,16 +1436,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'EqualizerPage preset removal does not read disposed WidgetRef inside prepare',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: _AcceptingPlaybackRepository(),
-        );
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'EQ Track',
-          path: '/music/eq.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture(_AcceptingPlaybackRepository());
+        final track = _musicTrack('EQ Track', '/music/eq.mp3');
         fixture.library.addTracks([track], persist: false);
         final customPreset = EqPreset(
           id: 'custom_1',
@@ -1723,8 +1445,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           bandLevels: const <int, double>{60: 3.0},
         );
         await tester.runAsync(
-          () => fixture.settings
-              .saveCustomEqPreset(customPreset)
+          () => fixture.settings.saveCustomEqPreset(customPreset)
               .timeout(const Duration(seconds: 3)),
         );
         final session = fixture.playback.createTrackSession(track)
@@ -1750,9 +1471,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
                       width: 400,
                       height: 600,
                       child: EqualizerPage(
-                        session: fixture.playback.sessionSnapshotById(
-                          session.id,
-                        )!,
+                        session: fixture.playback.sessionSnapshotById(session.id)!,
                         playback: fixture.playback,
                         topInset: 0,
                       ),
@@ -1762,19 +1481,14 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
             overrides: [
               undoableRemovalServiceProvider.overrideWithValue(removalService),
               settingsCommandControllerProvider.overrideWithValue(
-                SettingsCommandController(
-                  settings: fixture.settings,
-                  playback: fixture.playback,
-                ),
+                SettingsCommandController(settings: fixture.settings, playback: fixture.playback),
               ),
             ],
           ),
         );
         await tester.pumpAndSettle();
 
-        final deleteButton = find.byKey(
-          const ValueKey<String>('delete_equalizer_preset'),
-        );
+        final deleteButton = find.byKey(const ValueKey<String>('delete_equalizer_preset'));
         await tester.scrollUntilVisible(
           deleteButton,
           200,
@@ -1790,9 +1504,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         showPage.value = false;
         await tester.pump();
         await tester.runAsync(
-          () => removalService.commitPending().timeout(
-            const Duration(seconds: 3),
-          ),
+          () => removalService.commitPending().timeout(const Duration(seconds: 3)),
         );
 
         expect(fixture.settings.customEqPresets, isEmpty);
@@ -1804,35 +1516,16 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
       'PlaylistBatchActions.playSelected and pauseSelected survive widget disposal mid-loop',
       (tester) async {
         final gate = _GatedPlaybackRepository();
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: gate,
-        );
-        addTearDown(fixture.dispose);
-        final track1 = testMusicTrack(
-          name: 'Batch 1',
-          path: '/music/batch_1.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
-        final track2 = testMusicTrack(
-          name: 'Batch 2',
-          path: '/music/batch_2.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture(gate);
+        final track1 = _musicTrack('Batch 1', '/music/batch_1.mp3');
+        final track2 = _musicTrack('Batch 2', '/music/batch_2.mp3');
         fixture.library.addTracks([track1, track2], persist: false);
         final session1 = fixture.playback.createTrackSession(track1)
           ..loadedPath = track1.path
-          ..setOptimisticState(
-            playing: false,
-            processingState: ProcessingState.ready,
-          );
+          ..setOptimisticState(playing: false, processingState: ProcessingState.ready);
         final session2 = fixture.playback.createTrackSession(track2)
           ..loadedPath = track2.path
-          ..setOptimisticState(
-            playing: false,
-            processingState: ProcessingState.ready,
-          );
+          ..setOptimisticState(playing: false, processingState: ProcessingState.ready);
         addTearDown(session1.shutdown);
         addTearDown(session2.shutdown);
         fixture.playbackService.syncSlice(
@@ -1875,19 +1568,11 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         gate.playGate = null;
         firstPlayGate.complete();
-        await tester.runAsync(
-          () => playFuture.timeout(const Duration(seconds: 5)),
-        );
+        await tester.runAsync(() => playFuture.timeout(const Duration(seconds: 5)));
         await tester.pump(const Duration(milliseconds: 500));
 
-        expect(
-          fixture.playback.sessionSnapshotById(session1.id)?.playbackRequested,
-          isTrue,
-        );
-        expect(
-          fixture.playback.sessionSnapshotById(session2.id)?.playbackRequested,
-          isTrue,
-        );
+        expect(fixture.playback.sessionSnapshotById(session1.id)?.playbackRequested, isTrue);
+        expect(fixture.playback.sessionSnapshotById(session2.id)?.playbackRequested, isTrue);
 
         // Verify pauseSelected also survives disposal mid-loop.
         showConsumer.value = true;
@@ -1904,19 +1589,11 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         gate.pauseGate = null;
         firstPauseGate.complete();
-        await tester.runAsync(
-          () => pauseFuture.timeout(const Duration(seconds: 5)),
-        );
+        await tester.runAsync(() => pauseFuture.timeout(const Duration(seconds: 5)));
         await tester.pump(const Duration(milliseconds: 500));
 
-        expect(
-          fixture.playback.sessionSnapshotById(session1.id)?.playbackRequested,
-          isFalse,
-        );
-        expect(
-          fixture.playback.sessionSnapshotById(session2.id)?.playbackRequested,
-          isFalse,
-        );
+        expect(fixture.playback.sessionSnapshotById(session1.id)?.playbackRequested, isFalse);
+        expect(fixture.playback.sessionSnapshotById(session2.id)?.playbackRequested, isFalse);
       },
     );
 
@@ -1924,18 +1601,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
       'PlaylistBatchActions pauseSelected ignores errored sessions and playSelected retries them',
       (tester) async {
         final repo = _GatedPlaybackRepository();
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedNativePlaybackRepository: repo,
-        );
-        addTearDown(fixture.dispose);
+        final fixture = _fixture(repo);
         final tracks = [
           for (var i = 1; i <= 3; i++)
-            testMusicTrack(
-              name: 'Batch Err $i',
-              path: '/music/batch_err_$i.mp3',
-              groupKey: '/music',
-              groupTitle: 'Music',
-            ),
+            _musicTrack('Batch Err $i', '/music/batch_err_$i.mp3'),
         ];
         fixture.library.addTracks(tracks, persist: false);
         final playingSession = fixture.playback.createTrackSession(tracks[0]);
@@ -2010,16 +1679,9 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         expect(repo.pausedSessionIds, [playingSession.id]);
         expect(repo.preparedSessionIds, isEmpty);
         expect(repo.playedSessionIds, isEmpty);
+        expect(fixture.playback.sessionSnapshotById(playingSession.id)?.playbackRequested, isFalse);
         expect(
-          fixture.playback
-              .sessionSnapshotById(playingSession.id)
-              ?.playbackRequested,
-          isFalse,
-        );
-        expect(
-          fixture.playback
-              .sessionSnapshotById(erroredSession.id)
-              ?.playbackError,
+          fixture.playback.sessionSnapshotById(erroredSession.id)?.playbackError,
           'Source failed',
         );
 
@@ -2032,36 +1694,17 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         await tester.pump();
 
-        expect(
-          repo.preparedSessionIds,
-          containsAll([pausedSession.id, erroredSession.id]),
-        );
-        expect(
-          fixture.playback
-              .sessionSnapshotById(pausedSession.id)
-              ?.playbackRequested,
-          isTrue,
-        );
-        expect(
-          fixture.playback
-              .sessionSnapshotById(erroredSession.id)
-              ?.playbackError,
-          isNull,
-        );
+        expect(repo.preparedSessionIds, containsAll([pausedSession.id, erroredSession.id]));
+        expect(fixture.playback.sessionSnapshotById(pausedSession.id)?.playbackRequested, isTrue);
+        expect(fixture.playback.sessionSnapshotById(erroredSession.id)?.playbackError, isNull);
       },
     );
 
     testWidgets(
       'SessionProgressBar dispose defers onSeekCancel so parent setState does not throw',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'Dispose Seek',
-          path: '/music/dispose_seek.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture();
+        final track = _musicTrack('Dispose Seek', '/music/dispose_seek.mp3');
         fixture.library.addTracks([track], persist: false);
         final session = fixture.playback.createTrackSession(track)
           ..duration = const Duration(minutes: 5);
@@ -2083,9 +1726,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
                     child: SizedBox(
                       width: 320,
                       child: SessionProgressBar(
-                        session: fixture.playback.sessionSnapshotById(
-                          session.id,
-                        )!,
+                        session: fixture.playback.sessionSnapshotById(session.id)!,
                         playback: fixture.playback,
                         onSeekCancel: () {
                           setState(() => cancelSetStates++);
@@ -2100,9 +1741,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         await tester.pump();
 
-        final drag = await tester.startGesture(
-          tester.getCenter(find.byType(Slider)),
-        );
+        final drag = await tester.startGesture(tester.getCenter(find.byType(Slider)));
         await drag.moveBy(const Offset(24, 0));
         await tester.pump();
 
@@ -2120,14 +1759,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     testWidgets(
       'PlaybackPositionUiGate alignToFrame honors minUpdateInterval on 120Hz frames',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'Gate Track',
-          path: '/music/gate.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture();
+        final track = _musicTrack('Gate Track', '/music/gate.mp3');
         fixture.library.addTracks([track], persist: false);
         final session = fixture.playback.createTrackSession(track)
           ..duration = const Duration(minutes: 5);
@@ -2159,14 +1792,8 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
     test(
       'MainOverlayUiState equality and hashCode are symmetric across list implementations',
       () {
-        final fixture = AppRuntimeWidgetTestFixture();
-        addTearDown(fixture.dispose);
-        final track = testMusicTrack(
-          name: 'Overlay Track',
-          path: '/music/overlay.mp3',
-          groupKey: '/music',
-          groupTitle: 'Music',
-        );
+        final fixture = _fixture();
+        final track = _musicTrack('Overlay Track', '/music/overlay.mp3');
         fixture.library.addTracks([track], persist: false);
         final session = fixture.playback.createTrackSession(track);
         addTearDown(session.shutdown);
@@ -2262,8 +1889,7 @@ class _AcceptingPlaybackRepository extends NativePlaybackRepository {
   ) async => const NativeSuccess();
 
   @override
-  Future<NativeResult<void>> removeSession(String sessionId) async =>
-      const NativeSuccess();
+  Future<NativeResult<void>> removeSession(String sessionId) async => const NativeSuccess();
 
   @override
   Future<NativeResult<NativePlaybackSnapshot>> setAudioEffects(
@@ -2368,10 +1994,7 @@ class _FakeVideoDisplayGateway implements VideoDisplayPlatformGateway {
   }
 
   @override
-  Future<NativeResult<void>> setBrightness(
-    String token,
-    double brightness,
-  ) async {
+  Future<NativeResult<void>> setBrightness(String token, double brightness) async {
     lastBrightness = brightness;
     return const NativeSuccess<void>();
   }

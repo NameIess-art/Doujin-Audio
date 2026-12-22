@@ -43,6 +43,7 @@ import '../../features/settings/application/settings_command_controller.dart';
 import '../../features/settings/application/settings_repository.dart';
 import '../../features/data_support/application/data_support_file_service.dart';
 import '../../features/data_support/application/data_backup_service.dart';
+import '../../features/data_support/application/diagnostic_report_service.dart';
 import '../../features/data_support/application/storage_usage_service.dart';
 import '../../core/ui/interaction_deferred_stream.dart';
 import '../../core/ui/visual_settings_providers.dart';
@@ -114,8 +115,13 @@ final appPersistenceCoordinatorProvider = Provider<AppPersistenceCoordinator>((
 });
 
 final dataSupportFileServiceProvider = Provider<DataSupportFileService>((ref) {
+  final appVersionProvider = ref.watch(appUpdateServiceProvider).currentAppVersion;
   return DataSupportFileService(
-    appUpdateService: ref.watch(appUpdateServiceProvider),
+    diagnosticService: DiagnosticReportService(
+      permissionStatusService: ref.watch(permissionStatusServiceProvider),
+      appVersionProvider: appVersionProvider,
+    ),
+    appVersionProvider: appVersionProvider,
     backupService: ref.watch(dataBackupServiceProvider),
   );
 });
@@ -132,7 +138,7 @@ final powerPlatformGatewayProvider = Provider<PowerPlatformGateway>(
 
 final dataBackupServiceProvider = Provider<DataBackupService>((ref) {
   return DataBackupService(
-    appUpdateService: ref.watch(appUpdateServiceProvider),
+    appVersionProvider: ref.watch(appUpdateServiceProvider).currentAppVersion,
     beforeExport: () async {
       await Future.wait([
         ref.read(settingsRepositoryProvider).flushPendingWrites(),

@@ -12,6 +12,23 @@ import 'remote_cover_downloader.dart';
 int get _resolvedRemoteCoverLimit =>
     defaultTargetPlatform == TargetPlatform.windows ? 1200 : 300;
 
+void trimCoverCache<T>(
+  Map<String, T> cache,
+  int limit,
+  bool Function(String)? isActive, {
+  Map<String, Future<String?>>? futures,
+}) {
+  while (cache.length > limit) {
+    final key = cache.keys.firstWhere(
+      (key) => !(isActive?.call(key) ?? false),
+      orElse: () => '',
+    );
+    if (key.isEmpty) return;
+    cache.remove(key);
+    futures?.remove(key);
+  }
+}
+
 /// Owns remote lookup deduplication, results and retry cooldowns.
 final class RemoteCoverCache {
   RemoteCoverCache({
@@ -53,6 +70,8 @@ final class RemoteCoverCache {
 
   Iterable<Future<String?>> get pending => _pending.values;
 
+  bool get _available => !_disposed && !_isClearing();
+
   String? resolvedFor(String url) {
     final key = remoteCoverSearchKey(url);
     if (key == null) return null;
@@ -72,7 +91,7 @@ final class RemoteCoverCache {
 
   Future<String?> resolve(String url) {
     final key = remoteCoverSearchKey(url);
-    if (_disposed || _isClearing() || key == null) {
+    if (!_available || key == null) {
       return Future<String?>.value();
     }
     final warm = _readResolvedCover(key)?.future;
@@ -85,8 +104,7 @@ final class RemoteCoverCache {
     }
     final remoteUrl = normalizedRemoteUrlFromKey(key);
     Future<String?>? lookup;
-    bool isCurrent() =>
-        !_disposed && !_isClearing() && identical(_pending[key], lookup);
+    bool isCurrent() => _available && identical(_pending[key], lookup);
     final task = lookup = () async {
       try {
         final previous = _resolved[key]?.path;
@@ -115,12 +133,11 @@ final class RemoteCoverCache {
           );
         }
         if (!isCurrent()) return null;
+        _resolved.remove(key);
         if (coverPath == null) {
-          _resolved.remove(key);
           _recordFailure(key);
         } else {
           _failures.remove(key);
-          _resolved.remove(key);
           _resolved[key] = _ResolvedRemoteCover(coverPath);
           if (!_isClearing() &&
               _artworkStore.isInitialized &&
@@ -154,13 +171,13 @@ final class RemoteCoverCache {
           .map((entry) => entry.key),
     };
     for (final key in affected) {
-      if (_disposed || _isClearing()) return;
+      if (!_available) return;
       invalidate(key, clearFailure: true);
       await _artworkStore.invalidate([key]);
-      if (_disposed || _isClearing()) return;
+      if (!_available) return;
       await resolve(normalizedRemoteUrlFromKey(key));
       // Replacing damaged bytes can restore the same content-addressed path.
-      if (!_disposed && !_isClearing()) _onCoverRepaired?.call(key);
+      if (_available) _onCoverRepaired?.call(key);
     }
   }
 
@@ -192,16 +209,8 @@ final class RemoteCoverCache {
 
   void trimMemory() => _trim(_resolvedRemoteCoverLimit ~/ 4);
 
-  void _trim(int maxEntries) {
-    while (_resolved.length > maxEntries) {
-      final key = _resolved.keys.firstWhere(
-        (key) => !(_isActiveCoverKey?.call(key) ?? false),
-        orElse: () => '',
-      );
-      if (key.isEmpty) return;
-      _resolved.remove(key);
-    }
-  }
+  void _trim(int maxEntries) =>
+      trimCoverCache(_resolved, maxEntries, _isActiveCoverKey);
 
   void _recordFailure(String key) {
     final count = (_failures[key]?.count ?? 0) + 1;

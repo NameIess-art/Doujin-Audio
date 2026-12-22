@@ -1601,6 +1601,126 @@ class _SessionVideoFullscreenPageState
     const exitButtonOffset =
         (AppPageHeaderMetrics.buttonSize - exitButtonSize) / 2;
     final exitTooltip = i18n.tr('exit_fullscreen');
+    Widget trackButton({
+      required bool previous,
+      required bool enabled,
+    }) => PrimaryTransportButton(
+      key: previous
+          ? const ValueKey<String>('fullscreen_video_previous')
+          : const ValueKey<String>('fullscreen_video_next'),
+      shortcut: previous ? 'Ctrl + ←' : 'Ctrl + →',
+      tooltip: i18n.tr(previous ? 'previous_track' : 'next_track'),
+      enabled: enabled,
+      onPressed: () {
+        _showControls();
+        unawaited(
+          AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+        );
+        unawaited(
+          previous
+              ? _playback.seekSessionToPrev(widget.sessionId)
+              : _playback.seekSessionToNext(widget.sessionId),
+        );
+      },
+      iconSize: 26,
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      icon: previous ? Icons.skip_previous_rounded : Icons.skip_next_rounded,
+    );
+    final transportControls = SizedBox(
+      height: _controlRowHeight,
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: appButtonPressInk(
+            appIconButtonStyle(
+              IconButton.styleFrom(
+                fixedSize: const Size(44, 44),
+                minimumSize: const Size(44, 44),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+            appPressedTint(cs),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: _pastRestartThreshold,
+              builder: (context, pastRestartThreshold, _) => trackButton(
+                previous: true,
+                enabled: hasPrevious || pastRestartThreshold,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Container(
+              decoration: sessionDetailPlayButtonDecoration(
+                context,
+                primaryColor,
+                enabled: true,
+              ),
+              child: AppPlaybackTooltip(
+                message: playLabel,
+                shortcut: 'Space',
+                child: IconButton(
+                  key: const ValueKey<String>('fullscreen_video_play_pause'),
+                  tooltip: playLabel,
+                  onPressed: () {
+                    _showControls();
+                    unawaited(
+                      AppInteractionFeedback.trigger(
+                        AppInteractionFeedbackType.confirmation,
+                      ),
+                    );
+                    unawaited(
+                      _playback.toggleSessionPlayPause(widget.sessionId),
+                    );
+                  },
+                  style: appTransportIconButtonStyle(
+                    IconButton.styleFrom(
+                      fixedSize: const Size(48, 48),
+                      minimumSize: const Size(48, 48),
+                      foregroundColor: onPrimaryColor,
+                      shape: const CircleBorder(),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ),
+                  iconSize: 30,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
+                  ),
+                  icon: RepaintBoundary(
+                    child: AppPlaybackIconTransition(
+                      child: loading && !hasError
+                          ? SizedBox.square(
+                              key: const ValueKey('loading'),
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3,
+                                color: onPrimaryColor,
+                              ),
+                            )
+                          : Icon(
+                              hasError
+                                  ? Icons.refresh_rounded
+                                  : playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              key: ValueKey((hasError, playing)),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            trackButton(previous: false, enabled: hasNext),
+          ],
+        ),
+      ),
+    );
+
     final controls = AnimatedOpacity(
       curve: kAppFadeCurve,
       key: const ValueKey<String>('fullscreen_video_controls'),
@@ -1746,183 +1866,7 @@ class _SessionVideoFullscreenPageState
                                 ? Axis.vertical
                                 : Axis.horizontal,
                             children: [
-                              SizedBox(
-                                height: _controlRowHeight,
-                                child: IconButtonTheme(
-                                  data: IconButtonThemeData(
-                                    style: appButtonPressInk(
-                                      appIconButtonStyle(
-                                        IconButton.styleFrom(
-                                          fixedSize: const Size(44, 44),
-                                          minimumSize: const Size(44, 44),
-                                          padding: EdgeInsets.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                      ),
-                                      appPressedTint(
-                                        Theme.of(context).colorScheme,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ValueListenableBuilder<bool>(
-                                        valueListenable: _pastRestartThreshold,
-                                        builder:
-                                            (
-                                              context,
-                                              pastRestartThreshold,
-                                              _,
-                                            ) => PrimaryTransportButton(
-                                              key: const ValueKey<String>(
-                                                'fullscreen_video_previous',
-                                              ),
-                                              shortcut: 'Ctrl + ←',
-                                              tooltip: i18n.tr(
-                                                'previous_track',
-                                              ),
-                                              enabled:
-                                                  hasPrevious ||
-                                                  pastRestartThreshold,
-                                              onPressed: () {
-                                                _showControls();
-                                                unawaited(
-                                                  AppInteractionFeedback.trigger(
-                                                    AppInteractionFeedbackType
-                                                        .selection,
-                                                  ),
-                                                );
-                                                unawaited(
-                                                  _playback.seekSessionToPrev(
-                                                    widget.sessionId,
-                                                  ),
-                                                );
-                                              },
-                                              iconSize: 26,
-                                              constraints:
-                                                  const BoxConstraints.tightFor(
-                                                    width: 44,
-                                                    height: 44,
-                                                  ),
-                                              icon: Icons.skip_previous_rounded,
-                                            ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        decoration:
-                                            sessionDetailPlayButtonDecoration(
-                                              context,
-                                              primaryColor,
-                                              enabled: true,
-                                            ),
-                                        child: AppPlaybackTooltip(
-                                          message: playLabel,
-                                          shortcut: 'Space',
-                                          child: IconButton(
-                                            key: const ValueKey<String>(
-                                              'fullscreen_video_play_pause',
-                                            ),
-                                            tooltip: playLabel,
-                                            onPressed: () {
-                                              _showControls();
-                                              unawaited(
-                                                AppInteractionFeedback.trigger(
-                                                  AppInteractionFeedbackType
-                                                      .confirmation,
-                                                ),
-                                              );
-                                              unawaited(
-                                                _playback
-                                                    .toggleSessionPlayPause(
-                                                      widget.sessionId,
-                                                    ),
-                                              );
-                                            },
-                                            style: appTransportIconButtonStyle(
-                                              IconButton.styleFrom(
-                                                fixedSize: const Size(48, 48),
-                                                minimumSize: const Size(48, 48),
-                                                foregroundColor: onPrimaryColor,
-                                                shape: const CircleBorder(),
-                                                padding: EdgeInsets.zero,
-                                              ),
-                                            ),
-                                            iconSize: 30,
-                                            constraints:
-                                                const BoxConstraints.tightFor(
-                                                  width: 48,
-                                                  height: 48,
-                                                ),
-                                            icon: RepaintBoundary(
-                                              child: AppPlaybackIconTransition(
-                                                child: loading && !hasError
-                                                    ? SizedBox.square(
-                                                        key: const ValueKey(
-                                                          'loading',
-                                                        ),
-                                                        dimension: 20,
-                                                        child:
-                                                            CircularProgressIndicator(
-                                                              strokeWidth: 3,
-                                                              color:
-                                                                  onPrimaryColor,
-                                                            ),
-                                                      )
-                                                    : Icon(
-                                                        hasError
-                                                            ? Icons
-                                                                  .refresh_rounded
-                                                            : playing
-                                                            ? Icons
-                                                                  .pause_rounded
-                                                            : Icons
-                                                                  .play_arrow_rounded,
-                                                        key: ValueKey((
-                                                          hasError,
-                                                          playing,
-                                                        )),
-                                                      ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      PrimaryTransportButton(
-                                        key: const ValueKey<String>(
-                                          'fullscreen_video_next',
-                                        ),
-                                        shortcut: 'Ctrl + →',
-                                        tooltip: i18n.tr('next_track'),
-                                        enabled: hasNext,
-                                        onPressed: () {
-                                          _showControls();
-                                          unawaited(
-                                            AppInteractionFeedback.trigger(
-                                              AppInteractionFeedbackType
-                                                  .selection,
-                                            ),
-                                          );
-                                          unawaited(
-                                            _playback.seekSessionToNext(
-                                              widget.sessionId,
-                                            ),
-                                          );
-                                        },
-                                        iconSize: 26,
-                                        constraints:
-                                            const BoxConstraints.tightFor(
-                                              width: 44,
-                                              height: 44,
-                                            ),
-                                        icon: Icons.skip_next_rounded,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                              transportControls,
                               const SizedBox(
                                 width: 12,
                                 height: _controlRowSpacing,

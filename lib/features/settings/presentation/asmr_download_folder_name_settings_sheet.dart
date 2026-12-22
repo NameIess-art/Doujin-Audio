@@ -70,7 +70,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
   }
 
   void _remove(AsmrDownloadFolderNameField field) {
-    if (_saving || _selected.length == 1) return;
+    if (_saving || _selected.length <= 1) return;
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
     );
@@ -94,21 +94,13 @@ class _AsmrDownloadFolderNameSettingsSheetState
     });
   }
 
-  String _previewFolderName(AppLanguageProvider i18n) {
-    return _selected
-        .map((field) {
-          return switch (field) {
-            AsmrDownloadFolderNameField.rjCode => 'RJ01234567',
-            AsmrDownloadFolderNameField.voiceActors =>
-              asmrDownloadFolderNameFieldLabel(i18n, field),
-            AsmrDownloadFolderNameField.circleName =>
-              asmrDownloadFolderNameFieldLabel(i18n, field),
-            AsmrDownloadFolderNameField.workTitle =>
-              asmrDownloadFolderNameFieldLabel(i18n, field),
-          };
-        })
-        .join(' - ');
-  }
+  String _previewFolderName(AppLanguageProvider i18n) => _selected
+      .map(
+        (field) => field == AsmrDownloadFolderNameField.rjCode
+            ? 'RJ01234567'
+            : asmrDownloadFolderNameFieldLabel(i18n, field),
+      )
+      .join(' - ');
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +116,52 @@ class _AsmrDownloadFolderNameSettingsSheetState
         .where((field) => !_selected.contains(field))
         .toList(growable: false);
     final preview = _previewFolderName(i18n);
+
+    Widget fieldTile(AsmrDownloadFolderNameField field, {int? index}) {
+      final selected = index != null;
+      final label = asmrDownloadFolderNameFieldLabel(i18n, field);
+      return CheckboxListTile(
+        key: selected
+            ? ValueKey(('selected', field))
+            : ValueKey(('unselected', field)),
+        shape: optionShape,
+        value: selected,
+        onChanged: _saving || (selected && _selected.length == 1)
+            ? null
+            : (_) => selected ? _remove(field) : _add(field),
+        title: Text(label, softWrap: true, overflow: TextOverflow.visible),
+        secondary: index == null
+            ? null
+            : ReorderableDragStartListener(
+                index: index,
+                enabled: !_saving,
+                child: Semantics(
+                  button: true,
+                  label: label,
+                  hint: i18n.tr('asmr_download_folder_name_hint'),
+                  child: MouseRegion(
+                    cursor: _saving
+                        ? SystemMouseCursors.basic
+                        : SystemMouseCursors.grab,
+                    child: SizedBox.square(
+                      dimension: kMinInteractiveDimension,
+                      child: Center(
+                        child: Icon(
+                          Icons.drag_handle_rounded,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        controlAffinity: ListTileControlAffinity.leading,
+        checkboxShape: const CircleBorder(),
+        visualDensity: const VisualDensity(vertical: -1),
+        activeColor: cs.primary,
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      );
+    }
 
     return PopScope(
       canPop: !_saving,
@@ -157,151 +195,95 @@ class _AsmrDownloadFolderNameSettingsSheetState
                       8,
                     ),
                     children: [
-                    Text(
-                      i18n.tr('asmr_download_folder_name_hint'),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-              const SizedBox(height: 10),
-              DecoratedBox(
-                key: const ValueKey('asmr_download_folder_name_preview'),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(tokens.radiusCard),
-                  border: Border.all(
-                    color: cs.outlineVariant.withValues(
-                      alpha: tokens.standardBorderAlpha,
-                    ),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.folder_outlined,
-                        size: 18,
-                        color: cs.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          i18n.tr('asmr_download_folder_preview', {
-                            'preview': preview,
-                          }),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurface,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      Text(
+                        i18n.tr('asmr_download_folder_name_hint'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              ReorderableListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                buildDefaultDragHandles: false,
-                proxyDecorator: (child, _, _) => Material(
-                  color: cs.surfaceContainerHighest,
-                  shape: tokens.highContrast || tokens.pureBlack
-                      ? RoundedRectangleBorder(
+                      const SizedBox(height: 10),
+                      DecoratedBox(
+                        key: const ValueKey(
+                          'asmr_download_folder_name_preview',
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerLow,
                           borderRadius: BorderRadius.circular(
                             tokens.radiusCard,
                           ),
-                          side: BorderSide(
-                            color: appOverlayBorderColor(
-                              cs,
-                              tokens,
-                              elevated: true,
-                            ),
-                          ),
-                        )
-                      : optionShape,
-                  clipBehavior: Clip.antiAlias,
-                  elevation: 4,
-                  child: child,
-                ),
-                itemCount: _selected.length,
-                onReorderStart: (_) => unawaited(
-                  AppInteractionFeedback.trigger(
-                    AppInteractionFeedbackType.confirmation,
-                  ),
-                ),
-                onReorder: _reorder,
-                itemBuilder: (context, index) {
-                  final field = _selected[index];
-                  return CheckboxListTile(
-                    key: ValueKey(('selected', field)),
-                    shape: optionShape,
-                    value: true,
-                    onChanged: !_saving && _selected.length > 1
-                        ? (_) => _remove(field)
-                        : null,
-                    title: Text(
-                      softWrap: true,
-                      overflow: TextOverflow.visible,
-                      asmrDownloadFolderNameFieldLabel(i18n, field),
-                    ),
-                    secondary: ReorderableDragStartListener(
-                      index: index,
-                      enabled: !_saving,
-                      child: Semantics(
-                        button: true,
-                        label: asmrDownloadFolderNameFieldLabel(i18n, field),
-                        hint: i18n.tr('asmr_download_folder_name_hint'),
-                        child: MouseRegion(
-                          cursor: _saving
-                              ? SystemMouseCursors.basic
-                              : SystemMouseCursors.grab,
-                          child: SizedBox.square(
-                            dimension: kMinInteractiveDimension,
-                            child: Center(
-                              child: Icon(
-                                Icons.drag_handle_rounded,
-                                color: cs.onSurfaceVariant,
-                              ),
+                          border: Border.all(
+                            color: cs.outlineVariant.withValues(
+                              alpha: tokens.standardBorderAlpha,
                             ),
                           ),
                         ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.folder_outlined,
+                                size: 18,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  i18n.tr('asmr_download_folder_preview', {
+                                    'preview': preview,
+                                  }),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    checkboxShape: const CircleBorder(),
-                    visualDensity: const VisualDensity(vertical: -1),
-                    activeColor: cs.primary,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xs,
-                    ),
-                  );
-                },
-              ),
-              for (final field in unselected)
-                CheckboxListTile(
-                  key: ValueKey(('unselected', field)),
-                  shape: optionShape,
-                  value: false,
-                  onChanged: _saving ? null : (_) => _add(field),
-                  title: Text(
-                    softWrap: true,
-                    overflow: TextOverflow.visible,
-                    asmrDownloadFolderNameFieldLabel(i18n, field),
-                  ),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  checkboxShape: const CircleBorder(),
-                  visualDensity: const VisualDensity(vertical: -1),
-                  activeColor: cs.primary,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xs,
-                  ),
-                ),
-                  ],
+                      const SizedBox(height: 12),
+                      ReorderableListView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        buildDefaultDragHandles: false,
+                        proxyDecorator: (child, _, _) => Material(
+                          color: cs.surfaceContainerHighest,
+                          shape: tokens.highContrast || tokens.pureBlack
+                              ? RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.radiusCard,
+                                  ),
+                                  side: BorderSide(
+                                    color: appOverlayBorderColor(
+                                      cs,
+                                      tokens,
+                                      elevated: true,
+                                    ),
+                                  ),
+                                )
+                              : optionShape,
+                          clipBehavior: Clip.antiAlias,
+                          elevation: 4,
+                          child: child,
+                        ),
+                        itemCount: _selected.length,
+                        onReorderStart: (_) => unawaited(
+                          AppInteractionFeedback.trigger(
+                            AppInteractionFeedbackType.confirmation,
+                          ),
+                        ),
+                        onReorder: _reorder,
+                        itemBuilder: (context, index) {
+                          final field = _selected[index];
+                          return fieldTile(field, index: index);
+                        },
+                      ),
+                      for (final field in unselected) fieldTile(field),
+                    ],
                   ),
                 ),
               ),
@@ -309,9 +291,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                 padding: AppBottomSheet.contentPadding,
                 child: AppBottomSheetActions(
                   key: const ValueKey('asmr_download_folder_name_actions'),
-                  cancelKey: const ValueKey(
-                    'asmr_download_folder_name_cancel',
-                  ),
+                  cancelKey: const ValueKey('asmr_download_folder_name_cancel'),
                   confirmKey: const ValueKey(
                     'asmr_download_folder_name_confirm',
                   ),

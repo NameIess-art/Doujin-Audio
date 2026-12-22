@@ -1,16 +1,8 @@
-class AppVersionInfo {
-  const AppVersionInfo({
-    required this.versionName,
-    required this.buildNumber,
-    this.androidAssetVariant,
-    this.platform = 'android',
-  });
+import '../../../core/platform/update_platform_service.dart'
+    show AppVersionInfo;
 
-  final String versionName;
-  final int buildNumber;
-  final String? androidAssetVariant;
-  final String platform;
-}
+export '../../../core/platform/update_platform_service.dart'
+    show AppVersionInfo, UpdateInstallResult;
 
 enum AppUpdateStatus {
   updateAvailable,
@@ -79,16 +71,4 @@ class AppUpdateInfo {
       assetUrl!.isNotEmpty &&
       checksumAssetUrl != null &&
       checksumAssetUrl!.isNotEmpty;
-}
-
-class UpdateInstallResult {
-  const UpdateInstallResult({
-    required this.ok,
-    required this.needsPermission,
-    this.message,
-  });
-
-  final bool ok;
-  final bool needsPermission;
-  final String? message;
 }

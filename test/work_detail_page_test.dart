@@ -257,37 +257,88 @@ class _WorkDetailAsmrMetadataService extends AsmrMetadataService {
 }
 
 class _WorkDetailFileGateway extends Fake implements FileCachePlatformGateway {
-  _WorkDetailFileGateway(this.textFile);
+  _WorkDetailFileGateway(File textFile)
+    : _entries = [
+        {'name': 'notes.txt', 'relativePath': 'notes.txt', 'path': textFile.path},
+      ],
+      texts = null;
 
-  final File textFile;
+  _WorkDetailFileGateway.entries(this._entries) : texts = null;
 
-  @override
-  Future<List<Map<String, String>>> discoverWorkTexts(String folderPath) async {
-    return [
-      {'name': 'notes.txt', 'relativePath': 'notes.txt', 'path': textFile.path},
-    ];
-  }
-}
+  _WorkDetailFileGateway.pending()
+    : _entries = null,
+      texts = Completer<List<Map<String, String>>>();
 
-class _NestedWorkDetailFileGateway extends Fake
-    implements FileCachePlatformGateway {
-  _NestedWorkDetailFileGateway(this.entries);
-
-  final List<Map<String, String>> entries;
-
-  @override
-  Future<List<Map<String, String>>> discoverWorkTexts(String folderPath) async {
-    return entries;
-  }
-}
-
-class _PendingWorkDetailFileGateway extends Fake
-    implements FileCachePlatformGateway {
-  final texts = Completer<List<Map<String, String>>>();
+  final List<Map<String, String>>? _entries;
+  final Completer<List<Map<String, String>>>? texts;
 
   @override
   Future<List<Map<String, String>>> discoverWorkTexts(String folderPath) =>
-      texts.future;
+      texts?.future ?? Future.value(_entries ?? const []);
+}
+
+final _tinyPngBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+);
+
+_ControlledWorkDetailCoverService _emptyCovers() =>
+    _ControlledWorkDetailCoverService()
+      ..images.complete(const [])
+      ..cover.complete(null);
+
+AppRuntimeWidgetTestFixture _detailFixture({
+  CoverArtworkCacheService? coverArtworkCacheService,
+  AsmrMetadataService? asmrMetadataService,
+  TestPersistenceRepository? providedPersistenceRepository,
+  bool usePreparedWorkIndex = false,
+  bool emptyCovers = false,
+}) {
+  final fixture = AppRuntimeWidgetTestFixture(
+    coverArtworkCacheService:
+        coverArtworkCacheService ?? (emptyCovers ? _emptyCovers() : null),
+    asmrMetadataService: asmrMetadataService,
+    providedPersistenceRepository: providedPersistenceRepository,
+    usePreparedWorkIndex: usePreparedWorkIndex,
+  );
+  _detailFixtures.add(fixture);
+  addTearDown(fixture.dispose);
+  return fixture;
+}
+
+Future<Directory> _createDetailTempDir(
+  WidgetTester tester,
+  String prefix, {
+  bool clearImageCache = false,
+}) async {
+  final dir = (await tester.runAsync<Directory>(
+    () => Directory.systemTemp.createTemp(prefix),
+  ))!;
+  addTearDown(() async {
+    if (clearImageCache) {
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+    }
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on FileSystemException {
+      // A failed assertion can leave the image decoder alive briefly.
+    }
+  });
+  return dir;
+}
+
+Future<void> _waitForCondition(
+  WidgetTester tester,
+  bool Function() shouldContinue, {
+  int maxAttempts = 20,
+}) async {
+  for (var i = 0; i < maxAttempts && shouldContinue(); i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
 }
 
 class _ControlledWorkDetailCoverService extends CoverArtworkCacheService {
@@ -392,9 +443,7 @@ void main() {
       final interaction = UiInteractionCoordinator.instance;
       interaction.resetForTest();
       addTearDown(interaction.resetForTest);
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       final pending = Completer<void>();
       final controller = _DeferredDetailAsmrController([
         AsmrTrackFile.fromJson(const {
@@ -460,15 +509,9 @@ void main() {
         final interaction = UiInteractionCoordinator.instance;
         interaction.resetForTest();
         addTearDown(interaction.resetForTest);
-        final covers = _ControlledWorkDetailCoverService()
-          ..images.complete([])
-          ..cover.complete(null);
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: covers,
-          asmrMetadataService: _WorkDetailAsmrMetadataService(),
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final covers = _emptyCovers();
+        final fixture = _detailFixture(coverArtworkCacheService: covers,
+          asmrMetadataService: _WorkDetailAsmrMetadataService(),);
         const folder = 'C:/works/route-cache';
         final target = AudioDetailTarget.libraryRootFolder(folder);
         final tree = List.generate(
@@ -586,14 +629,8 @@ void main() {
       final interaction = UiInteractionCoordinator.instance;
       interaction.resetForTest();
       addTearDown(interaction.resetForTest);
-      final covers = _ControlledWorkDetailCoverService()
-        ..images.complete([])
-        ..cover.complete(null);
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: covers,
-      );
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final covers = _emptyCovers();
+      final fixture = _detailFixture(coverArtworkCacheService: covers,);
       const folder = 'C:/works/scroll-discovery';
       final target = AudioDetailTarget.libraryRootFolder(folder);
       fixture.library.addWatchedFolder(folder, notify: false);
@@ -619,7 +656,7 @@ void main() {
       final images = Completer<List<CoverImageReference>>();
       final textService = WorkTextService(
         discoverImages: (_) => images.future,
-        platformGateway: _NestedWorkDetailFileGateway([]),
+        platformGateway: _WorkDetailFileGateway.entries([]),
       );
       addTearDown(textService.dispose);
       await tester.pumpWidget(
@@ -774,9 +811,7 @@ void main() {
       'Japanese ASMR detail opens directly into tracks cached=$cached',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final tree = [
           AsmrTrackFile.fromJson(const {
             'type': 'folder',
@@ -846,9 +881,7 @@ void main() {
     _detailTestWidgets(
       'remote directory failure preserves cache=$cached and retries once',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final controller = _DeferredDetailAsmrController([
           AsmrTrackFile.fromJson(const {
             'type': 'audio',
@@ -912,9 +945,7 @@ void main() {
     _detailTestWidgets(
       'subfolder breadcrumbs stay below the work header when scrolling',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final controller = _DeferredDetailAsmrController([
           AsmrTrackFile.fromJson({
             'type': 'folder',
@@ -974,9 +1005,7 @@ void main() {
       _detailTestWidgets(
         'directory switches slide horizontally by depth, reduced=$reducedMotion',
         (tester) async {
-          final fixture = AppRuntimeWidgetTestFixture();
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture();
           final tree = [
             AsmrTrackFile.fromJson(const {
               'type': 'folder',
@@ -1140,15 +1169,9 @@ void main() {
             tester.view.devicePixelRatio = 1;
             tester.view.padding = const FakeViewPadding(top: 24);
             addTearDown(tester.view.reset);
-            final covers = _ControlledWorkDetailCoverService()
-              ..images.complete([])
-              ..cover.complete(null);
-            final fixture = AppRuntimeWidgetTestFixture(
-              coverArtworkCacheService: covers,
-              asmrMetadataService: _WorkDetailAsmrMetadataService(),
-            );
-            _detailFixtures.add(fixture);
-            addTearDown(fixture.dispose);
+            final covers = _emptyCovers();
+            final fixture = _detailFixture(coverArtworkCacheService: covers,
+              asmrMetadataService: _WorkDetailAsmrMetadataService(),);
             const folder = 'C:/works/cover-ratio';
             fixture.library.addWatchedFolder(folder, notify: false);
             fixture.library.addTracks([
@@ -1231,19 +1254,13 @@ void main() {
               interaction.resetForTest();
               addTearDown(interaction.resetForTest);
               SharedPreferences.setMockInitialValues({});
-              final covers = _ControlledWorkDetailCoverService()
-                ..images.complete([])
-                ..cover.complete(null);
-              final fixture = AppRuntimeWidgetTestFixture(
-                coverArtworkCacheService: covers,
-              );
-              _detailFixtures.add(fixture);
-              addTearDown(fixture.dispose);
+              final covers = _emptyCovers();
+              final fixture = _detailFixture(coverArtworkCacheService: covers,);
               const folder = 'C:/works/first-detail';
               final target = AudioDetailTarget.libraryRootFolder(folder);
               final texts = WorkTextService(
                 discoverImages: (_) async => [],
-                platformGateway: _NestedWorkDetailFileGateway([]),
+                platformGateway: _WorkDetailFileGateway.entries([]),
               );
               addTearDown(texts.dispose);
               final work = AsmrWork.fromJson(const {
@@ -1410,9 +1427,7 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
       await tester.pumpWidget(
         fixture.build(
           Builder(
@@ -1456,14 +1471,8 @@ void main() {
           interaction.resetForTest();
           addTearDown(interaction.resetForTest);
           SharedPreferences.setMockInitialValues({});
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final covers = _emptyCovers();
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           const folder = 'C:/works/initial-revision';
           final target = AudioDetailTarget.libraryRootFolder(folder);
           await tester.runAsync(() async {
@@ -1588,9 +1597,7 @@ void main() {
           addTearDown(interaction.resetForTest);
           final directory = Completer<LibraryTreeSnapshot>();
           var treeRequests = 0;
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
+          final covers = _emptyCovers();
           final fixture = AppRuntimeWidgetTestFixture(
             coverArtworkCacheService: covers,
             libraryTreeSnapshotBuilder: (_) {
@@ -1618,7 +1625,7 @@ void main() {
           ], persist: false);
           final texts = WorkTextService(
             discoverImages: (_) async => [],
-            platformGateway: _NestedWorkDetailFileGateway([]),
+            platformGateway: _WorkDetailFileGateway.entries([]),
           );
           addTearDown(texts.dispose);
           await tester.pumpWidget(
@@ -1841,14 +1848,8 @@ void main() {
           interaction.resetForTest();
           addTearDown(interaction.resetForTest);
           SharedPreferences.setMockInitialValues({});
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final covers = _emptyCovers();
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           const folder = 'C:/works/late-files';
           final target = AudioDetailTarget.libraryRootFolder(folder);
           fixture.library.addWatchedFolder(folder, notify: false);
@@ -1865,7 +1866,7 @@ void main() {
             await fixture.library.loadLibraryFolderTree(folder);
             await _prewarmDirectory(fixture, folder);
           });
-          final gateway = _PendingWorkDetailFileGateway();
+          final gateway = _WorkDetailFileGateway.pending();
           final texts = WorkTextService(
             platformGateway: gateway,
             discoverImages: (_) async => [],
@@ -1902,7 +1903,7 @@ void main() {
                 .value,
             1,
           );
-          gateway.texts.complete([
+          gateway.texts!.complete([
             {
               'name': 'notes.txt',
               'relativePath': 'notes.txt',
@@ -1980,12 +1981,8 @@ void main() {
           addTearDown(UiInteractionCoordinator.instance.resetForTest);
           SharedPreferences.setMockInitialValues(const <String, Object>{});
           final covers = _ControlledWorkDetailCoverService();
-          final gateway = _PendingWorkDetailFileGateway();
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final gateway = _WorkDetailFileGateway.pending();
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           const folder = 'C:/works/in-flight';
           final target = AudioDetailTarget.libraryRootFolder(folder);
           fixture.library.addWatchedFolder(folder, notify: false);
@@ -2033,7 +2030,7 @@ void main() {
           );
           await tester.pump();
           expect(UiInteractionCoordinator.instance.isInteracting, isTrue);
-          gateway.texts.complete([
+          gateway.texts!.complete([
             {
               'name': 'notes.txt',
               'relativePath': 'notes.txt',
@@ -2090,12 +2087,8 @@ void main() {
           final repository = _CountingDetailRepository();
           final covers = _ControlledWorkDetailCoverService()
             ..images.complete([]);
-          final fixture = AppRuntimeWidgetTestFixture(
-            providedPersistenceRepository: repository,
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture(providedPersistenceRepository: repository,
+            coverArtworkCacheService: covers,);
           final target = AudioDetailTarget.libraryRootFolder('C:/works/card');
           final detail = AudioDetail.empty(target).copyWith(
             target: AudioDetailTarget.libraryRootFolder('c:/works/card'),
@@ -2160,11 +2153,7 @@ void main() {
           SharedPreferences.setMockInitialValues({});
           final covers = _ControlledWorkDetailCoverService()
             ..cachedCover = 'C:/works/remote/cover.jpg';
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           final work = AsmrWork.fromJson(const {
             'id': 321,
             'title': 'Cached remote card',
@@ -2209,9 +2198,7 @@ void main() {
         (tester) async {
           SharedPreferences.setMockInitialValues(const <String, Object>{});
           final repository = _CountingDetailRepository();
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
+          final covers = _emptyCovers();
           final fixture = AppRuntimeWidgetTestFixture(
             providedPersistenceRepository: repository,
             coverArtworkCacheService: covers,
@@ -2271,7 +2258,7 @@ void main() {
                   WorkTextService(
                     discoverImages:
                         fixture.library.discoverCoverImageReferencesInFolder,
-                    platformGateway: _NestedWorkDetailFileGateway([]),
+                    platformGateway: _WorkDetailFileGateway.entries([]),
                   ),
                 ),
               ],
@@ -2354,7 +2341,7 @@ void main() {
           final textService = WorkTextService(
             discoverImages:
                 fixture.library.discoverCoverImageReferencesInFolder,
-            platformGateway: _NestedWorkDetailFileGateway(textEntries),
+            platformGateway: _WorkDetailFileGateway.entries(textEntries),
             clock: () => currentTime,
           );
           addTearDown(textService.dispose);
@@ -2457,14 +2444,8 @@ void main() {
         'checks a large initial directory across frames on $platform',
         (tester) async {
           SharedPreferences.setMockInitialValues(const <String, Object>{});
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final covers = _emptyCovers();
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           const folder = 'C:/works/initial-projection';
           const trackCount = 512;
           final target = AudioDetailTarget.libraryRootFolder(folder);
@@ -2488,7 +2469,7 @@ void main() {
 
           final texts = WorkTextService(
             discoverImages: (_) async => [],
-            platformGateway: _NestedWorkDetailFileGateway([]),
+            platformGateway: _WorkDetailFileGateway.entries([]),
           );
           addTearDown(texts.dispose);
           final interaction = UiInteractionCoordinator.instance;
@@ -2547,9 +2528,7 @@ void main() {
         'reopens local details at root with warm or cold tree on $platform',
         (tester) async {
           SharedPreferences.setMockInitialValues(const <String, Object>{});
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
+          final covers = _emptyCovers();
           final fixture = AppRuntimeWidgetTestFixture(
             coverArtworkCacheService: covers,
             libraryTreeSnapshotBuilder: (payload) async =>
@@ -2582,7 +2561,7 @@ void main() {
           final states = BrowsePageStateStore();
           final textService = WorkTextService(
             discoverImages: (_) async => [],
-            platformGateway: _NestedWorkDetailFileGateway([]),
+            platformGateway: _WorkDetailFileGateway.entries([]),
           );
           addTearDown(textService.dispose);
           Widget build(Widget child) => fixture.build(
@@ -2664,11 +2643,7 @@ void main() {
     ) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       final covers = _ControlledWorkDetailCoverService();
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: covers,
-      );
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture(coverArtworkCacheService: covers,);
       const target = AudioDetailTarget(
         targetType: AudioDetailTargetType.libraryRootFolder,
         targetPath: 'C:/works/empty',
@@ -2685,7 +2660,7 @@ void main() {
               WorkTextService(
                 discoverImages:
                     fixture.library.discoverCoverImageReferencesInFolder,
-                platformGateway: _NestedWorkDetailFileGateway([]),
+                platformGateway: _WorkDetailFileGateway.entries([]),
               ),
             ),
           ],
@@ -2723,22 +2698,8 @@ void main() {
       'local tree shows folders containing only text or image files',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
-        final root = (await tester.runAsync<Directory>(
-          () => Directory.systemTemp.createTemp('work_non_audio_folders_'),
-        ))!;
-        addTearDown(() async {
-          PaintingBinding.instance.imageCache
-            ..clear()
-            ..clearLiveImages();
-          try {
-            if (await root.exists()) await root.delete(recursive: true);
-          } on FileSystemException {
-            // A failed assertion can leave the image decoder alive briefly.
-          }
-        });
+        final fixture = _detailFixture();
+        final root = await _createDetailTempDir(tester, 'work_non_audio_folders_', clearImageCache: true);
         final textDirectory = Directory(
           '${root.path}${Platform.pathSeparator}Scripts',
         );
@@ -2769,7 +2730,7 @@ void main() {
                 WorkTextService(
                   discoverImages:
                       fixture.library.discoverCoverImageReferencesInFolder,
-                  platformGateway: _NestedWorkDetailFileGateway([
+                  platformGateway: _WorkDetailFileGateway.entries([
                     {
                       'name': 'notes.txt',
                       'relativePath': 'Scripts/notes.txt',
@@ -2782,18 +2743,8 @@ void main() {
           ),
         );
 
-        for (
-          var i = 0;
-          i < 40 &&
-              (find.text('Scripts').evaluate().isEmpty ||
-                  find.text('Gallery').evaluate().isEmpty);
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await _waitForCondition(tester, () => (find.text('Scripts').evaluate().isEmpty ||
+                  find.text('Gallery').evaluate().isEmpty), maxAttempts: 40);
 
         expect(find.text('Scripts'), findsOneWidget);
         expect(find.text('Gallery'), findsOneWidget);
@@ -2833,30 +2784,14 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
-      final root = (await tester.runAsync<Directory>(
-        () => Directory.systemTemp.createTemp('work_actions_'),
-      ))!;
-      addTearDown(() async {
-        PaintingBinding.instance.imageCache
-          ..clear()
-          ..clearLiveImages();
-        try {
-          if (await root.exists()) await root.delete(recursive: true);
-        } on FileSystemException {
-          // A failed assertion can leave the image decoder alive briefly.
-        }
-      });
+      final fixture = _detailFixture();
+      final root = await _createDetailTempDir(tester, 'work_actions_', clearImageCache: true);
       final textFile = File('${root.path}${Platform.pathSeparator}notes.txt');
       final imageFile = File('${root.path}${Platform.pathSeparator}cover.png');
       await tester.runAsync(() async {
         await textFile.writeAsString('notes');
         await imageFile.writeAsBytes(
-          base64Decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
-          ),
+          _tinyPngBytes,
         );
       });
       fixture.library.addWatchedFolder(root.path, notify: false);
@@ -2876,21 +2811,11 @@ void main() {
           ],
         ),
       );
-      for (
-        var i = 0;
-        i < 40 &&
-            (find.text('notes').evaluate().isEmpty ||
+      await _waitForCondition(tester, () => (find.text('notes').evaluate().isEmpty ||
                 find
                     .byKey(const ValueKey<String>('work_entry_more_cover.png'))
                     .evaluate()
-                    .isEmpty);
-        i++
-      ) {
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-      }
+                    .isEmpty), maxAttempts: 40);
 
       final textMore = find.byKey(
         const ValueKey<String>('work_entry_more_notes.txt'),
@@ -2952,11 +2877,7 @@ void main() {
           final covers = _ControlledWorkDetailCoverService()
             ..images.complete(['$folderPath/Artwork/cover.jpg'])
             ..cover.complete(null);
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           var prepareCount = 0;
           var playSucceeds = true;
           fixture.playback.detachCommandPort();
@@ -3014,18 +2935,8 @@ void main() {
           await tester.pumpWidget(
             fixture.build(const WorkDetailPage.forLocal(target: target)),
           );
-          for (
-            var i = 0;
-            i < 40 &&
-                (find.text('Audio entry').evaluate().isEmpty ||
-                    find.text('Artwork').evaluate().isEmpty);
-            i++
-          ) {
-            await tester.pump(const Duration(milliseconds: 50));
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 10)),
-            );
-          }
+          await _waitForCondition(tester, () => (find.text('Audio entry').evaluate().isEmpty ||
+                    find.text('Artwork').evaluate().isEmpty), maxAttempts: 40);
           expect(find.text('Audio entry'), findsOneWidget);
           expect(find.byIcon(Icons.videocam_rounded), findsOneWidget);
           expect(find.byIcon(Icons.more_vert_rounded), findsNWidgets(3));
@@ -3158,11 +3069,7 @@ void main() {
         final covers = _ControlledWorkDetailCoverService()
           ..images.complete(['$attachmentFolder/cover.jpg'])
           ..cover.complete(null);
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: covers,
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture(coverArtworkCacheService: covers,);
         fixture.playback.detachCommandPort();
         fixture.playback.attachPlaybackCommands(
           prepareSession:
@@ -3275,11 +3182,7 @@ void main() {
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
         final metadataService = _WorkDetailAsmrMetadataService();
-        final fixture = AppRuntimeWidgetTestFixture(
-          asmrMetadataService: metadataService,
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture(asmrMetadataService: metadataService,);
 
         const folderPath = r'C:\library\RJ123456 - Test Work';
         const target = AudioDetailTarget(
@@ -3302,20 +3205,10 @@ void main() {
         await tester.pumpWidget(
           fixture.build(const WorkDetailPage.forLocal(target: target)),
         );
-        for (
-          var i = 0;
-          i < 20 &&
-              find
+        await _waitForCondition(tester, () => find
                   .byKey(const ValueKey('work_detail_entries_skeleton'))
                   .evaluate()
-                  .isNotEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+                  .isNotEmpty);
         await tester.pump();
 
         final headerCover = tester.widget<AsyncLocalCoverImage>(
@@ -3577,16 +3470,7 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('dlsite_review_confirm')),
         );
-        for (
-          var i = 0;
-          i < 80 && find.byType(DlsiteMetadataReviewPage).evaluate().isNotEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await _waitForCondition(tester, () => find.byType(DlsiteMetadataReviewPage).evaluate().isNotEmpty, maxAttempts: 80);
         await tester.pump();
 
         expect(find.byType(WorkDetailPage), findsOneWidget);
@@ -3597,16 +3481,7 @@ void main() {
         expect(savedDetail?.detail.workTitle, 'Edited local work title');
 
         await tester.tap(editButton);
-        for (
-          var i = 0;
-          i < 40 && find.byType(DlsiteMetadataReviewPage).evaluate().isEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await _waitForCondition(tester, () => find.byType(DlsiteMetadataReviewPage).evaluate().isEmpty, maxAttempts: 40);
         await _settleDetail(tester);
         final rjField = find.descendant(
           of: find.byKey(const ValueKey('metadata_edit_audio_detail_rj_code')),
@@ -3618,16 +3493,7 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('audio_detail_edit_fetch_info')),
         );
-        for (
-          var i = 0;
-          i < 40 && find.text('Fetched work title').evaluate().isEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await _waitForCondition(tester, () => find.text('Fetched work title').evaluate().isEmpty, maxAttempts: 40);
         await _settleDetail(tester);
 
         expect(find.byType(DlsiteMetadataReviewPage), findsOneWidget);
@@ -3637,20 +3503,10 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('dlsite_review_confirm')),
         );
-        for (
-          var i = 0;
-          i < 80 &&
-              find
+        await _waitForCondition(tester, () => find
                   .text(fixture.languageProvider.tr('audio_detail_edit_info'))
                   .evaluate()
-                  .isEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+                  .isEmpty, maxAttempts: 80);
         await _settleDetail(tester);
 
         expect(
@@ -3665,16 +3521,7 @@ void main() {
             matching: find.byIcon(Icons.arrow_back_rounded),
           ),
         );
-        for (
-          var i = 0;
-          i < 80 && find.byType(DlsiteMetadataReviewPage).evaluate().isNotEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await _waitForCondition(tester, () => find.byType(DlsiteMetadataReviewPage).evaluate().isNotEmpty, maxAttempts: 80);
         await _settleDetail(tester);
 
         expect(find.byType(WorkDetailPage), findsOneWidget);
@@ -3693,14 +3540,8 @@ void main() {
         _detailTestWidgets(
           'local work subtitle status reflects all subfolders, subtitles=$hasSubtitle on $platform',
           (tester) async {
-            final covers = _ControlledWorkDetailCoverService()
-              ..images.complete([])
-              ..cover.complete(null);
-            final fixture = AppRuntimeWidgetTestFixture(
-              coverArtworkCacheService: covers,
-            );
-            _detailFixtures.add(fixture);
-            addTearDown(fixture.dispose);
+            final covers = _emptyCovers();
+            final fixture = _detailFixture(coverArtworkCacheService: covers,);
             const folder = 'C:/作品/字幕状态';
             final target = AudioDetailTarget.libraryRootFolder(folder);
             fixture.library.addWatchedFolder(folder, notify: false);
@@ -3715,7 +3556,7 @@ void main() {
               ),
             ], persist: false);
             final textService = WorkTextService(
-              platformGateway: _NestedWorkDetailFileGateway([
+              platformGateway: _WorkDetailFileGateway.entries([
                 {
                   'name': 'notes.txt',
                   'relativePath': 'notes.txt',
@@ -3778,9 +3619,7 @@ void main() {
       await tester.binding.setSurfaceSize(null);
       setTestViewport(tester, const Size(320, 700));
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
 
       final asmrWork = AsmrWork(
         id: 9999,
@@ -3977,9 +3816,7 @@ void main() {
 
     _detailTestWidgets('back button navigates back', (tester) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
 
       final asmrWork = AsmrWork(
         id: 8888,
@@ -4092,9 +3929,7 @@ void main() {
       'tags render in capsule style and clicking a tag copies to clipboard',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
 
         final copied = <String>[];
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -4161,9 +3996,7 @@ void main() {
         'WorkDetailPage uses Windows drag scrollbar on $platform and remains scrollable',
         (tester) async {
           SharedPreferences.setMockInitialValues(const <String, Object>{});
-          final fixture = AppRuntimeWidgetTestFixture();
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture();
 
           const folderPath = 'C:/works/no-scrollbar';
           const target = AudioDetailTarget(
@@ -4187,16 +4020,7 @@ void main() {
           await tester.pumpWidget(
             fixture.build(const WorkDetailPage.forLocal(target: target)),
           );
-          for (
-            var i = 0;
-            i < 40 && find.text('Track 1').evaluate().isEmpty;
-            i++
-          ) {
-            await tester.pump(const Duration(milliseconds: 50));
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 10)),
-            );
-          }
+          await _waitForCondition(tester, () => find.text('Track 1').evaluate().isEmpty, maxAttempts: 40);
 
           expect(find.byType(WorkDetailPage), findsOneWidget);
           expect(
@@ -4268,17 +4092,13 @@ void main() {
           return db;
         }))!;
         addTearDown(db.close);
-        final fixture = AppRuntimeWidgetTestFixture(
-          providedPersistenceRepository: TestPersistenceRepository(
+        final fixture = _detailFixture(providedPersistenceRepository: TestPersistenceRepository(
             database: AppDatabase.test(db),
           ),
           usePreparedWorkIndex: true,
           coverArtworkCacheService: _IndexedDetailCovers()
             ..images.complete([image.path])
-            ..cover.complete(image.path),
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+            ..cover.complete(image.path),);
         final store = fixture.persistenceRepository;
         final track = testMusicTrack(
           name: 'Audio',
@@ -4290,9 +4110,7 @@ void main() {
         final library = fixture.library;
         await tester.runAsync(() async {
           await image.writeAsBytes(
-            base64Decode(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
-            ),
+            _tinyPngBytes,
           );
           library.configurePersistence(enabled: true);
           await store.upsertTracks([track]);
@@ -4400,9 +4218,7 @@ void main() {
         final otherImage = File('${root.path}/other.png');
         await tester.runAsync(() async {
           await image.writeAsBytes(
-            base64Decode(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
-            ),
+            _tinyPngBytes,
           );
           await image.copy(otherImage.path);
         });
@@ -4410,11 +4226,7 @@ void main() {
           ..cachedCover = image.path
           ..images.complete([image.path, otherImage.path])
           ..cover.complete(image.path);
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: covers,
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture(coverArtworkCacheService: covers,);
         fixture.library.addWatchedFolder(root.path, notify: false);
         final texts = WorkTextService(
           discoverImages: fixture.library.discoverCoverImageReferencesInFolder,
@@ -4487,9 +4299,7 @@ void main() {
       (tester) async {
         final theme = ThemeProvider();
         await theme.setBarGlassEnabled(true);
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final directory = await tester.runAsync(
           () => Directory.systemTemp.createTemp('viewer_overflow_'),
         );
@@ -4501,9 +4311,7 @@ void main() {
         final image = File('${directory!.path}/red.png');
         await tester.runAsync(
           () => image.writeAsBytes(
-            base64Decode(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
-            ),
+            _tinyPngBytes,
           ),
         );
         final boundaryKey = GlobalKey();
@@ -4618,9 +4426,7 @@ void main() {
           addTearDown(tester.view.reset);
           final theme = ThemeProvider();
           await theme.setBarGlassEnabled(false);
-          final fixture = AppRuntimeWidgetTestFixture();
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture();
           final pane = GlobalKey<NavigatorState>();
           await tester.pumpWidget(
             fixture.build(
@@ -4869,9 +4675,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 820);
         addTearDown(tester.view.reset);
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         await tester.pumpWidget(
           fixture.build(
             const WorkImageViewerPage(
@@ -4917,9 +4721,7 @@ void main() {
         _detailTestWidgets(
           'library motion: image navigation retains rapid targets and follows manual dragging ($reduceMotion)',
           (tester) async {
-            final fixture = AppRuntimeWidgetTestFixture();
-            _detailFixtures.add(fixture);
-            addTearDown(fixture.dispose);
+            final fixture = _detailFixture();
             final images = [
               for (var i = 0; i < 5; i++)
                 WorkImageItem(name: '$i.jpg', path: '/covers/$i.jpg'),
@@ -4984,9 +4786,7 @@ void main() {
       _detailTestWidgets(
         'breadcrumbs keep the file list stationary when changing directory depth',
         (tester) async {
-          final fixture = AppRuntimeWidgetTestFixture();
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture();
           for (final scale in [1.0, 1.5]) {
             Widget page(List<String> segments) => fixture.build(
               MediaQuery(
@@ -5040,9 +4840,7 @@ void main() {
       _detailTestWidgets(
         'library motion: reduced breadcrumbs reveal the newest segment immediately',
         (tester) async {
-          final fixture = AppRuntimeWidgetTestFixture();
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final fixture = _detailFixture();
           Widget page(List<String> segments) => fixture.build(
             MediaQuery(
               data: const MediaQueryData(disableAnimations: true),
@@ -5083,9 +4881,7 @@ void main() {
     _detailTestWidgets(
       'image browsing starts at the requested entry without restoring cache',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final store = BrowsePageStateStore();
         store.update('images:work', {'image': '02.jpg'});
         const images = [
@@ -5179,9 +4975,7 @@ void main() {
       'displays images, switches with prev/next, and sets manual cover',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
 
         var coverSelected = '';
 
@@ -5389,9 +5183,7 @@ void main() {
     _detailTestWidgets(
       'mouse wheel only zooms the current image without changing pages',
       (tester) async {
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         await tester.pumpWidget(
           fixture.build(
             const WorkImageViewerPage(
@@ -5447,9 +5239,7 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
 
       final images = [
         const WorkImageItem(
@@ -5508,11 +5298,7 @@ void main() {
     ) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       final covers = _ControlledWorkDetailCoverService();
-      final fixture = AppRuntimeWidgetTestFixture(
-        coverArtworkCacheService: covers,
-      );
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture(coverArtworkCacheService: covers,);
 
       await tester.pumpWidget(
         fixture.build(
@@ -5587,11 +5373,7 @@ void main() {
             final covers = _ControlledWorkDetailCoverService()
               ..cachedCover = image.path
               ..cover.complete(image.path);
-            final fixture = AppRuntimeWidgetTestFixture(
-              coverArtworkCacheService: covers,
-            );
-            _detailFixtures.add(fixture);
-            addTearDown(fixture.dispose);
+            final fixture = _detailFixture(coverArtworkCacheService: covers,);
             final source = Object();
             interaction.beginNavigation(source);
             await tester.pumpWidget(
@@ -5684,11 +5466,7 @@ void main() {
             );
           },
         );
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: covers,
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture(coverArtworkCacheService: covers,);
         const viewer = WorkImageViewerPage(
           images: [
             WorkImageItem(
@@ -5755,9 +5533,7 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
-      final fixture = AppRuntimeWidgetTestFixture();
-      _detailFixtures.add(fixture);
-      addTearDown(fixture.dispose);
+      final fixture = _detailFixture();
 
       await tester.pumpWidget(
         fixture.build(const WorkImageViewerPage(images: [])),
@@ -5780,9 +5556,7 @@ void main() {
       'WorkDetailPage more menu renders in overlay above playback dock',
       (tester) async {
         SharedPreferences.setMockInitialValues(const <String, Object>{});
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final root = (await tester.runAsync<Directory>(
           () => Directory.systemTemp.createTemp('work_dock_menu_'),
         ))!;
@@ -5834,12 +5608,7 @@ void main() {
             ],
           ),
         );
-        for (var i = 0; i < 40 && find.text('notes').evaluate().isEmpty; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await _waitForCondition(tester, () => find.text('notes').evaluate().isEmpty, maxAttempts: 40);
 
         final textMore = find.byKey(
           const ValueKey<String>('work_entry_more_notes.txt'),
@@ -6613,14 +6382,8 @@ void main() {
           interaction.resetForTest();
           addTearDown(interaction.resetForTest);
           SharedPreferences.setMockInitialValues(const <String, Object>{});
-          final covers = _ControlledWorkDetailCoverService()
-            ..images.complete([])
-            ..cover.complete(null);
-          final fixture = AppRuntimeWidgetTestFixture(
-            coverArtworkCacheService: covers,
-          );
-          _detailFixtures.add(fixture);
-          addTearDown(fixture.dispose);
+          final covers = _emptyCovers();
+          final fixture = _detailFixture(coverArtworkCacheService: covers,);
           const folder = 'C:/works/cached-rows';
           final target = AudioDetailTarget.libraryRootFolder(folder);
           fixture.library.addWatchedFolder(folder, notify: false);
@@ -6646,7 +6409,7 @@ void main() {
 
           final textService = WorkTextService(
             discoverImages: (_) async => [],
-            platformGateway: _NestedWorkDetailFileGateway([]),
+            platformGateway: _WorkDetailFileGateway.entries([]),
           );
           addTearDown(textService.dispose);
           interaction.beginInteraction(Object());
@@ -6755,9 +6518,7 @@ void main() {
         );
         final missingPath = '${root.path}/missing.png';
         final interaction = UiInteractionCoordinator.instance;
-        final fixture = AppRuntimeWidgetTestFixture();
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture();
         final source = Object();
         interaction.beginNavigation(source);
         addTearDown(() => interaction.endNavigation(source));
@@ -6934,11 +6695,7 @@ void main() {
           ),
         );
         final covers = _ControlledWorkDetailCoverService();
-        final fixture = AppRuntimeWidgetTestFixture(
-          coverArtworkCacheService: covers,
-        );
-        _detailFixtures.add(fixture);
-        addTearDown(fixture.dispose);
+        final fixture = _detailFixture(coverArtworkCacheService: covers,);
 
         await tester.pumpWidget(
           fixture.build(

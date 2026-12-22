@@ -327,13 +327,7 @@ extension AppDatabaseTracks on AppDatabase {
           batch.update(
             'tracks',
             {
-              'path': track.path,
-              'display_name': track.displayName,
-              'group_key': track.groupKey,
-              'group_title': track.groupTitle,
-              'group_subtitle': track.groupSubtitle,
-              'is_single': track.isSingle ? 1 : 0,
-              'is_video': track.isVideo ? 1 : 0,
+              ..._trackIdentityColumns(track, includeDuration: false),
               'cover_cache_path': track.coverCachePath,
               'lyrics_path': track.lyricsPath,
               'manual_cover_path': track.manualCoverPath,

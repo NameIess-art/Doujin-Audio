@@ -15,7 +15,7 @@ import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/subtitle_parser.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
 import '../../../core/translation/text_translation_service.dart';
-import '../../library/application/work_text_service.dart';
+import '../../../core/media/work_text_document.dart';
 import 'audio_decode.dart';
 import 'subtitle_asr_postprocess.dart';
 import 'subtitle_ctc_alignment.dart';

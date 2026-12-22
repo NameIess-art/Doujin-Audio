@@ -763,7 +763,7 @@ Object? _decodeTrackTree(TransferableTypedData data) {
   final response = _decodeJsonPayload(data);
   // Keep shape validation at the caller, outside endpoint failover.
   if (response is! List<dynamic>) return response;
-  return sortAsmrTrackTreeNaturally(
+  return sortRemoteMediaTreeNaturally(
     response.whereType<Map<String, dynamic>>().map(AsmrTrackFile.fromJson),
   );
 }

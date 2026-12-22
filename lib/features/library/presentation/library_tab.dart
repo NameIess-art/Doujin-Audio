@@ -41,7 +41,6 @@ import '../../../core/widgets/library_edit_icon.dart';
 import 'dlsite_metadata_batch_page.dart';
 import 'library_removal_feedback.dart';
 import 'library_scan_feedback.dart';
-import '../../../app/theme/app_styles.dart';
 
 import '../../../app/presentation/main_tab_state_mixin.dart';
 
@@ -79,50 +78,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       ref.read(libraryScanCoordinatorProvider);
 
   @override
-  double get defaultHeaderHeight => AppPageHeaderMetrics.expandedToolbarHeight;
-
-  double _minimumExpandedHeaderHeight(BuildContext context) {
-    return AppPageHeaderMetrics.headerHeight(
-      context,
-      contentHeight: AppPageHeaderMetrics.expandedContentHeight,
-    );
-  }
-
-  Orientation? _lastOrientation;
-  double? _lastSafeTop;
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final orientation = MediaQuery.maybeOrientationOf(context);
-    final safeTop = MediaQuery.maybePaddingOf(context)?.top ?? 0.0;
-    if (_lastOrientation != orientation || _lastSafeTop != safeTop) {
-      _lastOrientation = orientation;
-      _lastSafeTop = safeTop;
-      headerHeight = _minimumExpandedHeaderHeight(context);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        measureHeader();
-      });
-    } else {
-      final minHeight = _minimumExpandedHeaderHeight(context);
-      if (headerHeight < minHeight) {
-        headerHeight = minHeight;
-      }
-    }
-  }
-
-  @override
-  void measureHeader() {
-    final box = headerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && mounted) {
-      final h = box.size.height;
-      final minHeight = _minimumExpandedHeaderHeight(context);
-      final targetHeight = h < minHeight ? minHeight : h;
-      if (targetHeight > 0 && (targetHeight - headerHeight).abs() > 0.5) {
-        setState(() => headerHeight = targetHeight);
-      }
-    }
+    updateExpandedHeader();
   }
 
   late bool _wasSelected;
@@ -914,12 +872,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       remoteLibraryControllerProvider.select((c) => c.selectedSource),
     );
     _renderedLibraryItemCount = remoteSources.length + 1;
-    final minHeaderHeight = _minimumExpandedHeaderHeight(context);
-    final effectiveHeaderHeight = headerHeight < minHeaderHeight
-        ? minHeaderHeight
-        : headerHeight;
-    final topTotalHeight =
-        effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
+    final topTotalHeight = expandedHeaderInset;
     // Remove the extra 96px to make content flush with the bottom dock.
     final listBottomInset = bottomInset;
     final isLandscape =

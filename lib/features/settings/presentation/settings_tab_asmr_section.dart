@@ -1,12 +1,12 @@
 part of 'settings_tab.dart';
 
-List<Widget> _buildSettingsAsmrSection({
+List<_SettingsSectionCard> _buildSettingsAsmrSection({
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
   required ColorScheme cs,
   required VoidCallback onChooseAsmrDownloadDestination,
 }) {
-  return <Widget>[
+  return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_download'),
       children: [
@@ -77,7 +77,7 @@ List<Widget> _buildSettingsAsmrSection({
             );
           },
         ),
-        _settingsDropdownTile<AsmrDownloadConflictPolicy>(
+        _SettingsDropdownTile<AsmrDownloadConflictPolicy>(
           title: i18n.tr('asmr_download_conflict_setting'),
           icon: Icons.rule_folder_rounded,
           iconColor: cs.primary,
@@ -92,37 +92,29 @@ List<Widget> _buildSettingsAsmrSection({
           ),
           onSave: settings.setAsmrDownloadConflictPolicy,
         ),
-        _settingsDropdownTile<int>(
+        _SettingsDropdownTile<int>(
           title: i18n.tr('asmr_download_retry_count'),
           icon: Icons.refresh_rounded,
           iconColor: cs.primary,
           select: (s) =>
               s?.asmrDownloadRetryCount ?? kDefaultAsmrDownloadRetryCount,
-          values: [
-            for (
-              var value = kMinAsmrDownloadRetryCount;
-              value <= kMaxAsmrDownloadRetryCount;
-              value++
-            )
-              value,
-          ],
+          values: List.generate(
+            kMaxAsmrDownloadRetryCount - kMinAsmrDownloadRetryCount + 1,
+            (i) => kMinAsmrDownloadRetryCount + i,
+          ),
           labelFor: (value) => value.toString(),
           onSave: settings.setAsmrDownloadRetryCount,
         ),
-        _settingsDropdownTile<int>(
+        _SettingsDropdownTile<int>(
           title: i18n.tr('asmr_download_thread_count'),
           icon: Icons.alt_route_rounded,
           iconColor: cs.primary,
           select: (s) =>
               s?.asmrDownloadThreadCount ?? kDefaultAsmrDownloadThreadCount,
-          values: [
-            for (
-              var value = kMinAsmrDownloadThreadCount;
-              value <= kMaxAsmrDownloadThreadCount;
-              value++
-            )
-              value,
-          ],
+          values: List.generate(
+            kMaxAsmrDownloadThreadCount - kMinAsmrDownloadThreadCount + 1,
+            (i) => kMinAsmrDownloadThreadCount + i,
+          ),
           labelFor: (value) => value.toString(),
           onSave: settings.setAsmrDownloadThreadCount,
         ),
@@ -131,14 +123,14 @@ List<Widget> _buildSettingsAsmrSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_download_files'),
       children: [
-        _settingsSwitchTile(
+        _SettingsSwitchTile(
           title: i18n.tr('asmr_download_save_metadata_setting'),
           icon: Icons.description_outlined,
           iconColor: cs.primary,
           select: (s) => s?.asmrDownloadSaveMetadata ?? true,
           onSave: settings.setAsmrDownloadSaveMetadata,
         ),
-        _settingsSwitchTile(
+        _SettingsSwitchTile(
           title: i18n.tr('asmr_download_save_cover'),
           icon: Icons.image_outlined,
           iconColor: cs.primary,

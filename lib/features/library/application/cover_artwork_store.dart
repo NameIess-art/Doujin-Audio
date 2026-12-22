@@ -32,6 +32,19 @@ const Set<String> _indexAuxiliaryFileNames = <String>{
 
 enum CoverArtworkNamespace { remote, embedded, generated, legacy }
 
+Future<T> shareCoverRequest<T>(
+  Map<String, Future<T>> pending,
+  String key,
+  Future<T> Function() start,
+) => pending.putIfAbsent(key, () {
+  late final Future<T> task;
+  task = start().whenComplete(() {
+    // Invalidation may already have registered a replacement.
+    if (identical(pending[key], task)) pending.remove(key);
+  });
+  return task;
+});
+
 typedef _ArtifactDelta = ({
   int createdAtMs,
   int lastAccessedMs,
@@ -392,7 +405,8 @@ final class CoverArtworkStore {
     }, coalesce: true);
   }
 
-  Future<({File file, IOSink sink, void Function() release})?> openStagingWrite({
+  Future<({File file, IOSink sink, void Function() release})?>
+  openStagingWrite({
     CoverArtworkNamespace namespace = CoverArtworkNamespace.remote,
   }) async {
     final epoch = _clearEpoch;
@@ -502,9 +516,10 @@ final class CoverArtworkStore {
           '$epoch|${namespace.name}|${fileStem ?? ''}|'
           '${namespace == CoverArtworkNamespace.embedded ? '' : logicalKey}|'
           '${PathMatcher.equivalenceKey(sourcePath)}';
-      final storedResult = await _inFlightFilePrepares.putIfAbsent(prepareKey, () {
-        late final Future<_StoredDiskResult?> task;
-        task = _trackFileWrite(() async {
+      final storedResult = await shareCoverRequest(
+        _inFlightFilePrepares,
+        prepareKey,
+        () => _trackFileWrite(() async {
           if (epoch != _clearEpoch) return null;
           final partId = ++_partSequence;
           return _runStoreCoverFileOnDisk(
@@ -517,13 +532,8 @@ final class CoverArtworkStore {
             partId: partId,
             moveSource: moveSource,
           );
-        }).whenComplete(() {
-          if (identical(_inFlightFilePrepares[prepareKey], task)) {
-            _inFlightFilePrepares.remove(prepareKey);
-          }
-        });
-        return task;
-      });
+        }),
+      );
       if (storedResult == null || epoch != _clearEpoch) return null;
       enteredQueue = true;
       _activeCoalescedPrepares--;
@@ -565,7 +575,9 @@ final class CoverArtworkStore {
     }
     final outputDir = _namespaceDirectoryPath(namespace);
     final prepared =
-        <({String logicalKey, String outputPath, bool created, int sizeBytes})>[];
+        <
+          ({String logicalKey, String outputPath, bool created, int sizeBytes})
+        >[];
     await _trackFileWrite(() async {
       final useBatchIsolate =
           IOOverrides.current == null &&
@@ -1177,18 +1189,16 @@ final class CoverArtworkStore {
       await initialize();
       final temp = await _temporaryDirectory();
       final support = await _persistentDirectory();
-      final legacyRemoteDir = Directory(path.join(support.path, 'remote_covers'));
+      final legacyRemoteDir = Directory(
+        path.join(support.path, 'remote_covers'),
+      );
       final roots = <({Directory directory, bool remote, bool deleteAfter})>[
         (
           directory: Directory(path.join(temp.path, 'notification_covers')),
           remote: true,
           deleteAfter: false,
         ),
-        (
-          directory: legacyRemoteDir,
-          remote: true,
-          deleteAfter: true,
-        ),
+        (directory: legacyRemoteDir, remote: true, deleteAfter: true),
         for (final name in const <String>[
           'embedded_covers',
           'video_frames',
@@ -1644,6 +1654,56 @@ void _deleteCorruptCoverDbFiles(String dbPath) {
   }
 }
 
+const _insertBinding =
+    'INSERT OR REPLACE INTO cover_bindings (logical_key, stored_path) VALUES (?, ?)';
+const _deleteBinding = 'DELETE FROM cover_bindings WHERE logical_key = ?';
+const _insertAlias =
+    'INSERT OR REPLACE INTO cover_legacy_aliases (alias_key, stored_path) VALUES (?, ?)';
+const _insertArtifact =
+    'INSERT OR REPLACE INTO cover_artifacts '
+    '(relative_path, created_at_ms, last_accessed_ms, size_bytes, pinned) '
+    'VALUES (?, ?, ?, ?, ?)';
+
+void _writeCoverIndex(sqlite.Database db, void Function() write) {
+  db.execute('BEGIN IMMEDIATE');
+  try {
+    write();
+    db.execute('COMMIT');
+  } catch (_) {
+    try {
+      db.execute('ROLLBACK');
+    } catch (_) {
+      // SQLite may have already rolled back on certain errors.
+    }
+    rethrow;
+  }
+}
+
+void _executeRows<T>(
+  sqlite.Database db,
+  String sql,
+  Iterable<T> rows,
+  List<Object?> Function(T) parameters,
+) {
+  if (rows.isEmpty) return;
+  final statement = db.prepare(sql);
+  try {
+    for (final row in rows) {
+      statement.execute(parameters(row));
+    }
+  } finally {
+    statement.close();
+  }
+}
+
+void _writePaths(sqlite.Database db, String sql, Map<String, String> paths) =>
+    _executeRows(db, sql, paths.entries, (entry) => [entry.key, entry.value]);
+
+void _writeAndroidVersion(sqlite.Database db, int version) => db.execute(
+  'INSERT OR REPLACE INTO cover_meta (key, value) VALUES (?, ?)',
+  ['android_generated_version', '$version'],
+);
+
 _LoadedCoverStoreState _loadCoverStoreDatabase({
   required String rootPath,
   required String dbPath,
@@ -1674,59 +1734,21 @@ _LoadedCoverStoreState _loadCoverStoreDatabase({
       } catch (_) {
         migrated = _decodeCoverIndex(null, rootPath, android);
       }
-      db.execute('BEGIN IMMEDIATE');
-      try {
-        final upsertBinding = db.prepare(
-          'INSERT OR REPLACE INTO cover_bindings (logical_key, stored_path) VALUES (?, ?)',
-        );
-        final upsertAlias = db.prepare(
-          'INSERT OR REPLACE INTO cover_legacy_aliases (alias_key, stored_path) VALUES (?, ?)',
-        );
-        final upsertArtifact = db.prepare(
-          'INSERT OR REPLACE INTO cover_artifacts '
-          '(relative_path, created_at_ms, last_accessed_ms, size_bytes, pinned) '
-          'VALUES (?, ?, ?, ?, ?)',
-        );
-        try {
-          for (final entry in migrated.bindings.entries) {
-            upsertBinding.execute([entry.key, entry.value]);
-          }
-          for (final entry in migrated.aliases.entries) {
-            upsertAlias.execute([entry.key, entry.value]);
-          }
-          for (final entry in migrated.managed.entries) {
-            final created = entry.value;
-            final pinned = created == 0 ? 1 : 0;
-            final fullPath = path.join(rootPath, entry.key);
-            final sizeBytes = _safeFileSizeSync(fullPath);
-            upsertArtifact.execute([
-              entry.key,
-              created,
-              created > 0 ? created : nowMs,
-              sizeBytes,
-              pinned,
-            ]);
-          }
-          if (android) {
-            db.execute(
-              'INSERT OR REPLACE INTO cover_meta (key, value) VALUES (?, ?)',
-              ['android_generated_version', '$_androidGeneratedArtworkVersion'],
-            );
-          }
-        } finally {
-          upsertBinding.close();
-          upsertAlias.close();
-          upsertArtifact.close();
-        }
-        db.execute('COMMIT');
-      } catch (_) {
-        try {
-          db.execute('ROLLBACK');
-        } catch (_) {
-          // SQLite may have already rolled back on certain errors.
-        }
-        rethrow;
-      }
+      _writeCoverIndex(db, () {
+        _writePaths(db, _insertBinding, migrated.bindings);
+        _writePaths(db, _insertAlias, migrated.aliases);
+        _executeRows(db, _insertArtifact, migrated.managed.entries, (entry) {
+          final created = entry.value;
+          return [
+            entry.key,
+            created,
+            created > 0 ? created : nowMs,
+            _safeFileSizeSync(path.join(rootPath, entry.key)),
+            created == 0 ? 1 : 0,
+          ];
+        });
+        if (android) _writeAndroidVersion(db, _androidGeneratedArtworkVersion);
+      });
       for (final file in [legacyFile, File('$legacyJsonPath.part')]) {
         if (file.existsSync()) {
           try {
@@ -1769,59 +1791,18 @@ _LoadedCoverStoreState _loadCoverStoreDatabase({
           if (shouldRemove) removedKeys.add(key);
           return shouldRemove;
         });
-        db.execute('BEGIN IMMEDIATE');
-        try {
-          if (removedKeys.isNotEmpty) {
-            final del = db.prepare(
-              'DELETE FROM cover_bindings WHERE logical_key = ?',
-            );
-            try {
-              for (final key in removedKeys) {
-                del.execute([key]);
-              }
-            } finally {
-              del.close();
-            }
-          }
-          db.execute(
-            'INSERT OR REPLACE INTO cover_meta (key, value) VALUES (?, ?)',
-            ['android_generated_version', '$_androidGeneratedArtworkVersion'],
-          );
-          db.execute('COMMIT');
-        } catch (_) {
-          try {
-            db.execute('ROLLBACK');
-          } catch (_) {
-            // SQLite may have already rolled back on certain errors.
-          }
-          rethrow;
-        }
+        _writeCoverIndex(db, () {
+          _executeRows(db, _deleteBinding, removedKeys, (key) => [key]);
+          _writeAndroidVersion(db, _androidGeneratedArtworkVersion);
+        });
       }
     }
 
     if (bindingsChanged) {
-      db.execute('BEGIN IMMEDIATE');
-      try {
+      _writeCoverIndex(db, () {
         db.execute('DELETE FROM cover_bindings');
-        final ins = db.prepare(
-          'INSERT OR REPLACE INTO cover_bindings (logical_key, stored_path) VALUES (?, ?)',
-        );
-        try {
-          for (final entry in bindings.entries) {
-            ins.execute([entry.key, entry.value]);
-          }
-        } finally {
-          ins.close();
-        }
-        db.execute('COMMIT');
-      } catch (_) {
-        try {
-          db.execute('ROLLBACK');
-        } catch (_) {
-          // SQLite may have already rolled back on certain errors.
-        }
-        rethrow;
-      }
+        _writePaths(db, _insertBinding, bindings);
+      });
     }
 
     final aliases = <String, String>{
@@ -1861,110 +1842,42 @@ _LoadedCoverStoreState _loadCoverStoreDatabase({
 void _applyCoverIndexWriteBatch(_IndexWriteBatch batch) {
   final db = _openCoverIndexDb(batch.dbPath);
   try {
-    db.execute('BEGIN IMMEDIATE');
-    try {
+    _writeCoverIndex(db, () {
       if (batch.resetAll) {
         db.execute('DELETE FROM cover_bindings');
         db.execute('DELETE FROM cover_legacy_aliases');
         db.execute('DELETE FROM cover_artifacts');
       }
-      if (batch.androidGeneratedVersion != null) {
-        db.execute(
-          'INSERT OR REPLACE INTO cover_meta (key, value) VALUES (?, ?)',
-          ['android_generated_version', '${batch.androidGeneratedVersion}'],
-        );
+      if (batch.androidGeneratedVersion case final version?) {
+        _writeAndroidVersion(db, version);
       }
-      if (batch.bindingsDelete.isNotEmpty) {
-        final stmt = db.prepare(
-          'DELETE FROM cover_bindings WHERE logical_key = ?',
-        );
-        try {
-          for (final key in batch.bindingsDelete) {
-            stmt.execute([key]);
-          }
-        } finally {
-          stmt.close();
-        }
-      }
-      if (batch.bindingsUpsert.isNotEmpty) {
-        final stmt = db.prepare(
-          'INSERT OR REPLACE INTO cover_bindings (logical_key, stored_path) VALUES (?, ?)',
-        );
-        try {
-          for (final entry in batch.bindingsUpsert.entries) {
-            stmt.execute([entry.key, entry.value]);
-          }
-        } finally {
-          stmt.close();
-        }
-      }
-      if (batch.aliasesUpsert.isNotEmpty) {
-        final stmt = db.prepare(
-          'INSERT OR REPLACE INTO cover_legacy_aliases (alias_key, stored_path) VALUES (?, ?)',
-        );
-        try {
-          for (final entry in batch.aliasesUpsert.entries) {
-            stmt.execute([entry.key, entry.value]);
-          }
-        } finally {
-          stmt.close();
-        }
-      }
-      if (batch.artifactsDelete.isNotEmpty) {
-        final stmt = db.prepare(
-          'DELETE FROM cover_artifacts WHERE relative_path = ?',
-        );
-        try {
-          for (final key in batch.artifactsDelete) {
-            stmt.execute([key]);
-          }
-        } finally {
-          stmt.close();
-        }
-      }
-      if (batch.artifactsUpsert.isNotEmpty) {
-        final stmt = db.prepare(
-          'INSERT OR REPLACE INTO cover_artifacts '
-          '(relative_path, created_at_ms, last_accessed_ms, size_bytes, pinned) '
-          'VALUES (?, ?, ?, ?, ?)',
-        );
-        try {
-          for (final entry in batch.artifactsUpsert.entries) {
-            final v = entry.value;
-            stmt.execute([
-              entry.key,
-              v.createdAtMs,
-              v.lastAccessedMs,
-              v.sizeBytes,
-              v.pinned ? 1 : 0,
-            ]);
-          }
-        } finally {
-          stmt.close();
-        }
-      }
-      if (batch.accessTouches.isNotEmpty) {
-        final stmt = db.prepare(
-          'UPDATE cover_artifacts SET last_accessed_ms = ? '
-          'WHERE relative_path = ? AND last_accessed_ms < ?',
-        );
-        try {
-          for (final entry in batch.accessTouches.entries) {
-            stmt.execute([entry.value, entry.key, entry.value]);
-          }
-        } finally {
-          stmt.close();
-        }
-      }
-      db.execute('COMMIT');
-    } catch (_) {
-      try {
-        db.execute('ROLLBACK');
-      } catch (_) {
-        // SQLite may have already rolled back on certain errors.
-      }
-      rethrow;
-    }
+      _executeRows(db, _deleteBinding, batch.bindingsDelete, (key) => [key]);
+      _writePaths(db, _insertBinding, batch.bindingsUpsert);
+      _writePaths(db, _insertAlias, batch.aliasesUpsert);
+      _executeRows(
+        db,
+        'DELETE FROM cover_artifacts WHERE relative_path = ?',
+        batch.artifactsDelete,
+        (key) => [key],
+      );
+      _executeRows(db, _insertArtifact, batch.artifactsUpsert.entries, (entry) {
+        final value = entry.value;
+        return [
+          entry.key,
+          value.createdAtMs,
+          value.lastAccessedMs,
+          value.sizeBytes,
+          value.pinned ? 1 : 0,
+        ];
+      });
+      _executeRows(
+        db,
+        'UPDATE cover_artifacts SET last_accessed_ms = ? '
+        'WHERE relative_path = ? AND last_accessed_ms < ?',
+        batch.accessTouches.entries,
+        (entry) => [entry.value, entry.key, entry.value],
+      );
+    });
   } finally {
     db.close();
   }
@@ -2253,17 +2166,14 @@ Future<void> _moveOrCopyCoverFile(
   await _deleteQuietly(source);
 }
 
-Future<void> _copyCoverFile(
-  File source,
-  File output, {
-  required int partId,
-}) => _writeAtomicPart(
-  output,
-  (partial) => source.openRead().pipe(partial.openWrite()),
-  partId: partId,
-  skipIfUsable: true,
-  tolerateConcurrentCover: true,
-);
+Future<void> _copyCoverFile(File source, File output, {required int partId}) =>
+    _writeAtomicPart(
+      output,
+      (partial) => source.openRead().pipe(partial.openWrite()),
+      partId: partId,
+      skipIfUsable: true,
+      tolerateConcurrentCover: true,
+    );
 
 typedef _CoverIndex = ({
   Map<String, String> bindings,

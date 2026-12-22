@@ -17,6 +17,8 @@
 #include <vector>
 
 namespace {
+constexpr auto kWindowClosed = "Window closed before scheduled task sync completed";
+
 const flutter::EncodableValue& RequiredValue(
     const flutter::EncodableMap& map, const char* key) {
   const auto it = map.find(flutter::EncodableValue(key));
@@ -24,9 +26,8 @@ const flutter::EncodableValue& RequiredValue(
   return it->second;
 }
 
-int64_t RequiredInteger(const flutter::EncodableMap& map, const char* key,
-                        int64_t minimum, int64_t maximum) {
-  const auto& value = RequiredValue(map, key);
+int64_t CheckedInteger(const flutter::EncodableValue& value, const char* key,
+                       int64_t minimum, int64_t maximum) {
   int64_t number;
   if (const auto wide_number = std::get_if<int64_t>(&value)) number = *wide_number;
   else if (const auto narrow_number = std::get_if<int32_t>(&value)) number = *narrow_number;
@@ -38,8 +39,9 @@ int64_t RequiredInteger(const flutter::EncodableMap& map, const char* key,
 std::optional<int64_t> RequiredNullableInteger(
     const flutter::EncodableMap& map, const char* key, int64_t minimum,
     int64_t maximum = std::numeric_limits<int64_t>::max()) {
-  if (std::holds_alternative<std::monostate>(RequiredValue(map, key))) return std::nullopt;
-  return RequiredInteger(map, key, minimum, maximum);
+  const auto& value = RequiredValue(map, key);
+  if (std::holds_alternative<std::monostate>(value)) return std::nullopt;
+  return CheckedInteger(value, key, minimum, maximum);
 }
 
 int64_t Millis(const flutter::EncodableMap& map, const char* key) {
@@ -51,9 +53,12 @@ int64_t Millis(const flutter::EncodableMap& map, const char* key) {
 void ValidateTimerSyncArguments(const flutter::EncodableMap& map) {
   RequiredNullableInteger(map, "timerMode", 0, 1);
   RequiredNullableInteger(map, "timerDurationMs", 1);
-  RequiredInteger(map, "generation", 0, std::numeric_limits<int32_t>::max());
-  RequiredInteger(map, "autoResumeHour", 0, 23);
-  RequiredInteger(map, "autoResumeMinute", 0, 59);
+  const auto require_range = [&map](const char* key, int32_t maximum) {
+    CheckedInteger(RequiredValue(map, key), key, 0, maximum);
+  };
+  require_range("generation", std::numeric_limits<int32_t>::max());
+  require_range("autoResumeHour", 23);
+  require_range("autoResumeMinute", 59);
   for (const auto key : {"timerWaitingForPlayback", "autoResumeEnabled"}) {
     if (!std::holds_alternative<bool>(RequiredValue(map, key))) {
       throw std::invalid_argument(key);
@@ -262,6 +267,14 @@ struct ScheduledTasks::State {
     std::string error;
     std::string error_code = "platform_error";
     bool completed = false;
+
+    void Reply() {
+      if (!result) return;
+      if (!completed) result->Error("platform_error", kWindowClosed);
+      else if (!error.empty()) result->Error(error_code, error);
+      else ReplySuccess(*result);
+      result.reset();
+    }
   };
 
   std::mutex mutex;
@@ -372,21 +385,7 @@ ScheduledTasks::~ScheduledTasks() {
   }
   // Task Scheduler COM calls cannot be cancelled reliably; complete pending
   // channel replies on the platform thread immediately without blocking teardown.
-  for (const auto& request : pending) {
-    if (!request->result) continue;
-    if (request->completed) {
-      if (request->error.empty()) {
-        ReplySuccess(*request->result);
-      } else {
-        request->result->Error(request->error_code, request->error);
-      }
-    } else {
-      request->result->Error(
-          "platform_error",
-          "Window closed before scheduled task sync completed");
-    }
-    request->result.reset();
-  }
+  for (const auto& request : pending) request->Reply();
 }
 
 void ScheduledTasks::Sync(const flutter::EncodableMap& payload,
@@ -401,13 +400,12 @@ void ScheduledTasks::Sync(const flutter::EncodableMap& payload,
       resume_ms > 0 ? resume_ms / 1000 : -1,
   };
   std::shared_ptr<State::Request> superseded;
-  bool rejected = false;
+  const char* failure = nullptr;
   bool deduplicated = false;
-  bool schedule_failed = false;
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
     if (state_->stopping || !state_->window) {
-      rejected = true;
+      failure = kWindowClosed;
     } else if (!state_->worker_running && !state_->queued &&
                state_->last_synced_seconds == seconds_key) {
       deduplicated = true;
@@ -424,10 +422,10 @@ void ScheduledTasks::Sync(const flutter::EncodableMap& payload,
           state_->worker_running = true;
         } else {
           result = std::move(request->result);
-          schedule_failed = true;
+          failure = "Unable to schedule task sync";
         }
       }
-      if (!schedule_failed) {
+      if (!failure) {
         if (state_->queued) {
           superseded = std::move(state_->queued);
           auto& pending = state_->pending;
@@ -439,22 +437,11 @@ void ScheduledTasks::Sync(const flutter::EncodableMap& payload,
       }
     }
   }
-  if (rejected) {
-    result->Error("platform_error", "Window closed before scheduled task sync completed");
+  if (failure || deduplicated) {
+    if (failure) result->Error("platform_error", failure);
+    else ReplySuccess(*result);
     result.reset();
-    return;
-  }
-  if (deduplicated) {
-    ReplySuccess(*result);
-    result.reset();
-    return;
-  }
-  if (schedule_failed) {
-    result->Error("platform_error", "Unable to schedule task sync");
-    result.reset();
-    return;
-  }
-  if (superseded && superseded->result) {
+  } else if (superseded && superseded->result) {
     ReplySuccess(*superseded->result);
     superseded->result.reset();
   }
@@ -475,13 +462,5 @@ void ScheduledTasks::Reply() {
       }
     }
   }
-  for (const auto& reply : replies) {
-    if (!reply->result) continue;
-    if (reply->error.empty()) {
-      ReplySuccess(*reply->result);
-    } else {
-      reply->result->Error(reply->error_code, reply->error);
-    }
-    reply->result.reset();
-  }
+  for (const auto& reply : replies) reply->Reply();
 }

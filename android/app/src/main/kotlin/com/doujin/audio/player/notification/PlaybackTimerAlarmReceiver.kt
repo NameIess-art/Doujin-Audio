@@ -244,11 +244,9 @@ object PlaybackTimerAlarmScheduler {
                 context,
                 timerCandidateSessionIds
             )
-            scheduleElapsedAlarm(
-                context = context,
-                action = actionTimerExpired,
-                requestCode = timerRequestCode,
-                triggerElapsedRealtimeMs = runtimeState.timerEndsElapsedRealtimeMs
+            scheduleAlarm(
+                context, actionTimerExpired, timerRequestCode,
+                triggerMs = runtimeState.timerEndsElapsedRealtimeMs
                     ?: elapsedTriggerFromWallClock(timerEndsAtWallClockMs),
                 generation = generation
             )
@@ -259,17 +257,7 @@ object PlaybackTimerAlarmScheduler {
             }
         }
 
-        if (autoResumeAtMs != null) {
-            scheduleRtcAlarm(
-                context = context,
-                action = actionAutoResume,
-                requestCode = autoResumeRequestCode,
-                triggerAtWallClockMs = autoResumeAtMs,
-                generation = generation
-            )
-        } else {
-            cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
-        }
+        syncAutoResumeAlarm(context, autoResumeAtMs, generation)
     }
 
     fun rescheduleFromStoredState(
@@ -319,28 +307,13 @@ object PlaybackTimerAlarmScheduler {
                 runtimeState = runtimeState.copy(timerEndsElapsedRealtimeMs = triggerElapsedRealtimeMs)
                 NativePlaybackStateStore.saveTimerRuntimeState(context, runtimeState)
             }
-            scheduleElapsedAlarm(
-                context = context,
-                action = actionTimerExpired,
-                requestCode = timerRequestCode,
-                triggerElapsedRealtimeMs = triggerElapsedRealtimeMs,
-                generation = runtimeState.generation
-            )
+            scheduleAlarm(context, actionTimerExpired, timerRequestCode,
+                triggerElapsedRealtimeMs, runtimeState.generation)
         } else {
             cancelAlarm(context, actionTimerExpired, timerRequestCode)
         }
 
-        if (runtimeState.autoResumeAtMs != null) {
-            scheduleRtcAlarm(
-                context = context,
-                action = actionAutoResume,
-                requestCode = autoResumeRequestCode,
-                triggerAtWallClockMs = runtimeState.autoResumeAtMs,
-                generation = runtimeState.generation
-            )
-        } else {
-            cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
-        }
+        syncAutoResumeAlarm(context, runtimeState.autoResumeAtMs, runtimeState.generation)
     }
 
     fun executeNow(
@@ -622,14 +595,7 @@ object PlaybackTimerAlarmScheduler {
                         autoResumeAtMs = retryAtMs,
                         pausedSessionIds = pausedSessionIds
                     ))
-                    scheduleRtcAlarm(
-                        context = context,
-                        action = actionAutoResume,
-                        requestCode = autoResumeRequestCode,
-                        triggerAtWallClockMs = retryAtMs,
-                        generation = runtimeState.generation,
-                        autoResumeAttempt = nextAttempt
-                    )
+                    syncAutoResumeAlarm(context, retryAtMs, runtimeState.generation, nextAttempt)
                     logInfo(
                         context,
                         "auto_resume_focus_retry_scheduled attempt=$nextAttempt " +
@@ -661,52 +627,24 @@ object PlaybackTimerAlarmScheduler {
         rescheduleFromStoredState(context)
     }
 
-    private fun scheduleElapsedAlarm(
+    private fun syncAutoResumeAlarm(
         context: Context,
-        action: String,
-        requestCode: Int,
-        triggerElapsedRealtimeMs: Long,
-        generation: Int
+        triggerMs: Long?,
+        generation: Int,
+        attempt: Int = 0
     ) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            ?: return
-        val pendingIntent = pendingIntent(
-            context = context,
-            action = action,
-            requestCode = requestCode,
-            generation = generation,
-            flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val safeTriggerAtMs = triggerElapsedRealtimeMs.coerceAtLeast(
-            SystemClock.elapsedRealtime() + 250L
-        )
-        val triggerRtcMs = System.currentTimeMillis() + (safeTriggerAtMs - SystemClock.elapsedRealtime())
-
-        try {
-            logInfo(
-                context,
-                "schedule_elapsed_alarm action=$action triggerElapsed=$safeTriggerAtMs " +
-                    "triggerRtc=$triggerRtcMs generation=$generation"
-            )
-            alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(triggerRtcMs, showTimerIntent(context)),
-                pendingIntent
-            )
-        } catch (error: SecurityException) {
-            logWarn(context, "schedule_elapsed_alarm_exact_denied action=$action", error)
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                safeTriggerAtMs,
-                pendingIntent
-            )
+        if (triggerMs == null) {
+            cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
+        } else {
+            scheduleAlarm(context, actionAutoResume, autoResumeRequestCode, triggerMs, generation, attempt)
         }
     }
 
-    private fun scheduleRtcAlarm(
+    private fun scheduleAlarm(
         context: Context,
         action: String,
         requestCode: Int,
-        triggerAtWallClockMs: Long,
+        triggerMs: Long,
         generation: Int,
         autoResumeAttempt: Int = 0
     ) {
@@ -720,22 +658,25 @@ object PlaybackTimerAlarmScheduler {
             autoResumeAttempt = autoResumeAttempt,
             flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val safeTriggerAtMs = triggerAtWallClockMs.coerceAtLeast(System.currentTimeMillis() + 250L)
-
+        val elapsed = action == actionTimerExpired
+        val now = if (elapsed) SystemClock.elapsedRealtime() else System.currentTimeMillis()
+        val safeTriggerAtMs = triggerMs.coerceAtLeast(now + 250L)
+        val triggerRtcMs = if (elapsed) {
+            System.currentTimeMillis() + (safeTriggerAtMs - SystemClock.elapsedRealtime())
+        } else safeTriggerAtMs
+        val event = if (elapsed) "schedule_elapsed_alarm" else "schedule_rtc_alarm"
+        val trigger = if (elapsed) "triggerElapsed=$safeTriggerAtMs triggerRtc=$triggerRtcMs"
+            else "triggerAt=$safeTriggerAtMs"
         try {
-            logInfo(
-                context,
-                "schedule_rtc_alarm action=$action triggerAt=$safeTriggerAtMs " +
-                    "generation=$generation"
-            )
+            logInfo(context, "$event action=$action $trigger generation=$generation")
             alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(safeTriggerAtMs, showTimerIntent(context)),
+                AlarmManager.AlarmClockInfo(triggerRtcMs, showTimerIntent(context)),
                 pendingIntent
             )
         } catch (error: SecurityException) {
-            logWarn(context, "schedule_rtc_alarm_exact_denied action=$action", error)
+            logWarn(context, "${event}_exact_denied action=$action", error)
             alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
+                if (elapsed) AlarmManager.ELAPSED_REALTIME_WAKEUP else AlarmManager.RTC_WAKEUP,
                 safeTriggerAtMs,
                 pendingIntent
             )

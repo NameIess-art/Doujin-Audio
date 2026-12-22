@@ -535,6 +535,26 @@ void main() {
         final storage = await FileCachePlatformGateway.instance
             .readStorageUsage();
         expect(storage, isNotNull);
+        final drives = {
+          Directory.current.absolute.path.substring(0, 3).toUpperCase(),
+          Directory.systemTemp.absolute.path.substring(0, 3).toUpperCase(),
+        };
+        final gateway = FileCachePlatformGateway.instance;
+        final libraryUsage = await gateway.readLibraryStorageUsage([
+          for (final drive in drives) ...[
+            '${drive}Music/中文作品.mp3',
+            '${drive.toLowerCase()}Other/track.wav',
+          ],
+        ]);
+        expect(libraryUsage?.storageRoots, unorderedEquals(drives));
+        var expectedTotal = 0;
+        for (final drive in drives) {
+          final volume = await gateway.readLibraryStorageUsage(['${drive}audio.mp3']);
+          expect(volume!.totalBytes, greaterThan(0));
+          expectedTotal += volume.totalBytes;
+        }
+        expect(libraryUsage!.totalBytes, expectedTotal);
+        expect(libraryUsage.availableBytes, inInclusiveRange(0, expectedTotal));
         const network = MethodChannel('doujin_audio/network');
         for (final url in [null, '', 'file:///C:/audio.wav', 'https:///']) {
           final invalid = await network.invokeMapMethod<String, Object?>(

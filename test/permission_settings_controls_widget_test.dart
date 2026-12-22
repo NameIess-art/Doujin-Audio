@@ -52,8 +52,8 @@ void main() {
     expect(find.text(enabledLabel), findsNothing);
     coordinator.cancelInteraction(animation);
     await tester.pumpAndSettle();
-    expect(find.byType(PermissionStatusBadge), findsNWidgets(4));
-    expect(find.text(enabledLabel), findsNWidgets(4));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(5));
+    expect(find.text(enabledLabel), findsNWidgets(5));
     expect(find.byType(TextButton), findsNothing);
   });
 
@@ -118,7 +118,7 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(service.reads, 1);
-    expect(find.byType(PermissionStatusBadge), findsNWidgets(4));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(5));
     expect(find.byType(TextButton), findsNothing);
   });
 
@@ -149,6 +149,7 @@ void main() {
 
     final titles = [
       'allow_background_run',
+      'notification_permission_title',
       'manage_files_permission_title',
       'overlay_permission_title',
       'install_permission_title',
@@ -168,8 +169,8 @@ void main() {
     }
     expect(find.byType(PermissionStatusBadge), findsNWidgets(titles.length));
     expect(find.byType(TextButton), findsNothing);
-    expect(find.text(language.tr('permission_enabled')), findsNWidgets(2));
-    expect(find.byIcon(Icons.notifications_rounded), findsNothing);
+    expect(find.text(language.tr('permission_enabled')), findsNWidgets(3));
+    expect(find.byIcon(Icons.notifications_rounded), findsOneWidget);
     expect(find.text(language.tr('permission_not_enabled')), findsNWidgets(2));
     final cards = find.byType(Card);
     for (var index = 0; index < titles.length - 1; index++) {
@@ -257,6 +258,31 @@ void main() {
       await resumeApp();
       expect(statusLabel('permission_enabled'), findsOneWidget);
 
+      final notifications = find.widgetWithText(
+        ListTile,
+        language.tr('notification_permission_title'),
+      );
+      Finder notificationStatus(String key) => find.descendant(
+        of: notifications,
+        matching: find.text(language.tr(key)),
+      );
+      expect(notificationStatus('permission_not_enabled'), findsOneWidget);
+      await tester.tap(notifications);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(language.tr('permission_notification_description')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(language.tr('go_settings')));
+      await tester.pumpAndSettle();
+      expect(powerService.notificationSettingsOpens, 1);
+      expect(powerService.backgroundSettingsOpens, 0);
+      powerService.notificationsAllowed = true;
+      await resumeApp();
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pumpAndSettle();
+      expect(notificationStatus('permission_enabled'), findsOneWidget);
+
       await tester.tap(backgroundRunTile);
       await tester.pumpAndSettle();
       expect(
@@ -298,7 +324,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
 
       final shimmerFinders = find.byType(ShimmerLoader);
-      expect(shimmerFinders, findsNWidgets(4));
+      expect(shimmerFinders, findsNWidgets(5));
 
       final firstPlaceholderRect = tester.getRect(shimmerFinders.first);
       expect(firstPlaceholderRect.height, 32.0);
@@ -316,7 +342,7 @@ void main() {
       final badges = find.byKey(
         const ValueKey('permission_status_badge_content'),
       );
-      expect(badges, findsNWidgets(4));
+      expect(badges, findsNWidgets(5));
       final fades = find.ancestor(
         of: badges,
         matching: find.descendant(
@@ -327,14 +353,14 @@ void main() {
       Iterable<double> opacities() => tester
           .widgetList<FadeTransition>(fades)
           .map((fade) => fade.opacity.value);
-      expect(opacities(), hasLength(4));
+      expect(opacities(), hasLength(5));
       expect(opacities(), everyElement(0));
-      expect(shimmerFinders, findsNWidgets(4));
+      expect(shimmerFinders, findsNWidgets(5));
 
       final halfFade = kPlaceholderContentTransitionDuration ~/ 2;
       await tester.pump(halfFade);
       expect(opacities(), everyElement(inExclusiveRange(0, 1)));
-      expect(shimmerFinders, findsNWidgets(4));
+      expect(shimmerFinders, findsNWidgets(5));
       expect(
         tester.getRect(badges.first).right,
         closeTo(firstPlaceholderRect.right, 0.5),
@@ -345,7 +371,7 @@ void main() {
             halfFade -
             const Duration(milliseconds: 1),
       );
-      expect(shimmerFinders, findsNWidgets(4));
+      expect(shimmerFinders, findsNWidgets(5));
       await tester.pump(const Duration(milliseconds: 1));
       expect(opacities(), everyElement(1));
       await tester.pump(const Duration(milliseconds: 1));
@@ -436,6 +462,7 @@ class _PowerWithoutExactAlarms extends PowerPlatformService {
   bool backgroundRunAllowed = true;
   bool notificationsAllowed = true;
   int backgroundSettingsOpens = 0;
+  int notificationSettingsOpens = 0;
   int exactAlarmChecks = 0;
   int exactAlarmSettingsOpens = 0;
 
@@ -456,6 +483,12 @@ class _PowerWithoutExactAlarms extends PowerPlatformService {
         cleanerForceStopDetected: false,
         sleepStandbyOptimizationEnabled: true,
       );
+
+  @override
+  Future<bool> openNotificationSettings() async {
+    notificationSettingsOpens++;
+    return true;
+  }
 
   @override
   Future<bool> openBackgroundRunSettings() async {

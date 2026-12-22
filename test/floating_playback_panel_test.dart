@@ -202,6 +202,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 64));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text(longCue), findsOneWidget);
+      final cueViewport = find.ancestor(
+        of: find.text(longCue),
+        matching: find.byType(MarqueeText),
+      );
+      final elapsed = tester.getRect(find.text('00:17'));
+      expect(elapsed.left - tester.getRect(cueViewport).right, closeTo(8, 0.1));
+      expect(elapsed.right, closeTo(308, 0.1));
       expect(tester.getRect(find.text('rain')), titleRect);
       rain.setOptimisticPosition(const Duration(seconds: 3));
       await tester.pumpAndSettle();

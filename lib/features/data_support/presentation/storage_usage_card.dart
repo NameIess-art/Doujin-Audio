@@ -104,7 +104,10 @@ class _StorageUsageCardState extends ConsumerState<StorageUsageCard> {
           card = const _StorageUsageCard(snapshot: null);
           phase = 'loading';
         } else {
-          card = _StorageUsageUnavailableCard(onRetry: _reloadStorageUsage);
+          card = _StorageUsageUnavailableCard(
+            onRetry: _reloadStorageUsage,
+            noLocalDrives: snapshot.data?.noLocalDrives ?? false,
+          );
           phase = 'unavailable';
         }
         return AnimatedSwitcher(
@@ -130,7 +133,12 @@ class _StorageUsageCardState extends ConsumerState<StorageUsageCard> {
 }
 
 class _StorageUsageUnavailableCard extends StatelessWidget {
-  const _StorageUsageUnavailableCard({required this.onRetry});
+  const _StorageUsageUnavailableCard({
+    required this.onRetry,
+    required this.noLocalDrives,
+  });
+
+  final bool noLocalDrives;
 
   final VoidCallback onRetry;
 
@@ -154,7 +162,13 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
           ),
         ),
         title: Text(i18n.tr('storage_usage_title')),
-        subtitle: Text(i18n.tr('storage_usage_unavailable')),
+        subtitle: Text(
+          i18n.tr(
+            noLocalDrives
+                ? 'storage_usage_no_drives'
+                : 'storage_usage_unavailable',
+          ),
+        ),
         trailing: IconButton(
           onPressed: onRetry,
           tooltip: i18n.tr('storage_usage_retry'),
@@ -278,7 +292,16 @@ class _StorageUsageCard extends StatelessWidget {
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        i18n.tr('storage_usage_total'),
+                        current != null && current.drives.isNotEmpty
+                            ? i18n.tr('storage_usage_drives', {
+                                'drives': current.drives.join(' / '),
+                              })
+                            : i18n.tr(
+                                Theme.of(context).platform ==
+                                        TargetPlatform.windows
+                                    ? 'storage_usage_total_windows'
+                                    : 'storage_usage_total',
+                              ),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),

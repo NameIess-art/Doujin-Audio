@@ -721,8 +721,8 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   late final _pastRestartThreshold = ValueNotifier<bool>(
     _progress.value.position.inSeconds > 3,
   );
-  late final _elapsedSecond = ValueNotifier<({int seconds, bool hasHours})>(
-    _readElapsedSecond(),
+  late final _elapsedSecond = ValueNotifier<int>(
+    _progress.value.position.inSeconds,
   );
   late final _showCompactProgress = ValueNotifier<bool>(
     widget.motion.value < 1.0,
@@ -731,15 +731,6 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   bool _openingTrackSwitcher = false;
 
   String get _volumeCommitKey => 'floating_volume:${widget.session.id}';
-
-  ({int seconds, bool hasHours}) _readElapsedSecond() {
-    final elapsed = _progress.value.position;
-    final duration = _progress.value.duration ?? Duration.zero;
-    return (
-      seconds: elapsed.inSeconds,
-      hasHours: duration.inHours > 0 || elapsed.inHours > 0,
-    );
-  }
 
   void _handleMotionChanged() {
     final showCompact = widget.motion.value < 1.0;
@@ -783,7 +774,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     if (_pastRestartThreshold.value != past) {
       _pastRestartThreshold.value = past;
     }
-    final nextElapsed = _readElapsedSecond();
+    final nextElapsed = _progress.value.position.inSeconds;
     if (_elapsedSecond.value != nextElapsed) {
       _elapsedSecond.value = nextElapsed;
     }
@@ -1573,32 +1564,30 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                   : info,
             ),
             const SizedBox(width: 8),
-            SizedBox(
-              width: 60,
-              height: 34,
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: 60,
+                minHeight: 34,
+                maxHeight: 34,
+              ),
               child: _FloatingMotionCrossfade(
                 motion: widget.motion,
                 reverseMotion: widget.reverseMotion,
                 compact: IgnorePointer(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child:
-                        ValueListenableBuilder<({int seconds, bool hasHours})>(
-                          valueListenable: _elapsedSecond,
-                          builder: (context, elapsed, _) => SizedBox(
-                            width: elapsed.hasHours ? 54 : 34,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Text(
-                                formatDurationCompact(
-                                  Duration(seconds: elapsed.seconds),
-                                ),
-                                style: _floatingTimeStyle(colors),
-                              ),
-                            ),
-                          ),
+                    widthFactor: 1,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _elapsedSecond,
+                      builder: (context, seconds, _) => FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          formatDurationCompact(Duration(seconds: seconds)),
+                          style: _floatingTimeStyle(colors),
                         ),
+                      ),
+                    ),
                   ),
                 ),
                 expanded: widget.windowActions,
@@ -1801,7 +1790,8 @@ class _FloatingMotionCrossfadeState extends State<_FloatingMotionCrossfade> {
       child: FadeTransition(opacity: widget.motion, child: widget.expanded),
     );
     return Stack(
-      fit: StackFit.expand,
+      fit: StackFit.passthrough,
+      alignment: Alignment.centerRight,
       children: [
         if (_showCompact)
           FadeTransition(opacity: _reverseMotion, child: widget.compact),

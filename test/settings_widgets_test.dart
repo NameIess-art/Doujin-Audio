@@ -304,7 +304,6 @@ void main() {
         'section_common': ['haptic_feedback_enabled'],
         'section_playback': ['audio_focus_strategy', 'transient_audio_focus_loss_behavior'],
         'settings_group_data': [
-          'storage_usage_title',
           'settings_group_cache',
           'max_cache_size',
           'clear_app_cache',
@@ -313,6 +312,10 @@ void main() {
       }.entries) {
         await tester.ensureVisible(find.text(i18n.tr(entry.key)));
         await _tapAndSettle(tester, find.text(i18n.tr(entry.key)));
+        if (entry.key == 'settings_group_data') {
+          expect(find.text(i18n.tr('storage_usage_title')), findsOneWidget);
+          expect(find.text(i18n.tr('storage_usage_total')), findsNothing);
+        }
         for (final key in entry.value) {
           expect(find.text(i18n.tr(key)), findsNothing);
         }

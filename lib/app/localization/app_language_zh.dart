@@ -644,7 +644,7 @@ const Map<String, String> appLanguageZh = {
   'asmr_download_folder_field_work_title': '作品名称',
   'section_data_storage': '数据与存储',
   'section_data_storage_subtitle': '缓存与数据管理',
-  'section_data_storage_windows_subtitle': '数据备份、恢复、同步与诊断',
+  'section_data_storage_windows_subtitle': '存储空间、备份、恢复、同步与诊断',
   'section_updates_permissions': '更新与权限',
   'section_updates_permissions_subtitle': '权限、更新与后台运行',
   'section_updates_permissions_windows_subtitle': '应用内更新与版本检查',
@@ -655,6 +655,9 @@ const Map<String, String> appLanguageZh = {
   'permission_state_restricted': '受限',
   'permission_state_recommended': '建议开启',
   'system_settings_open_failed': '无法打开系统设置，请从系统应用设置中手动调整。',
+  'notification_permission_title': '通知栏权限',
+  'permission_notification_description':
+      '允许应用发送通知，在通知栏查看播放状态并控制播放。',
   'permission_background_description': '减少部分设备在息屏后限制后台播放的概率。',
   'permission_sleep_standby_warning':
       '检测到系统已开启「睡眠待机优化」，息屏约 10–30 分钟后系统可能强行暂停音频。请在系统设置中允许本应用后台高耗电，并在「电池 → 睡眠待机优化」中关闭该选项。',
@@ -662,6 +665,9 @@ const Map<String, String> appLanguageZh = {
   'permission_overlay_description': '仅用于在其他应用上方显示全局字幕。',
   'permission_update_install_description': '仅用于安装用户主动下载的 GitHub Release 更新。',
   'storage_usage_title': '存储空间',
+  'storage_usage_total_windows': '总空间',
+  'storage_usage_drives': '作品所在盘总空间（{drives}）',
+  'storage_usage_no_drives': '暂无本地作品，无法统计所在盘容量。',
   'storage_usage_total': '手机总空间',
   'storage_usage_audio_library': '本地作品库',
   'storage_usage_app_cache': '应用缓存',

@@ -678,7 +678,7 @@ const Map<String, String> appLanguageEn = {
   'asmr_download_folder_field_work_title': 'Work title',
   'section_data_storage': 'Data & storage',
   'section_data_storage_subtitle': 'Cache and data management',
-  'section_data_storage_windows_subtitle': 'Backup, restore, sync & diagnostics',
+  'section_data_storage_windows_subtitle': 'Storage, backup, restore, sync & diagnostics',
   'section_updates_permissions': 'Updates & permissions',
   'section_updates_permissions_subtitle': 'Permissions, updates & background',
   'section_updates_permissions_windows_subtitle':
@@ -691,6 +691,9 @@ const Map<String, String> appLanguageEn = {
   'permission_state_recommended': 'Recommended',
   'system_settings_open_failed':
       "Can't open system settings. Change this app's settings there manually.",
+  'notification_permission_title': 'Notifications',
+  'permission_notification_description':
+      'Allow notifications to see playback status and control playback from the notification shade.',
   'permission_background_description':
       'Helps avoid screen-off playback limits on some devices.',
   'permission_sleep_standby_warning':
@@ -701,6 +704,9 @@ const Map<String, String> appLanguageEn = {
   'permission_update_install_description':
       'Only for installing GitHub Release updates you download.',
   'storage_usage_title': 'Storage',
+  'storage_usage_total_windows': 'Total storage',
+  'storage_usage_drives': 'Total on library drives ({drives})',
+  'storage_usage_no_drives': 'Add local works to see drive capacity.',
   'storage_usage_total': 'Total phone storage',
   'storage_usage_audio_library': 'Local Library',
   'storage_usage_app_cache': 'App cache',

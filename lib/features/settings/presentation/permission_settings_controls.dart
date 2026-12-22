@@ -159,6 +159,18 @@ class _PermissionSettingsControlsState
           ),
         ),
         _PermissionActionTile(
+          title: i18n.tr('notification_permission_title'),
+          icon: Icons.notifications_rounded,
+          enabled: status?.notificationsAllowed,
+          enabledLabel: i18n.tr('permission_enabled'),
+          disabledLabel: i18n.tr('permission_not_enabled'),
+          onTap: () => _open(
+            title: i18n.tr('notification_permission_title'),
+            description: i18n.tr('permission_notification_description'),
+            capability: PermissionCapability.notifications,
+          ),
+        ),
+        _PermissionActionTile(
           title: i18n.tr('manage_files_permission_title'),
           icon: Icons.folder_open_rounded,
           enabled: status?.manageFilesAllowed,

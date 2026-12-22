@@ -644,7 +644,7 @@ const Map<String, String> appLanguageJa = {
   'asmr_download_folder_field_work_title': '作品名',
   'section_data_storage': 'データとストレージ',
   'section_data_storage_subtitle': 'キャッシュとデータ管理',
-  'section_data_storage_windows_subtitle': 'バックアップ・復元・同期・診断',
+  'section_data_storage_windows_subtitle': 'ストレージ・バックアップ・復元・同期・診断',
   'section_updates_permissions': '更新と権限',
   'section_updates_permissions_subtitle': '権限・更新・バックグラウンド',
   'section_updates_permissions_windows_subtitle': 'アプリ内更新とバージョン確認',
@@ -655,6 +655,9 @@ const Map<String, String> appLanguageJa = {
   'permission_enabled': '有効',
   'permission_not_enabled': '無効',
   'system_settings_open_failed': 'システム設定を開けません。アプリ設定から手動で変更してください。',
+  'notification_permission_title': '通知の許可',
+  'permission_notification_description':
+      '通知を許可すると、通知パネルで再生状況を確認し、再生を操作できます。',
   'permission_background_description': '一部端末で画面オフ時のバックグラウンド再生制限を軽減。',
   'permission_sleep_standby_warning':
       '「スリープ待機最適化」が有効です。画面オフから10〜30分で音声が強制停止する場合があります。システム設定で本アプリのバックグラウンド高消費電力を許可し、「バッテリー → スリープ待機最適化」をオフにしてください。',
@@ -663,6 +666,9 @@ const Map<String, String> appLanguageJa = {
   'permission_overlay_description': '他のアプリの上に字幕を出す場合のみ。',
   'permission_update_install_description': '手動で取得したGitHub Release更新のインストール専用。',
   'storage_usage_title': 'ストレージ',
+  'storage_usage_total_windows': '総容量',
+  'storage_usage_drives': '作品の保存先の総容量（{drives}）',
+  'storage_usage_no_drives': 'ローカル作品がないため、容量を表示できません。',
   'storage_usage_total': '端末の総容量',
   'storage_usage_audio_library': 'ローカルライブラリ',
   'storage_usage_app_cache': 'アプリキャッシュ',

@@ -27,6 +27,94 @@ void main() {
     fileSizeBytes: bytes,
   );
 
+  group('Windows library drives', () {
+    final calls = <String>[];
+    final tracks = <MusicTrack>[];
+    final gateway = FileCachePlatformGateway(
+      channel: channel,
+      isWindows: () => true,
+    );
+    final service = StorageUsageService(
+      fileCacheGateway: gateway,
+      libraryTracks: () => tracks,
+      cacheBytes: () async => 0,
+    );
+
+    setUp(() {
+      calls.clear();
+      tracks.clear();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final drive = (call.arguments as Map)['drive'] as String;
+        calls.add(drive);
+        if (drive == r'Z:\') {
+          return {
+            'ok': false,
+            'errorCode': 'platform_error',
+            'error': 'offline',
+          };
+        }
+        return {
+          'ok': true,
+          'value': {
+            'totalBytes': drive == r'D:\' ? 1000 : 2000,
+            'availableBytes': drive == r'D:\' ? 200 : 500,
+          },
+        };
+      });
+    });
+
+    test('counts a drive once across folders and path spellings', () async {
+      tracks.addAll([
+        track(r'd:\作品 A\track.mp3', 100),
+        track('D:/作品 A/TRACK.mp3', 100),
+        track(r'D:\其他\track.mp3', 75),
+        track('https://example.org/remote.mp3', 750),
+      ]);
+      final usage = await service.load();
+      expect(calls, [r'D:\']);
+      expect(usage.drives, ['D:']);
+      expect(usage.totalBytes, 1000);
+      expect(usage.availableBytes, 200);
+      expect(usage.audioLibraryBytes, 175);
+      expect(usage.otherUsedBytes, 625);
+    });
+
+    test('sums all library drives including tracks of unknown size', () async {
+      tracks.addAll([
+        track('E:/music/track.wav', null),
+        track(r'D:\a.mp3', 100),
+      ]);
+      final usage = await service.load();
+      expect(calls, unorderedEquals([r'D:\', r'E:\']));
+      expect(usage.drives, ['D:', 'E:']);
+      expect(usage.totalBytes, 3000);
+      expect(usage.availableBytes, 700);
+      expect(usage.audioLibraryBytes, 100);
+      expect(usage.otherUsedBytes, 2200);
+    });
+
+    test(
+      'never substitutes the app drive for an empty or remote library',
+      () async {
+        tracks.addAll([
+          track('https://example.org/online.mp3', 400),
+          track('D:relative', 50),
+        ]);
+        final usage = await service.load();
+        expect(usage.isAvailable, isFalse);
+        expect(usage.noLocalDrives, isTrue);
+        expect(calls, isEmpty);
+      },
+    );
+
+    test('does not publish a partial sum for an offline drive', () async {
+      tracks.addAll([track('D:/one.mp3', 100), track('Z:/two.mp3', 200)]);
+      final usage = await service.load();
+      expect(usage.isAvailable, isFalse);
+      expect(usage.noLocalDrives, isFalse);
+    });
+  });
+
   test('sums distinct local tracks and derives other occupied space', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       return <String, Object?>{

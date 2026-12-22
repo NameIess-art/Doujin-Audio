@@ -17,9 +17,7 @@ List<_SettingsSectionCard> _buildSettingsDataSection({
   return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_data'),
-      leadingContent: defaultTargetPlatform == TargetPlatform.windows
-          ? null
-          : const StorageUsageCard(),
+      leadingContent: const StorageUsageCard(),
       childrenUseOwnCards: true,
       children: const [DataSupportSettingsControls()],
     ),

@@ -491,12 +491,15 @@ struct DesktopIntegration::AsyncIoState {
             break;
           case Op::kGetStorageUsage: {
             PWSTR directory = nullptr;
-            winrt::check_hresult(
-                SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &directory));
+            if (request->path.empty()) {
+              winrt::check_hresult(
+                  SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &directory));
+            }
             const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> directory_guard(
                 directory, CoTaskMemFree);
             ULARGE_INTEGER available{}, total{}, free{};
-            if (!GetDiskFreeSpaceExW(directory, &available, &total, &free)) {
+            const auto root = directory ? directory : request->path.c_str();
+            if (!GetDiskFreeSpaceExW(root, &available, &total, &free)) {
               winrt::throw_last_error();
             }
             value = Value(Map{
@@ -986,7 +989,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       return;
     }
     if (call.method_name() == "getStorageUsage") {
-      GetStorageUsage(result);
+      GetStorageUsage(Arguments(call), result);
       return;
     }
     result->NotImplemented();
@@ -1029,9 +1032,17 @@ void DesktopIntegration::OpenContainingFolder(const Map& args,
   request->path = std::move(path);
   AsyncIoState::Submit(async_io_, std::move(request));
 }
-void DesktopIntegration::GetStorageUsage(std::unique_ptr<Result>& result) {
+void DesktopIntegration::GetStorageUsage(const Map& args, std::unique_ptr<Result>& result) {
   const auto request = std::make_shared<AsyncIoState::Request>();
   request->op = AsyncIoState::Op::kGetStorageUsage;
+  if (Find(args, "drive")) {
+    const auto drive = RequiredText(args, "drive");
+    if (drive.size() != 3 || drive[0] < 'A' || drive[0] > 'Z' ||
+        drive[1] != ':' || drive[2] != '\\') {
+      throw std::invalid_argument("drive");
+    }
+    request->path = std::filesystem::path(winrt::to_hstring(drive).c_str());
+  }
   request->result = std::move(result);
   AsyncIoState::Submit(async_io_, std::move(request));
 }

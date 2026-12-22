@@ -15,10 +15,12 @@ class StorageUsageSnapshot {
     required this.otherUsedBytes,
     required this.availableBytes,
     this.isAvailable = true,
-  });
+    this.drives = const [],
+  }) : noLocalDrives = false;
 
-  const StorageUsageSnapshot.unavailable()
-    : totalBytes = 0,
+  const StorageUsageSnapshot.unavailable({this.noLocalDrives = false})
+    : drives = const [],
+      totalBytes = 0,
       audioLibraryBytes = 0,
       applicationCacheBytes = 0,
       otherUsedBytes = 0,
@@ -31,6 +33,8 @@ class StorageUsageSnapshot {
   final int otherUsedBytes;
   final int availableBytes;
   final bool isAvailable;
+  final bool noLocalDrives;
+  final List<String> drives;
 
   int get usedBytes => totalBytes - availableBytes;
 }
@@ -49,18 +53,23 @@ class StorageUsageService {
   final Future<int> Function()? _cacheBytes;
 
   Future<StorageUsageSnapshot> load() async {
-    final platformUsage = await _fileCacheGateway.readStorageUsage();
+    final tracks = _libraryTracks();
+    final platformUsage = await _fileCacheGateway.readLibraryStorageUsage(
+      tracks.map((track) => track.path),
+    );
     if (platformUsage == null ||
         platformUsage.totalBytes <= 0 ||
         platformUsage.availableBytes < 0) {
-      return const StorageUsageSnapshot.unavailable();
+      return StorageUsageSnapshot.unavailable(
+        noLocalDrives: platformUsage?.noLocalDrives ?? false,
+      );
     }
 
     final totalBytes = platformUsage.totalBytes;
     final availableBytes = platformUsage.availableBytes.clamp(0, totalBytes);
     final usedBytes = totalBytes - availableBytes;
     final (rawAudioBytes, cacheBytes) = await (
-      _sumLocalAudioBytes(platformUsage.storageRoots),
+      _sumLocalAudioBytes(tracks, platformUsage.storageRoots),
       _cacheBytes?.call() ??
           AppCacheService.estimateCacheBytes(
             storageRoots: platformUsage.storageRoots,
@@ -73,6 +82,10 @@ class StorageUsageService {
         usedBytes - audioLibraryBytes - applicationCacheBytes;
 
     return StorageUsageSnapshot(
+      drives: [
+        for (final root in platformUsage.storageRoots)
+          if (root.endsWith(r':\')) root.substring(0, 2),
+      ],
       totalBytes: totalBytes,
       audioLibraryBytes: audioLibraryBytes,
       applicationCacheBytes: applicationCacheBytes,
@@ -81,9 +94,11 @@ class StorageUsageService {
     );
   }
 
-  Future<int> _sumLocalAudioBytes(List<String> storageRoots) async {
+  Future<int> _sumLocalAudioBytes(
+    List<MusicTrack> tracks,
+    List<String> storageRoots,
+  ) async {
     if (storageRoots.isEmpty) return 0;
-    final tracks = _libraryTracks();
     if (tracks.isEmpty) return 0;
     if (tracks.length > _audioBytesIsolateThreshold) {
       final entries = <(String, int)>[
@@ -108,10 +123,7 @@ class StorageUsageService {
   }
 }
 
-typedef _PreparedStorageRoot = ({
-  String normalized,
-  String? safVolumePrefix,
-});
+typedef _PreparedStorageRoot = ({String normalized, String? safVolumePrefix});
 
 List<_PreparedStorageRoot> _prepareStorageRoots(List<String> storageRoots) => [
   for (final root in storageRoots)

@@ -67,11 +67,13 @@ class StorageUsagePlatformSnapshot {
     required this.totalBytes,
     required this.availableBytes,
     this.storageRoots = const <String>[],
+    this.noLocalDrives = false,
   });
 
   final int totalBytes;
   final int availableBytes;
   final List<String> storageRoots;
+  final bool noLocalDrives;
 }
 
 class PersistedUriPermissionReconcileResult {
@@ -1334,10 +1336,45 @@ class FileCachePlatformGateway {
       ) ??
       false;
 
-  Future<StorageUsagePlatformSnapshot?> readStorageUsage() async {
+  Future<StorageUsagePlatformSnapshot?> readLibraryStorageUsage(
+    Iterable<String> paths,
+  ) async {
+    if (!_isWindowsOnly) return readStorageUsage();
+    final drives = <String>{};
+    for (final file in paths) {
+      if (_drivePath.hasMatch(file)) {
+        drives.add(file[0].toUpperCase() + r':\');
+      }
+    }
+    final roots = drives.toList()..sort();
+    final volumes = await Future.wait(roots.map(_readStorageUsage));
+    var total = 0;
+    var available = 0;
+    for (final volume in volumes) {
+      if (volume == null || volume.totalBytes <= 0 || volume.availableBytes < 0) {
+        return null;
+      }
+      total += volume.totalBytes;
+      available += volume.availableBytes.clamp(0, volume.totalBytes);
+    }
+    return StorageUsagePlatformSnapshot(
+      totalBytes: total,
+      availableBytes: available,
+      storageRoots: roots,
+      noLocalDrives: roots.isEmpty,
+    );
+  }
+
+  static final _drivePath = RegExp(r'^[a-zA-Z]:[\\/]');
+
+  Future<StorageUsagePlatformSnapshot?> readStorageUsage() =>
+      _readStorageUsage(null);
+
+  Future<StorageUsagePlatformSnapshot?> _readStorageUsage(String? drive) async {
     if (!_isAndroid() && !_isWindows()) return null;
     final result = await _client.invoke<Map<String, Object?>>(
       FileCacheMethod.getStorageUsage,
+      arguments: drive == null ? null : {'drive': drive},
       decode: (value) => Map<String, Object?>.from(value as Map),
     );
     final raw = result.valueOrNull;

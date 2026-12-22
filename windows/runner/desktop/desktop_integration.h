@@ -59,7 +59,7 @@ class DesktopIntegration {
   struct TrayState;
   void OpenContainingFolder(const flutter::EncodableMap& args,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>& result);
-  void GetStorageUsage(
+  void GetStorageUsage(const flutter::EncodableMap& args,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>& result);
   void OpenReleasePage(const flutter::EncodableMap& args,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>& result);

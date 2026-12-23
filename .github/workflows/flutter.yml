@@ -173,13 +173,7 @@ jobs:
         run: sha256sum --check native.sha256
 
       - name: Build device test APKs
-        run: |
-          flutter build apk --debug --no-pub --target-platform android-x64 --target integration_test/app_smoke_test.dart
-          cp build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/app-smoke-debug.apk
-          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            flutter build apk --debug --no-pub --target-platform android-x64 --target integration_test/android_native_smoke_test.dart
-            cp build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/android-native-smoke-debug.apk
-          fi
+        run: bash tool/run_android_smoke.sh build
 
       - name: Enable KVM
         run: |
@@ -195,10 +189,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
-          script: |
-            flutter test --no-pub --use-application-binary=build/app/outputs/flutter-apk/app-smoke-debug.apk integration_test/app_smoke_test.dart -d emulator-5554 || { adb logcat -d > android-device-logcat.txt || true; adb exec-out screencap -p > android-device-screen.png || true; exit 1; }
-            test "${GITHUB_REF_TYPE:-}" != tag || adb shell am force-stop com.doujin.audio || true
-            test "${GITHUB_REF_TYPE:-}" != tag || flutter test --no-pub --use-application-binary=build/app/outputs/flutter-apk/android-native-smoke-debug.apk integration_test/android_native_smoke_test.dart -d emulator-5554 || { adb logcat -d > android-device-logcat.txt || true; adb exec-out screencap -p > android-device-screen.png || true; exit 1; }
+          script: bash tool/run_android_smoke.sh run
 
       - name: Upload Android device diagnostics
         if: failure()

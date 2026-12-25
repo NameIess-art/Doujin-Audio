@@ -776,6 +776,7 @@ class NativePlaybackService : MediaSessionService() {
             } else {
                 nativeSession.configure(args.copy(deferPlayerCreation = !args.autoPlay))
             }
+            notificationHost.registerSessionArtworkHeaders(nativeSession)
             if (args.autoPlay) {
                 notificationHost.pausedSession = null
                 removeTimerPlaybackTarget(sessionId)
@@ -897,6 +898,7 @@ class NativePlaybackService : MediaSessionService() {
         sessionManager.get(sessionId)?.let { session ->
             if (session.updateArtwork(path, normalized)) {
                 changed = true
+                notificationHost.registerSessionArtworkHeaders(session, normalized)
                 mediaSessionHost.refreshMetadataForPlayer(session.playerOrNull())
                 statePersistence.schedulePersist()
                 if (normalized != null) {

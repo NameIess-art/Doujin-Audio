@@ -62,10 +62,6 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
     final audible =
         normalizedSnapshot.playing &&
         normalizedSnapshot.processingState == 'ready';
-    _notificationFacade.observeTaskbarPlayback(
-      application.session!,
-      audible: audible,
-    );
     if (_onAudiblePlaybackChanged case final onChanged?) {
       final audiblePath = audible
           ? application.session!.currentTrackPath

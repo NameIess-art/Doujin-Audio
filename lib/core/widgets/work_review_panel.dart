@@ -508,12 +508,16 @@ class _StatusCapsule extends StatelessWidget {
         key: capsuleKey,
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
-        child: Ink(
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
           padding: AppControlMetrics.chipPadding,
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: border, width: selected ? 1.0 : 0.8),
+            border: Border.all(color: border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -522,9 +526,11 @@ class _StatusCapsule extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 label,
+                // Keep fontWeight constant across selection states so toggling
+                // status pills never shifts sibling capsules horizontally.
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                   color: fg,
                 ),
               ),

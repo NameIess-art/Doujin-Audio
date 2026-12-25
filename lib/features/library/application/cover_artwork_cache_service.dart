@@ -433,10 +433,16 @@ class CoverArtworkCacheService {
   int get manualCoverPathValidityCacheSize =>
       _manualCoverPathValidityCache.length;
 
-  String? _remoteUrlForTrack(MusicTrack? track, String? trackPath) =>
-      PathMatcher.isRemoteUri(trackPath ?? track?.path ?? '')
-      ? track?.remoteCoverUrl
-      : null;
+  String? _remoteUrlForTrack(MusicTrack? track, String? trackPath) {
+    if (!PathMatcher.isRemoteUri(trackPath ?? '') &&
+        !PathMatcher.isRemoteUri(track?.path ?? '')) {
+      return null;
+    }
+    final remoteCoverUrl = track?.remoteCoverUrl?.trim();
+    return remoteCoverUrl == null || remoteCoverUrl.isEmpty
+        ? null
+        : remoteCoverUrl;
+  }
 
   String? resolvedForTrack(MusicTrack? track, {String? trackPath}) {
     final remote = _remoteUrlForTrack(track, trackPath);
@@ -964,7 +970,8 @@ class CoverArtworkCacheService {
   String? coverSearchKeyForTrack(MusicTrack? track, {String? trackPath}) {
     final pathValue = trackPath ?? track?.path;
     if (pathValue == null || pathValue.isEmpty) return null;
-    if (PathMatcher.isRemoteUri(pathValue)) {
+    if (PathMatcher.isRemoteUri(pathValue) ||
+        PathMatcher.isRemoteUri(track?.path ?? '')) {
       final remoteCoverUrl = track?.remoteCoverUrl?.trim();
       return remoteCoverUrl == null || remoteCoverUrl.isEmpty
           ? null

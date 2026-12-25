@@ -37,7 +37,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'taskbar thumbnail keeps the displayed audio through pause and falls back in order',
+    'taskbar thumbnail always shows playing work cover and falls back to temporary session when idle',
     () async {
       const channel = MethodChannel('test/taskbar_cover');
       final calls = <MethodCall>[];
@@ -62,11 +62,11 @@ void main() {
       final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       image.dispose();
       picture.dispose();
-      final cover = await File(
+      final tempCover = await File(
         '${temp.path}/封面.png',
       ).writeAsBytes(png.buffer.asUint8List());
-      final playingCover = await cover.copy('${temp.path}/playing.png');
-      final laterCover = await cover.copy('${temp.path}/later.png');
+      final playingCover = await tempCover.copy('${temp.path}/playing.png');
+      final secondCover = await tempCover.copy('${temp.path}/second.png');
       final invalidCover = await File(
         '${temp.path}/invalid.png',
       ).writeAsString('invalid image');
@@ -74,18 +74,32 @@ void main() {
         channel: channel,
         isWindowsOverride: true,
       );
+      final pausedSession = {
+        'id': 'paused',
+        'artPath': secondCover.path,
+        'playing': false,
+      };
+      final playingSession = {
+        'id': 'playing',
+        'artPath': playingCover.path,
+        'playing': true,
+      };
+      final brokenPlayingSession = {
+        'id': 'broken',
+        'artPath': invalidCover.path,
+        'playing': true,
+      };
+      final tempSession = {
+        'id': 'first-temp',
+        'artPath': tempCover.path,
+        'playing': false,
+        'isTemporary': true,
+      };
       final items = [
-        {'id': 'paused', 'artPath': laterCover.path, 'playing': false},
-        {
-          'id': 'video',
-          'artPath': laterCover.path,
-          'playing': true,
-          'isVideo': true,
-        },
-        {'id': 'playing', 'artPath': playingCover.path, 'playing': true},
-        {'id': 'broken', 'artPath': invalidCover.path, 'playing': true},
-        {'id': 'first-temp', 'artPath': cover.path, 'isTemporary': true},
-        {'id': 'later-temp', 'artPath': laterCover.path, 'isTemporary': true},
+        pausedSession,
+        brokenPlayingSession,
+        playingSession,
+        tempSession,
       ];
       final payload = {'mainSessionId': 'paused', 'items': items};
       expect(
@@ -117,21 +131,58 @@ void main() {
         await service.pendingCoverUpdate;
       }
 
+      // Unchanged candidate order does not re-send taskbarCoverPath.
       await sync(payload);
       expect(
         (calls.last.arguments as Map).containsKey('taskbarCoverPath'),
         isFalse,
       );
+
+      // When focused session is playing, it takes priority over other playing sessions.
+      final secondPlaying = {...pausedSession, 'playing': true};
       await sync({
-        'mainSessionId': 'video',
-        'items': items.where((item) => item['id'] != 'playing').toList(),
+        'mainSessionId': secondPlaying['id'],
+        'items': [tempSession, playingSession, secondPlaying],
       });
-      expect(calls.last.arguments, containsPair('taskbarCoverKey', cover.path));
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverPath', secondCover.path),
+      );
+
+      // When nothing is playing, immediately fall back to the temporary session cover
+      // instead of retaining a paused non-temporary session.
+      await sync({
+        'mainSessionId': secondPlaying['id'],
+        'items': [
+          tempSession,
+          {...playingSession, 'playing': false},
+          {...secondPlaying, 'playing': false},
+        ],
+      });
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverPath', tempCover.path),
+      );
+
+      // When playback resumes on a non-temporary session, immediately switch back.
+      await sync({
+        'mainSessionId': tempSession['id'],
+        'items': [tempSession, playingSession],
+      });
+      expect(
+        calls.last.arguments,
+        containsPair('taskbarCoverPath', playingCover.path),
+      );
+
+      // With nothing playing and no temporary session, clear the taskbar cover.
       await sync({
         'mainSessionId': 'paused',
-        'items': items.take(2).toList(),
+        'items': [pausedSession],
       });
       expect(calls.last.arguments, containsPair('taskbarCover', null));
+      expect(calls.last.arguments, containsPair('taskbarCoverPath', null));
+
+      // Clear cancels in-flight resolution.
       await service.syncUnifiedPlaybackNotifications(payload);
       final obsolete = service.pendingCoverUpdate;
       await service.clearUnifiedPlaybackNotifications();
@@ -142,119 +193,52 @@ void main() {
         calls.last.arguments,
         containsPair('taskbarCoverPath', playingCover.path),
       );
-
-      final firstAudio = {
-        ...items[2],
-        'taskbarTrackKey': 1,
-        'taskbarPlaybackOrder': 1,
-      };
-      final secondAudio = {
-        ...items[0],
-        'playing': true,
-        'taskbarTrackKey': 2,
-        'taskbarPlaybackOrder': 2,
-      };
-      final pausedFirst = {...firstAudio, 'playing': false};
-      final pausedSecond = {...secondAudio, 'playing': false};
-      final temporary = items[4];
-
-      // The first audio stays selected even though the second started later.
-      await sync({
-        'mainSessionId': firstAudio['id'],
-        'items': [temporary, firstAudio, secondAudio],
-      });
-      await sync({
-        'mainSessionId': temporary['id'],
-        'items': [temporary, pausedFirst, pausedSecond],
-      });
-      expect(calls.last.arguments as Map, isNot(contains('taskbarCoverPath')));
-
-      await sync({
-        'mainSessionId': firstAudio['id'],
-        'items': [temporary, pausedFirst, secondAudio],
-      });
-      expect(
-        calls.last.arguments,
-        containsPair('taskbarCoverKey', laterCover.path),
-      );
-      await sync({
-        'mainSessionId': firstAudio['id'],
-        'items': [temporary, pausedFirst, pausedSecond],
-      });
-      expect(calls.last.arguments as Map, isNot(contains('taskbarCoverPath')));
-
-      await sync({
-        'mainSessionId': firstAudio['id'],
-        'items': [temporary, pausedFirst],
-      });
-      expect(
-        calls.last.arguments,
-        containsPair('taskbarCoverKey', playingCover.path),
-      );
-      await sync({
-        'mainSessionId': firstAudio['id'],
-        'items': [
-          temporary,
-          {...items[2], 'playing': false},
-        ],
-      });
-      expect(calls.last.arguments, containsPair('taskbarCoverKey', cover.path));
-
-      // Without a displayed audio, use the most recent played track with art.
-      await sync({
-        'mainSessionId': temporary['id'],
-        'items': [temporary, pausedFirst, pausedSecond],
-      });
-      expect(
-        calls.last.arguments,
-        containsPair('taskbarCoverKey', laterCover.path),
-      );
     },
   );
 
-  test('Windows keeps late artwork after play and pause coalesce', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final covers = _RecordingNotificationCoverCache();
-    final service = _RecordingPlaybackNotificationService();
-    final fixture = _createNotificationFixture(service, coverCache: covers);
-    addTearDown(fixture.dispose);
-    final other = _additionalSession();
-    fixture.session.state = const PlayerState(false, ProcessingState.ready);
-    fixture.playback.registerSession(other);
-    fixture.facade.setFocusedSession(fixture.session.id);
-      fixture.facade.observeTaskbarPlayback(other, audible: false);
-      other.state = const PlayerState(false, ProcessingState.ready);
+  test(
+    'Windows sync resolves artwork for non-focused playing sessions including video',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final covers = _RecordingNotificationCoverCache();
+      final service = _RecordingPlaybackNotificationService();
+      final fixture = _createNotificationFixture(service, coverCache: covers);
+      addTearDown(fixture.dispose);
+      final other = PlaybackSession(
+        id: 'video-session',
+        currentTrackPath: '/tracks/video.mp4',
+        loopMode: SessionLoopMode.folderSequential,
+        nonSingleLoopMode: SessionLoopMode.folderSequential,
+        volume: 1,
+        createdAt: DateTime(2026, 2),
+        state: const PlayerState(false, ProcessingState.ready),
+      );
+      fixture.session.state = const PlayerState(false, ProcessingState.ready);
+      fixture.playback.registerSession(other);
+      fixture.facade.setFocusedSession(fixture.session.id);
       fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
       await Future<void>.delayed(Duration.zero);
 
-      Map<String, dynamic> otherItem() =>
-          (service.payloads.last['items'] as List<Map<String, dynamic>>)
-              .singleWhere((item) => item['id'] == other.id);
-
-      expect(otherItem(), isNot(contains('taskbarTrackKey')));
       expect(covers.requests, isNot(contains(other.currentTrackPath)));
 
       other.state = const PlayerState(true, ProcessingState.ready);
-      fixture.facade.observeTaskbarPlayback(other, audible: true);
-    other.state = const PlayerState(false, ProcessingState.ready);
-      fixture.facade.observeTaskbarPlayback(other, audible: false);
-    fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
-    await Future<void>.delayed(Duration.zero);
-      expect(service.payloads, hasLength(2));
-    expect(otherItem(), containsPair('playing', false));
-    expect(otherItem(), containsPair('taskbarTrackKey', isA<int>()));
-    covers.requests[other.currentTrackPath]!.complete('/covers/paused.jpg');
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    expect(otherItem(), containsPair('artPath', '/covers/paused.jpg'));
+      fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
+      await Future<void>.delayed(Duration.zero);
+      covers.requests[other.currentTrackPath]!.complete('/covers/video.jpg');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
 
-    other.currentTrackPath = '/tracks/replacement.mp3';
-    fixture.facade.syncRuntimePlaybackState(immediateUnifiedSync: true);
-    await Future<void>.delayed(Duration.zero);
-    expect(otherItem(), isNot(contains('taskbarTrackKey')));
-    expect(otherItem(), isNot(contains('artPath')));
-    expect(covers.requests, isNot(contains(other.currentTrackPath)));
-  });
+      final items =
+          service.payloads.last['items'] as List<Map<String, dynamic>>;
+      expect(
+        items.singleWhere((item) => item['id'] == other.id),
+        allOf(
+          containsPair('playing', true),
+          containsPair('artPath', '/covers/video.jpg'),
+        ),
+      );
+    },
+  );
 
   test(
     'Windows sync refreshes artwork from non-focused temporary sessions',

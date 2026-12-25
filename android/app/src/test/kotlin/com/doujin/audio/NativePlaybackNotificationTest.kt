@@ -28,9 +28,11 @@ import com.doujin.audio.player.notification.NativeForegroundPlaybackNotification
 import com.doujin.audio.player.notification.NativeNotificationArtworkLoader
 import com.doujin.audio.player.notification.PausedNotificationSession
 import com.doujin.audio.player.notification.PlaybackDetailIntent
+import com.doujin.audio.player.notification.artworkOriginKey
 import com.doujin.audio.player.notification.computeNotificationArtworkSampleSize
 import com.doujin.audio.player.notification.readBoundedBytes
 import com.doujin.audio.player.notification.scaleDownBitmapIfNeeded
+import com.doujin.audio.player.notification.stripUriFragment
 import com.doujin.audio.player.recovery.NativePlaybackWakeLockController
 import com.doujin.audio.player.recovery.isHeadphoneRoute
 import com.doujin.audio.player.recovery.hasBluetoothMediaOutput
@@ -63,10 +65,18 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Timeout
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
@@ -875,6 +885,172 @@ class NativePlaybackNotificationTest {
             fail("Expected IllegalArgumentException for unsupported artUri scheme")
         } catch (_: IllegalArgumentException) {
             // Expected.
+        }
+    }
+
+    @Test
+    fun `android 13 notification keeps largeIcon with media session active and during subtitle updates`() {
+        val service = Robolectric.buildService(NativePlaybackService::class.java).create().get()
+        val mediaHost = ReflectionHelpers.callInstanceMethod<NativeMediaSessionHost>(service, "getMediaSessionHost")
+        val persistence = ReflectionHelpers.callInstanceMethod<NativePlaybackStatePersistenceCoordinator>(service, "getStatePersistence")
+        val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        shadowOf(audioManager).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val notificationManager = shadowOf(service.getSystemService(NotificationManager::class.java))
+        notificationManager.setNotificationsEnabled(true)
+
+        val wav = writeSilentWav(File(context.cacheDir, "notif_art_tiramisu.wav"))
+        val coverFile = File(context.cacheDir, "notif_art_tiramisu.png")
+        FileOutputStream(coverFile).use { out ->
+            Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val coverUri = coverFile.toURI().toString()
+        val track = NativeMediaItemDescriptor(wav.absolutePath, wav.toURI().toString(), "Track Art", "Work Art", coverUri)
+        val sessionId = "notif-art-tiramisu"
+        try {
+            assertEquals(
+                true,
+                service.prepareSession(
+                    NativePrepareSessionArguments(
+                        sessionId = sessionId,
+                        uri = track.uri,
+                        path = track.path,
+                        title = track.title,
+                        subtitle = track.subtitle,
+                        artUri = coverUri,
+                        startPositionMs = 0L,
+                        autoPlay = true,
+                        volume = 1f,
+                        speed = 1f,
+                        audioEffects = NativeAudioEffects(),
+                        repeatOne = false,
+                        queue = listOf(track),
+                        queueStartIndex = 0,
+                        repeatAll = false,
+                        shuffle = false,
+                        candidateUris = emptyList(),
+                        deferPlayerCreation = false,
+                        definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                    )
+                )["ok"]
+            )
+            assertNotNull(mediaHost.current())
+
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)?.getLargeIcon() == null &&
+                System.currentTimeMillis() < deadline
+            ) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            val playingNotification = notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID)
+            assertNotNull(playingNotification.getLargeIcon())
+
+            // Subtitle updates on Android 13+ must preserve the cover largeIcon.
+            service.updatePlaybackSubtitle(sessionId, track.path, "Line 1")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotNull(
+                notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID).getLargeIcon()
+            )
+
+            // Private playback mode hides notification largeIcon.
+            service.setPlaybackBehavior(true, true, true, false, true, headphonesOnly = false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(
+                notificationManager.getNotification(NativeForegroundPlaybackNotification.NOTIFICATION_ID).getLargeIcon()
+            )
+        } finally {
+            service.onDestroy()
+            assertTrue(persistence.awaitTermination())
+            NativePlaybackStateStore.clearSessions(service)
+            wav.delete()
+            coverFile.delete()
+        }
+    }
+
+    @Test
+    fun `media session player clears embedded artworkData when explicit work cover uri exists`() {
+        val delegate = ExoPlayer.Builder(context).setUsePlatformDiagnostics(false).build()
+        val embeddedBytes = byteArrayOf(1, 2, 3, 4)
+        val item = MediaItem.Builder()
+            .setMediaId("https://example.com/track.mp3")
+            .setUri("https://example.com/track.mp3")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("Online Track")
+                    .setArtworkData(embeddedBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    .setArtworkUri(Uri.parse("https://example.com/work-cover.jpg"))
+                    .build()
+            )
+            .build()
+        delegate.setMediaItem(item)
+        val wrapped = MediaSessionPlayer(
+            delegate = delegate,
+            onSetPlayWhenReady = {}
+        )
+        try {
+            val metadata = wrapped.mediaMetadata
+            assertEquals("https://example.com/work-cover.jpg", metadata.artworkUri?.toString())
+            assertNull(metadata.artworkData)
+        } finally {
+            delegate.release()
+        }
+    }
+
+    @Test
+    fun `remote artwork loader strips source fragment and attaches registered same-origin headers`() {
+        val capturedRequests = mutableListOf<Request>()
+        val pngBytes = ByteArrayOutputStream().apply {
+            Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.PNG, 100, this)
+        }.toByteArray()
+        val fakeCallFactory = Call.Factory { request ->
+            capturedRequests += request
+            object : Call {
+                private var executed = false
+                private var canceled = false
+                override fun request(): Request = request
+                override fun execute(): Response {
+                    executed = true
+                    return Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(pngBytes.toResponseBody("image/png".toMediaType()))
+                        .build()
+                }
+                override fun enqueue(responseCallback: okhttp3.Callback) =
+                    responseCallback.onResponse(this, execute())
+                override fun cancel() { canceled = true }
+                override fun isExecuted(): Boolean = executed
+                override fun isCanceled(): Boolean = canceled
+                override fun timeout(): Timeout = Timeout.NONE
+                override fun clone(): Call = this
+            }
+        }
+        val directExecutor = Executor { runnable -> runnable.run() }
+        val loaded = mutableListOf<String>()
+        val loader = NativeNotificationArtworkLoader(
+            context = context,
+            onArtworkLoaded = loaded::add,
+            postMain = { it.run() },
+            executor = directExecutor,
+            callFactoryOverride = fakeCallFactory
+        )
+        try {
+            val boundCoverUri = "https://nas.example.com/dav/work/cover.png#doujin-source=src-1"
+            assertEquals("https://nas.example.com:443", artworkOriginKey(boundCoverUri))
+            assertEquals("https://nas.example.com/dav/work/cover.png", stripUriFragment(Uri.parse(boundCoverUri)))
+            loader.registerRemoteHeaders(boundCoverUri, mapOf("Authorization" to "Basic dXNlcjpwYXNz"))
+
+            val bitmap = loader.loadBitmap(Uri.parse(boundCoverUri)).get(2, TimeUnit.SECONDS)
+            assertNotNull(bitmap)
+            assertEquals(1, capturedRequests.size)
+            assertEquals("https://nas.example.com/dav/work/cover.png", capturedRequests.single().url.toString())
+            assertEquals("Basic dXNlcjpwYXNz", capturedRequests.single().header("Authorization"))
+            assertEquals(listOf(boundCoverUri), loaded)
+        } finally {
+            loader.shutdown()
         }
     }
 }

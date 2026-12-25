@@ -26,7 +26,7 @@ export '../domain/asmr_tag_interest.dart';
 export '../domain/asmr_search_suggestions.dart';
 export 'asmr_work_content_mapping.dart' show collectAsmrWorkTextFiles;
 
-enum _InterestKind { tag, voiceActor, circle }
+enum AsmrInterestKind { tag, voiceActor, circle }
 
 typedef _AsmrSyncRequestKey = ({int authEpoch, String token});
 typedef _InterestSnapshot = ({
@@ -183,8 +183,8 @@ class AsmrLibraryController extends ChangeNotifier
     );
   }
 
-  final Map<_InterestKind, Future<void>> _interestCatalogTasks = {};
-  final Map<_InterestKind, Object> _interestCatalogErrors = {};
+  final Map<AsmrInterestKind, Future<void>> _interestCatalogTasks = {};
+  final Map<AsmrInterestKind, Object> _interestCatalogErrors = {};
   List<AsmrTagInterest> get voiceActorInterests =>
       _interestSnapshot(_voiceActorPreferences).interests;
   List<AsmrTagInterest> get listenedVoiceActorInterests =>
@@ -196,9 +196,9 @@ class AsmrLibraryController extends ChangeNotifier
   List<AsmrTag> get allVoiceActors => _sortedCatalog(_voiceActorPreferences);
   bool get voiceActorCatalogComplete => _voiceActorPreferences.catalogComplete;
   bool get isLoadingVoiceActorCatalog =>
-      _interestCatalogTasks.containsKey(_InterestKind.voiceActor);
+      _interestCatalogTasks.containsKey(AsmrInterestKind.voiceActor);
   Object? get voiceActorCatalogError =>
-      _interestCatalogErrors[_InterestKind.voiceActor];
+      _interestCatalogErrors[AsmrInterestKind.voiceActor];
   List<AsmrTagInterest> get circleInterests =>
       _interestSnapshot(_circlePreferences).interests;
   List<AsmrTagInterest> get listenedCircleInterests =>
@@ -210,9 +210,9 @@ class AsmrLibraryController extends ChangeNotifier
   List<AsmrTag> get allCircles => _sortedCatalog(_circlePreferences);
   bool get circleCatalogComplete => _circlePreferences.catalogComplete;
   bool get isLoadingCircleCatalog =>
-      _interestCatalogTasks.containsKey(_InterestKind.circle);
+      _interestCatalogTasks.containsKey(AsmrInterestKind.circle);
   Object? get circleCatalogError =>
-      _interestCatalogErrors[_InterestKind.circle];
+      _interestCatalogErrors[AsmrInterestKind.circle];
   Future<void>? _tagInterestsTask;
   bool _tagInterestsReady = false;
   List<AsmrTagInterest> get interestTags =>
@@ -333,8 +333,8 @@ class AsmrLibraryController extends ChangeNotifier
   Set<String> get excludedTagKeys => Set.unmodifiable(_tagPreferences.excluded);
   bool get tagCatalogComplete => _tagPreferences.catalogComplete;
   bool get isLoadingTagCatalog =>
-      _interestCatalogTasks.containsKey(_InterestKind.tag);
-  Object? get tagCatalogError => _interestCatalogErrors[_InterestKind.tag];
+      _interestCatalogTasks.containsKey(AsmrInterestKind.tag);
+  Object? get tagCatalogError => _interestCatalogErrors[AsmrInterestKind.tag];
   Future<List<AsmrWork>> personalRecommendations(
     String query,
     int seed,
@@ -372,14 +372,14 @@ class AsmrLibraryController extends ChangeNotifier
       !_voiceActorPreferences.excludes(names: work.voiceActors) &&
       !_circlePreferences.excludes(names: [work.circleName]);
 
-  AsmrTagPreferences _interestPreferences(_InterestKind kind) => switch (kind) {
-    _InterestKind.tag => _tagPreferences,
-    _InterestKind.voiceActor => _voiceActorPreferences,
-    _InterestKind.circle => _circlePreferences,
+  AsmrTagPreferences _interestPreferences(AsmrInterestKind kind) => switch (kind) {
+    AsmrInterestKind.tag => _tagPreferences,
+    AsmrInterestKind.voiceActor => _voiceActorPreferences,
+    AsmrInterestKind.circle => _circlePreferences,
   };
 
   Future<void> _mutateInterestPreferences(
-    _InterestKind kind,
+    AsmrInterestKind kind,
     bool Function(AsmrTagPreferences)? mutate, {
     bool interruptRecommendations = false,
     bool recommendationsOnly = false,
@@ -397,19 +397,19 @@ class AsmrLibraryController extends ChangeNotifier
     if (!isCurrent()) return;
     if (mutate != null && !mutate(next)) return;
     await switch (kind) {
-      _InterestKind.tag => _preferencesStore.saveTagPreferences(next),
-      _InterestKind.voiceActor => _preferencesStore.saveVoiceActorPreferences(
+      AsmrInterestKind.tag => _preferencesStore.saveTagPreferences(next),
+      AsmrInterestKind.voiceActor => _preferencesStore.saveVoiceActorPreferences(
         next,
       ),
-      _InterestKind.circle => _preferencesStore.saveCirclePreferences(next),
+      AsmrInterestKind.circle => _preferencesStore.saveCirclePreferences(next),
     };
     if (!isCurrent()) return;
     switch (kind) {
-      case _InterestKind.tag:
+      case AsmrInterestKind.tag:
         _tagPreferences = next;
-      case _InterestKind.voiceActor:
+      case AsmrInterestKind.voiceActor:
         _voiceActorPreferences = next;
-      case _InterestKind.circle:
+      case AsmrInterestKind.circle:
         _circlePreferences = next;
     }
     _catalog.preferencesChanged(
@@ -424,20 +424,73 @@ class AsmrLibraryController extends ChangeNotifier
   Future<void> applyTagSelections({
     required bool excluded,
     required Map<String, bool> changes,
-  }) => _applyInterestSelections(_InterestKind.tag, excluded, changes);
+  }) => _applyInterestSelections(AsmrInterestKind.tag, excluded, changes);
 
   Future<void> applyVoiceActorSelections({
     bool excluded = false,
     required Map<String, bool> changes,
-  }) => _applyInterestSelections(_InterestKind.voiceActor, excluded, changes);
+  }) => _applyInterestSelections(AsmrInterestKind.voiceActor, excluded, changes);
 
   Future<void> applyCircleSelections({
     bool excluded = false,
     required Map<String, bool> changes,
-  }) => _applyInterestSelections(_InterestKind.circle, excluded, changes);
+  }) => _applyInterestSelections(AsmrInterestKind.circle, excluded, changes);
+
+  ({bool interested, bool excluded, bool autoSelected}) interestStatusForName(
+    AsmrInterestKind kind,
+    String name,
+  ) => _interestPreferences(kind).preferenceStatusFor(name);
+
+  /// Updates both interest and exclusion flags for [name] in one atomic save
+  /// and returns the previous flags so callers can offer an exact undo.
+  Future<({bool interested, bool excluded})> setInterestPreferenceByName(
+    AsmrInterestKind kind,
+    String name, {
+    required bool interested,
+    required bool excluded,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return (interested: false, excluded: false);
+    await ensureTagInterests();
+    var previous = (interested: false, excluded: false);
+    var changed = false;
+    await _mutateInterestPreferences(kind, (state) {
+      final status = state.preferenceStatusFor(trimmed);
+      previous = (interested: status.interested, excluded: status.excluded);
+      // Auto-selected top-20 interests cannot be manually added or canceled.
+      final targetInterested =
+          status.autoSelected && !status.excluded && !excluded
+          ? status.interested
+          : interested;
+      if (previous.interested == targetInterested &&
+          previous.excluded == excluded) {
+        return false;
+      }
+      final key = state.resolve(trimmed);
+      state.setInterested(key, targetInterested);
+      state.setExcluded(key, excluded);
+      changed = true;
+      return true;
+    }, interruptRecommendations: true);
+    if (changed) {
+      unawaited(
+        _refreshRecommendationsAfterPreferenceChange().catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          AppLogService.error(
+            'asmr_refresh_recommendations_after_interest_change_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+    }
+    return previous;
+  }
 
   Future<void> _applyInterestSelections(
-    _InterestKind kind,
+    AsmrInterestKind kind,
     bool excluded,
     Map<String, bool> changes,
   ) async {
@@ -469,13 +522,13 @@ class AsmrLibraryController extends ChangeNotifier
     required String batchId,
     required List<({List<String> tags, Duration duration})> contributions,
   }) =>
-      _recordInterestListeningBatch(_InterestKind.tag, batchId, contributions);
+      _recordInterestListeningBatch(AsmrInterestKind.tag, batchId, contributions);
 
   Future<void> recordVoiceActorListeningBatch({
     required String batchId,
     required List<({List<String> tags, Duration duration})> contributions,
   }) => _recordInterestListeningBatch(
-    _InterestKind.voiceActor,
+    AsmrInterestKind.voiceActor,
     batchId,
     contributions,
   );
@@ -484,13 +537,13 @@ class AsmrLibraryController extends ChangeNotifier
     required String batchId,
     required List<({List<String> tags, Duration duration})> contributions,
   }) => _recordInterestListeningBatch(
-    _InterestKind.circle,
+    AsmrInterestKind.circle,
     batchId,
     contributions,
   );
 
   Future<void> _recordInterestListeningBatch(
-    _InterestKind kind,
+    AsmrInterestKind kind,
     String batchId,
     List<({List<String> tags, Duration duration})> contributions,
   ) async {
@@ -503,16 +556,16 @@ class AsmrLibraryController extends ChangeNotifier
   }
 
   Future<void> ensureTagCatalog({bool force = false}) =>
-      _ensureInterestCatalog(_InterestKind.tag, force: force);
+      _ensureInterestCatalog(AsmrInterestKind.tag, force: force);
 
   Future<void> ensureVoiceActorCatalog({bool force = false}) =>
-      _ensureInterestCatalog(_InterestKind.voiceActor, force: force);
+      _ensureInterestCatalog(AsmrInterestKind.voiceActor, force: force);
 
   Future<void> ensureCircleCatalog({bool force = false}) =>
-      _ensureInterestCatalog(_InterestKind.circle, force: force);
+      _ensureInterestCatalog(AsmrInterestKind.circle, force: force);
 
   Future<void> _ensureInterestCatalog(
-    _InterestKind kind, {
+    AsmrInterestKind kind, {
     required bool force,
   }) {
     final pending = _interestCatalogTasks[kind];
@@ -529,10 +582,10 @@ class AsmrLibraryController extends ChangeNotifier
             await initializeForVisiblePage();
             await ensureTagInterests();
             final entries = await switch (kind) {
-              _InterestKind.tag => _remoteCatalogService.loadTagCatalog(),
-              _InterestKind.voiceActor =>
+              AsmrInterestKind.tag => _remoteCatalogService.loadTagCatalog(),
+              AsmrInterestKind.voiceActor =>
                 _remoteCatalogService.loadVoiceActorCatalog(),
-              _InterestKind.circle => _remoteCatalogService.loadCircleCatalog(),
+              AsmrInterestKind.circle => _remoteCatalogService.loadCircleCatalog(),
             };
             if (_disposed || epoch != _runtimeCacheEpoch) return;
             await _mutateInterestPreferences(

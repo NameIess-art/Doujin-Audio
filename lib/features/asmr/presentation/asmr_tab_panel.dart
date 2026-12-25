@@ -409,10 +409,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       header: header,
       actions: [
         AppSecondaryButton(
-          label: i18n.tr('close'),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        AppSecondaryButton(
           label: i18n.tr('asmr_logout_action'),
           isDestructive: true,
           onPressed: busy ? null : _logout,

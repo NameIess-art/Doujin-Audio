@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/shimmer_loading.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -131,7 +132,7 @@ const _appPageTransitionsTheme = PageTransitionsTheme(
 double _ancestorFadeOpacity(WidgetTester tester, Finder descendant) => tester
     .widget<FadeTransition>(
       find
-          .ancestor(of: descendant, matching: find.byType(FadeTransition))
+          .ancestor(of: descendant, matching: find.bySubtype<FadeTransition>())
           .first,
     )
     .opacity
@@ -475,7 +476,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 201));
     expect(find.text('badge'), findsOneWidget);
     final fade = find
-        .ancestor(of: find.text('badge'), matching: find.byType(FadeTransition))
+        .ancestor(of: find.text('badge'), matching: find.bySubtype<FadeTransition>())
         .first;
     expect(tester.widget<FadeTransition>(fade).opacity.value, 0);
     await tester.pump(kAppFadeDuration);
@@ -540,7 +541,9 @@ void main() {
                       content: LayoutBuilder(
                         builder: (context, _) {
                           initialLayoutOpacity ??= context
-                              .findAncestorWidgetOfExactType<FadeTransition>()
+                              .findAncestorRenderObjectOfType<
+                                RenderAnimatedOpacity
+                              >()
                               ?.opacity
                               .value;
                           return const Text('loaded');
@@ -688,7 +691,9 @@ void main() {
                       return LayoutBuilder(
                         builder: (context, constraints) {
                           firstLayoutOpacity ??= context
-                              .findAncestorWidgetOfExactType<FadeTransition>()!
+                              .findAncestorRenderObjectOfType<
+                                RenderAnimatedOpacity
+                              >()!
                               .opacity
                               .value;
                           return const _StateProbe(label: 'loaded');
@@ -1077,11 +1082,17 @@ void main() {
         .opacity
         .value;
 
+    final effects = AppInteractionEffects.of(
+      tester.element(find.byType(AppMenuContentTransition)),
+    );
     for (final next in [true, false]) {
+      final duration = next
+          ? effects.menuEnterDuration
+          : effects.menuExitDuration;
       update(() => selected = next);
       await tester.pump();
       expect(secondaryOpacity(), next ? 0 : 1);
-      await tester.pump(kAppFadeDuration ~/ 2);
+      await tester.pump(duration ~/ 2);
       expect(secondaryOpacity(), closeTo(0.5, 0.03));
       expect(tester.state(find.byType(_StateProbe)), same(primaryState));
       final menuFade = find.descendant(
@@ -1094,7 +1105,7 @@ void main() {
         findsNothing,
       );
       expect(find.text('Menu').hitTestable(), findsNothing);
-      await tester.pump(kAppFadeDuration ~/ 2 - const Duration(milliseconds: 1));
+      await tester.pump(duration ~/ 2 - const Duration(milliseconds: 1));
       expect(find.text('Detail'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 1));
       expect(secondaryOpacity(), next ? 1 : 0);

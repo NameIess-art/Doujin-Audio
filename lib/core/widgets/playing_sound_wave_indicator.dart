@@ -44,10 +44,13 @@ class _PlayingSoundWaveIndicatorState extends State<PlayingSoundWaveIndicator>
     with SingleTickerProviderStateMixin {
   static const double _cycleSeconds = 22.0;
   static const double _dampSpan = 0.18 / _cycleSeconds;
+  static const double _rampSpan = 0.15 / _cycleSeconds;
 
   late final AnimationController _controller;
   final ValueNotifier<double> _energy = ValueNotifier<double>(1.0);
   double? _dampingStartValue;
+  double? _rampingStartValue;
+  double _rampingStartEnergy = 0.0;
   ValueListenable<bool>? _scrollActivity;
   bool _tickerEnabled = false;
   bool _disableAnimations = false;
@@ -63,6 +66,25 @@ class _PlayingSoundWaveIndicatorState extends State<PlayingSoundWaveIndicator>
   }
 
   void _handleTick() {
+    final rampStart = _rampingStartValue;
+    if (rampStart != null) {
+      var delta = _controller.value - rampStart;
+      if (delta < 0) delta += 1.0;
+      if (delta >= _rampSpan) {
+        _rampingStartValue = null;
+        _energy.value = 1.0;
+      } else {
+        final t = Curves.easeOutCubic.transform(
+          (delta / _rampSpan).clamp(0.0, 1.0),
+        );
+        _energy.value =
+            (_rampingStartEnergy + (1.0 - _rampingStartEnergy) * t).clamp(
+              0.0,
+              1.0,
+            );
+      }
+      return;
+    }
     final start = _dampingStartValue;
     if (start == null) return;
     var delta = _controller.value - start;
@@ -96,12 +118,19 @@ class _PlayingSoundWaveIndicatorState extends State<PlayingSoundWaveIndicator>
     final canAnimate = _tickerEnabled && !_disableAnimations && !scrolling;
     if (widget.isPlaying && canAnimate) {
       _dampingStartValue = null;
-      _energy.value = 1.0;
+      if (_energy.value < 0.999) {
+        _rampingStartValue ??= _controller.value;
+        _rampingStartEnergy = _energy.value;
+      } else {
+        _rampingStartValue = null;
+        _energy.value = 1.0;
+      }
       if (!_controller.isAnimating) {
         _controller.repeat();
       }
       return;
     }
+    _rampingStartValue = null;
     if (!canAnimate) {
       _dampingStartValue = null;
       _energy.value = widget.isPlaying && !_disableAnimations ? 1.0 : 0.0;

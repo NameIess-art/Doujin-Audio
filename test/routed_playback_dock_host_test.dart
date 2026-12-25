@@ -688,7 +688,7 @@ void main() {
           tester.view.physicalSize.height - kMobileDockBottomMargin,
         );
         final fade = tester.widget<FadeTransition>(
-          find.ancestor(of: _dock, matching: find.byType(FadeTransition)),
+          find.ancestor(of: _dock, matching: find.bySubtype<FadeTransition>()),
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(fade.opacity.value, inExclusiveRange(0, 1));

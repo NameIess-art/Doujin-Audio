@@ -11,6 +11,8 @@ import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
+import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
+import 'package:doujin_audio/core/widgets/page_header_inset.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/sliver_masonry_grid.dart';
 import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
@@ -2465,6 +2467,126 @@ void main() {
       variant: TargetPlatformVariant({platform}),
     );
   }
+
+  testWidgets(
+    'ASMR scrollbar drag loads and renders next pages before releasing thumb',
+    (tester) async {
+      setTestViewport(tester, const Size(640, 800));
+      List<AsmrWork> page(int pageIndex) => [
+        for (var i = 0; i < 20; i++)
+          AsmrWork.fromJson({
+            'id': pageIndex * 100 + i + 1,
+            'title': 'Page $pageIndex work $i',
+          }),
+      ];
+      final controller = _PresentationController(createTestAsmrServices())
+        ..paginationToken = Object()
+        ..publishedWorks = immutableList(page(1))
+        ..remainingPages = [page(2), page(3)]
+        ..hasMore = true;
+      final fixture = _categoryFixture(controller);
+      await _pumpCategory(tester, fixture, controller);
+      await pumpUntilFound(tester, find.text('Page 1 work 0'));
+      await tester.pumpAndSettle();
+
+      ScrollPosition position() => tester
+          .stateList<ScrollableState>(find.byType(Scrollable))
+          .singleWhere(
+            (state) =>
+                state.position.axis == Axis.vertical &&
+                state.position.hasContentDimensions &&
+                state.position.maxScrollExtent > 500,
+          )
+          .position;
+
+      // On Android, the scrollbar fades in once scrolling starts.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await tester.drag(
+          find.byType(CustomScrollView).first,
+          const Offset(0, -40),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      final page1MaxExtent = position().maxScrollExtent;
+      final scrollbarFinder = find
+          .descendant(
+            of: find.byKey(const PageStorageKey(AsmrCategoryType.collected)),
+            matching: find.byType(DragOnlyScrollbar),
+          )
+          .first;
+      final scrollbarRect = tester.getRect(scrollbarFinder);
+      final headerTop = PageHeaderInset.of(tester.element(scrollbarFinder));
+      final thumbStart = Offset(
+        scrollbarRect.right - 6,
+        scrollbarRect.top + headerTop + 20,
+      );
+      final gesture = await tester.startGesture(
+        thumbStart,
+        kind: defaultTargetPlatform == TargetPlatform.windows
+            ? PointerDeviceKind.mouse
+            : PointerDeviceKind.touch,
+      );
+      await tester.pump();
+      // Drag down toward the bottom without releasing the scrollbar thumb.
+      await gesture.moveTo(
+        Offset(scrollbarRect.right - 6, scrollbarRect.bottom - 20),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        position().pixels,
+        greaterThan(page1MaxExtent - position().viewportDimension),
+        reason:
+            'Thumb drag must scroll near bottom (pixels=${position().pixels}, max=$page1MaxExtent, headerTop=$headerTop, rect=$scrollbarRect)',
+      );
+      expect(controller.loadMoreCount, 1);
+      final page2MaxExtent = position().maxScrollExtent;
+      expect(page2MaxExtent, greaterThan(page1MaxExtent));
+      expect(
+        (tester
+                    .widget<SliverFixedExtentList>(
+                      find.byType(SliverFixedExtentList),
+                    )
+                    .delegate
+                as SliverChildBuilderDelegate)
+            .childCount,
+        40,
+      );
+
+      // Keep dragging down without releasing to load and render page 3 too.
+      await gesture.moveBy(const Offset(0, -120));
+      await tester.pump();
+      await gesture.moveTo(
+        Offset(scrollbarRect.right - 6, scrollbarRect.bottom - 10),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(controller.loadMoreCount, 2);
+      expect(position().maxScrollExtent, greaterThan(page2MaxExtent));
+      expect(
+        (tester
+                    .widget<SliverFixedExtentList>(
+                      find.byType(SliverFixedExtentList),
+                    )
+                    .delegate
+                as SliverChildBuilderDelegate)
+            .childCount,
+        60,
+      );
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets('ASMR category provider defers its initial projection', (tester) async {
     final controller = _PresentationController(createTestAsmrServices())

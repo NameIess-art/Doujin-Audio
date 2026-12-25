@@ -173,6 +173,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                 label: circleName.isNotEmpty ? circleName : null,
                 child: ElementActionMenu(
                   value: circleName,
+                  kind: LibraryLikeElementKind.circle,
                   onCopy: () => onCopyMetadata(circleName),
                   child: AppTextLink(
                     key: const ValueKey<String>('work_detail_circle_copy'),

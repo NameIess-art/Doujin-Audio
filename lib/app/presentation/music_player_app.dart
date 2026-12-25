@@ -595,7 +595,6 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           themeAnimationStyle: AnimationStyle.noAnimation,
           scrollBehavior: const AppScrollBehavior().copyWith(
             scrollbars: true,
-            physics: AppScrollBehavior.defaultScrollPhysics,
           ),
           builder: (context, child) {
             final routedContent = wrapNavigator(

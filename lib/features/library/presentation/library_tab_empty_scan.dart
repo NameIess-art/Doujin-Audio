@@ -169,6 +169,7 @@ class LibraryEmptyState extends StatelessWidget {
                         children: [
                           Lottie.asset(
                             'assets/lottie/empty_library.json',
+                            animate: !MediaQuery.disableAnimationsOf(context),
                             width: lottieSize,
                             height: lottieSize,
                             fit: BoxFit.contain,

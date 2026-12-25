@@ -69,7 +69,7 @@ class WindowsWindowDragArea extends StatefulWidget {
 }
 
 class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
-  static const double _mouseDragSlop = 1.0;
+  static const double _mouseDragSlop = 4.0;
 
   int? _activePointer;
   Offset _downPosition = Offset.zero;

@@ -624,6 +624,7 @@ class _PlaybackSecondaryControlsState
   void _toggleVerticalBarExpanded() {
     final next = !_verticalBarExpanded;
     _verticalBarUserToggled = true;
+    _verticalBarHoverEnter?.cancel();
     _verticalBarHoverExit?.cancel();
     setState(() {
       _verticalBarExpanded = next;
@@ -637,15 +638,16 @@ class _PlaybackSecondaryControlsState
   }
 
   void _scheduleVerticalBarCollapse(PointerEvent event) {
-    if (event.kind != PointerDeviceKind.mouse || !_verticalBarHoverExpanded) {
-      return;
-    }
-    // The rail exits before its tooltip receives the same mouse movement.
+    if (event.kind != PointerDeviceKind.mouse) return;
+    _verticalBarHoverEnter?.cancel();
+    if (!_verticalBarHoverExpanded) return;
     _verticalBarHoverExit?.cancel();
-    _verticalBarHoverExit = Timer(Duration.zero, () {
-      setState(() => _verticalBarHoverExpanded = false);
+    _verticalBarHoverExit = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _verticalBarHoverExpanded = false);
     });
   }
+
+  Timer? _verticalBarHoverEnter;
 
   Widget _buildVerticalBarTooltip(String message, Widget button) {
     if (!TooltipVisibility.of(context)) return button;
@@ -709,6 +711,7 @@ class _PlaybackSecondaryControlsState
 
   @override
   void dispose() {
+    _verticalBarHoverEnter?.cancel();
     _verticalBarHoverExit?.cancel();
     final pendingVolume = _volumePreview.value;
     if (pendingVolume != null) {
@@ -796,6 +799,8 @@ class _PlaybackSecondaryControlsState
       if (axis == Axis.vertical) {
         final verticalButtons = buttons.reversed;
         final disableAnimations = MediaQuery.disableAnimationsOf(context);
+        final effects = AppInteractionEffects.of(context);
+        final isWindows = Theme.of(context).platform == TargetPlatform.windows;
         return Padding(
           key: const ValueKey('playback_buttons_row'),
           padding: const EdgeInsets.symmetric(vertical: 3),
@@ -806,10 +811,16 @@ class _PlaybackSecondaryControlsState
                 child: AnimatedSize(
                   duration: disableAnimations
                       ? Duration.zero
+                      : isWindows
+                      ? (verticalBarExpanded
+                            ? effects.overlayEnterDuration
+                            : effects.overlayExitDuration)
                       : kAppMotionStandard,
-                  curve: verticalBarExpanded
-                      ? kAppSpringCurve
-                      : Curves.easeOutCubic,
+                  curve: isWindows
+                      ? effects.overlayCurve
+                      : (verticalBarExpanded
+                            ? kAppSpringCurve
+                            : Curves.easeOutCubic),
                   alignment: Alignment.bottomCenter,
                   child: verticalBarExpanded
                       ? SingleChildScrollView(
@@ -836,9 +847,21 @@ class _PlaybackSecondaryControlsState
                   onEnter: (event) {
                     if (event.kind == PointerDeviceKind.mouse &&
                         !verticalBarExpanded) {
-                      setState(() => _verticalBarHoverExpanded = true);
+                      _verticalBarHoverExit?.cancel();
+                      _verticalBarHoverEnter?.cancel();
+                      _verticalBarHoverEnter = Timer(
+                        const Duration(milliseconds: 140),
+                        () {
+                          if (mounted &&
+                              !_verticalBarExpanded &&
+                              !_verticalBarHoverExpanded) {
+                            setState(() => _verticalBarHoverExpanded = true);
+                          }
+                        },
+                      );
                     }
                   },
+                  onExit: (_) => _verticalBarHoverEnter?.cancel(),
                   child: _SecondaryControlButton(
                     buttonKey: const ValueKey(
                       'session_secondary_controls_toggle_button',

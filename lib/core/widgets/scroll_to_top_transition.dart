@@ -25,6 +25,8 @@ class ScrollToTopTransition extends StatefulWidget {
 class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
   static const double _maxSnapshotDpr = 1.5;
   static const int _maxSnapshotPixels = 900000;
+  static const double _windowsMaxSnapshotDpr = 2.0;
+  static const int _windowsMaxSnapshotPixels = 2560 * 1440;
   static const double _distantReturnViewports = 1.25;
   static const Curve _returnCurve = Cubic(0.22, 0.61, 0.36, 1.0);
 
@@ -98,11 +100,13 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
       final top = position.minScrollExtent;
       if (position.pixels <= top) return;
       final screens = (position.pixels - top) / position.viewportDimension;
+      final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+      final returnMs = isWindows
+          ? (240 + 120 * screens).round().clamp(240, 420)
+          : (420 + 220 * screens).round().clamp(420, 860);
       await position.animateTo(
         top,
-        duration: Duration(
-          milliseconds: (420 + 220 * screens).round().clamp(420, 860),
-        ),
+        duration: Duration(milliseconds: returnMs),
         curve: _returnCurve,
       );
     } finally {
@@ -138,9 +142,14 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
         ? EdgeInsets.only(left: margin + padding.left)
         : EdgeInsets.only(right: margin + padding.right);
     final bounds = Offset.zero & boundary.size;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final maxDpr = isWindows ? _windowsMaxSnapshotDpr : _maxSnapshotDpr;
+    final maxPixels = isWindows
+        ? _windowsMaxSnapshotPixels
+        : _maxSnapshotPixels;
     final ratio = math.min(
-      math.min(MediaQuery.devicePixelRatioOf(context), _maxSnapshotDpr),
-      math.sqrt(_maxSnapshotPixels / (bounds.width * bounds.height)),
+      math.min(MediaQuery.devicePixelRatioOf(context), maxDpr),
+      math.sqrt(maxPixels / (bounds.width * bounds.height)),
     );
     // Like SnapshotWidget, rasterize on the raster thread.
     return boundary.toImageSync(pixelRatio: ratio);

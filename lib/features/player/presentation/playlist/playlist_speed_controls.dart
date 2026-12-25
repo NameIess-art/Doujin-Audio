@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
-import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_fixed_extent_wheel.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
@@ -85,7 +84,7 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
     _isAdjusting = true;
     _adjustmentGeneration++;
     if (_selectedIndex != nextIndex) {
-      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+      // AppFixedExtentWheel already triggers a selection haptic per item step.
       _selection.value = nextIndex;
     }
   }

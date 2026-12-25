@@ -144,8 +144,10 @@ class _SwipeRevealCardState extends State<SwipeRevealCard>
 
   GlobalKey _ensureContentKey() => _contentKey ??= GlobalKey();
 
-  AnimationController _ensureController() => _controller ??=
-      AnimationController(vsync: this, duration: kAppMotionStandard);
+  AnimationController _ensureController() => _controller ??= AnimationController(
+    vsync: this,
+    duration: kAppMotionStandard,
+  );
 
   double get _currentProgress => _controller?.value ?? 0.0;
   double get _currentWidth => _currentProgress * _activeActionWidth;

@@ -560,7 +560,7 @@ class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
           ).buttonDuration(AppButtonFeedbackKind.icon, pressed: _dragging);
     final grip = AnimatedContainer(
       duration: duration,
-      width: active ? 5 : 4,
+      width: 4,
       height: active ? 38 : 32,
       decoration: BoxDecoration(
         color: active ? widget.activeColor : widget.color,
@@ -579,7 +579,7 @@ class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
               children: [
                 AnimatedContainer(
                   duration: duration,
-                  width: _dragging || _focused ? 2.5 : (_hovered ? 2 : 0),
+                  width: _dragging || _focused ? 2 : (_hovered ? 2 : 0),
                   height: double.infinity,
                   color: active
                       ? widget.activeColor.withValues(

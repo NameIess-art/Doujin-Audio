@@ -54,7 +54,11 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
           minHeight: widget.height,
           maxHeight: widget.maxHeight ?? double.infinity,
         ),
-        child: DecoratedBox(
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             borderRadius: cardRadius,
             gradient: LinearGradient(
@@ -133,10 +137,16 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                                 ? widget.lightTooltip
                                 : widget.darkTooltip,
                             onPressed: () => setState(() => _dark = !isDark),
-                            icon: Icon(
-                              isDark
-                                  ? Icons.light_mode_rounded
-                                  : Icons.dark_mode_rounded,
+                            icon: AnimatedSwitcher(
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 160),
+                              child: Icon(
+                                isDark
+                                    ? Icons.light_mode_rounded
+                                    : Icons.dark_mode_rounded,
+                                key: ValueKey<bool>(isDark),
+                              ),
                             ),
                           ),
                         ],

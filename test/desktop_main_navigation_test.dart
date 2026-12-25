@@ -147,7 +147,13 @@ void main() {
           find.byType(PlaylistIcon),
         );
         expect(unselectedPlaylistIcon.filled, isFalse);
-        expect(unselectedPlaylistIcon.size, closeTo(21, 0.001));
+        final isWindowsPlatform =
+            Theme.of(tester.element(find.byType(PlaylistIcon))).platform ==
+            TargetPlatform.windows;
+        expect(
+          unselectedPlaylistIcon.size,
+          closeTo(isWindowsPlatform ? 22 : 21, 0.001),
+        );
         for (var state = 0; state < 2; state++) {
           final bounds = tester.getRect(find.byType(DesktopMainNavigation));
           final point = bounds.bottomLeft + const Offset(1, -1);

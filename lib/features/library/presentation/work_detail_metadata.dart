@@ -79,6 +79,7 @@ class WorkDetailMetadata extends StatelessWidget {
         color: Colors.transparent,
         child: ElementActionMenu(
           value: voiceActor,
+          kind: LibraryLikeElementKind.voiceActor,
           onCopy: () => onCopy(voiceActor),
           shape: RoundedRectangleBorder(borderRadius: chipRadius),
           child: AppEntryInkWell(
@@ -143,6 +144,7 @@ class WorkDetailMetadata extends StatelessWidget {
         color: Colors.transparent,
         child: ElementActionMenu(
           value: value,
+          kind: LibraryLikeElementKind.tag,
           onCopy: () => onCopy(value),
           shape: RoundedRectangleBorder(borderRadius: chipRadius),
           child: AppEntryInkWell(

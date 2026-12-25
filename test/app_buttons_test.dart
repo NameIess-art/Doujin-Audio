@@ -178,13 +178,14 @@ void main() {
     for (final (target, pressedScale, highlightsText) in [
       (find.text('Text'), 1.0, true),
       (find.text('Link'), 1.0, true),
-      (find.byIcon(Icons.add), 0.84, false),
-      (find.text('Pill'), 1.0, false),
+      (find.byIcon(Icons.add), 0.90, false),
+      (find.text('Pill'), 0.98, false),
     ]) {
       final before = taps;
       final restingColor = _glyphColor(tester, target);
       final gesture = await tester.startGesture(tester.getCenter(target));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 65));
       expect(_scale(tester, target), pressedScale);
       if (highlightsText) {
         expect(_glyphColor(tester, target), isNot(restingColor));
@@ -197,7 +198,7 @@ void main() {
       if (highlightsText) {
         expect(_glyphColor(tester, target), isNot(restingColor));
       }
-      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 80));
       await tester.pumpAndSettle();
       expect(_scale(tester, target), 1);
       expect(_glyphColor(tester, target), restingColor);
@@ -214,6 +215,7 @@ void main() {
     final restingColor = _glyphColor(tester, text);
     final cancelled = await tester.startGesture(tester.getCenter(text));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 65));
     expect(_scale(tester, text), 1.0);
     expect(_glyphColor(tester, text), isNot(restingColor));
     await cancelled.moveBy(const Offset(0, -30));
@@ -553,7 +555,7 @@ void main() {
             if (icon != null) {
               expect(
                 _scale(tester, icon),
-                enabled && !isWindows ? (text == null ? 0.84 : 0.94) : 1,
+                enabled && !isWindows ? (text == null ? 0.90 : 0.94) : 1,
               );
               if (text != null) {
                 expect(_scale(tester, text), isWindows ? 1 : 0.94);
@@ -793,7 +795,7 @@ void main() {
             if (enabled) expectHighlightedContent();
             expect(
               _scale(tester, labelFinder),
-              enabled && hasIcon && !isWindows ? 0.98 : 1.0,
+              enabled && !isWindows ? 0.98 : 1.0,
             );
             expect(
               _visibleInk(tester, target),

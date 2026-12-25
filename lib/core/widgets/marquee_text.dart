@@ -546,7 +546,7 @@ class _MarqueeTextState extends State<MarqueeText>
       }
       final initialPause =
           defaultTargetPlatform == TargetPlatform.windows && hoverToRun && !atEnd
-          ? Duration.zero
+          ? const Duration(milliseconds: 380)
           : widget.pauseDuration;
       if (initialPause > Duration.zero) {
         _schedulePause(initialPause);

@@ -208,7 +208,7 @@ void main() {
       );
       double opacity() => tester
           .widgetList<FadeTransition>(
-            find.ancestor(of: pin, matching: find.byType(FadeTransition)),
+            find.ancestor(of: pin, matching: find.bySubtype<FadeTransition>()),
           )
           .fold(1.0, (value, fade) => value * fade.opacity.value);
 
@@ -455,12 +455,11 @@ void main() {
         final longestLabel = tester.renderObject<RenderParagraph>(
           find.text('Select multiple'),
         );
-        expect(tester.getRect(item).height, closeTo(36 * 0.75, 0.01));
+        expect(tester.getRect(item).height, closeTo(32, 0.01));
         expect(
           tester.getRect(item).width,
           closeTo(
-            (longestLabel.getMaxIntrinsicWidth(double.infinity) + 36 + 18) *
-                0.75,
+            longestLabel.getMaxIntrinsicWidth(double.infinity) + 20 + 16 + 8,
             1,
           ),
         );
@@ -472,7 +471,7 @@ void main() {
           IconTheme.of(iconContext).color,
           label == 'Remove' ? colors.error : colors.onSurface,
         );
-        expect(IconTheme.of(iconContext).size, inInclusiveRange(18, 21));
+        expect(IconTheme.of(iconContext).size, inInclusiveRange(16, 19));
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
       }

@@ -566,6 +566,22 @@ internal class NativePlaybackSession(
     fun artworkOverrideFor(mediaId: String?): String? =
         mediaId?.let(artworkOverrides::get)
 
+    fun artworkHttpHeadersForOrigin(
+        origin: String,
+        originOf: (String?) -> String?
+    ): Map<String, String> {
+        val current = queue.getOrNull(currentQueueIndex)
+        if (current != null &&
+            current.httpHeaders.isNotEmpty() &&
+            originOf(current.uri) == origin
+        ) {
+            return current.httpHeaders
+        }
+        return queue.firstOrNull { item ->
+            item.httpHeaders.isNotEmpty() && originOf(item.uri) == origin
+        }?.httpHeaders.orEmpty()
+    }
+
     fun updateArtwork(targetPath: String, nextArtUri: String?): Boolean {
         val normalized = nextArtUri?.trim()?.takeIf(String::isNotEmpty)
         var changed = false

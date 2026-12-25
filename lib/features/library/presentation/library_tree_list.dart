@@ -361,9 +361,9 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
 
   void _scheduleExpansionEnd(String path, bool expanded) {
     if (_cardExpansionMotionTimers.containsKey(path)) return;
-    // Preparation can wait behind scrolling or navigation. Preserve the full
-    // reveal duration from the frame that actually installs the new rows.
-    _cardExpansionMotionTimers[path] = Timer(kAppMotionStandard, () {
+    // Match AnimatedTreeReveal's full duration (kAppFadeDuration = 320ms) so
+    // collapsing rows reach height 0 before being removed from the sliver list.
+    _cardExpansionMotionTimers[path] = Timer(kAppFadeDuration, () {
       _cardExpansionMotionTimers.remove(path);
       if (!mounted || _cardExpansionMotions[path] != expanded) return;
       if (!_tickerModeEnabled) return;

@@ -1348,12 +1348,18 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
     if (_isZoomed) {
       target = Matrix4.identity();
     } else {
+      const targetScale = 2.5;
       final position = _doubleTapDetails?.localPosition ?? Offset.zero;
-      final x = -position.dx * 1.5;
-      final y = -position.dy * 1.5;
+      final size = context.size;
+      var x = -position.dx * (targetScale - 1.0);
+      var y = -position.dy * (targetScale - 1.0);
+      if (size != null && !size.isEmpty) {
+        x = x.clamp(size.width * (1.0 - targetScale), 0.0);
+        y = y.clamp(size.height * (1.0 - targetScale), 0.0);
+      }
       target = Matrix4.identity()
         ..translateByDouble(x, y, 0, 1)
-        ..scaleByDouble(2.5, 2.5, 1.0, 1);
+        ..scaleByDouble(targetScale, targetScale, 1.0, 1);
     }
     if (MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled) {

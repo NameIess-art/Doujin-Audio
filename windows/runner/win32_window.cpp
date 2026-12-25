@@ -215,9 +215,11 @@ Win32Window::MessageHandler(HWND hwnd,
         if (!GetClientRect(child_content_, &child_rect) ||
             child_rect.right != width || child_rect.bottom != height) {
           // Flutter presents directly via DirectComposition on WM_SIZE; avoid
-          // GDI bit-discarding and redundant WM_PAINT invalidations.
+          // GDI bit-copying and redundant WM_PAINT invalidations.
           SetWindowPos(child_content_, nullptr, rect.left, rect.top, width,
-                       height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW);
+                       height,
+                       SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW |
+                           SWP_NOCOPYBITS);
         }
       }
       return 0;

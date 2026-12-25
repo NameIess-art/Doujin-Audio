@@ -95,6 +95,26 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
     if (focusedSessionId != null && _sessions.containsKey(focusedSessionId)) {
       _notificationFacade.setFocusedSession(focusedSessionId);
     }
+    if (appliedLiveSnapshot && defaultTargetPlatform == TargetPlatform.android) {
+      for (final session in _sessions.values) {
+        final loadedPath = session.loadedPath;
+        if (loadedPath == null || loadedPath.isEmpty) continue;
+        final track = sessionTrackForPath(session, session.currentTrackPath);
+        if (resolvedPlaybackCoverPathForTrack(
+              track,
+              trackPath: session.currentTrackPath,
+            ) ==
+            null) {
+          unawaited(
+            _resolveNotificationCoverPathForTrack(
+              track,
+              trackPath: session.currentTrackPath,
+            ).then((_) => syncNativePlaybackArtwork()),
+          );
+        }
+      }
+      syncNativePlaybackArtwork();
+    }
     if (syncUi &&
         (appliedLiveSnapshot ||
             _notificationFacade.focusedSessionId != previousFocus)) {

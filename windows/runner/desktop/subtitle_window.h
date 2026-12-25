@@ -28,6 +28,8 @@ class SubtitleWindow {
   LONG BaselineHeight(UINT dpi) const;
   void LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) const;
   void FitText();
+  void SyncAnchorFromBounds(const RECT& bounds);
+  void PresentNow();
   int MeasureText(HDC dc, int width, int source_width, UINT dpi);
   bool EnsureFont(UINT dpi);
   bool EnsureSurface(HDC screen, int width, int rows);
@@ -109,8 +111,8 @@ class SubtitleWindow {
   std::vector<EntryHeight> measured_entries_;
   RECT painted_text_bounds_{}, glyph_bounds_{};
   bool mask_ready_ = false;
-  BackgroundStripCache unclamped_strip_cache_;
-  BackgroundStripCache clamped_strip_cache_;
+  BackgroundStripCache unclamped_strip_cache_[2];
+  BackgroundStripCache clamped_strip_cache_[2];
   const BackgroundStripCache* active_strip_cache_ = nullptr;
   std::vector<uint8_t> box_average_;
   std::vector<uint8_t> box_average_shadow_;
@@ -125,4 +127,6 @@ class SubtitleWindow {
   bool in_size_move_ = false;
   bool hovered_ = false, surface_uploaded_ = false, placement_dirty_ = false;
   bool resize_paint_timer_ = false, resize_paint_pending_ = false;
+  bool has_anchor_ = false, bottom_anchored_ = false;
+  LONG anchor_edge_y_ = 0;
 };

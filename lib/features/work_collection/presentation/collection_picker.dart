@@ -13,6 +13,8 @@ import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/library_like_cards.dart';
+import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../asmr/application/asmr_library_controller.dart';
@@ -370,25 +372,34 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
         _field.clear();
         _search('');
       },
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          SearchHighlightScope(query: _query, child: content),
-          Positioned(
-            right: MediaQuery.paddingOf(context).right + AppSpacing.lg,
-            bottom: inset,
-            child: AppDeferredFade(
-              visible: showConfirm,
-              child: HeaderFloatingActionPill(
-                icon: Icons.check_rounded,
-                label: language.tr('collection_pick_count', {
-                  'count': _selected.length,
-                }),
-                onTap: () => Navigator.pop(context, _selected.values.toList()),
+      body: PageHeaderInset(
+        topInset: AppSearchPageScaffold.controlsTopInset(
+          context,
+          hasSecondRow: false,
+        ),
+        child: ScrollActivityGate(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SearchHighlightScope(query: _query, child: content),
+              Positioned(
+                right: MediaQuery.paddingOf(context).right + AppSpacing.lg,
+                bottom: inset,
+                child: AppDeferredFade(
+                  visible: showConfirm,
+                  child: HeaderFloatingActionPill(
+                    icon: Icons.check_rounded,
+                    label: language.tr('collection_pick_count', {
+                      'count': _selected.length,
+                    }),
+                    onTap: () =>
+                        Navigator.pop(context, _selected.values.toList()),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -5,7 +5,6 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show clampDouble;
@@ -534,7 +533,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     } else if (notification is ScrollEndNotification) {
       switch (_status) {
         case GlassGlassRefreshIndicatorStatus.armed:
-          if (_positionController.value < 1.0) {
+          if (_positionController.value < 1.0 / _kDragSizeFactorLimit) {
             _dismiss(GlassGlassRefreshIndicatorStatus.canceled);
           } else {
             _show();
@@ -591,22 +590,25 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
       _status == GlassGlassRefreshIndicatorStatus.drag ||
           _status == GlassGlassRefreshIndicatorStatus.armed,
     );
-    double newValue =
+    final double newValue =
         _dragOffset! / (containerExtent * _kDragContainerExtentPercentage);
-    if (_status == GlassGlassRefreshIndicatorStatus.armed) {
-      newValue = math.max(newValue, 1.0 / _kDragSizeFactorLimit);
-    }
+    const armThreshold = 1.0 / _kDragSizeFactorLimit;
+    const unarmThreshold = armThreshold - 0.04;
     _positionController.value = clampDouble(
       newValue,
       0.0,
       1.0,
     ); // This triggers various rebuilds.
     if (_status == GlassGlassRefreshIndicatorStatus.drag &&
-        _positionController.value >= 1.0 / _kDragSizeFactorLimit) {
+        _positionController.value >= armThreshold) {
       _status = GlassGlassRefreshIndicatorStatus.armed;
       unawaited(
         AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
       );
+      widget.onStatusChange?.call(_status);
+    } else if (_status == GlassGlassRefreshIndicatorStatus.armed &&
+        _positionController.value < unarmThreshold) {
+      _status = GlassGlassRefreshIndicatorStatus.drag;
       widget.onStatusChange?.call(_status);
     }
   }
@@ -641,7 +643,9 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
       case GlassGlassRefreshIndicatorStatus.canceled:
         await _positionController.animateTo(
           0.0,
-          duration: _kIndicatorScaleDuration,
+          duration: fadeDuration == Duration.zero
+              ? Duration.zero
+              : _kIndicatorScaleDuration,
           curve: kAppSpringCurve,
         );
       case GlassGlassRefreshIndicatorStatus.armed:

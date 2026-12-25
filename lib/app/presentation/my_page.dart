@@ -798,9 +798,15 @@ class _MyPageState extends ConsumerState<MyPage>
       final list = state.value ?? const <AsmrTagInterest>[];
       final active = overview ? null : selectedTag(type);
       Widget item(int index, AsmrTag tag) {
+        final elementKind = switch (type) {
+          MyInterestType.tags => LibraryLikeElementKind.tag,
+          MyInterestType.voiceActors => LibraryLikeElementKind.voiceActor,
+          MyInterestType.circles => LibraryLikeElementKind.circle,
+        };
         return ElementActionMenu(
           primaryClickable: true,
           value: tag.name,
+          kind: elementKind,
           onCopy: () => _copyInterest(tag.name),
           child: overview
               ? AppEntryInkWell(

@@ -366,11 +366,10 @@ internal class NativeForegroundPlaybackNotification(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        // On Android 13+, MediaStyle bound to a MediaSession pulls cover artwork
-        // directly from MediaSession's BitmapLoader. Skipping setLargeIcon avoids
-        // marshaling a full uncompressed Bitmap over Binder IPC on every notify().
-        val includeLargeIcon = mediaSession == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-        if (includeLargeIcon && !hideMetadata && artwork != null && !artwork.isRecycled) {
+        // Always attach the resolved cover bitmap to the notification in addition
+        // to MediaSession metadata so Android 13+ OEM SystemUIs and fallback paths
+        // consistently render artwork for both local and online works.
+        if (!hideMetadata && artwork != null && !artwork.isRecycled) {
             builder.setLargeIcon(artwork)
         }
         if (!ongoing && deleteIntent != null) {

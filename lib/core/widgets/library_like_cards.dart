@@ -616,7 +616,14 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
   }
 }
 
-typedef LibraryLikeElementBuilder = Widget Function(String value, Widget child);
+enum LibraryLikeElementKind { other, tag, voiceActor, circle }
+
+typedef LibraryLikeElementBuilder =
+    Widget Function(
+      String value,
+      Widget child, {
+      LibraryLikeElementKind kind,
+    });
 typedef _LibraryLikeElement = ({String text, String value});
 
 class LibraryLikeInfoLineData {
@@ -629,6 +636,7 @@ class LibraryLikeInfoLineData {
     this.trailingText = '',
     this.elements = const [],
     this.separator = '',
+    this.elementKind = LibraryLikeElementKind.other,
   });
 
   final String label;
@@ -639,6 +647,7 @@ class LibraryLikeInfoLineData {
   final String trailingText;
   final List<({String text, String value})> elements;
   final String separator;
+  final LibraryLikeElementKind elementKind;
 }
 
 class LibraryLikeInfoMetadata {
@@ -689,6 +698,7 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
         icon: Icons.record_voice_over_rounded,
         elements: [for (final actor in actors) (text: actor, value: actor)],
         separator: listSeparator,
+        elementKind: LibraryLikeElementKind.voiceActor,
       ),
     );
   }
@@ -701,6 +711,7 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
         circle,
         icon: Icons.storefront_rounded,
         trailingText: workCode,
+        elementKind: LibraryLikeElementKind.circle,
       ),
     );
   }
@@ -713,6 +724,7 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
         icon: Icons.local_offer_rounded,
         elements: tags,
         separator: tagSeparator,
+        elementKind: LibraryLikeElementKind.tag,
       ),
     );
   }
@@ -1706,8 +1718,9 @@ Widget _libraryLikeWorkCodeText({
 Widget _libraryLikeElement(
   LibraryLikeElementBuilder? builder,
   String value,
-  Widget child,
-) => builder == null || value.isEmpty ? child : builder(value, child);
+  Widget child, {
+  LibraryLikeElementKind kind = LibraryLikeElementKind.other,
+}) => builder == null || value.isEmpty ? child : builder(value, child, kind: kind);
 
 Widget _libraryLikeElementSequence(
   BuildContext context, {
@@ -1719,6 +1732,7 @@ Widget _libraryLikeElementSequence(
   _CardTextContext? textContext,
   bool wrap = false,
   StrutStyle? strutStyle,
+  LibraryLikeElementKind elementKind = LibraryLikeElementKind.other,
 }) {
   if (elements.length == 1) {
     final element = elements.first;
@@ -1738,6 +1752,7 @@ Widget _libraryLikeElementSequence(
           overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
           strutStyle: strutStyle,
         ),
+        kind: elementKind,
       ),
     );
   }
@@ -1764,6 +1779,7 @@ Widget _libraryLikeElementSequence(
                       overflow: TextOverflow.visible,
                       strutStyle: strutStyle,
                     ),
+                    kind: elementKind,
                   ),
                 ),
                 _libraryLikeText(
@@ -1792,6 +1808,7 @@ Widget _libraryLikeElementSequence(
                 overflow: TextOverflow.visible,
                 strutStyle: strutStyle,
               ),
+              kind: elementKind,
             ),
       ],
     );
@@ -1820,6 +1837,7 @@ Widget _libraryLikeElementSequence(
             softWrap: false,
             strutStyle: strutStyle,
           ),
+          kind: elementKind,
         ),
     ],
   );
@@ -2353,6 +2371,7 @@ class _LibraryLikeCardInfo extends StatelessWidget {
             accentColor: accentColor,
             elements: line.elements,
             separator: line.separator,
+            elementKind: line.elementKind,
             elementBuilder: elementBuilder,
             hasSearchTerms: hasSearchTerms,
           ),
@@ -3523,6 +3542,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                           maxLines: 1,
                           softWrap: false,
                         ),
+                        kind: LibraryLikeElementKind.circle,
                       ),
                     ),
                   ),
@@ -3588,6 +3608,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                           hasSearchTerms: hasSearchTerms,
                           textContext: textContext,
                           wrap: true,
+                          elementKind: LibraryLikeElementKind.voiceActor,
                         ),
                 ),
               ],
@@ -3618,6 +3639,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                             softWrap: true,
                             overflow: TextOverflow.visible,
                           ),
+                          kind: LibraryLikeElementKind.tag,
                         ),
                     ],
                   ),
@@ -3801,6 +3823,7 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
     this.trailingText = '',
     this.elements = const [],
     this.separator = '',
+    this.elementKind = LibraryLikeElementKind.other,
     this.elementBuilder,
     this.hasSearchTerms,
   });
@@ -3816,6 +3839,7 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
   final String trailingText;
   final List<({String text, String value})> elements;
   final String separator;
+  final LibraryLikeElementKind elementKind;
   final LibraryLikeElementBuilder? elementBuilder;
   final bool? hasSearchTerms;
 
@@ -3890,6 +3914,7 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
                     hasSearchTerms: showSearchHighlight,
                     textContext: textContext,
                     strutStyle: fixedStrut,
+                    elementKind: elementKind,
                   ),
           );
 
@@ -4114,8 +4139,32 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   Timer? _showTimer;
   OverlayEntry? _entry;
   bool _hovered = false;
+  ValueListenable<bool>? _scrolling;
 
   String get _message => widget.message ?? '';
+
+  void _handleScrollingChanged() {
+    if (_scrolling?.value == true) {
+      _cancelTimers();
+      _removeEntry();
+    }
+  }
+
+  void _detachScrollListener() {
+    _scrolling?.removeListener(_handleScrollingChanged);
+    _scrolling = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextScrolling = ScrollActivityGate.scrollingListenableOf(context);
+    if (!identical(_scrolling, nextScrolling)) {
+      _scrolling?.removeListener(_handleScrollingChanged);
+      _scrolling = nextScrolling;
+      nextScrolling?.addListener(_handleScrollingChanged);
+    }
+  }
 
   void _cancelTimers() {
     _showTimer?.cancel();
@@ -4253,6 +4302,7 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   @override
   void deactivate() {
     _hovered = false;
+    _detachScrollListener();
     _cancelTimers();
     _removeEntry();
     super.deactivate();
@@ -4261,6 +4311,7 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   @override
   void dispose() {
     _hovered = false;
+    _detachScrollListener();
     _cancelTimers();
     _removeEntry();
     super.dispose();
@@ -4268,15 +4319,22 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
 
   @override
   Widget build(BuildContext context) {
-    return _LazyTooltipTrigger(
-      message: _message,
-      includeSemantics: widget._includeSemantics,
-      textDirection:
-          widget.textDirection ??
-          Directionality.maybeOf(context) ??
-          TextDirection.ltr,
-      onHoverChanged: _handleHoverChanged,
-      child: widget.child,
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) {
+        _cancelTimers();
+        _removeEntry();
+      },
+      child: _LazyTooltipTrigger(
+        message: _message,
+        includeSemantics: widget._includeSemantics,
+        textDirection:
+            widget.textDirection ??
+            Directionality.maybeOf(context) ??
+            TextDirection.ltr,
+        onHoverChanged: _handleHoverChanged,
+        child: widget.child,
+      ),
     );
   }
 }

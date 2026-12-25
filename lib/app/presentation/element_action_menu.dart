@@ -6,18 +6,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/logging/app_log_service.dart';
 import '../../core/widgets/app_buttons.dart' show appHoverTint, appPressedTint;
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_tap_highlight.dart';
-import '../../core/widgets/library_like_cards.dart' show WorkCardThemeScope;
+import '../../core/widgets/library_like_cards.dart'
+    show LibraryLikeElementKind, WorkCardThemeScope;
 import '../../core/widgets/marquee_text.dart' show MarqueePauseScope;
 import '../../core/widgets/unified_popup_menu.dart';
+import '../../features/asmr/application/asmr_library_controller.dart';
+import '../../features/asmr/presentation/asmr_providers.dart';
 import '../localization/app_language_en.dart';
 import '../localization/app_language_ja.dart';
 import '../localization/app_language_zh.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
+
+export '../../core/widgets/library_like_cards.dart'
+    show LibraryLikeElementKind;
 
 typedef ElementSearch =
     Future<void> Function(
@@ -53,24 +61,52 @@ enum _ElementAction {
   final IconData icon;
 }
 
+const Object _elementInterestFeedbackGroup = 'element-interest-preference';
+
+AsmrInterestKind? _asmrInterestKindFor(LibraryLikeElementKind kind) =>
+    switch (kind) {
+      LibraryLikeElementKind.tag => AsmrInterestKind.tag,
+      LibraryLikeElementKind.voiceActor => AsmrInterestKind.voiceActor,
+      LibraryLikeElementKind.circle => AsmrInterestKind.circle,
+      LibraryLikeElementKind.other => null,
+    };
+
+AsmrLibraryController? _asmrControllerOf(BuildContext context) {
+  if (context.findAncestorWidgetOfExactType<ProviderScope>() == null &&
+      context.findAncestorWidgetOfExactType<UncontrolledProviderScope>() ==
+          null) {
+    return null;
+  }
+  return ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(asmrLibraryControllerProvider);
+}
+
 class ElementActionMenu extends StatelessWidget {
   const ElementActionMenu({
     super.key,
     required this.value,
     required this.onCopy,
     required this.child,
+    this.kind = LibraryLikeElementKind.other,
     this.shape,
     this.primaryClickable = false,
   }) : _isWorkCard = false;
 
-  const ElementActionMenu.workCard(this.value, this.child, {super.key})
-    : onCopy = null,
-      shape = null,
-      primaryClickable = false,
-      _isWorkCard = true;
+  const ElementActionMenu.workCard(
+    this.value,
+    this.child, {
+    super.key,
+    this.kind = LibraryLikeElementKind.other,
+  }) : onCopy = null,
+       shape = null,
+       primaryClickable = false,
+       _isWorkCard = true;
 
   final bool primaryClickable;
   final String value;
+  final LibraryLikeElementKind kind;
   final VoidCallback? onCopy;
   final Widget child;
   final ShapeBorder? shape;
@@ -122,6 +158,7 @@ class ElementActionMenu extends StatelessWidget {
       }
       return _WorkCardElementActionRegion(
         value: value,
+        kind: kind,
         platform: platform,
         colorScheme: colorScheme,
         borderRadius: radius,
@@ -150,28 +187,178 @@ class ElementActionMenu extends StatelessWidget {
       skipTraversal: true,
       openOnAndroidLongPress: true,
       anchorToItemCorners: true,
-      buildEntries: () => _elementEntries(context, labels, _runAction),
+      buildEntries: () =>
+          _elementEntries(context, labels, value, kind, _runAction),
       child: content,
     );
+  }
+}
+
+Future<void> _applyInterestPreferenceWithUndo({
+  required BuildContext context,
+  required AsmrLibraryController controller,
+  required AsmrInterestKind kind,
+  required String value,
+  required bool targetInterested,
+  required bool targetExcluded,
+  required String messageKey,
+  required IconData icon,
+  required Map<String, String> labels,
+}) async {
+  // Capture the enclosing Scaffold context (which stays inside Overlay and
+  // survives if removing an interest on the "My" page immediately unmounts
+  // this chip).
+  final feedbackContext = Scaffold.maybeOf(context)?.context ?? context;
+  try {
+    final previous = await controller.setInterestPreferenceByName(
+      kind,
+      value,
+      interested: targetInterested,
+      excluded: targetExcluded,
+    );
+    if (!feedbackContext.mounted) return;
+    showAppSnackBar(
+      feedbackContext,
+      labels[messageKey]!.replaceAll('{value}', value),
+      icon: icon,
+      actionLabel: labels['undo']!,
+      isUndoAction: true,
+      replacementGroup: _elementInterestFeedbackGroup,
+      onAction: () {
+        unawaited(() async {
+          try {
+            await controller.setInterestPreferenceByName(
+              kind,
+              value,
+              interested: previous.interested,
+              excluded: previous.excluded,
+            );
+          } catch (error, stackTrace) {
+            AppLogService.error(
+              'element_interest_undo_failed kind=${kind.name}',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            if (feedbackContext.mounted) {
+              showAppSnackBar(
+                feedbackContext,
+                labels['operation_failed']!,
+                tone: AppFeedbackTone.destructive,
+                icon: Icons.error_outline_rounded,
+              );
+            }
+          }
+        }());
+      },
+    );
+  } catch (error, stackTrace) {
+    AppLogService.error(
+      'element_interest_update_failed kind=${kind.name}',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    if (feedbackContext.mounted) {
+      showAppSnackBar(
+        feedbackContext,
+        labels['operation_failed']!,
+        tone: AppFeedbackTone.destructive,
+        icon: Icons.error_outline_rounded,
+      );
+    }
   }
 }
 
 List<UnifiedMenuEntry<VoidCallback>> _elementEntries(
   BuildContext context,
   Map<String, String> labels,
+  String value,
+  LibraryLikeElementKind kind,
   _RunElementAction run,
-) => [
-  for (final action in _ElementAction.values)
-    UnifiedMenuEntry.action(
-      value: () {
-        if (context.mounted) {
-          unawaited(run(context, action, labels['copied_to_clipboard']!));
-        }
-      },
-      label: labels[action.labelKey]!,
-      icon: action.icon,
-    ),
-];
+) {
+  final entries = <UnifiedMenuEntry<VoidCallback>>[
+    for (final action in _ElementAction.values)
+      UnifiedMenuEntry.action(
+        value: () {
+          if (context.mounted) {
+            unawaited(run(context, action, labels['copied_to_clipboard']!));
+          }
+        },
+        label: labels[action.labelKey]!,
+        icon: action.icon,
+      ),
+  ];
+  final interestKind = _asmrInterestKindFor(kind);
+  final controller = interestKind == null ? null : _asmrControllerOf(context);
+  if (interestKind != null && controller != null) {
+    final status = controller.interestStatusForName(interestKind, value);
+    final nextInterested = !status.interested;
+    final nextExcluded = !status.excluded;
+    final interestIcon = nextInterested
+        ? Icons.favorite_border_rounded
+        : Icons.favorite_rounded;
+    final disinterestIcon = nextExcluded
+        ? Icons.block_rounded
+        : Icons.remove_circle_outline_rounded;
+    entries.add(const UnifiedMenuEntry.divider());
+    if (!status.autoSelected) {
+      entries.add(
+        UnifiedMenuEntry.action(
+          value: () {
+            if (context.mounted) {
+              unawaited(
+                _applyInterestPreferenceWithUndo(
+                  context: context,
+                  controller: controller,
+                  kind: interestKind,
+                  value: value,
+                  targetInterested: nextInterested,
+                  targetExcluded: nextInterested ? false : status.excluded,
+                  messageKey: nextInterested
+                      ? 'element_added_interest'
+                      : 'element_removed_interest',
+                  icon: interestIcon,
+                  labels: labels,
+                ),
+              );
+            }
+          },
+          label: labels[nextInterested
+              ? 'element_add_interest'
+              : 'element_remove_interest']!,
+          icon: interestIcon,
+        ),
+      );
+    }
+    entries.add(
+      UnifiedMenuEntry.action(
+        value: () {
+          if (context.mounted) {
+            unawaited(
+              _applyInterestPreferenceWithUndo(
+                context: context,
+                controller: controller,
+                kind: interestKind,
+                value: value,
+                targetInterested: nextExcluded ? false : status.interested,
+                targetExcluded: nextExcluded,
+                messageKey: nextExcluded
+                    ? 'element_added_disinterest'
+                    : 'element_removed_disinterest',
+                icon: disinterestIcon,
+                labels: labels,
+              ),
+            );
+          }
+        },
+        label: labels[nextExcluded
+            ? 'element_add_disinterest'
+            : 'element_remove_disinterest']!,
+        icon: disinterestIcon,
+      ),
+    );
+  }
+  return entries;
+}
 
 Map<String, String> _elementActionLabelsFor(BuildContext context) =>
     switch (Localizations.localeOf(context).languageCode) {
@@ -194,6 +381,7 @@ typedef _RunElementAction =
 class _WorkCardElementActionRegion extends SingleChildRenderObjectWidget {
   const _WorkCardElementActionRegion({
     required this.value,
+    required this.kind,
     required this.platform,
     required this.colorScheme,
     required this.borderRadius,
@@ -202,6 +390,7 @@ class _WorkCardElementActionRegion extends SingleChildRenderObjectWidget {
   });
 
   final String value;
+  final LibraryLikeElementKind kind;
   final TargetPlatform platform;
   final ColorScheme colorScheme;
   final double borderRadius;
@@ -212,6 +401,7 @@ class _WorkCardElementActionRegion extends SingleChildRenderObjectWidget {
       _RenderWorkCardElementAction(
         context: context,
         value: value,
+        kind: kind,
         platform: platform,
         colorScheme: colorScheme,
         borderRadius: borderRadius,
@@ -226,6 +416,7 @@ class _WorkCardElementActionRegion extends SingleChildRenderObjectWidget {
     renderObject.update(
       context: context,
       value: value,
+      kind: kind,
       platform: platform,
       colorScheme: colorScheme,
       borderRadius: borderRadius,
@@ -239,12 +430,14 @@ class _RenderWorkCardElementAction extends RenderProxyBox
   _RenderWorkCardElementAction({
     required BuildContext context,
     required String value,
+    required LibraryLikeElementKind kind,
     required TargetPlatform platform,
     required ColorScheme colorScheme,
     required double borderRadius,
     required _RunElementAction onAction,
   }) : _context = context,
        _value = value,
+       _kind = kind,
        _platform = platform,
        _colorScheme = colorScheme,
        _borderRadius = borderRadius,
@@ -252,6 +445,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
 
   BuildContext _context;
   String _value;
+  LibraryLikeElementKind _kind;
   TargetPlatform _platform;
   ColorScheme _colorScheme;
   double _borderRadius;
@@ -273,6 +467,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
   void update({
     required BuildContext context,
     required String value,
+    required LibraryLikeElementKind kind,
     required TargetPlatform platform,
     required ColorScheme colorScheme,
     required double borderRadius,
@@ -283,6 +478,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
         (_colorScheme != colorScheme || _borderRadius != borderRadius);
     _context = context;
     _value = value;
+    _kind = kind;
     if (_platform != platform) {
       _platform = platform;
       _hovered = false;
@@ -384,25 +580,22 @@ class _RenderWorkCardElementAction extends RenderProxyBox
         tap.addPointer(event);
         return;
       }
-      if (event.buttons != kPrimaryButton) return;
-      final isAndroid = !_isWindows;
-      if (isAndroid && event.kind != PointerDeviceKind.touch) return;
-      if (isAndroid) {
-        final longPress = _longPressRecognizer ??= LongPressGestureRecognizer()
-          ..onLongPressStart = _handleLongPressStart;
-        longPress.addPointer(event);
-      }
+      // On Windows, primary clicks open the parent work card rather than the
+      // element context menu; do not flash an unused press highlight on chips.
+      if (_isWindows || event.buttons != kPrimaryButton) return;
+      if (event.kind != PointerDeviceKind.touch) return;
+      final longPress = _longPressRecognizer ??= LongPressGestureRecognizer()
+        ..onLongPressStart = _handleLongPressStart;
+      longPress.addPointer(event);
       if (_pointer != null) return;
       _minimumTouchFeedback?.cancel();
       _minimumTouchFeedback = null;
       _pointer = event.pointer;
-      if (isAndroid) {
-        _touchOrigin = event.position;
-        _minimumTouchFeedback = Timer(kAppQuickTapFeedback, () {
-          _minimumTouchFeedback = null;
-          if (_pointer == null) _clearPress();
-        });
-      }
+      _touchOrigin = event.position;
+      _minimumTouchFeedback = Timer(kAppQuickTapFeedback, () {
+        _minimumTouchFeedback = null;
+        if (_pointer == null) _clearPress();
+      });
       if (!_pressed) {
         _pressed = true;
         markNeedsPaint();
@@ -458,7 +651,7 @@ class _RenderWorkCardElementAction extends RenderProxyBox
       return;
     }
     final labels = _elementActionLabelsFor(_context);
-    final entries = _elementEntries(_context, labels, _onAction);
+    final entries = _elementEntries(_context, labels, _value, _kind, _onAction);
     final pressedAlpha = appPressedTint(_colorScheme).a;
     final hoverAlpha = appHoverTint(_colorScheme).a;
     final hoverRatio = pressedAlpha > 0 ? hoverAlpha / pressedAlpha : 0.0;

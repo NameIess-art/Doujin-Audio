@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -67,6 +66,8 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
   final FocusNode _focusNode = FocusNode();
   int _lastReportedValue = -1;
   int? _wheelTargetItem;
+  double _wheelDeltaAccumulator = 0.0;
+  DateTime? _lastWheelEventAt;
   bool _focused = false;
 
   @override
@@ -295,7 +296,10 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
                 child: ListWheelScrollView.useDelegate(
                   controller: _controller,
                   itemExtent: widget.itemExtent,
-                  perspective: 0.005,
+                  perspective:
+                      Theme.of(context).platform == TargetPlatform.windows
+                      ? 0.0001
+                      : 0.005,
                   diameterRatio: 1.5,
                   physics: const FixedExtentScrollPhysics(),
                   onSelectedItemChanged: (index) {
@@ -316,7 +320,7 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
               ),
             ),
           ),
-          if (defaultTargetPlatform == TargetPlatform.windows)
+          if (Theme.of(context).platform == TargetPlatform.windows)
             Positioned.fill(
               child: Listener(
                 behavior: HitTestBehavior.translucent,
@@ -328,8 +332,36 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
                         final scrollEvent = event as PointerScrollEvent;
                         final dy = scrollEvent.scrollDelta.dy;
                         if (dy == 0) return;
-                        final steps = (dy.abs() / 100.0).round().clamp(1, 5);
-                        _stepBy(dy > 0 ? steps : -steps);
+                        final now = DateTime.now();
+                        final prevAt = _lastWheelEventAt;
+                        _lastWheelEventAt = now;
+                        if (prevAt != null &&
+                            now.difference(prevAt) >
+                                const Duration(milliseconds: 150)) {
+                          _wheelDeltaAccumulator = 0.0;
+                        }
+                        if ((dy > 0 && _wheelDeltaAccumulator < 0) ||
+                            (dy < 0 && _wheelDeltaAccumulator > 0)) {
+                          _wheelDeltaAccumulator = 0.0;
+                        }
+                        // Standard mouse wheel notches are ~100-120px (1 step);
+                        // precision touchpads send 4-15px micro-deltas that
+                        // accumulate smoothly to 1 step per ~48px.
+                        if (dy.abs() >= 80.0) {
+                          _wheelDeltaAccumulator = 0.0;
+                          final steps = (dy.abs() / 100.0).round().clamp(1, 5);
+                          _stepBy(dy > 0 ? steps : -steps);
+                          return;
+                        }
+                        _wheelDeltaAccumulator += dy;
+                        const threshold = 48.0;
+                        if (_wheelDeltaAccumulator.abs() >= threshold) {
+                          final rawSteps =
+                              (_wheelDeltaAccumulator / threshold).truncate();
+                          _wheelDeltaAccumulator -= rawSteps * threshold;
+                          final steps = rawSteps.clamp(-5, 5);
+                          if (steps != 0) _stepBy(steps);
+                        }
                       },
                     );
                   }

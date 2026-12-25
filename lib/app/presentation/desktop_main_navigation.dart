@@ -583,7 +583,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                           'main_destination_${item.labelKey}',
                         ),
                         selected: selected,
-                        size: selected ? 22 : 21,
+                        size: isWindows ? 22 : (selected ? 22 : 21),
                         color: landscapeWidthListenable == null
                             ? (selected ? cs.primary : cs.onSurfaceVariant)
                             : null,

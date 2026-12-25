@@ -126,7 +126,7 @@ internal class NativePlaybackNotificationHost(
     }
 
     private fun publishIdleSessionWidget(session: NativePlaybackSession) {
-        val artwork = artworkFor(session.artUri)
+        val artwork = artworkFor(session.artUri, session)
         publishWidget(
             PlaybackWidgetState(
                 sessionId = session.sessionId,
@@ -170,11 +170,7 @@ internal class NativePlaybackNotificationHost(
         val session = foregroundSession() ?: return
         val mediaSession = mediaSessionHost().current()
         val intended = isPlaybackIntended(session.sessionId)
-        val artwork = if (mediaSession == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-            artworkFor(session.artUri)
-        } else {
-            null
-        }
+        val artwork = artworkFor(session.artUri, session)
         notification.updatePlayback(session, mediaSession, intended, artwork)
     }
 
@@ -183,11 +179,7 @@ internal class NativePlaybackNotificationHost(
         mediaSessionHost().updatePausedSnapshot(paused)
         if (!isScreenInteractive && android.os.Build.FINGERPRINT != "robolectric") return
         val mediaSession = mediaSessionHost().current()
-        val artwork = if (mediaSession == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-            artworkFor(paused.artUri)
-        } else {
-            null
-        }
+        val artwork = artworkFor(paused.artUri, lookupSession(paused.sessionId))
         notification.showPaused(paused, mediaSession, wasForeground = false, artwork = artwork)
     }
 
@@ -196,8 +188,18 @@ internal class NativePlaybackNotificationHost(
         PlaybackWidget.refresh(context, null)
     }
 
-    private fun artworkFor(uri: String?): Bitmap? {
+    fun registerSessionArtworkHeaders(session: NativePlaybackSession?, artUri: String? = session?.artUri) {
+        if (session == null) return
+        val origin = artworkOriginKey(artUri) ?: return
+        val headers = session.artworkHttpHeadersForOrigin(origin, ::artworkOriginKey)
+        if (headers.isNotEmpty()) {
+            artworkLoader.registerRemoteHeaders(artUri, headers)
+        }
+    }
+
+    private fun artworkFor(uri: String?, session: NativePlaybackSession? = null): Bitmap? {
         if (privatePlayback()) return null
+        registerSessionArtworkHeaders(session, uri)
         artworkLoader.requestIfNeeded(uri)
         return artworkLoader.peekCached(uri)
     }
@@ -230,7 +232,7 @@ internal class NativePlaybackNotificationHost(
     override fun playbackSignature(): String? {
         if (!isForegroundStarted() && !isPlayingOrRecovering()) return null
         val session = foregroundSession() ?: return null
-        val artwork = artworkFor(session.artUri)
+        val artwork = artworkFor(session.artUri, session)
         val host = mediaSessionHost()
         return notification.signature(
             session = session,
@@ -243,7 +245,7 @@ internal class NativePlaybackNotificationHost(
 
     override fun pausedNotificationSignature(): String? {
         val paused = pausedSession ?: return null
-        val artwork = artworkFor(paused.artUri)
+        val artwork = artworkFor(paused.artUri, lookupSession(paused.sessionId))
         return notification.pausedSignature(
             paused = paused,
             mediaSession = mediaSessionHost().current(),
@@ -256,7 +258,7 @@ internal class NativePlaybackNotificationHost(
 
     private fun showPlayback(initial: Boolean) {
         val session = foregroundSession()
-        val artwork = artworkFor(session?.artUri)
+        val artwork = artworkFor(session?.artUri, session)
         val mediaSession = mediaSessionHost().ensure()
         val intended = session?.let { isPlaybackIntended(it.sessionId) } == true
         if (initial) {
@@ -298,7 +300,7 @@ internal class NativePlaybackNotificationHost(
 
     private fun showPaused(wasForeground: Boolean) {
         val paused = pausedSession ?: return
-        val artwork = artworkFor(paused.artUri)
+        val artwork = artworkFor(paused.artUri, lookupSession(paused.sessionId))
         notification.showPaused(paused, attachPaused(paused), wasForeground, artwork)
         publishWidget(
             PlaybackWidgetState(
@@ -361,6 +363,7 @@ internal class NativePlaybackNotificationHost(
         }
         val updated = paused.copy(artUri = artwork)
         pausedSession = updated
+        registerSessionArtworkHeaders(lookupSession(sessionId), artwork)
         mediaSessionHost().updatePausedSnapshot(updated)
         artworkLoader.requestIfNeeded(artwork)
         return true

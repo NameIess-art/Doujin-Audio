@@ -871,6 +871,12 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
             : sourceRect;
       }
       final bounds = _returnTarget(dockRect, size);
+      final liveResize =
+          widget.routeAnimation?.isCompleted == true &&
+          !widget.departing &&
+          (_expanded ||
+              !widget.geometry.mainDockCollapsed ||
+              widget.sharesDock);
       final dock = SizedBox(
         width: size.width,
         height: size.height,
@@ -879,7 +885,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
             fit: StackFit.expand,
             children: [
               AnimatedPositioned(
-                duration: stationary ? Duration.zero : duration,
+                duration: (stationary || liveResize) ? Duration.zero : duration,
                 curve: Curves.easeOutCubic,
                 left: bounds.left,
                 top: bounds.top,

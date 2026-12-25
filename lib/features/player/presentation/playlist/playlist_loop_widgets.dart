@@ -439,13 +439,19 @@ class SessionLoopModeButton extends ConsumerWidget {
         axis: axis,
       ),
       onPressed: () {
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
         showLoopModeBottomSheet(
           context: context,
           session: playback.sessionSnapshotById(session.id) ?? session,
           playback: playback,
         );
       },
-      icon: _buildIcon(context, loopMode),
+      icon: AppPlaybackIconTransition(
+        child: KeyedSubtree(
+          key: ValueKey(loopMode),
+          child: _buildIcon(context, loopMode),
+        ),
+      ),
     );
     return tooltipBuilder?.call(tooltip, button) ?? button;
   }

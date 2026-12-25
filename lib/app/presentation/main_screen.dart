@@ -732,6 +732,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _showMobilePlayback() {
     if (_isMobilePlaybackExpanded) return;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
     _mobilePlaybackExpanded.value = true;
     unawaited(AppPreferences.setBool(_mobilePlaybackExpandedKey, true));
   }
@@ -747,6 +750,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _showMobileDestinations() {
     if (!_isMobilePlaybackExpanded) return;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
     _mobilePlaybackExpanded.value = false;
     unawaited(AppPreferences.setBool(_mobilePlaybackExpandedKey, false));
   }
@@ -1015,6 +1021,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
       return;
     }
     if (index == _activePageIndex.value) {
+      unawaited(
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+      );
       ref.read(mainScreenControllerProvider).requestScrollToTop(index);
       return;
     }

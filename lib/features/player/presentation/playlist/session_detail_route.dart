@@ -122,14 +122,23 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
   SessionCoverAnchorState? _flightStart;
   SessionCoverAnchorState? _flightEnd;
   CurvedAnimation? _progressCurve;
+  bool _interactiveExit = false;
   Animation<Offset>? _sheetSlide;
-  Animation<double> get _progress => _progressCurve ??= CurvedAnimation(
-    parent: animation!,
-    curve: kAppSpringCurve,
-    reverseCurve: Curves.easeInCubic,
-  );
+  Animation<double> get _progress => _interactiveExit
+      ? animation!
+      : (_progressCurve ??= CurvedAnimation(
+          parent: animation!,
+          curve: kAppSpringCurve,
+          reverseCurve: Curves.easeInCubic,
+        ));
   Animation<Offset> get _sheetOffset => _sheetSlide ??=
       _SheetEntranceOffsetAnimation(_progress, _sheetEntranceLiftFraction);
+
+  @override
+  void setExitReleaseVelocity(double velocityFraction) {
+    _interactiveExit = true;
+    super.setExitReleaseVelocity(velocityFraction);
+  }
 
   bool _reducedMotion = false;
   bool _revealBehind = false;
@@ -697,9 +706,13 @@ class _SheetEntranceOffsetAnimation extends Animation<Offset>
   @override
   Offset get value {
     final status = parent.status;
-    if (status == AnimationStatus.reverse ||
-        status == AnimationStatus.dismissed) {
+    if (status == AnimationStatus.dismissed) {
       return Offset.zero;
+    }
+    if (status == AnimationStatus.reverse) {
+      // Continue gliding softly downward during dismiss instead of freezing
+      // midair at the release pixel.
+      return Offset(0, liftFraction * 0.65 * (1.0 - parent.value));
     }
     return Offset(0, liftFraction * (1.0 - parent.value));
   }

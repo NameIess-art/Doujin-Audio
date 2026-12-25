@@ -194,11 +194,26 @@ class _SettingsSwitchTile extends ConsumerStatefulWidget {
 }
 
 class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
+  static const Duration _savingIndicatorDelay = Duration(milliseconds: 200);
   bool _saving = false;
+  bool _showSaving = false;
+  bool? _optimisticValue;
+  Timer? _savingTimer;
+
+  @override
+  void dispose() {
+    _savingTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _save(bool value) async {
     if (_saving) return;
-    setState(() => _saving = true);
+    _saving = true;
+    setState(() => _optimisticValue = value);
+    _savingTimer?.cancel();
+    _savingTimer = Timer(_savingIndicatorDelay, () {
+      if (mounted && _saving) setState(() => _showSaving = true);
+    });
     try {
       await _saveSettingsSwitch(
         context,
@@ -206,7 +221,15 @@ class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
         retryOnFailure: widget.retryOnFailure,
       );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      _savingTimer?.cancel();
+      _savingTimer = null;
+      _saving = false;
+      if (mounted) {
+        setState(() {
+          _showSaving = false;
+          _optimisticValue = null;
+        });
+      }
     }
   }
 
@@ -217,11 +240,11 @@ class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
     );
     return SwitchListTile(
       key: widget.tileKey,
-      value: value,
-      onChanged: _saving ? null : _save,
+      value: _optimisticValue ?? value,
+      onChanged: _showSaving ? null : _save,
       subtitle: widget.subtitle == null ? null : Text(widget.subtitle!),
       title: _settingsTitle(widget.title),
-      secondary: _saving
+      secondary: _showSaving
           ? _savingIcon
           : _settingsIcon(widget.icon, widget.iconColor),
       contentPadding: widget.contentPadding,
@@ -260,11 +283,27 @@ class _SettingsDropdownTile<T> extends ConsumerStatefulWidget {
 
 class _SettingsDropdownTileState<T>
     extends ConsumerState<_SettingsDropdownTile<T>> {
+  static const Duration _savingIndicatorDelay = Duration(milliseconds: 200);
   bool _saving = false;
+  bool _showSaving = false;
+  Timer? _savingTimer;
+
+  @override
+  void dispose() {
+    _savingTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _save(T value) async {
     if (_saving) return;
-    setState(() => _saving = true);
+    _saving = true;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+    _savingTimer?.cancel();
+    _savingTimer = Timer(_savingIndicatorDelay, () {
+      if (mounted && _saving) setState(() => _showSaving = true);
+    });
     try {
       await saveSettingsWithFeedback(
         context,
@@ -272,7 +311,10 @@ class _SettingsDropdownTileState<T>
         retryOnFailure: widget.retryOnFailure,
       );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      _savingTimer?.cancel();
+      _savingTimer = null;
+      _saving = false;
+      if (mounted) setState(() => _showSaving = false);
     }
   }
 
@@ -291,7 +333,7 @@ class _SettingsDropdownTileState<T>
     ).colorScheme.onSurface.withValues(alpha: 0.38);
     return _settingsChoice<T>(
       enabled: enabled,
-      leading: _saving
+      leading: _showSaving
           ? _savingIcon
           : _settingsIcon(
               widget.icon,

@@ -949,7 +949,6 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
   if (message == kAudioEndpointChanged) {
     if (wp == 1) return "audioOutputChanged";
     Microsoft::WRL::ComPtr<EndpointNotifications> listener;
-    CoverDecodeState::Shutdown(cover_decode_state_);
     if (endpoint_state_) {
       std::lock_guard<std::mutex> lock(endpoint_state_->mutex);
       listener = endpoint_state_->listener;
@@ -966,13 +965,14 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
       result = std::move(cover_decode_state_->completed);
       cover_decode_state_->completed.reset();
     }
-    if (result && result->generation == cover_generation_ &&
-        !private_playback_ && active_) {
+    if (result && result->generation == cover_generation_) {
       pending_cover_key_.clear();
-      if (result->ok) {
-        ApplyDecodedThumbnailCover(std::move(result->pixels), result->key);
-      } else {
-        SetThumbnailCover(nullptr, nullptr);
+      if (!private_playback_ && (active_ || pending_session_.has_value())) {
+        if (result->ok) {
+          ApplyDecodedThumbnailCover(std::move(result->pixels), result->key);
+        } else {
+          SetThumbnailCover(nullptr, nullptr);
+        }
       }
     }
     return std::string();
@@ -987,6 +987,9 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
       if (FAILED(taskbar_->HrInit())) taskbar_.Reset();
     }
     UpdateThumbnailButtons();
+    if (!thumbnail_cover_.empty()) {
+      UpdateIconicBitmaps(window_, false, true);
+    }
     return std::string();
   }
   if (message == WM_THEMECHANGED ||

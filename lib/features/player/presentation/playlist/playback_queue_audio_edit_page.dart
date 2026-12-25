@@ -24,6 +24,7 @@ import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_edge_fade_mask.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/async_cover_image.dart';
 import '../../../../core/widgets/file_tree_expansion_motion.dart';
 import '../../../../core/widgets/file_tree_row.dart';
@@ -930,21 +931,65 @@ class _PlaybackQueueAudioEditPageState
                                     buildDefaultDragHandles: false,
                                     proxyDecorator: (child, index, animation) {
                                       final drag = _dragFinished;
+                                      final effects = AppInteractionEffects.of(
+                                        context,
+                                      );
+                                      final isWindows =
+                                          Theme.of(context).platform ==
+                                          TargetPlatform.windows;
                                       return _QueueDragProxy(
                                         onDisposed: () =>
                                             _finishQueueReorder(drag),
-                                        child: RepaintBoundary(
-                                          child: Material(
-                                            color: Color.alphaBlend(
-                                              cs.primary.withValues(
-                                                alpha: 0.18,
+                                        child: AnimatedBuilder(
+                                          animation: animation,
+                                          child: child,
+                                          builder: (context, proxyChild) {
+                                            final t = Curves.easeOutCubic
+                                                .transform(
+                                                  animation.value.clamp(
+                                                    0.0,
+                                                    1.0,
+                                                  ),
+                                                );
+                                            final material = Material(
+                                              elevation: isWindows
+                                                  ? 3.0 * t
+                                                  : 6.0 * t,
+                                              shadowColor: cs.shadow
+                                                  .withValues(alpha: 0.28),
+                                              color: Color.alphaBlend(
+                                                cs.primary.withValues(
+                                                  alpha: 0.14 + 0.06 * t,
+                                                ),
+                                                cs.surface,
                                               ),
-                                              cs.surface,
-                                            ),
-                                            borderRadius:
-                                                FileTreeRow.borderRadius,
-                                            child: child,
-                                          ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    FileTreeRow.borderRadius,
+                                                side: isWindows
+                                                    ? BorderSide(
+                                                        color: cs.primary
+                                                            .withValues(
+                                                              alpha: 0.65 * t,
+                                                            ),
+                                                      )
+                                                    : BorderSide.none,
+                                              ),
+                                              child: proxyChild,
+                                            );
+                                            if (!effects
+                                                .animateDecorativeScale) {
+                                              return RepaintBoundary(
+                                                child: material,
+                                              );
+                                            }
+                                            return RepaintBoundary(
+                                              child: Transform.scale(
+                                                scale: 1.0 + 0.02 * t,
+                                                child: material,
+                                              ),
+                                            );
+                                          },
                                         ),
                                       );
                                     },

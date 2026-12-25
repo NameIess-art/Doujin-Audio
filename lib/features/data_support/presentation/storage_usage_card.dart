@@ -22,6 +22,7 @@ class StorageUsageCard extends ConsumerStatefulWidget {
 
 class _StorageUsageCardState extends ConsumerState<StorageUsageCard> {
   Future<StorageUsageSnapshot>? _storageUsageFuture;
+  StorageUsageSnapshot? _lastAvailableSnapshot;
   bool _refreshNeeded = true;
   late final _loadKey = 'storage_usage_load_${identityHashCode(this)}';
   late final _resultKey = 'storage_usage_result_${identityHashCode(this)}';
@@ -94,10 +95,18 @@ class _StorageUsageCardState extends ConsumerState<StorageUsageCard> {
       key: const ValueKey('data-support-storage-usage'),
       future: _storageUsageFuture,
       builder: (context, snapshot) {
+        if (snapshot.hasData && snapshot.data!.isAvailable) {
+          _lastAvailableSnapshot = snapshot.data!;
+        }
+        final resolved = (snapshot.hasData && snapshot.data!.isAvailable)
+            ? snapshot.data!
+            : (snapshot.connectionState == ConnectionState.waiting
+                  ? _lastAvailableSnapshot
+                  : null);
         final Widget card;
         final String phase;
-        if (snapshot.hasData && snapshot.data!.isAvailable) {
-          card = _StorageUsageCard(snapshot: snapshot.data!);
+        if (resolved != null) {
+          card = _StorageUsageCard(snapshot: resolved);
           phase = 'loaded';
         } else if (_storageUsageFuture == null ||
             snapshot.connectionState == ConnectionState.waiting) {

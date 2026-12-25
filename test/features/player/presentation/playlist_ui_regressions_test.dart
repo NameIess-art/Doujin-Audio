@@ -10,6 +10,7 @@ import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/core/platform/video_display_platform_gateway.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
@@ -1048,6 +1049,100 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.tap(find.byKey(const ValueKey('subtitle_timeline_cue_1')));
         await tester.pump();
         expect(seeks, [const Duration(seconds: 5)]);
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'TimelineSubtitleView seek control only highlights circular play button on hover and press',
+      (tester) async {
+        final fixture = _fixture();
+        final seeks = <Duration>[];
+        const cues = [
+          SubtitleCue(
+            start: Duration(seconds: 1),
+            end: Duration(seconds: 3),
+            text: 'First cue',
+          ),
+          SubtitleCue(
+            start: Duration(seconds: 65),
+            end: Duration(seconds: 68),
+            text: 'Second cue',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          fixture.build(
+            SizedBox(
+              width: 520,
+              height: 220,
+              child: TimelineSubtitleView(
+                cues: cues,
+                isLandscape: true,
+                onSeek: (position) async => seeks.add(position),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('subtitle_timeline_cue_1')));
+        await tester.pumpAndSettle();
+
+        final seekButton = find.byKey(const ValueKey('subtitle_timeline_seek_button'));
+        final seekPill = find.byKey(const ValueKey('subtitle_timeline_seek_pill'));
+        final playButton = find.byKey(const ValueKey('subtitle_timeline_seek_play_button'));
+        expect(seekButton, findsOneWidget);
+        expect(seekPill, findsOneWidget);
+        expect(playButton, findsOneWidget);
+        expect(find.descendant(of: seekButton, matching: find.byType(InkWell)), findsNothing);
+        expect(find.descendant(of: seekButton, matching: find.byType(Ink)), findsNothing);
+
+        final cs = Theme.of(tester.element(playButton)).colorScheme;
+        BoxDecoration pillDecoration() =>
+            tester.widget<Container>(seekPill).decoration! as BoxDecoration;
+        BoxDecoration playDecoration() =>
+            tester.widget<AnimatedContainer>(playButton).decoration! as BoxDecoration;
+
+        final restingPillDecoration = pillDecoration();
+        expect(playDecoration().shape, BoxShape.circle);
+        expect(playDecoration().color, cs.primary);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await tester.pump();
+
+        // Hovering highlights only the circular play button, leaving the pill untouched.
+        await mouse.moveTo(tester.getCenter(seekButton));
+        await tester.pumpAndSettle();
+        expect(
+          playDecoration().color,
+          appSurfaceHighlight(cs, cs.primary, pressed: false, hovered: true),
+        );
+        expect(playDecoration().color, isNot(cs.primary));
+        expect(pillDecoration(), restingPillDecoration);
+
+        // Pressing intensifies highlight only on the circular play button.
+        await mouse.down(tester.getCenter(seekButton));
+        await tester.pumpAndSettle();
+        expect(
+          playDecoration().color,
+          appSurfaceHighlight(cs, cs.primary, pressed: true, hovered: true),
+        );
+        expect(pillDecoration(), restingPillDecoration);
+
+        // Moving away while released clears hover highlight back to primary.
+        await mouse.moveTo(Offset.zero);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(playDecoration().color, cs.primary);
+        expect(seeks, isEmpty);
+
+        // Clicking seeks to the focused subtitle cue.
+        await tester.tap(seekButton);
+        await tester.pumpAndSettle();
+        expect(seeks, [const Duration(seconds: 65)]);
       },
       variant: kBothPlatforms,
     );

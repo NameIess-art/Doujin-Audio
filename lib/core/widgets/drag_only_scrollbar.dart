@@ -169,21 +169,30 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
     super.handleHover(event);
     final box = context.findRenderObject() as RenderBox?;
     final wasHovered = _states.contains(WidgetState.hovered);
+    final painterPadding = scrollbarPainter.padding.resolve(
+      _cachedTextDirection,
+    );
+    final edgeInset =
+        (_cachedTextDirection == TextDirection.rtl
+            ? painterPadding.left
+            : painterPadding.right) +
+        scrollbarPainter.crossAxisMargin;
     final inHoverStrip =
         box != null &&
         box.hasSize &&
         (_cachedTextDirection == TextDirection.rtl
-            ? event.localPosition.dx <= _hoverStripWidth
-            : event.localPosition.dx >= box.size.width - _hoverStripWidth);
+            ? event.localPosition.dx <= edgeInset + _hoverStripWidth
+            : event.localPosition.dx >=
+                  box.size.width - edgeInset - _hoverStripWidth);
     if (!inHoverStrip && !wasHovered) {
       // Fast-path skip when the pointer is well inside the viewport away from
       // the scrollbar edge.
+      final fastSkipMargin = edgeInset + _hoverStripWidth * 3;
       if (box != null &&
           box.hasSize &&
           (_cachedTextDirection == TextDirection.rtl
-              ? event.localPosition.dx > _hoverStripWidth * 3
-              : event.localPosition.dx <
-                    box.size.width - _hoverStripWidth * 3)) {
+              ? event.localPosition.dx > fastSkipMargin
+              : event.localPosition.dx < box.size.width - fastSkipMargin)) {
         return;
       }
     }
@@ -342,6 +351,12 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
+    if (getPlatform(context) == TargetPlatform.windows) {
+      return MaxScrollVelocityPhysics(
+        maxVelocity: maxVelocity,
+        parent: const ClampingScrollPhysics(),
+      );
+    }
     return MaxScrollVelocityPhysics(
       maxVelocity: maxVelocity,
       parent: const ClampingScrollPhysics(
@@ -426,7 +441,8 @@ class AppScrollBehavior extends MaterialScrollBehavior {
       child = controller.handleWheelReversal(context, child);
     }
     if (details.direction == AxisDirection.left ||
-        details.direction == AxisDirection.right) {
+        details.direction == AxisDirection.right ||
+        getPlatform(context) == TargetPlatform.windows) {
       return child;
     }
     return StretchingOverscrollIndicator(

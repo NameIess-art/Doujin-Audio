@@ -1611,8 +1611,12 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       ),
       sliderTheme: SliderThemeData(
         trackHeight: 4,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
+        thumbShape: RoundSliderThumbShape(
+          enabledThumbRadius: isWindows ? 7 : 9,
+        ),
+        overlayShape: RoundSliderOverlayShape(
+          overlayRadius: isWindows ? 12 : 18,
+        ),
         activeTrackColor: scheme.primary,
         inactiveTrackColor: scheme.outlineVariant.withValues(alpha: 0.55),
         thumbColor: scheme.primary,

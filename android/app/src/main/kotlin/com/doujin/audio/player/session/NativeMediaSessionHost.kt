@@ -313,9 +313,35 @@ internal class MediaSessionPlayer(
     private fun displayedMetadata(base: MediaMetadata, mediaId: String?): MediaMetadata {
         if (privatePlayback()) return hiddenMetadata
         val cue = subtitleFor(mediaId)
-        val artwork = if (hasArtworkOverride(mediaId)) artworkOverrideFor(mediaId)?.let(Uri::parse) else base.artworkUri
-        if (base.artist == cue && base.subtitle == cue && base.artworkUri == artwork) return base
-        return base.buildUpon().setArtist(cue).setSubtitle(cue).setArtworkUri(artwork).build()
+        val itemArtwork = delegate.currentMediaItem
+            ?.takeIf { it.mediaId == mediaId }
+            ?.mediaMetadata
+            ?.artworkUri
+        val artwork = if (hasArtworkOverride(mediaId)) {
+            artworkOverrideFor(mediaId)?.let(Uri::parse)
+        } else {
+            base.artworkUri ?: itemArtwork
+        }
+        // Media3's BitmapLoader prefers artworkData over artworkUri; clear embedded
+        // stream artwork whenever an explicit work cover URI is present.
+        val clearEmbeddedArtwork = artwork != null && base.artworkData != null
+        if (base.artist == cue &&
+            base.subtitle == cue &&
+            base.artworkUri == artwork &&
+            !clearEmbeddedArtwork
+        ) {
+            return base
+        }
+        return base.buildUpon()
+            .setArtist(cue)
+            .setSubtitle(cue)
+            .setArtworkUri(artwork)
+            .apply {
+                if (clearEmbeddedArtwork) {
+                    setArtworkData(null, null)
+                }
+            }
+            .build()
     }
 
     override fun getMediaMetadata(): MediaMetadata =

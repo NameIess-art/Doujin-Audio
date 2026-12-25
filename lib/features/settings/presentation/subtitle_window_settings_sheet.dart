@@ -349,12 +349,12 @@ class _SubtitleWindowSettingsSheetState
             ),
           );
         }
-        final pinnedPreviewMaxHeight = constraints.hasBoundedHeight
-            ? (constraints.maxHeight * 0.44).clamp(
+        final pinnedPreviewHeight = constraints.hasBoundedHeight
+            ? (constraints.maxHeight * 0.28).clamp(
                 _previewHeight,
-                double.infinity,
+                _previewHeight + 48.0,
               )
-            : null;
+            : _previewHeight;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -366,7 +366,12 @@ class _SubtitleWindowSettingsSheetState
                 _previewSideInset,
                 16,
               ),
-              child: buildPreviewCard(maxHeight: pinnedPreviewMaxHeight),
+              // Keep the pinned preview card at a fixed height so font-size and
+              // border-depth slider drags never push controls away from the pointer.
+              child: SizedBox(
+                height: pinnedPreviewHeight,
+                child: buildPreviewCard(maxHeight: pinnedPreviewHeight),
+              ),
             ),
             Flexible(
               child: SingleChildScrollView(

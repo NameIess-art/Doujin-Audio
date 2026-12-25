@@ -3,6 +3,7 @@ import '../../../../core/ui/color_contrast.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -453,7 +454,7 @@ class _ProgressSliderAndTimecodesState
     final heldSeek = _optimisticSeekMs;
     if (!_isDragging && heldSeek != null) {
       if ((rawPositionMs - heldSeek).abs() <= 500 ||
-          _optimisticSeekClock.elapsedMilliseconds >= 240) {
+          _optimisticSeekClock.elapsedMilliseconds >= 550) {
         _optimisticSeekMs = null;
         _optimisticSeekClock.stop();
       } else {
@@ -561,7 +562,11 @@ class _ProgressSliderAndTimecodesState
 
   void _showLabelsAtSliderValue(double valueMs, {bool isHover = false}) {
     final labels = _overlayLabels;
-    final showTime = isHover || widget.tooltipOnly || widget.trailingTimecodes;
+    final showTime =
+        isHover ||
+        _isDragging ||
+        widget.tooltipOnly ||
+        widget.trailingTimecodes;
     if (labels.isEmpty && !showTime) {
       _clearTooltip();
       return;
@@ -724,6 +729,9 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
   }
 
   void _handlePointerMoveScrub(PointerMoveEvent event) {
+    // Restrict vertical pull-away fine-scrubbing to touch so Windows mouse
+    // drags stay 1:1 even if the pointer drifts vertically off the track.
+    if (event.kind != PointerDeviceKind.touch) return;
     final localPosition = event.localPosition;
     final prevX = _lastPointerLocalX;
     _lastPointerLocalX = localPosition.dx;

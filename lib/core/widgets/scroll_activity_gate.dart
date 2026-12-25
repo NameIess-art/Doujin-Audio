@@ -136,6 +136,13 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
     _scrollbarDragging = notification.isDragging;
     if (notification.isDragging) {
       _resetSpeed();
+      // A scrollbar thumb can stay pressed indefinitely while browsing or
+      // waiting at the bottom for pagination. Keep _isScrolling true for
+      // decorative animations, but release coordinator deferral unless this
+      // gate explicitly defers visual updates.
+      if (!widget.deferVisualUpdates) {
+        UiInteractionCoordinator.instance.cancelInteraction(_interactionSource);
+      }
     } else {
       _sampleTime = null;
       _samplePixels = null;
@@ -205,10 +212,12 @@ class _ScrollActivityGateState extends State<ScrollActivityGate> {
     if (_scrolling == value) return;
     _scrolling = value;
     if (value) {
-      UiInteractionCoordinator.instance.beginInteraction(
-        _interactionSource,
-        deferVisualUpdates: widget.deferVisualUpdates,
-      );
+      if (!_scrollbarDragging || widget.deferVisualUpdates) {
+        UiInteractionCoordinator.instance.beginInteraction(
+          _interactionSource,
+          deferVisualUpdates: widget.deferVisualUpdates,
+        );
+      }
     } else {
       // _scheduleIdle already waited widget.idleDelay; avoid stacking a second
       // coordinator idleDelay tail on top of it.

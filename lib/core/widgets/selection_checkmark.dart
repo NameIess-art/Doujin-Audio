@@ -58,9 +58,9 @@ class _SelectionCheckmarkState extends State<SelectionCheckmark>
       controller.value = widget.isSelected ? 1.0 : 0.0;
     } else if (widget.isSelected) {
       controller.forward(from: 0.0);
-    } else {
-      controller.value = 0.0;
     }
+    // Keep stroke at 1.0 during deselect fade-out so the checkmark stays
+    // drawn while AppDeferredFade dissolves the badge.
   }
 
   @override

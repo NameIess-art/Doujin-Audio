@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
-import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/subtitle_parser.dart';
 import '../../library/application/cover_artwork_cache_service.dart';
@@ -71,8 +70,6 @@ final class NotificationFacade {
   bool _runtimeNotificationSyncPending = false;
   final Map<String, _NotificationSessionPresentation>
   _notificationPresentations = <String, _NotificationSessionPresentation>{};
-  final _taskbarPlayedTracks = <String, _TaskbarPlayedTrack>{};
-  int _taskbarPlaybackOrder = 0;
   List<Map<String, dynamic>> _lastNotificationItems =
       const <Map<String, dynamic>>[];
   String? _lastNotificationMainSessionId;
@@ -237,7 +234,6 @@ final class NotificationFacade {
     _cancelNotificationTimers();
     _runtimeNotificationSyncPending = false;
     _notificationPresentations.clear();
-    _taskbarPlayedTracks.clear();
     _lastNotificationItems = const <Map<String, dynamic>>[];
     _lastNotificationMainSessionId = null;
     _playback = null;

@@ -2248,6 +2248,44 @@ void main() {
     expect(cache.resolvedForPlaybackTrack(second), '/cache/work.image');
   });
 
+  test(
+    'online track retargeted to local playback cache path still resolves its remote cover',
+    () async {
+      final directory = await createTempTestDir('cover_cache_retargeted_online_');
+      final remoteCover = File('${directory.path}${Platform.pathSeparator}remote.image');
+      await remoteCover.writeAsBytes(<int>[1, 2, 3]);
+      const remoteCoverUrl = 'https://api.asmr-200.com/api/cover/RJ999999.jpg';
+      final track = MusicTrack(
+        path: 'https://api.asmr-200.com/api/media/stream/hash-1',
+        displayName: 'track',
+        groupKey: 'asmr:RJ999999',
+        groupTitle: 'RJ999999',
+        groupSubtitle: '',
+        isSingle: false,
+        remoteCoverUrl: remoteCoverUrl,
+      );
+      final library = LibraryService();
+      final cache = CoverArtworkCacheService(
+        libraryService: library,
+        remoteCoverDownloader: (String url) async =>
+            url == remoteCoverUrl ? remoteCover.path : null,
+      );
+      addTearDown(cache.dispose);
+
+      expect(await cache.futureForRemoteCover(remoteCoverUrl), remoteCover.path);
+      final retargetedLocalPath =
+          '${directory.path}${Platform.pathSeparator}asmr_playback_cache${Platform.pathSeparator}track.mp3';
+      expect(
+        cache.coverSearchKeyForTrack(track, trackPath: retargetedLocalPath),
+        'remote-cover:$remoteCoverUrl',
+      );
+      expect(
+        cache.resolvedForPlaybackTrack(track, trackPath: retargetedLocalPath),
+        remoteCover.path,
+      );
+    },
+  );
+
   test('folder detail candidates include every image audio cover and video frame', () async {
     final directory = await createTempTestDir('cover_cache_detail_candidates_');
     final nested = Directory('${directory.path}${Platform.pathSeparator}nested');

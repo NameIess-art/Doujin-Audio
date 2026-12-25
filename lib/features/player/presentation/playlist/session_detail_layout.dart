@@ -452,12 +452,13 @@ class SessionDetailLayout extends StatelessWidget {
         .map((name) => name.trim())
         .where((name) => name.isNotEmpty)
         .toList(growable: false);
-    Widget credit(String value, String key) {
+    Widget credit(String value, String key, LibraryLikeElementKind kind) {
       final onCopy = onCopyCredit;
       if (onCopy == null) return Text(value, style: style);
       return ElementActionMenu(
         key: includeKeys ? ValueKey(key) : null,
         value: value,
+        kind: kind,
         onCopy: () => onCopy(value),
         child: AppTextLink(
           onTap: () => onCopy(value),
@@ -485,7 +486,11 @@ class SessionDetailLayout extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (circle.isNotEmpty)
-                  credit(circle, 'session_detail_circle_$sessionId'),
+                  credit(
+                    circle,
+                    'session_detail_circle_$sessionId',
+                    LibraryLikeElementKind.circle,
+                  ),
                 if (circle.isNotEmpty && voices.isNotEmpty)
                   Text(' / ', style: style),
                 for (var index = 0; index < voices.length; index++) ...[
@@ -493,6 +498,7 @@ class SessionDetailLayout extends StatelessWidget {
                   credit(
                     voices[index],
                     'session_detail_voice_${sessionId}_$index',
+                    LibraryLikeElementKind.voiceActor,
                   ),
                 ],
               ],

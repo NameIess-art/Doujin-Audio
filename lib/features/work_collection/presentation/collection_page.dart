@@ -21,6 +21,7 @@ import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/interaction_effects.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
@@ -201,13 +202,14 @@ class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
       });
       return;
     }
+    final effects = AppInteractionEffects.of(context);
     final controller = AnimationController(
       vsync: this,
-      duration: kAppMotionFast,
+      duration: effects.overlayEnterDuration,
     );
     final animation = CurvedAnimation(
       parent: controller,
-      curve: kAppSpringCurve,
+      curve: effects.overlayCurve,
     );
     controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
@@ -245,12 +247,15 @@ class _CollectionEntryMotionState extends State<_CollectionEntryMotion>
       return SizeTransition(
         sizeFactor: animation,
         axisAlignment: -1.0,
-        child: FadeTransition(opacity: animation, child: widget.child),
+        child: AppFadeTransition(opacity: animation, child: widget.child),
       );
     }
-    return FadeTransition(
+    return AppFadeTransition(
       opacity: animation,
-      child: ScaleTransition(scale: _scale!, child: widget.child),
+      child: AppInteractionEffects.of(context).buildScaleTransition(
+        scale: _scale!,
+        child: widget.child,
+      ),
     );
   }
 }

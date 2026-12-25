@@ -46,6 +46,9 @@ Future<bool> _setFavoriteWithFeedback(
   if (scopes.any(operations.isBusy)) return false;
   final shouldFavorite =
       favorite ?? works.any((work) => !controller.isFavorite(work.workKey));
+  unawaited(
+    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+  );
   final i18n = container.read(appLanguageProviderInstanceProvider);
 
   // Reserve all selected works before saving so card and batch actions cannot

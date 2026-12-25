@@ -359,13 +359,16 @@ void main() {
         isTrue,
       );
 
-      // Grabbing the scrollbar immediately clears fast-scroll state and keeps
-      // it off across rapid thumb drags.
+      // Grabbing the scrollbar immediately clears fast-scroll state, releases
+      // coordinator deferral (for default deferVisualUpdates: false), and keeps
+      // scrolling active across rapid thumb drags.
       ScrollbarDragNotification(isDragging: true).dispatch(scope);
       expect(
         ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
         isFalse,
       );
+      expect(ScrollActivityGate.isScrollingWithoutDependencyOf(scope), isTrue);
+      expect(interaction.isInteracting, isFalse);
       tester.binding.scheduleFrame();
       await tester.pump(const Duration(milliseconds: 20));
       update(500);
@@ -373,6 +376,7 @@ void main() {
         ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
         isFalse,
       );
+      expect(interaction.isInteracting, isFalse);
 
       // After releasing the scrollbar, normal fast updates detect fast scroll again.
       ScrollbarDragNotification(isDragging: false).dispatch(scope);
@@ -386,6 +390,43 @@ void main() {
         ScrollActivityGate.isFastScrollingWithoutDependencyOf(scope),
         isTrue,
       );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'scrollbar drag still defers coordinator updates when deferVisualUpdates is true',
+    (tester) async {
+      late BuildContext scope;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollActivityGate(
+            deferVisualUpdates: true,
+            child: Builder(
+              builder: (context) {
+                scope = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      final metrics = FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 1000,
+        pixels: 0,
+        viewportDimension: 200,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      );
+      ScrollStartNotification(metrics: metrics, context: scope).dispatch(scope);
+      ScrollbarDragNotification(isDragging: true).dispatch(scope);
+      expect(interaction.isInteracting, isTrue);
+      expect(interaction.isVisualUpdateDeferred, isTrue);
+      ScrollEndNotification(metrics: metrics, context: scope).dispatch(scope);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(interaction.isInteracting, isFalse);
       await tester.pumpWidget(const SizedBox());
     },
   );

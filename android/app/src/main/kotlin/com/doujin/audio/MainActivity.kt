@@ -34,7 +34,7 @@ import android.os.Process
 import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.PathInterpolator
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -73,6 +73,16 @@ open class MainActivity : FlutterFragmentActivity() {
             else savedInstanceState.getString("pendingPlaybackDetail")
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P until Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val attributes = window.attributes
+            attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = attributes
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         applyStartupWindowTheme(transparentSystemBars = true)
         NativePlaybackStateStore.preloadAsync(applicationContext)
         setupSplashScreenExitAnimation()
@@ -109,20 +119,18 @@ open class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val (_, mode, _) = readStartupTheme()
+        if (mode == "system") {
+            applyStartupWindowTheme(transparentSystemBars = true)
+        }
+    }
+
     private fun setImmersiveMode(enabled: Boolean) {
         immersiveMode = enabled
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P until Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            val cutoutMode = if (enabled) {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            } else {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-            }
-            val attributes = window.attributes
-            if (attributes.layoutInDisplayCutoutMode != cutoutMode) {
-                attributes.layoutInDisplayCutoutMode = cutoutMode
-                window.attributes = attributes
-            }
-        }
+        // Cutout mode is fixed to SHORT_EDGES once in onCreate so entering or
+        // exiting fullscreen never triggers a cutout relayout jump.
         // Android 16 keeps the window edge-to-edge even while the bars are hidden.
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (enabled) {
@@ -306,15 +314,16 @@ open class MainActivity : FlutterFragmentActivity() {
                     val iconView = splashScreenView.iconView
                     val animators = mutableListOf<Animator>()
 
+                    val fastOutInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
                     val splashAlpha = ObjectAnimator.ofFloat(splashScreenView, View.ALPHA, 1.0f, 0.0f).apply {
-                        duration = 300L
-                        interpolator = AccelerateDecelerateInterpolator()
+                        duration = 280L
+                        interpolator = fastOutInterpolator
                     }
                     animators.add(splashAlpha)
 
                     if (iconView != null) {
-                        val iconScaleX = PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 0.82f)
-                        val iconScaleY = PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 0.82f)
+                        val iconScaleX = PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 0.86f)
+                        val iconScaleY = PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 0.86f)
                         val iconAlpha = PropertyValuesHolder.ofFloat(View.ALPHA, 1.0f, 0.0f)
                         val iconAnimator = ObjectAnimator.ofPropertyValuesHolder(
                             iconView,
@@ -322,16 +331,20 @@ open class MainActivity : FlutterFragmentActivity() {
                             iconScaleY,
                             iconAlpha,
                         ).apply {
-                            duration = 240L
-                            interpolator = AccelerateDecelerateInterpolator()
+                            duration = 220L
+                            interpolator = fastOutInterpolator
                         }
                         animators.add(iconAnimator)
                     }
 
+                    val mainHandler = Handler(Looper.getMainLooper())
                     var removed = false
+                    var safetyRunnable: Runnable? = null
                     fun safeRemove() {
                         if (!removed) {
                             removed = true
+                            safetyRunnable?.let { mainHandler.removeCallbacks(it) }
+                            safetyRunnable = null
                             try {
                                 splashScreenView.remove()
                             } catch (_: Exception) {
@@ -352,7 +365,8 @@ open class MainActivity : FlutterFragmentActivity() {
                         start()
                     }
 
-                    Handler(Looper.getMainLooper()).postDelayed({ safeRemove() }, 600L)
+                    safetyRunnable = Runnable { safeRemove() }
+                    mainHandler.postDelayed(safetyRunnable!!, 600L)
                 } catch (_: Exception) {
                     try {
                         splashScreenView.remove()

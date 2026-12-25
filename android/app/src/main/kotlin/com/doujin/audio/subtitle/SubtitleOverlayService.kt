@@ -1,5 +1,6 @@
 package com.doujin.audio.subtitle
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
@@ -23,15 +24,23 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.LineHeightSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val INITIAL_WIDTH_DP = 160f
 private const val SOURCE_SIZE_RATIO = 0.72f
 private const val GROUP_SPACING_DP = 8f
+private const val OVERLAY_POS_PREFS = "subtitle_overlay_position"
+private const val KEY_OVERLAY_X = "x"
+private const val KEY_OVERLAY_Y = "y"
 
 class SubtitleOverlayService : Service() {
 
@@ -41,6 +50,7 @@ class SubtitleOverlayService : Service() {
     private val binder = LocalBinder()
     private var appliedStyle: OverlayStyle? = null
     private var appliedContent: List<SubtitleOverlayEntry>? = null
+    private var snapAnimator: ValueAnimator? = null
     private var dragLayoutUpdatePending = false
     private val applyPendingDragLayout = Runnable {
         dragLayoutUpdatePending = false
@@ -88,8 +98,36 @@ class SubtitleOverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val view = subtitleTextView ?: return
+        view.maxWidth = maxOverlayWidthPx()
+        clampParamsToDisplayBounds(view)
+        updateOverlayLayout(view)
         val content = appliedContent ?: return
         renderContent(view, content)
+    }
+
+    private fun maxOverlayWidthPx(): Int {
+        val displayWidth = resources.displayMetrics.widthPixels
+        return (displayWidth - dpInt(32f)).coerceAtLeast(dpInt(160f))
+    }
+
+    private fun clampParamsToDisplayBounds(view: View) {
+        val dm = resources.displayMetrics
+        val viewW = view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
+        val viewH = view.height.takeIf { it > 0 } ?: dpInt(48f)
+        val marginX = dpInt(12f)
+        val maxAbsX = ((dm.widthPixels - viewW) / 2 - marginX).coerceAtLeast(0)
+        val minY = dpInt(24f)
+        val maxY = (dm.heightPixels - viewH - dpInt(56f)).coerceAtLeast(minY)
+        params.x = params.x.coerceIn(-maxAbsX, maxAbsX)
+        params.y = params.y.coerceIn(minY, maxY)
+    }
+
+    private fun saveOverlayPosition() {
+        getSharedPreferences(OVERLAY_POS_PREFS, MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_OVERLAY_X, params.x)
+            .putInt(KEY_OVERLAY_Y, params.y)
+            .apply()
     }
 
     fun ensureOverlayAttached(): Boolean {
@@ -121,13 +159,16 @@ class SubtitleOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         )
 
+        val posPrefs = getSharedPreferences(OVERLAY_POS_PREFS, MODE_PRIVATE)
         params.alpha = 0f
         params.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        params.y = dpInt(100f)
-        params.x = 0
+        params.y = posPrefs.getInt(KEY_OVERLAY_Y, dpInt(100f))
+        params.x = posPrefs.getInt(KEY_OVERLAY_X, 0)
 
         val textView = TextView(this).apply {
             minLines = 1
+            maxWidth = maxOverlayWidthPx()
+            alpha = 0f
             fontFeatureSettings = "'tnum'"
             setTextColor(Color.WHITE)
             textSize = 16f
@@ -146,31 +187,44 @@ class SubtitleOverlayService : Service() {
             background = shape
         }
 
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        val snapThresholdPx = dpInt(24f)
         textView.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
             private var initialTouchX = 0f
             private var initialTouchY = 0f
+            private var dragging = false
 
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
+                        snapAnimator?.cancel()
+                        snapAnimator = null
                         initialX = params.x
                         initialY = params.y
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
+                        dragging = false
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val nextX = initialX + (event.rawX - initialTouchX).toInt()
-                        val nextY = initialY - (event.rawY - initialTouchY).toInt()
-                        if (nextX != params.x || nextY != params.y) {
-                            params.x = nextX
-                            params.y = nextY
-                            if (subtitleTextView === textView && !dragLayoutUpdatePending) {
-                                dragLayoutUpdatePending = true
-                                textView.postOnAnimation(applyPendingDragLayout)
+                        val dx = event.rawX - initialTouchX
+                        val dy = event.rawY - initialTouchY
+                        if (!dragging) {
+                            if (hypot(dx.toDouble(), dy.toDouble()) < touchSlop) {
+                                return true
                             }
+                            dragging = true
+                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(90L).start()
+                        }
+                        params.x = initialX + dx.toInt()
+                        params.y = initialY - dy.toInt()
+                        clampParamsToDisplayBounds(v)
+                        if (subtitleTextView === textView && !dragLayoutUpdatePending) {
+                            dragLayoutUpdatePending = true
+                            textView.postOnAnimation(applyPendingDragLayout)
                         }
                         return true
                     }
@@ -181,6 +235,27 @@ class SubtitleOverlayService : Service() {
                             if (subtitleTextView === textView) {
                                 updateOverlayLayout(textView)
                             }
+                        }
+                        if (dragging) {
+                            dragging = false
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                            if (abs(params.x) <= snapThresholdPx && params.x != 0) {
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val startX = params.x
+                                snapAnimator = ValueAnimator.ofInt(startX, 0).apply {
+                                    duration = 180L
+                                    interpolator = DecelerateInterpolator()
+                                    addUpdateListener { anim ->
+                                        params.x = anim.animatedValue as Int
+                                        if (subtitleTextView === textView) {
+                                            updateOverlayLayout(textView)
+                                        }
+                                    }
+                                    start()
+                                }
+                                params.x = 0
+                            }
+                            saveOverlayPosition()
                         }
                         return true
                     }
@@ -219,13 +294,20 @@ class SubtitleOverlayService : Service() {
             val previousWidth = params.width
             val previousHeight = params.height
             val previousFlags = params.flags
+            val previousAlpha = params.alpha
             // Android 12+ can block touches through an overlay even with a transparent drawable.
             val blank = noCues && content.none { !it.source.isNullOrBlank() }
-            params.alpha = if (blank) 0f else 1f
             params.flags = if (blank) {
                 params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             } else {
                 params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            }
+            params.alpha = if (blank) 0f else 1f
+            if (blank) {
+                view.animate().cancel()
+                view.alpha = 0f
+            } else if (previousAlpha == 0f || view.alpha < 1f) {
+                view.animate().alpha(1f).setDuration(140L).start()
             }
             if (keepBounds) {
                 // Subtitle gaps keep the previous cue's bounds.
@@ -236,8 +318,13 @@ class SubtitleOverlayService : Service() {
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
             }
+            clampParamsToDisplayBounds(view)
             renderContent(view, content)
-            if (params.width != previousWidth || params.height != previousHeight || params.flags != previousFlags) {
+            if (params.width != previousWidth ||
+                params.height != previousHeight ||
+                params.flags != previousFlags ||
+                params.alpha != previousAlpha
+            ) {
                 updateOverlayLayout(view)
             }
         }
@@ -245,8 +332,8 @@ class SubtitleOverlayService : Service() {
 
     private fun renderContent(view: TextView, content: List<SubtitleOverlayEntry>) {
         val labelPaint = TextPaint(view.paint).apply { textSize *= SOURCE_SIZE_RATIO }
-        val displayWidth = resources.displayMetrics.widthPixels
-        val width = if (params.width > 0) minOf(params.width, displayWidth) else displayWidth
+        val maxViewWidth = maxOverlayWidthPx()
+        val width = if (params.width > 0) minOf(params.width, maxViewWidth) else maxViewWidth
         val textWidth = (width - view.paddingLeft - view.paddingRight).coerceAtLeast(0).toFloat()
         val sourceColor = run {
             val baseColor = view.currentTextColor
@@ -334,6 +421,8 @@ class SubtitleOverlayService : Service() {
                     setColor(Color.parseColor(backgroundColor))
                     if (borderDepth > 0) {
                         setStroke(dpInt(borderDepth * 4).coerceAtLeast(1), Color.parseColor("#40FFFFFF"))
+                    } else {
+                        setStroke(0, Color.TRANSPARENT)
                     }
                 }
                 view.background = shape

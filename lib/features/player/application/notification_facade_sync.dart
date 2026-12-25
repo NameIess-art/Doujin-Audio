@@ -1,13 +1,5 @@
 part of 'notification_facade.dart';
 
-typedef _TaskbarPlayedTrack = ({
-  PlaybackSession session,
-  String path,
-  int key,
-  int order,
-  bool playing,
-});
-
 extension NotificationFacadeSync on NotificationFacade {
   PlaybackSession? _focusedSessionFrom(Iterable<PlaybackSession> sessions) =>
       _stateService.focusedSessionFrom(sessions);
@@ -33,7 +25,6 @@ extension NotificationFacadeSync on NotificationFacade {
     _stateService.unifiedNotificationSyncKey = null;
     _lastNotificationItems = const <Map<String, dynamic>>[];
     _lastNotificationMainSessionId = null;
-    _taskbarPlayedTracks.clear();
     return (await _service.clearUnifiedNotifications()).isOk;
   }
 
@@ -69,56 +60,6 @@ extension NotificationFacadeSync on NotificationFacade {
     } else {
       _scheduleUnifiedPlaybackNotificationSync();
     }
-  }
-
-  void observeTaskbarPlayback(
-    PlaybackSession session, {
-    required bool audible,
-  }) {
-    if (defaultTargetPlatform != TargetPlatform.windows ||
-        !_synchronizationAttached ||
-        !_notificationsEnabled) {
-      return;
-    }
-    final previous = _playedTaskbarTrack(session, session.currentTrackPath);
-    if (previous == null) _taskbarPlayedTracks.remove(session.id);
-    // Record confirmed playback before notification debouncing can merge play and pause.
-    if (audible &&
-        session.currentTrackPath.isNotEmpty &&
-        previous?.playing != true) {
-      final order = ++_taskbarPlaybackOrder;
-      _taskbarPlayedTracks[session.id] = (
-        session: session,
-        path: session.currentTrackPath,
-        key: previous?.key ?? order,
-        order: order,
-        playing: true,
-      );
-      syncRuntimePlaybackState();
-    } else if (previous != null &&
-        previous.playing &&
-        (!session.state.playing ||
-            session.state.processingState == ProcessingState.completed)) {
-      _taskbarPlayedTracks[session.id] = (
-        session: session,
-        path: previous.path,
-        key: previous.key,
-        order: previous.order,
-        playing: false,
-      );
-    }
-  }
-
-  _TaskbarPlayedTrack? _playedTaskbarTrack(
-    PlaybackSession session,
-    String trackPath,
-  ) {
-    final played = _taskbarPlayedTracks[session.id];
-    return played != null &&
-            identical(played.session, session) &&
-            played.path == trackPath
-        ? played
-        : null;
   }
 
   void _scheduleUnifiedPlaybackNotificationSync() {
@@ -244,14 +185,6 @@ extension NotificationFacadeSync on NotificationFacade {
     final mainSession = _focusedSessionFrom(sessionsToShow);
     final sessionIds = sessionsToShow.map((session) => session.id).toSet();
     _notificationPresentations.removeWhere((id, _) => !sessionIds.contains(id));
-    if (_taskbarPlayedTracks.isNotEmpty) {
-      final sessions = _sessions;
-      _taskbarPlayedTracks.removeWhere(
-        (id, track) =>
-            !identical(sessions[id], track.session) ||
-            track.session.currentTrackPath != track.path,
-      );
-    }
     final payload = sessionsToShow
         .map(
           (session) => _notificationPayloadForSession(
@@ -354,15 +287,9 @@ extension NotificationFacadeSync on NotificationFacade {
     final track = metadataChanged
         ? _notificationTrackForSession(session)
         : previous.track;
-    final isVideo = track?.isVideo == true || isVideoMediaFile(trackPath);
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-    _TaskbarPlayedTrack? playedTrack() =>
-        isWindows && !isVideo ? _playedTaskbarTrack(session, trackPath) : null;
     bool isTaskbarCandidate() =>
-        isWindows &&
-        (session.isTemporary ||
-            (session.state.playing && !isVideo) ||
-            playedTrack() != null);
+        isWindows && (session.isTemporary || session.state.playing);
     final hidden = _privatePlayback();
     final lookupArtwork =
         !hidden &&
@@ -388,19 +315,13 @@ extension NotificationFacadeSync on NotificationFacade {
     final title = metadataChanged
         ? track?.displayName ?? path.basenameWithoutExtension(trackPath)
         : previous.payload['title'];
-    final taskbarTrack = playedTrack();
     final next = <String, dynamic>{
       'id': session.id,
       'title': hidden ? 'Doujin Audio' : title,
       if (!hidden && subtitle != null && subtitle.isNotEmpty) 'subtitle': subtitle,
       if (!hidden && artPath != null && artPath.isNotEmpty) 'artPath': artPath,
       'playing': session.state.playing,
-      if (isWindows && isVideo) 'isVideo': true,
       if (isWindows && session.isTemporary) 'isTemporary': true,
-      if (taskbarTrack != null) ...{
-        'taskbarTrackKey': taskbarTrack.key,
-        'taskbarPlaybackOrder': taskbarTrack.order,
-      },
       'hasPrevious': navigationChanged
           ? _playbackCommands.hasAdjacent(session, forward: false)
           : previous.payload['hasPrevious'],

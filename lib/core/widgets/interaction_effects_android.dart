@@ -64,7 +64,7 @@ class _AndroidInteractionEffects extends AppInteractionEffects {
   Curve menuScaleCurve({required bool pointerAnchored}) =>
       pointerAnchored ? overlayCurve : const Cubic(0.2, 0.92, 0.25, 1.032);
   @override
-  double iconPressScale({required bool transport}) => transport ? 0.92 : 0.84;
+  double iconPressScale({required bool transport}) => transport ? 0.92 : 0.90;
   @override
   double? textPressScale({required bool scaleOnPress}) =>
       scaleOnPress ? 0.94 : null;
@@ -82,14 +82,11 @@ class _AndroidInteractionEffects extends AppInteractionEffects {
     required bool pressed,
     bool transport = false,
   }) => switch (kind) {
-    AppButtonFeedbackKind.icon =>
-      pressed && !transport
-          ? Duration.zero
-          : Duration(milliseconds: pressed ? 105 : 160),
-    AppButtonFeedbackKind.text =>
-      pressed ? Duration.zero : const Duration(milliseconds: 160),
-    AppButtonFeedbackKind.surface =>
-      pressed ? Duration.zero : const Duration(milliseconds: 180),
+    AppButtonFeedbackKind.icon => Duration(
+      milliseconds: pressed ? (transport ? 70 : 60) : 165,
+    ),
+    AppButtonFeedbackKind.text => Duration(milliseconds: pressed ? 60 : 160),
+    AppButtonFeedbackKind.surface => Duration(milliseconds: pressed ? 65 : 180),
   };
 
   @override

@@ -290,24 +290,26 @@ class _DockHoverState extends State<_DockHover>
                     ? Alignment.bottomRight
                     : Alignment.bottomLeft,
                 offset: Offset(expandLeft ? 0 : shift, 0),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    boxShadow: [
-                      BoxShadow(
-                        color: cs.shadow.withValues(
-                          alpha: isDark ? 0.28 : 0.12,
+                child: AppFadeTransition(
+                  opacity: _sizeAnimation,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      boxShadow: [
+                        BoxShadow(
+                          color: cs.shadow.withValues(
+                            alpha: isDark ? 0.28 : 0.12,
+                          ),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
                         ),
-                        blurRadius: 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: SizeTransition(
-                    axis: expandSide ? Axis.horizontal : Axis.vertical,
-                    axisAlignment: expandSide && !expandLeft ? -1 : 1,
-                    fixedCrossAxisSizeFactor: 1,
-                    sizeFactor: _sizeAnimation,
+                      ],
+                    ),
+                    child: SizeTransition(
+                      axis: expandSide ? Axis.horizontal : Axis.vertical,
+                      axisAlignment: expandSide && !expandLeft ? -1 : 1,
+                      fixedCrossAxisSizeFactor: 1,
+                      sizeFactor: _sizeAnimation,
                     child: ClipPath(
                       clipper: _DockExtensionClipper(width, -shift),
                       child: Focus(
@@ -356,8 +358,9 @@ class _DockHoverState extends State<_DockHover>
                   ),
                 ),
               ),
-            );
-          },
+            ),
+          );
+        },
           child: CompositedTransformTarget(
             link: _link,
             child: Focus(

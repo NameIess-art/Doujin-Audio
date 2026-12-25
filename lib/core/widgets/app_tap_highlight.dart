@@ -26,10 +26,19 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
 
   static const _standard = AppTapHighlightFactory();
   static const _android = AppTapHighlightFactory(showQuickTap: true);
+  static const _windows = AppTapHighlightFactory(
+    showQuickTap: true,
+    animateRipple: false,
+  );
   static const _reduced = AppTapHighlightFactory(animate: false);
   static const _reducedAndroid = AppTapHighlightFactory(
     showQuickTap: true,
     animate: false,
+  );
+  static const _reducedWindows = AppTapHighlightFactory(
+    showQuickTap: true,
+    animate: false,
+    animateRipple: false,
   );
 
   static AppTapHighlightFactory forPlatform(
@@ -40,6 +49,9 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
     if (!animateRipple) {
       return button;
     }
+    if (platform == TargetPlatform.windows) {
+      return animate ? _windows : _reducedWindows;
+    }
     if (!animate) {
       return platform == TargetPlatform.android ? _reducedAndroid : _reduced;
     }
@@ -49,18 +61,29 @@ class AppTapHighlightFactory extends InteractiveInkFeatureFactory {
   static AppTapHighlightFactory forEntry(
     TargetPlatform platform, {
     required bool animate,
-  }) => switch ((platform == TargetPlatform.android, animate)) {
-    (true, true) => const AppTapHighlightFactory(
+  }) => switch ((platform, animate)) {
+    (TargetPlatform.windows, true) => const AppTapHighlightFactory(
+      showQuickTap: true,
+      animateRipple: false,
+      excludeMarkedRegions: true,
+    ),
+    (TargetPlatform.windows, false) => const AppTapHighlightFactory(
+      showQuickTap: true,
+      animate: false,
+      animateRipple: false,
+      excludeMarkedRegions: true,
+    ),
+    (TargetPlatform.android, true) => const AppTapHighlightFactory(
       showQuickTap: true,
       excludeMarkedRegions: true,
     ),
-    (true, false) => const AppTapHighlightFactory(
+    (TargetPlatform.android, false) => const AppTapHighlightFactory(
       showQuickTap: true,
       animate: false,
       excludeMarkedRegions: true,
     ),
-    (false, true) => const AppTapHighlightFactory(excludeMarkedRegions: true),
-    (false, false) => const AppTapHighlightFactory(
+    (_, true) => const AppTapHighlightFactory(excludeMarkedRegions: true),
+    (_, false) => const AppTapHighlightFactory(
       animate: false,
       excludeMarkedRegions: true,
     ),

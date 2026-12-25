@@ -386,17 +386,24 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
 
   @override
   Simulation? createSimulation({required bool forward}) {
+    final now = DateTime.now();
+    final recentDragRelease =
+        _lastPointerUpAt != null &&
+        now.difference(_lastPointerUpAt!) < const Duration(milliseconds: 120);
     if (!forward &&
         controller != null &&
         controller!.value > 0 &&
+        controller!.value < 1.0 &&
+        recentDragRelease &&
         _releaseDownwardVelocity > 420 &&
         _lastSheetViewportHeight > 0) {
       final velocityPx = _releaseDownwardVelocity;
       _releaseDownwardVelocity = 0;
+      _lastPointerUpAt = null;
       final velocityFraction = (velocityPx / (_lastSheetViewportHeight * 0.6))
           .clamp(0.8, 8.0);
       return SpringSimulation(
-        SpringDescription.withDampingRatio(mass: 1.0, stiffness: 480.0),
+        SpringDescription.withDampingRatio(mass: 1.0, stiffness: 520.0),
         controller!.value,
         0.0,
         -velocityFraction,
@@ -404,8 +411,11 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
       );
     }
     _releaseDownwardVelocity = 0;
+    _lastPointerUpAt = null;
     return super.createSimulation(forward: forward);
   }
+
+  DateTime? _lastPointerUpAt;
 
   void _attachAnimation(Animation<double> animation) {
     if (identical(_trackedAnimation, animation)) return;
@@ -520,6 +530,7 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
                             .pixelsPerSecond
                             .dy ??
                         0;
+                    _lastPointerUpAt = DateTime.now();
                     _trackedPointer = null;
                     _pointerVelocityTracker = null;
                   }
@@ -529,6 +540,7 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
               ? (event) {
                   if (event.pointer == _trackedPointer) {
                     _releaseDownwardVelocity = 0;
+                    _lastPointerUpAt = null;
                     _trackedPointer = null;
                     _pointerVelocityTracker = null;
                   }

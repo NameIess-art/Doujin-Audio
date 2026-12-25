@@ -825,44 +825,39 @@ void _showTopFeedback(
                             vertical: 6,
                           ),
                         );
-                        return Dismissible(
-                          key: ValueKey<Object>(currentData.dismissKey),
-                          onDismissed: (_) =>
-                              removeEntry(AppFeedbackDismissReason.swipe),
-                          child: _VerticalSwipeDismissWrapper(
-                            onDragActiveChanged: onPauseChanged,
-                            onDismissed: () =>
-                                dismissEntry(AppFeedbackDismissReason.swipe),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: AppFeedbackSurface(
-                                tone: currentPayload.tone,
-                                icon: currentPayload.resolvedIcon,
-                                iconWidget: currentPayload.iconWidget,
-                                iconColor: currentPayload.iconColor,
-                                title: currentPayload.title,
-                                message: currentPayload.message,
-                                appearance: appearance,
-                                countdownFraction: countdownFraction,
-                                remainingSeconds: hasAnyAction
-                                    ? null
-                                    : remainingSeconds,
-                                padding: hasAnyAction
-                                    ? const EdgeInsets.fromLTRB(12, 3, 3, 3)
-                                    : const EdgeInsets.fromLTRB(
-                                        10,
-                                        AppFeedbackSurface._verticalPadding,
-                                        14,
-                                        AppFeedbackSurface._verticalPadding,
-                                      ),
-                                trailing: hasAnyAction
-                                    ? Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (hasSecondaryAction)
-                                            TextButton(
-                                              key: ValueKey((
-                                                currentPayload.message,
+                        final isWindows =
+                            Theme.of(context).platform ==
+                            TargetPlatform.windows;
+                        final surfaceCard = Material(
+                          color: Colors.transparent,
+                          child: AppFeedbackSurface(
+                            tone: currentPayload.tone,
+                            icon: currentPayload.resolvedIcon,
+                            iconWidget: currentPayload.iconWidget,
+                            iconColor: currentPayload.iconColor,
+                            title: currentPayload.title,
+                            message: currentPayload.message,
+                            appearance: appearance,
+                            countdownFraction: countdownFraction,
+                            remainingSeconds: hasAnyAction
+                                ? null
+                                : remainingSeconds,
+                            padding: hasAnyAction
+                                ? const EdgeInsets.fromLTRB(12, 3, 3, 3)
+                                : const EdgeInsets.fromLTRB(
+                                    10,
+                                    AppFeedbackSurface._verticalPadding,
+                                    14,
+                                    AppFeedbackSurface._verticalPadding,
+                                  ),
+                            trailing: hasAnyAction
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (hasSecondaryAction)
+                                        TextButton(
+                                          key: ValueKey((
+                                            currentPayload.message,
                                                 currentPayload
                                                     .secondaryActionLabel,
                                               )),
@@ -943,7 +938,27 @@ void _showTopFeedback(
                                       )
                                     : null,
                               ),
+                            );
+                        if (isWindows) {
+                          return MouseRegion(
+                            onEnter: (_) => onPauseChanged(true),
+                            onExit: (_) => onPauseChanged(false),
+                            child: Dismissible(
+                              key: ValueKey<Object>(currentData.dismissKey),
+                              direction: DismissDirection.none,
+                              child: surfaceCard,
                             ),
+                          );
+                        }
+                        return Dismissible(
+                          key: ValueKey<Object>(currentData.dismissKey),
+                          onDismissed: (_) =>
+                              removeEntry(AppFeedbackDismissReason.swipe),
+                          child: _VerticalSwipeDismissWrapper(
+                            onDragActiveChanged: onPauseChanged,
+                            onDismissed: () =>
+                                dismissEntry(AppFeedbackDismissReason.swipe),
+                            child: surfaceCard,
                           ),
                         );
                       },
@@ -1503,13 +1518,17 @@ class AppFeedbackSurface extends StatelessWidget {
                 child: MediaQuery.disableAnimationsOf(context)
                     ? textContent
                     : AnimatedSize(
-                        duration: tokens.motionFast,
-                        curve: kAppSpringCurve,
+                        duration: isWindows
+                            ? effects.feedbackEnterDuration
+                            : tokens.motionFast,
+                        curve: effects.overlayCurve,
                         alignment: Alignment.centerLeft,
                         child: AnimatedSwitcher(
-                          duration: tokens.motionFast,
-                          switchInCurve: kAppSpringCurve,
-                          switchOutCurve: Curves.easeInCubic,
+                          duration: isWindows
+                              ? effects.feedbackEnterDuration
+                              : tokens.motionFast,
+                          switchInCurve: effects.overlayCurve,
+                          switchOutCurve: effects.overlayReverseCurve,
                           layoutBuilder: _feedbackContentLayout,
                           child: textContent,
                         ),
@@ -1519,9 +1538,11 @@ class AppFeedbackSurface extends StatelessWidget {
             AnimatedSwitcher(
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
+                  : isWindows
+                  ? effects.feedbackEnterDuration
                   : kAppFadeDuration,
-              switchInCurve: kAppFadeCurve,
-              switchOutCurve: kAppFadeCurve,
+              switchInCurve: effects.overlayCurve,
+              switchOutCurve: effects.overlayReverseCurve,
               layoutBuilder: _feedbackContentLayout,
               child: trailing == null
                   ? const SizedBox.shrink()

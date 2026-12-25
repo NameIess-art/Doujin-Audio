@@ -82,7 +82,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
   final GlobalKey<GlassRefreshIndicatorState> _refreshIndicatorKey =
       GlobalKey();
   final _masonryGridKey = GlobalKey();
-  bool _loadMoreTriggeredInCurrentScroll = false;
+  ({Object? paginationToken, int workCount})? _loadMoreTriggeredInCurrentScroll;
   bool _automaticLoadMoreScheduled = false;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
   AsmrCategoryStateRequest? _lastPresentedRequest;
@@ -216,7 +216,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         _automaticLoadMoreCommitKey,
       );
       _automaticLoadMoreScheduled = false;
-      _loadMoreTriggeredInCurrentScroll = false;
+      _loadMoreTriggeredInCurrentScroll = null;
       // Retained cards still reference these animations. TickerMode pauses them
       // while the next data commit establishes a fresh pagination baseline.
       _lastLoadState = null;
@@ -674,7 +674,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
             _loadMoreOncePerScroll(state);
           }
         } else if (notification is ScrollEndNotification) {
-          _loadMoreTriggeredInCurrentScroll = false;
+          _loadMoreTriggeredInCurrentScroll = null;
         }
         return false;
       },
@@ -1152,13 +1152,17 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
   }
 
   void _loadMoreOncePerScroll(AsmrCategoryViewState state) {
+    final current = (
+      paginationToken: state.paginationToken,
+      workCount: state.works.length,
+    );
     if (!_isActive ||
-        _loadMoreTriggeredInCurrentScroll ||
+        _loadMoreTriggeredInCurrentScroll == current ||
         state.isLoadingMore ||
         !state.hasMore) {
       return;
     }
-    _loadMoreTriggeredInCurrentScroll = true;
+    _loadMoreTriggeredInCurrentScroll = current;
     unawaited(_loadMore(expectedPaginationToken: state.paginationToken));
   }
 

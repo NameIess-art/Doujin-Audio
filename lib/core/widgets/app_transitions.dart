@@ -71,6 +71,7 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
   late bool _retained;
   AnimationController? _controller;
   Animation<double>? _opacity;
+  CurvedAnimation? _scaleCurveAnimation;
   Animation<double>? _scale;
   bool _delayComplete = true;
   bool _disableAnimations = false;
@@ -80,13 +81,15 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
     AnimationController controller,
     Animation<double> opacity,
   ) {
+    _scaleCurveAnimation?.dispose();
+    _scaleCurveAnimation = null;
     if (widget.beginScale == 1) return kAlwaysCompleteAnimation;
     final parent = widget.scaleCurve != null
-        ? CurvedAnimation(
+        ? (_scaleCurveAnimation = CurvedAnimation(
             parent: controller,
             curve: widget.scaleCurve!,
             reverseCurve: Curves.easeInCubic,
-          )
+          ))
         : opacity;
     return Tween<double>(begin: widget.beginScale, end: 1).animate(parent);
   }
@@ -137,7 +140,7 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
           _delayComplete = true;
           _updateWhenReady();
         });
-      } else if (widget.waitFor?.isAnimating != true) {
+      } else if (_delayComplete && widget.waitFor?.isAnimating != true) {
         final controller = _ensureController(initialValue: 0);
         _visible = true;
         _retained = true;
@@ -234,6 +237,7 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
   void dispose() {
     _timer?.cancel();
     widget.waitFor?.removeStatusListener(_handleMotionStatus);
+    _scaleCurveAnimation?.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -245,7 +249,7 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
         _opacity ??
         (_visible ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation);
     final scale = _scale ?? kAlwaysCompleteAnimation;
-    final animated = FadeTransition(
+    final animated = AppFadeTransition(
       opacity: opacity,
       child: widget.beginScale == 1
           ? widget.child
@@ -331,6 +335,7 @@ class _AppNavigationInputLockState extends State<AppNavigationInputLock> {
     super.activate();
     widget.navigationAllowed.addListener(_handleChanged);
     FocusManager.instance.addEarlyKeyEventHandler(_handleKeyEvent);
+    _handleChanged();
   }
 
   @override
@@ -1246,20 +1251,28 @@ class _PixelAlignedOpacityLayer extends OpacityLayer {
     final aligned = _alignedOffset();
     _lastAlignedOffset = aligned;
     final realizedAlpha = alpha!;
-    engineLayer = realizedAlpha < 255
+    final isOpacityLayer = realizedAlpha < 255;
+    engineLayer = isOpacityLayer
         ? builder.pushOpacity(
             realizedAlpha,
             offset: aligned,
-            oldLayer: engineLayer as ui.OpacityEngineLayer?,
+            oldLayer: _engineLayerIsOpacity
+                ? engineLayer as ui.OpacityEngineLayer?
+                : null,
           )
         : builder.pushOffset(
             aligned.dx,
             aligned.dy,
-            oldLayer: engineLayer as ui.OffsetEngineLayer?,
+            oldLayer: !_engineLayerIsOpacity
+                ? engineLayer as ui.OffsetEngineLayer?
+                : null,
           );
+    _engineLayerIsOpacity = isOpacityLayer;
     addChildrenToScene(builder);
     builder.pop();
   }
+
+  bool _engineLayerIsOpacity = false;
 }
 
 const double _kCoveredParallaxFraction = 0.26;
@@ -1891,7 +1904,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
                 child: CustomPaint(
                   painter: _SlidingCoverChromePainter(
                     scrimOpacity: _slideProgress,
-                    shadowOpacity: widget.animation,
+                    shadowOpacity: _slideProgress,
                     repaint: _chromeRepaintListenable,
                   ),
                 ),
@@ -1930,7 +1943,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     final page = _AppPageMotionScope(
       key: widget.contentKey,
       headerAnimation: _headerAnimation,
-      slidingHeaderOpacity: animatePage && widget.slide
+      slidingHeaderOpacity: animatePage
           ? _combinedHeaderOpacity
           : _coveredOpacity,
       headerViewport: _headerViewport,
@@ -2085,6 +2098,9 @@ class _AppMenuContentTransitionState extends State<AppMenuContentTransition>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final effects = AppInteractionEffects.of(context);
+    _controller.duration = effects.menuEnterDuration;
+    _controller.reverseDuration = effects.menuExitDuration;
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = widget.secondary == null ? 0 : 1;
     }
@@ -2592,7 +2608,7 @@ class _PlaceholderContentTransitionState
             key: const ValueKey('placeholder_transition_placeholder'),
             ignoring: !widget.showPlaceholder,
             child: wrapExcluded(
-              FadeTransition(
+              AppFadeTransition(
                 opacity: placeholderOpacity,
                 child: widget.placeholder,
               ),
@@ -2609,7 +2625,7 @@ class _PlaceholderContentTransitionState
                       opacity: contentOpacity,
                       child: content,
                     )
-                  : FadeTransition(opacity: contentOpacity, child: content),
+                  : AppFadeTransition(opacity: contentOpacity, child: content),
               excluded: widget.showPlaceholder,
             ),
           ),
@@ -2742,14 +2758,16 @@ class _AnimatedTreeRevealState extends State<AnimatedTreeReveal>
                   : kAlwaysDismissedAnimation));
     return AnimatedBuilder(
       animation: animation,
-      child: FadeTransition(opacity: animation, child: widget.child),
+      child: AppFadeTransition(opacity: animation, child: widget.child),
       builder: (context, child) {
         final value = animation.value;
-        // A non-zero extent keeps lazy lists from building every descendant
-        // while the newly inserted rows are still visually collapsed.
+        // Keep a tiny non-zero extent while animating so lazy slivers don't
+        // eagerly build every descendant, while collapsing cleanly to 0 at rest.
         final heightFactor = disableAnimations
             ? (widget.visible ? 1.0 : 0.0)
-            : 0.2 + (0.8 * value);
+            : value <= 0.001
+            ? 0.0
+            : 0.04 + (0.96 * value);
         return IgnorePointer(
           ignoring: !widget.visible,
           child: ClipRect(
@@ -2768,7 +2786,7 @@ class _AnimatedTreeRevealState extends State<AnimatedTreeReveal>
 
 /// Smoothly expands and collapses inline non-sliver sections down to 0 height,
 /// unmounting the hidden subtree once collapsed so inactive controls are absent.
-class AnimatedSectionReveal extends StatelessWidget {
+class AnimatedSectionReveal extends StatefulWidget {
   const AnimatedSectionReveal({
     super.key,
     required this.visible,
@@ -2782,43 +2800,102 @@ class AnimatedSectionReveal extends StatelessWidget {
   final Duration duration;
   final Duration reverseDuration;
 
-  static Widget _defaultLayoutBuilder(
-    Widget? currentChild,
-    List<Widget> previousChildren,
-  ) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [...previousChildren, ?currentChild],
-  );
+  @override
+  State<AnimatedSectionReveal> createState() => _AnimatedSectionRevealState();
+}
+
+class _AnimatedSectionRevealState extends State<AnimatedSectionReveal>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _curved;
+  late bool _retained;
+
+  @override
+  void initState() {
+    super.initState();
+    _retained = widget.visible;
+  }
+
+  void _ensureController({required double initialValue}) {
+    if (_controller != null) return;
+    final effects = AppInteractionEffects.of(context);
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final controller = AnimationController(
+      vsync: this,
+      duration: isWindows ? effects.overlayEnterDuration : widget.duration,
+      reverseDuration: isWindows
+          ? effects.overlayExitDuration
+          : widget.reverseDuration,
+      value: initialValue,
+    )..addStatusListener(_handleStatus);
+    _controller = controller;
+    _curved = CurvedAnimation(
+      parent: controller,
+      curve: effects.overlayCurve,
+      reverseCurve: effects.overlayReverseCurve,
+    );
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.visible && _retained) {
+      setState(() => _retained = false);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller?.value = widget.visible ? 1.0 : 0.0;
+      _retained = widget.visible;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedSectionReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible == oldWidget.visible) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller?.value = widget.visible ? 1.0 : 0.0;
+      _retained = widget.visible;
+      return;
+    }
+    _ensureController(initialValue: oldWidget.visible ? 1.0 : 0.0);
+    if (widget.visible) {
+      _retained = true;
+      _controller!.forward();
+    } else {
+      _controller!.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    if (reducedMotion) {
-      return visible ? builder(context) : const SizedBox.shrink();
+    if (!_retained) return const SizedBox.shrink();
+    final child = Builder(builder: widget.builder);
+    final animation = _curved;
+    if (animation == null || MediaQuery.disableAnimationsOf(context)) {
+      return child;
     }
-    return AnimatedSwitcher(
-      duration: duration,
-      reverseDuration: reverseDuration,
-      switchInCurve: kAppSpringCurve,
-      switchOutCurve: Curves.easeInCubic,
-      layoutBuilder: _defaultLayoutBuilder,
-      transitionBuilder: (child, animation) => ClipRect(
-        child: FadeTransition(
-          opacity: animation,
-          child: SizeTransition(
-            sizeFactor: animation,
-            axisAlignment: -1,
-            child: child,
+    return ClipRect(
+      child: AppFadeTransition(
+        opacity: animation,
+        child: SizeTransition(
+          sizeFactor: animation,
+          axisAlignment: -1,
+          child: IgnorePointer(
+            ignoring: !widget.visible,
+            child: ExcludeSemantics(excluding: !widget.visible, child: child),
           ),
         ),
       ),
-      child: visible
-          ? KeyedSubtree(
-              key: const ValueKey<bool>(true),
-              child: Builder(builder: builder),
-            )
-          : const SizedBox.shrink(key: ValueKey<bool>(false)),
     );
   }
 }
@@ -2938,7 +3015,7 @@ class _UndoableRemovalTransitionState extends State<UndoableRemovalTransition>
         return SizeTransition(
           sizeFactor: animation,
           axisAlignment: -1.0,
-          child: FadeTransition(
+          child: AppFadeTransition(
             opacity: animation,
             child: IgnorePointer(
               ignoring: widget.hidden,
@@ -4927,7 +5004,8 @@ class AppPreparedPageRoute<T> extends PageRouteBuilder<T> {
     void finish() {
       if (!_disposed && controller != null && nav != null) {
         if (!cancelled &&
-            (velocityFraction >= 0.65 || controller!.value <= 0.68)) {
+            (velocityFraction >= 0.65 ||
+                (controller!.value <= 0.68 && velocityFraction > -0.5))) {
           if (isCurrent) {
             _interactivePopReleaseVelocity = velocityFraction;
             nav.pop();
@@ -4940,20 +5018,22 @@ class AppPreparedPageRoute<T> extends PageRouteBuilder<T> {
           } else {
             final spring = SpringDescription.withDampingRatio(
               mass: 1.0,
-              stiffness: 520.0,
-              ratio: 0.92,
+              stiffness: 720.0,
             );
-            final simulation = SpringSimulation(
+            final simulation = _PageSwipeSpringSimulation(
               spring,
               controller!.value,
               1.0,
               (-velocityFraction).clamp(-6.0, 6.0),
             );
             controller!.animateWith(simulation).whenCompleteOrCancel(() {
-              if (!_disposed &&
-                  !_interactivePopInProgress &&
-                  controller?.status == AnimationStatus.completed) {
-                _useLinearSlide.value = false;
+              if (!_disposed && !_interactivePopInProgress) {
+                if (controller != null && controller!.value >= 0.995) {
+                  controller!.value = 1.0;
+                }
+                if (controller?.status == AnimationStatus.completed) {
+                  _useLinearSlide.value = false;
+                }
               }
             });
           }
@@ -5170,11 +5250,11 @@ class _PostFrameInteractiveExitSimulation extends Simulation {
     required double initialVelocity,
     required this.onFinished,
   }) : _spring = SpringSimulation(
-         SpringDescription.withDampingRatio(mass: 1.0, stiffness: 420.0),
+         SpringDescription.withDampingRatio(mass: 1.0, stiffness: 720.0),
          initialValue,
          0.0,
          initialVelocity,
-         tolerance: const Tolerance(velocity: 0.01),
+         tolerance: const Tolerance(distance: 0.004, velocity: 0.02),
        );
 
   final SpringSimulation _spring;
@@ -5184,7 +5264,7 @@ class _PostFrameInteractiveExitSimulation extends Simulation {
   @override
   double x(double time) {
     final value = _spring.x(time);
-    if (_spring.isDone(time) || value <= 0.001) {
+    if (_spring.isDone(time) || value <= 0.004) {
       if (!_completionScheduled) {
         _completionScheduled = true;
         onFinished();
@@ -5391,7 +5471,10 @@ class _AppRollingNumberState extends State<AppRollingNumber>
 
   @override
   Widget build(BuildContext context) {
-    final style = widget.style;
+    final baseStyle = widget.style;
+    final style = (baseStyle ?? const TextStyle()).copyWith(
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
     if (_previousNumber == null ||
         _previousNumber == _currentNumber ||
         MediaQuery.disableAnimationsOf(context)) {
@@ -5404,14 +5487,14 @@ class _AppRollingNumberState extends State<AppRollingNumber>
         children: [
           SlideTransition(
             position: _outgoingSlide,
-            child: FadeTransition(
+            child: AppFadeTransition(
               opacity: _outgoingOpacity,
               child: Text('$_previousNumber', style: style),
             ),
           ),
           SlideTransition(
             position: _incomingSlide,
-            child: FadeTransition(
+            child: AppFadeTransition(
               opacity: _curved,
               child: Text('$_currentNumber', style: style),
             ),
@@ -5735,20 +5818,22 @@ class AppThemeRevealHost extends StatefulWidget {
 
 class _AppThemeRevealHostState extends State<AppThemeRevealHost>
     with SingleTickerProviderStateMixin {
-  static const Duration _revealDuration = Duration(milliseconds: 340);
+  static const Duration _revealDuration = Duration(milliseconds: 380);
+  static const Curve _revealCurve = Cubic(0.22, 0.61, 0.36, 1.0);
 
   final GlobalKey _boundaryKey = GlobalKey();
   late final AnimationController _controller;
   late final CurvedAnimation _progress;
   ui.Image? _snapshot;
   Offset _localOrigin = Offset.zero;
+  bool _snapshotNativeScale = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: _revealDuration)
       ..addStatusListener(_handleStatus);
-    _progress = CurvedAnimation(parent: _controller, curve: kAppFastOutCurve);
+    _progress = CurvedAnimation(parent: _controller, curve: _revealCurve);
   }
 
   void _handleStatus(AnimationStatus status) {
@@ -5793,11 +5878,13 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
         !boundary.size.isEmpty) {
       try {
         final dpr = View.maybeOf(context)?.devicePixelRatio ?? 1.0;
-        // Bound the temporary texture even on large Android displays.
+        // Support modern tall displays (e.g. 1080x2400) at native DPR without blur.
         final size = boundary.size;
-        final pixelLimit = math.sqrt(1920 * 1080 / (size.width * size.height));
+        final pixelLimit = math.sqrt(1440 * 3200 / (size.width * size.height));
+        final captureRatio = math.min(dpr.clamp(1.0, 3.0), pixelLimit);
+        _snapshotNativeScale = (captureRatio - dpr).abs() < 0.02;
         captured = boundary.captureLastPaintedImage(
-          pixelRatio: math.min(dpr.clamp(1.0, 2.5), pixelLimit),
+          pixelRatio: captureRatio,
         );
         localOrigin = globalOrigin != null
             ? boundary.globalToLocal(globalOrigin)
@@ -5845,6 +5932,7 @@ class _AppThemeRevealHostState extends State<AppThemeRevealHost>
                       snapshot: snapshot,
                       origin: _localOrigin,
                       progress: _progress,
+                      nativeScale: _snapshotNativeScale,
                     ),
                   ),
                 ),
@@ -5882,11 +5970,13 @@ class _ThemeCircularRevealPainter extends CustomPainter {
     required this.snapshot,
     required this.origin,
     required this.progress,
+    this.nativeScale = false,
   }) : super(repaint: progress);
 
   final ui.Image snapshot;
   final Offset origin;
   final Animation<double> progress;
+  final bool nativeScale;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -5918,7 +6008,10 @@ class _ThemeCircularRevealPainter extends CustomPainter {
       snapshot,
       srcRect,
       dstRect,
-      Paint()..filterQuality = FilterQuality.low,
+      Paint()
+        ..filterQuality = nativeScale
+            ? FilterQuality.none
+            : FilterQuality.medium,
     );
     canvas.restore();
 

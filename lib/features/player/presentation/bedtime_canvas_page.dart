@@ -139,6 +139,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
       animationBehavior: AnimationBehavior.preserve,
     );
 
+    _holdExitController.addListener(_handleHoldExitTick);
     _holdExitController.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
         unawaited(
@@ -152,8 +153,22 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
       } else if (status == AnimationStatus.dismissed &&
           _activePointerId == null) {
         _touchPosition = null;
+        _holdEngageHapticFired = false;
       }
     });
+  }
+
+  bool _holdEngageHapticFired = false;
+
+  void _handleHoldExitTick() {
+    if (!_holdEngageHapticFired &&
+        _activePointerId != null &&
+        _holdExitController.value > _holdVisibleThreshold) {
+      _holdEngageHapticFired = true;
+      unawaited(
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+      );
+    }
   }
 
   @override
@@ -373,6 +388,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
 
   void _cancelHoldExit() {
     _touchStartPosition = null;
+    _holdEngageHapticFired = false;
     if (_holdExitController.status == AnimationStatus.completed) {
       return;
     }
@@ -624,6 +640,9 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                                 MediaQuery.sizeOf(context).height / 2,
                               );
 
+                          final preferredTop = pos.dy < safePadding.top + 104
+                              ? pos.dy + 28
+                              : pos.dy - 96;
                           return Positioned(
                             left: (pos.dx - 40).clamp(
                               safePadding.left,
@@ -632,7 +651,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                                 constraints.maxWidth - safePadding.right - 80,
                               ),
                             ),
-                            top: (pos.dy - 96).clamp(
+                            top: preferredTop.clamp(
                               safePadding.top,
                               math.max(
                                 safePadding.top,

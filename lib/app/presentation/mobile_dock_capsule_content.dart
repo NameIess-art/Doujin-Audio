@@ -297,6 +297,31 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
     });
   }
 
+  double _verticalDragDy = 0.0;
+
+  void _handleVerticalDragStart(DragStartDetails _) {
+    _verticalDragDy = 0.0;
+  }
+
+  void _handleVerticalDragUpdate(DragUpdateDetails details) {
+    _verticalDragDy += details.delta.dy;
+  }
+
+  void _handleVerticalDragEnd(DragEndDetails details) {
+    final toggle = widget.onTogglePlaybackRow;
+    if (toggle == null) return;
+    final velocity = details.primaryVelocity ?? 0.0;
+    final dy = _verticalDragDy;
+    _verticalDragDy = 0.0;
+    final swipeUp = dy <= -26.0 || velocity <= -320.0;
+    final swipeDown = dy >= 26.0 || velocity >= 320.0;
+    if (!widget.isPlaybackRaised && swipeUp) {
+      toggle();
+    } else if (widget.isPlaybackRaised && swipeDown) {
+      toggle();
+    }
+  }
+
   @override
   void dispose() {
     UiInteractionCoordinator.instance.cancelInteraction(_motionInteraction);
@@ -363,6 +388,18 @@ class MobileDockCapsuleContentState extends State<MobileDockCapsuleContent>
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onLongPress: widget.onTogglePlaybackRow,
+                            onVerticalDragStart:
+                                widget.onTogglePlaybackRow != null
+                                ? _handleVerticalDragStart
+                                : null,
+                            onVerticalDragUpdate:
+                                widget.onTogglePlaybackRow != null
+                                ? _handleVerticalDragUpdate
+                                : null,
+                            onVerticalDragEnd:
+                                widget.onTogglePlaybackRow != null
+                                ? _handleVerticalDragEnd
+                                : null,
                             child: AnimatedBuilder(
                               animation: _rowCurve,
                               // Lock carousel width to its target during

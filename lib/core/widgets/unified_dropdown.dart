@@ -382,24 +382,29 @@ class _UnifiedDropdownPointerShell extends StatelessWidget {
             final innerTrigger =
                 staticChild ??
                 builder!(context, (hovered: hovered, pressed: pressed));
+            final effects = AppInteractionEffects.of(context);
             final trigger = isWindows
                 ? innerTrigger
                 : AnimatedScale(
                     scale: pressed ? 0.985 : 1.0,
                     duration: disableAnimations
                         ? Duration.zero
-                        : (pressed
-                              ? const Duration(milliseconds: 85)
-                              : const Duration(milliseconds: 210)),
-                    curve: kAppSpringCurve,
+                        : effects.buttonDuration(
+                            AppButtonFeedbackKind.surface,
+                            pressed: pressed,
+                          ),
+                    curve: pressed ? Curves.easeOutCubic : kAppSpringBackCurve,
                     child: innerTrigger,
                   );
             if (!paintSurface) return trigger;
             return AnimatedContainer(
               duration: disableAnimations
                   ? Duration.zero
-                  : const Duration(milliseconds: 130),
-              curve: Curves.easeOut,
+                  : effects.buttonDuration(
+                      AppButtonFeedbackKind.surface,
+                      pressed: pressed,
+                    ),
+              curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
                 borderRadius: AppRadius.borderMedium,
                 color: appSurfaceHighlight(

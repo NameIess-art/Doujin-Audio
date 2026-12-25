@@ -1660,14 +1660,16 @@ void DesktopIntegration::SetFloatingPlayer(bool enabled) {
     applied_floating_pixel_width_ = 0;
     applied_floating_pixel_height_ = 0;
     applied_floating_rgn_diameter_ = -1;
-    SetWindowRgn(window_, nullptr, TRUE);
     SetWindowLongPtr(window_, GWL_STYLE,
                     Win32Window::kMainWindowStyle | (GetWindowLongPtr(window_, GWL_STYLE) & WS_VISIBLE));
     const bool frame_restored = SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOREDRAW) != FALSE;
     if (!SetWindowPlacement(window_, &floating_player_restore_) || !frame_restored) {
       ShowWindow(window_, SW_RESTORE);
     }
+    // Clear the floating capsule clip region after placement restores so the
+    // compact capsule never flashes unclipped square corners.
+    SetWindowRgn(window_, nullptr, FALSE);
     UpdateTheme();
     PublishWindowMaximized();
   }
@@ -1765,9 +1767,16 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
       desktop_->InvokeMethod("windowResizing", std::make_unique<Value>(false));
     }
   }
-  if (floating_player_ && (message == WM_DPICHANGED || message == WM_DISPLAYCHANGE ||
-                           (message == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA))) {
-    // Apply logical bounds after the default handler accepts the suggested DPI rect.
+  if (floating_player_ && message == WM_DPICHANGED && floating_height_ > 0) {
+    // Reapply logical floating bounds and rounded clip region synchronously in
+    // the DPI message turn so no 1-frame square/unclipped rect flashes.
+    try {
+      ResizeFloatingPlayer(floating_height_, false);
+    } catch (const std::exception& error) {
+      std::cerr << "Floating player DPI relayout failed: " << error.what() << std::endl;
+    }
+  } else if (floating_player_ && (message == WM_DISPLAYCHANGE ||
+                                  (message == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA))) {
     PostMessage(window_, kRelayoutPlayer, 0, 0);
   }
   if (message == kRelayoutPlayer) {
@@ -1789,11 +1798,10 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     }
     return 0;
   }
-  if (message == WM_WINDOWPOSCHANGING && window_resizing_ && content_ &&
+  if (message == WM_WINDOWPOSCHANGING && content_ &&
       !floating_player_ && IsWindowVisible(window_) && !IsIconic(window_)) {
-    // When dragging the left/top edges or growing the window, resize the
-    // Flutter child before the parent commits its new bounds to DWM so the
-    // newly rendered frame and window move land together without frame jump.
+    // Pre-size the Flutter child before the parent commits its new bounds to
+    // DWM during drags, maximize/restore, snap layouts, or single-axis growth.
     const auto* pos = reinterpret_cast<const WINDOWPOS*>(lp);
     if (pos && !(pos->flags & (SWP_NOSIZE | SWP_HIDEWINDOW)) &&
         pos->cx > 0 && pos->cy > 0) {
@@ -1805,13 +1813,14 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
         const bool origin_moved =
             !(pos->flags & SWP_NOMOVE) &&
             (pos->x != current.left || pos->y != current.top);
-        const bool growing = pos->cx >= current_w && pos->cy >= current_h;
+        const bool growing = pos->cx > current_w || pos->cy > current_h;
         if (size_changed && (origin_moved || growing)) {
           RECT child_client{};
           if (!GetClientRect(content_, &child_client) ||
               child_client.right != pos->cx || child_client.bottom != pos->cy) {
             SetWindowPos(content_, nullptr, 0, 0, pos->cx, pos->cy,
-                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW);
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW |
+                             SWP_NOCOPYBITS);
           }
         }
       }

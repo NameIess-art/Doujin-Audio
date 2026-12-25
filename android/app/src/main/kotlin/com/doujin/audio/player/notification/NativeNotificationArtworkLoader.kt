@@ -5,11 +5,14 @@ package com.doujin.audio.player.notification
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.LruCache
+import androidx.annotation.RequiresApi
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.Util
 import com.doujin.audio.common.network.NetworkRouteRuntime
@@ -23,6 +26,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executor
@@ -38,7 +42,8 @@ internal class NativeNotificationArtworkLoader(
     private val executor: Executor? = null,
     private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime,
     private val loadFromUriOverride: ((Uri) -> Bitmap?)? = null,
-    private val decodeBytesOverride: ((ByteArray) -> Bitmap?)? = null
+    private val decodeBytesOverride: ((ByteArray) -> Bitmap?)? = null,
+    private val callFactoryOverride: Call.Factory? = null
 ) : BitmapLoader {
     private val ownedExecutor: ExecutorService? = if (executor == null) {
         // Keep a slow remote artwork request from serializing the current track's
@@ -61,8 +66,31 @@ internal class NativeNotificationArtworkLoader(
     private val inFlight = mutableMapOf<String, ArtworkRequest>()
     private var notificationKey: String? = null
     private val failedUntilElapsedMs = LinkedHashMap<String, Long>()
+    private val remoteHeadersByUri = LinkedHashMap<String, Map<String, String>>()
     @Volatile
     private var closed = false
+
+    fun registerRemoteHeaders(artUri: String?, headers: Map<String, String>) {
+        val key = artUri?.trim()?.takeIf(String::isNotEmpty) ?: return
+        if (headers.isEmpty()) return
+        val copy = LinkedHashMap(headers)
+        synchronized(lock) {
+            if (closed) return
+            val previous = remoteHeadersByUri[key]
+            remoteHeadersByUri.remove(key)
+            remoteHeadersByUri[key] = copy
+            while (remoteHeadersByUri.size > MAX_REMOTE_HEADER_ENTRIES) {
+                val eldest = remoteHeadersByUri.keys.firstOrNull() ?: break
+                remoteHeadersByUri.remove(eldest)
+            }
+            if (previous != copy) {
+                failedUntilElapsedMs.remove(key)
+            }
+        }
+    }
+
+    private fun remoteHeadersFor(key: String): Map<String, String> =
+        synchronized(lock) { remoteHeadersByUri[key].orEmpty() }
 
     fun peekCached(artUri: String?): Bitmap? {
         val key = artUri?.trim()?.takeIf(String::isNotEmpty) ?: return null
@@ -103,6 +131,7 @@ internal class NativeNotificationArtworkLoader(
             pending = inFlight.values.toList()
             inFlight.clear()
             failedUntilElapsedMs.clear()
+            remoteHeadersByUri.clear()
             cache.evictAll()
         }
         pending.forEach {
@@ -240,54 +269,66 @@ internal class NativeNotificationArtworkLoader(
         if (!file.isFile || !file.canRead()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = computeNotificationArtworkSampleSize(
-                bounds.outWidth,
-                bounds.outHeight,
-                MAX_ARTWORK_DIMENSION_PX
-            )
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = computeNotificationArtworkSampleSize(
+                    bounds.outWidth,
+                    bounds.outHeight,
+                    MAX_ARTWORK_DIMENSION_PX
+                )
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.absolutePath, decodeOptions)?.let { decoded ->
+                return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+            }
         }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOptions) ?: return null
-        return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+        return decodeFileWithImageDecoder(file, MAX_ARTWORK_DIMENSION_PX)
     }
 
     private fun loadContentBitmap(uri: Uri): Bitmap? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
+        val opened = resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
+            true
         } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = computeNotificationArtworkSampleSize(
-                bounds.outWidth,
-                bounds.outHeight,
-                MAX_ARTWORK_DIMENSION_PX
-            )
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+        if (opened && bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = computeNotificationArtworkSampleSize(
+                    bounds.outWidth,
+                    bounds.outHeight,
+                    MAX_ARTWORK_DIMENSION_PX
+                )
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            }?.let { decoded ->
+                return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+            }
         }
-        val decoded = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOptions)
-        } ?: return null
-        return scaleDownBitmapIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+        return decodeContentWithImageDecoder(uri, MAX_ARTWORK_DIMENSION_PX)
     }
 
     private fun loadRemoteBitmap(uri: Uri, request: ArtworkRequest): Bitmap? {
+        val key = uri.toString().trim()
         // Reuse Flutter's persistent CoverArtworkStore remote cache before
         // issuing a duplicate OkHttp request for the same artwork URL.
         findCachedRemoteCoverFile(uri)?.let { cachedFile ->
             loadFilePathBitmap(cachedFile.absolutePath)?.let { return it }
         }
-        val requestBuilder = Request.Builder().url(uri.toString())
-        nativePlaybackRequestHeadersForHost(uri.host).forEach { (name, value) ->
+        val requestUrl = stripUriFragment(uri)
+        val requestBuilder = Request.Builder().url(requestUrl)
+        val mergedHeaders = LinkedHashMap<String, String>()
+        mergedHeaders.putAll(nativePlaybackRequestHeadersForHost(uri.host))
+        mergedHeaders.putAll(remoteHeadersFor(key))
+        mergedHeaders.forEach { (name, value) ->
             requestBuilder.header(name, value)
         }
-        val client = NetworkRouteRuntime.get(context)
+        val client = callFactoryOverride ?: NetworkRouteRuntime.get(context)
         val call = client.newCall(requestBuilder.build())
         synchronized(lock) {
-            if (inFlight[uri.toString().trim()] !== request) return null
+            if (inFlight[key] !== request) return null
             request.call = call
         }
         call.execute().use { response ->
@@ -298,6 +339,23 @@ internal class NativeNotificationArtworkLoader(
             val bytes = readBoundedBytes(body.byteStream(), MAX_REMOTE_ARTWORK_BYTES) ?: return null
             return decodeSampledBitmap(bytes, MAX_ARTWORK_DIMENSION_PX)
         }
+    }
+
+    private fun decodeFileWithImageDecoder(file: File, maxDimensionPx: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return runCatching {
+            decodeWithImageDecoder(ImageDecoder.createSource(file), maxDimensionPx)
+        }.getOrNull()
+    }
+
+    private fun decodeContentWithImageDecoder(uri: Uri, maxDimensionPx: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return runCatching {
+            decodeWithImageDecoder(
+                ImageDecoder.createSource(context.contentResolver, uri),
+                maxDimensionPx
+            )
+        }.getOrNull()
     }
 
     private fun findCachedRemoteCoverFile(uri: Uri): File? {
@@ -313,6 +371,7 @@ internal class NativeNotificationArtworkLoader(
         const val MAX_ARTWORK_DIMENSION_PX = 512
         const val MAX_CACHED_BITMAPS = 8
         const val MAX_FAILED_URI_ENTRIES = 24
+        const val MAX_REMOTE_HEADER_ENTRIES = 24
         const val FAILURE_COOLDOWN_MS = 30_000L
         const val MAX_REMOTE_ARTWORK_BYTES = 10 * 1024 * 1024
 
@@ -344,17 +403,59 @@ internal fun decodeSampledBitmap(bytes: ByteArray, maxDimensionPx: Int): Bitmap?
     if (bytes.isEmpty()) return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = computeNotificationArtworkSampleSize(
-            bounds.outWidth,
-            bounds.outHeight,
-            maxDimensionPx
-        )
-        inPreferredConfig = Bitmap.Config.ARGB_8888
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = computeNotificationArtworkSampleSize(
+                bounds.outWidth,
+                bounds.outHeight,
+                maxDimensionPx
+            )
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { decoded ->
+            return scaleDownBitmapIfNeeded(decoded, maxDimensionPx)
+        }
     }
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
-    return scaleDownBitmapIfNeeded(decoded, maxDimensionPx)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        return runCatching {
+            decodeWithImageDecoder(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), maxDimensionPx)
+        }.getOrNull()
+    }
+    return null
+}
+
+@RequiresApi(Build.VERSION_CODES.P)
+private fun decodeWithImageDecoder(source: ImageDecoder.Source, maxDimensionPx: Int): Bitmap =
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        // Software bitmaps are required for Notification largeIcon, MediaMetadata, and RemoteViews IPC.
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val width = info.size.width
+        val height = info.size.height
+        val maxSide = max(width, height)
+        if (maxSide > maxDimensionPx && maxDimensionPx > 0) {
+            val scale = maxDimensionPx.toFloat() / maxSide.toFloat()
+            decoder.setTargetSize(
+                (width * scale).roundToInt().coerceAtLeast(1),
+                (height * scale).roundToInt().coerceAtLeast(1)
+            )
+        }
+    }
+
+internal fun stripUriFragment(uri: Uri): String =
+    if (uri.fragment.isNullOrEmpty()) uri.toString().trim()
+    else uri.buildUpon().fragment(null).build().toString().trim()
+
+internal fun artworkOriginKey(rawUri: String?): String? {
+    val trimmed = rawUri?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val parsed = Uri.parse(trimmed)
+    val scheme = parsed.scheme?.lowercase(Locale.US)?.takeIf { it == "http" || it == "https" } ?: return null
+    val host = parsed.host?.lowercase(Locale.US)?.takeIf(String::isNotEmpty) ?: return null
+    val port = when {
+        parsed.port >= 0 -> parsed.port
+        scheme == "https" -> 443
+        else -> 80
+    }
+    return "$scheme://$host:$port"
 }
 
 internal fun scaleDownBitmapIfNeeded(bitmap: Bitmap, maxDimensionPx: Int): Bitmap {

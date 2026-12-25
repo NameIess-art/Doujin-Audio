@@ -156,7 +156,7 @@ ButtonStyle _iconButtonStyle(
             ? appButtonStyle(style)
             : _buttonStyleWithoutPointerInk(style))
         .copyWith(
-          backgroundBuilder: pointerStates == null && !isTransportControl
+          backgroundBuilder: pointerStates == null
               ? _touchButtonLayer(style)
               : style?.backgroundBuilder,
           foregroundBuilder: (context, states, icon) {
@@ -664,7 +664,6 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
         : targetColor.withValues(alpha: targetColor.a * opacity);
     final tintedChild = animateTint
         ? TweenAnimationBuilder<Color?>(
-            key: ValueKey(baseColor),
             tween: ColorTween(end: effectiveColor),
             duration: duration,
             curve: effects.iconTintCurve,
@@ -1480,19 +1479,22 @@ class AppPillButton extends StatelessWidget {
           : theme.colorScheme.primary,
       animationDuration: _surfaceAnimationDuration(context),
     );
-    return _outlined
-        ? OutlinedButton(
-            onPressed: onPressed,
-            autofocus: autofocus,
-            style: feedbackStyle,
-            child: child,
-          )
-        : FilledButton(
-            onPressed: onPressed,
-            autofocus: autofocus,
-            style: feedbackStyle,
-            child: child,
-          );
+    return AppSurfaceButtonShell(
+      enabled: onPressed != null,
+      builder: (context, _) => _outlined
+          ? OutlinedButton(
+              onPressed: onPressed,
+              autofocus: autofocus,
+              style: feedbackStyle,
+              child: child,
+            )
+          : FilledButton(
+              onPressed: onPressed,
+              autofocus: autofocus,
+              style: feedbackStyle,
+              child: child,
+            ),
+    );
   }
 }
 

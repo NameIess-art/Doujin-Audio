@@ -124,6 +124,45 @@ class AsmrTagPreferences {
     return _directory;
   }
 
+  String? findKey(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    final normalized = normalizeAsmrTag(trimmed);
+    if (normalized.isEmpty) return null;
+    if (_directory.entries.containsKey(trimmed)) return trimmed;
+    final directLocal = 'local:$normalized';
+    if (_directory.entries.containsKey(directLocal)) return directLocal;
+    return _directory.aliasToKey[normalized];
+  }
+
+  bool isAutoSelectedInterest(String key, {bool includeExcluded = false}) {
+    if (!includeExcluded && excluded.contains(key)) return false;
+    final weight = learned[key];
+    if (weight == null || weight <= 0 || !tags.containsKey(key)) return false;
+    return rankedListeningInterests
+        .where(
+          (entry) =>
+              (includeExcluded && entry.tag.key == key) ||
+              !excluded.contains(entry.tag.key),
+        )
+        .take(limit)
+        .any((entry) => entry.tag.key == key);
+  }
+
+  ({bool interested, bool excluded, bool autoSelected}) preferenceStatusFor(
+    String name,
+  ) {
+    final key = findKey(name);
+    if (key == null) {
+      return (interested: false, excluded: false, autoSelected: false);
+    }
+    return (
+      interested: manualInterests.contains(key),
+      excluded: excluded.contains(key),
+      autoSelected: isAutoSelectedInterest(key, includeExcluded: true),
+    );
+  }
+
   String resolve(String name) {
     final normalized = normalizeAsmrTag(name);
     if (_directory.entries.containsKey(name)) return name;

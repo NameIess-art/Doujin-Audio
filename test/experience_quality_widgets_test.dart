@@ -305,7 +305,7 @@ void main() {
     await tester.pump();
     final fadeFinder = find.descendant(
       of: find.byType(PlaceholderContentTransition),
-      matching: find.byType(FadeTransition),
+      matching: find.bySubtype<FadeTransition>(),
     );
     expect(fadeFinder, findsNWidgets(2));
     expect(find.byKey(const ValueKey('placeholder')), findsOneWidget);
@@ -476,7 +476,7 @@ void main() {
             .widget<FadeTransition>(
               find.descendant(
                 of: find.byType(PlaceholderContentTransition),
-                matching: find.byType(FadeTransition),
+                matching: find.bySubtype<FadeTransition>(),
               ),
             )
             .opacity
@@ -1567,7 +1567,10 @@ void main() {
       // Verify mid-animation opacity
       await tester.pump(kAppMotionFast ~/ 2);
       final fadeFinder = find
-          .ancestor(of: checkmarkFinder, matching: find.byType(FadeTransition))
+          .ancestor(
+            of: checkmarkFinder,
+            matching: find.bySubtype<FadeTransition>(),
+          )
           .first;
       final midOpacity = tester
           .widget<FadeTransition>(fadeFinder)
@@ -1636,7 +1639,7 @@ void main() {
       final pin = find.byIcon(Icons.push_pin_rounded);
       double opacity() => tester
           .widgetList<FadeTransition>(
-            find.ancestor(of: pin, matching: find.byType(FadeTransition)),
+            find.ancestor(of: pin, matching: find.bySubtype<FadeTransition>()),
           )
           .fold(1.0, (value, fade) => value * fade.opacity.value);
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/state/app_runtime_providers.dart';
@@ -13,7 +14,7 @@ import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/media/time_text_formatters.dart';
-import '../../../../core/widgets/app_entry_ink_well.dart';
+import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/app_tap_highlight.dart';
 import '../../../../core/widgets/app_transitions.dart';
@@ -863,17 +864,6 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         border: Border.fromBorderSide(pillBorderSide),
         boxShadow: pillShadows,
       );
-      final playIcon = SizedBox.square(
-        dimension: widget.isLandscape ? 24 : 26,
-        child: DecoratedBox(
-          decoration: BoxDecoration(shape: BoxShape.circle, color: cs.primary),
-          child: Icon(
-            Icons.play_arrow_rounded,
-            color: cs.onPrimary,
-            size: widget.isLandscape ? 16 : 17,
-          ),
-        ),
-      );
       final seekLabel = i18n.tr('seek_to_subtitle');
       final cueTime = ValueListenableBuilder<int>(
         valueListenable: _focusedIndexNotifier,
@@ -890,99 +880,53 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         right: widget.isLandscape ? (narrowLandscape ? 8 : 12) : 4,
         top: seekBarTop,
         height: seekBarHeight,
-        child: RepaintBoundary(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0.0, end: 1.0),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-            builder: (context, opacity, child) => opacity >= 0.999
-                ? child!
-                : Opacity(opacity: opacity, child: child),
-            child: Row(
-              children: [
-                if (widget.isLandscape)
-                  const Spacer()
-                else ...[
-                  IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      decoration: pillDecoration,
-                      child: cueTime,
+        child: AppDeferredFade(
+          visible: _isBrowsing && widget.cues.isNotEmpty,
+          animateInitial: true,
+          fadeInDuration: const Duration(milliseconds: 160),
+          fadeOutDuration: const Duration(milliseconds: 140),
+          child: Row(
+            children: [
+              if (widget.isLandscape)
+                const Spacer()
+              else ...[
+                IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
                     ),
-                  ),
-                  const SizedBox(width: 3),
-                ],
-                SizedBox(
-                  key: const ValueKey('subtitle_timeline_seek_dashes'),
-                  width: widget.isLandscape ? (narrowLandscape ? 10 : 36) : 8,
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _DashedLinePainter(
-                        color: cs.primary.withValues(
-                          alpha: isDark ? 0.6 : 0.45,
-                        ),
-                        fadeOutRight: !widget.isLandscape,
-                      ),
-                    ),
+                    decoration: pillDecoration,
+                    child: cueTime,
                   ),
                 ),
-                if (!widget.isLandscape) const Spacer(),
-                Tooltip(
-                  message: seekLabel,
-                  child: Semantics(
-                    button: true,
-                    label: seekLabel,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: AppEntryInkWell(
-                        key: const ValueKey('subtitle_timeline_seek_button'),
-                        customBorder: const StadiumBorder(),
-                        onTap: _seekToFocusedSubtitle,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 44,
-                          ),
-                          child: Center(
-                            child: Ink(
-                              key: const ValueKey(
-                                'subtitle_timeline_seek_pill',
-                              ),
-                              width: widget.isLandscape ? null : 32,
-                              height: 32,
-                              decoration: pillDecoration,
-                              child: widget.isLandscape
-                                  ? Padding(
-                                      padding: EdgeInsets.only(
-                                        left: narrowLandscape ? 8 : 10,
-                                        right: 4,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          cueTime,
-                                          SizedBox(
-                                            width: narrowLandscape ? 4 : 6,
-                                          ),
-                                          playIcon,
-                                        ],
-                                      ),
-                                    )
-                                  : Center(child: playIcon),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                const SizedBox(width: 3),
               ],
-            ),
+              SizedBox(
+                key: const ValueKey('subtitle_timeline_seek_dashes'),
+                width: widget.isLandscape ? (narrowLandscape ? 10 : 36) : 8,
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _DashedLinePainter(
+                      color: cs.primary.withValues(
+                        alpha: isDark ? 0.6 : 0.45,
+                      ),
+                      fadeOutRight: !widget.isLandscape,
+                    ),
+                  ),
+                ),
+              ),
+              if (!widget.isLandscape) const Spacer(),
+              _TimelineSubtitleSeekButton(
+                key: const ValueKey('subtitle_timeline_seek_button'),
+                seekLabel: seekLabel,
+                pillDecoration: pillDecoration,
+                isLandscape: widget.isLandscape,
+                narrowLandscape: narrowLandscape,
+                cueTime: cueTime,
+                onTap: _seekToFocusedSubtitle,
+              ),
+            ],
           ),
         ),
       );
@@ -992,14 +936,10 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       builder: (context, constraints) {
         final narrowLandscape =
             widget.isLandscape && constraints.maxWidth < 400;
-        final leftInset = _isBrowsing && !widget.isLandscape
-            ? min(86.0, constraints.maxWidth * 0.30)
-            : textLeftInset;
-        final rightInset = !_isBrowsing
-            ? _textHorizontalPadding
-            : widget.isLandscape
-            ? min(narrowLandscape ? 110.0 : 148.0, constraints.maxWidth * 0.45)
-            : 48.0;
+        // Keep horizontal text insets constant between auto-follow and browsing
+        // so scrolling never rewraps or shifts multi-line subtitle rows.
+        final leftInset = textLeftInset;
+        const rightInset = _textHorizontalPadding;
         final textWidth = max(
           0.0,
           constraints.maxWidth - leftInset - rightInset,
@@ -1204,7 +1144,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                       ),
                     ),
                   ),
-                  if (_isBrowsing && widget.cues.isNotEmpty)
+                  if (widget.cues.isNotEmpty)
                     Builder(
                       builder: (context) =>
                           buildSeekBar(context, narrowLandscape),
@@ -1237,6 +1177,155 @@ TextStyle _secondaryStyle(TextStyle style) => style.copyWith(
   fontSize: style.fontSize! - 2,
   color: style.color?.withValues(alpha: style.color!.a * 0.78),
 );
+
+class _TimelineSubtitleSeekButton extends StatefulWidget {
+  const _TimelineSubtitleSeekButton({
+    super.key,
+    required this.seekLabel,
+    required this.pillDecoration,
+    required this.isLandscape,
+    required this.narrowLandscape,
+    required this.cueTime,
+    required this.onTap,
+  });
+
+  final String seekLabel;
+  final BoxDecoration pillDecoration;
+  final bool isLandscape;
+  final bool narrowLandscape;
+  final Widget cueTime;
+  final VoidCallback onTap;
+
+  @override
+  State<_TimelineSubtitleSeekButton> createState() =>
+      _TimelineSubtitleSeekButtonState();
+}
+
+class _TimelineSubtitleSeekButtonState
+    extends State<_TimelineSubtitleSeekButton> {
+  final WidgetStatesController _statesController = WidgetStatesController();
+
+  @override
+  void dispose() {
+    _statesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final animate =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    final duration = !animate || theme.platform == TargetPlatform.android
+        ? Duration.zero
+        : AppInteractionEffects.of(
+            context,
+          ).buttonDuration(AppButtonFeedbackKind.surface, pressed: false);
+    final playButtonSize = widget.isLandscape ? 24.0 : 26.0;
+    final playIcon = Icon(
+      Icons.play_arrow_rounded,
+      color: cs.onPrimary,
+      size: widget.isLandscape ? 16 : 17,
+    );
+    final playButton = ValueListenableBuilder<Set<WidgetState>>(
+      valueListenable: _statesController,
+      child: playIcon,
+      builder: (context, states, child) {
+        final pressed = states.contains(WidgetState.pressed);
+        final hovered = states.contains(WidgetState.hovered);
+        final focused = isWindows && states.contains(WidgetState.focused);
+        final fillColor = appSurfaceHighlight(
+          cs,
+          cs.primary,
+          pressed: pressed,
+          hovered: hovered,
+        );
+        return AnimatedContainer(
+          key: const ValueKey('subtitle_timeline_seek_play_button'),
+          duration: duration,
+          width: playButtonSize,
+          height: playButtonSize,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: fillColor,
+            border: focused
+                ? Border.all(color: cs.onSurface, width: 2)
+                : null,
+          ),
+          child: child,
+        );
+      },
+    );
+
+    return Tooltip(
+      message: widget.seekLabel,
+      child: Semantics(
+        button: true,
+        label: widget.seekLabel,
+        child: FocusableActionDetector(
+          onShowFocusHighlight: (focused) =>
+              _statesController.update(WidgetState.focused, focused),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap();
+                return null;
+              },
+            ),
+          },
+          child: AppButtonPointerRegion(
+            statesController: _statesController,
+            cursor: SystemMouseCursors.click,
+            builder: (context, _) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: 44,
+                  minHeight: 44,
+                ),
+                child: Center(
+                  child: Container(
+                    key: const ValueKey('subtitle_timeline_seek_pill'),
+                    width: widget.isLandscape ? null : 32,
+                    height: 32,
+                    decoration: widget.pillDecoration,
+                    child: widget.isLandscape
+                        ? Padding(
+                            padding: EdgeInsets.only(
+                              left: widget.narrowLandscape ? 8 : 10,
+                              right: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                widget.cueTime,
+                                SizedBox(
+                                  width: widget.narrowLandscape ? 4 : 6,
+                                ),
+                                playButton,
+                              ],
+                            ),
+                          )
+                        : Center(child: playButton),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _TimelineSubtitleRow extends StatefulWidget {
   const _TimelineSubtitleRow({
@@ -1312,8 +1401,7 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
   Widget build(BuildContext context) {
     final isFocused = _isFocused;
     final canTapToSeek = isFocused && widget.isBrowsing;
-    final scaleFocusedCue =
-        isFocused && Theme.of(context).platform != TargetPlatform.android;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final style = isFocused
         ? widget.focusedTextStyle
         : _isHovered
@@ -1322,6 +1410,38 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
           )
         : widget.unfocusedTextStyle;
     final align = widget.isLandscape ? TextAlign.left : TextAlign.center;
+    final styleDuration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 150);
+    final textColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: widget.isLandscape
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        AnimatedDefaultTextStyle(
+          duration: styleDuration,
+          curve: Curves.easeOutCubic,
+          style: style,
+          textAlign: align,
+          child: Text(
+            widget.text,
+            key: ValueKey('subtitle_timeline_text_${widget.index}'),
+            textAlign: align,
+          ),
+        ),
+        if (widget.original case final original?) ...[
+          const SizedBox(height: 4),
+          AnimatedDefaultTextStyle(
+            duration: styleDuration,
+            curve: Curves.easeOutCubic,
+            style: _secondaryStyle(style),
+            textAlign: align,
+            child: Text(original, textAlign: align),
+          ),
+        ],
+      ],
+    );
     return Semantics(
       selected: isFocused,
       button: !isFocused || canTapToSeek,
@@ -1356,39 +1476,12 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                   alignment: widget.isLandscape
                       ? Alignment.centerLeft
                       : Alignment.center,
-                  scale:
-                      scaleFocusedCue &&
-                          AppInteractionEffects.of(
-                            context,
-                          ).animateDecorativeScale
-                      ? 1.03
-                      : 1,
-                  duration: MediaQuery.disableAnimationsOf(context)
+                  scale: 1,
+                  duration: reduceMotion
                       ? Duration.zero
                       : const Duration(milliseconds: 180),
                   curve: kAppSpringCurve,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: widget.isLandscape
-                        ? CrossAxisAlignment.start
-                        : CrossAxisAlignment.center,
-                    children: [
-                      Text(
-                        widget.text,
-                        key: ValueKey('subtitle_timeline_text_${widget.index}'),
-                        style: style,
-                        textAlign: align,
-                      ),
-                      if (widget.original case final original?) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          original,
-                          style: _secondaryStyle(style),
-                          textAlign: align,
-                        ),
-                      ],
-                    ],
-                  ),
+                  child: textColumn,
                 ),
               ),
             ),

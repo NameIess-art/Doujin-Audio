@@ -523,11 +523,13 @@ class _TopPageHeaderState extends State<TopPageHeader> {
     );
     final surface = _AppHeaderSurface(
       showFadeMask: widget.showFadeMask,
+      inHeaderTransition:
+          context.findAncestorWidgetOfExactType<AppHeaderTransition>() != null,
       child: headerContent,
     );
     // The switcher resizes the shared backdrop, fades only the controls, and
     // owns their route paint boundaries.
-    if (context.findAncestorWidgetOfExactType<AppHeaderTransition>() != null) {
+    if (surface.inHeaderTransition) {
       return surface;
     }
     return AppPageHeaderTransition(child: surface);
@@ -535,15 +537,21 @@ class _TopPageHeaderState extends State<TopPageHeader> {
 }
 
 class _AppHeaderSurface extends StatelessWidget {
-  const _AppHeaderSurface({required this.child, this.showFadeMask = true});
+  const _AppHeaderSurface({
+    required this.child,
+    this.showFadeMask = true,
+    this.inHeaderTransition = false,
+  });
 
   final Widget child;
   final bool showFadeMask;
+  final bool inHeaderTransition;
+
+  bool get ownsFadeMask => showFadeMask && !inHeaderTransition;
 
   @override
   Widget build(BuildContext context) {
-    if (!showFadeMask ||
-        context.findAncestorWidgetOfExactType<AppHeaderTransition>() != null) {
+    if (!ownsFadeMask) {
       return child;
     }
     return Stack(
@@ -672,17 +680,31 @@ class HeaderFloatingSurface extends StatelessWidget {
       borderRadius: borderRadius,
       border: border,
     );
+    // AnimatedContainer adds border.dimensions as internal padding, which would
+    // shift inner glyphs when toggling the 2px Windows focus ring. Paint its
+    // border via foreground DecoratedBox instead; plain DecoratedBox never adds
+    // border padding.
     final surface = !useGlass && (hovered != null || pressed != null)
-        ? AnimatedContainer(
-            duration: reduceMotion
-                ? Duration.zero
-                : AppInteractionEffects.of(context).buttonDuration(
-                    AppButtonFeedbackKind.surface,
-                    pressed: isPressed,
-                  ),
-            curve: Curves.easeOutQuad,
-            decoration: decoration,
-            child: innerChild,
+        ? DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: border,
+            ),
+            child: AnimatedContainer(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : AppInteractionEffects.of(context).buttonDuration(
+                      AppButtonFeedbackKind.surface,
+                      pressed: isPressed,
+                    ),
+              curve: Curves.easeOutQuad,
+              decoration: BoxDecoration(
+                color: backgroundColor,
+                borderRadius: borderRadius,
+              ),
+              child: innerChild,
+            ),
           )
         : DecoratedBox(decoration: decoration, child: innerChild);
 
@@ -695,7 +717,11 @@ class HeaderFloatingSurface extends StatelessWidget {
         // the page's opacity and must not fade a second time.
         blurProgress: progress,
         blurSigma: fastScrolling ? 8 : AppGlassSurface.defaultBlurSigma,
-        blendMode: followBarGlass || headerSurface?.showFadeMask == false
+        // Only use BlendMode.src when _AppHeaderSurface paints the fade mask in
+        // the same transition layer; inside AppHeaderTransition the mask lives
+        // outside FadeTransition, so BlendMode.src with pushed fade alpha would
+        // overwrite the light canvas with alpha < 1 and darken the capsule.
+        blendMode: followBarGlass || headerSurface?.ownsFadeMask != true
             ? BlendMode.srcOver
             : BlendMode.src,
         child: content,
@@ -754,7 +780,7 @@ class _HeaderSurfaceHitClipper extends CustomClipper<RRect> {
 }
 
 /// Shared floating bottom-right primary capsule button.
-class HeaderFloatingActionPill extends StatelessWidget {
+class HeaderFloatingActionPill extends StatefulWidget {
   const HeaderFloatingActionPill({
     super.key,
     this.pillKey,
@@ -779,13 +805,21 @@ class HeaderFloatingActionPill extends StatelessWidget {
   final Color? foregroundColor;
 
   @override
+  State<HeaderFloatingActionPill> createState() =>
+      _HeaderFloatingActionPillState();
+}
+
+class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final enabled = !loading && onTap != null;
-    final interactive = enabled || loading;
+    final enabled = !widget.loading && widget.onTap != null;
+    final interactive = enabled || widget.loading;
     final rawBg =
-        backgroundColor ??
+        widget.backgroundColor ??
         (interactive
             ? cs.primary
             : Color.alphaBlend(
@@ -794,7 +828,7 @@ class HeaderFloatingActionPill extends StatelessWidget {
               ));
     final baseBg = rawBg.a < 1.0 ? Color.alphaBlend(rawBg, cs.surface) : rawBg;
     final effectiveFg =
-        foregroundColor ??
+        widget.foregroundColor ??
         (interactive ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.38));
     final tokens = AppDesignTokens.of(context);
     final borderRadius = BorderRadius.circular(tokens.radiusCapsule);
@@ -816,10 +850,11 @@ class HeaderFloatingActionPill extends StatelessWidget {
               )
             : effectiveFg;
         return HeaderFloatingSurface(
-          key: pillKey,
+          key: widget.pillKey,
           height: 46,
           radius: tokens.radiusCapsule,
           padding: EdgeInsets.zero,
+          focused: _focused && enabled,
           child: Material(
             color: surfaceColor,
             animationDuration: feedback.duration,
@@ -829,25 +864,37 @@ class HeaderFloatingActionPill extends StatelessWidget {
               borderRadius: borderRadius,
               hoverColor: Colors.transparent,
               highlightColor: Colors.transparent,
+              focusColor: Colors.transparent,
               splashFactory: NoSplash.splashFactory,
-              onTap: loading ? null : onTap,
+              onFocusChange: (focused) {
+                if (_focused == focused) return;
+                setState(() => _focused = focused);
+              },
+              onTap: widget.loading ? null : widget.onTap,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.horizontalPadding,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!loading) ...[
-                      Icon(icon, key: iconKey, size: 18, color: contentColor),
+                    if (!widget.loading) ...[
+                      Icon(
+                        widget.icon,
+                        key: widget.iconKey,
+                        size: 18,
+                        color: contentColor,
+                      ),
                       const SizedBox(width: 6),
                     ],
                     Text(
-                      label,
+                      widget.label,
                       style: TextStyle(
                         color: contentColor,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (loading) ...[
+                    if (widget.loading) ...[
                       const SizedBox(width: 6),
                       SizedBox.square(
                         dimension: 18,

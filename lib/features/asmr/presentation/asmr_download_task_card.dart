@@ -326,15 +326,23 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
                     if (progress case final fraction?)
                       Text(
                         '${(fraction.clamp(0.0, 1.0) * 100).toStringAsFixed(1)}%',
-                        style: progressStyle,
+                        style: progressStyle?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     if (totalFiles > 1)
-                      Text('$completedFiles / $totalFiles', style: progressStyle),
+                      Text(
+                        '$completedFiles / $totalFiles',
+                        style: progressStyle?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
                     Text(
                       '${formatMediaFileSize(downloadedBytes)} / ${formatAsmrDownloadTotalSize(total: totalBytes, unknown: hasUnknownFileSizes, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: estimatedTotalBytes)}',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: cs.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],

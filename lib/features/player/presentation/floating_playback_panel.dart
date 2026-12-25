@@ -1267,7 +1267,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                                 ),
                                 end: Offset.zero,
                               ).animate(animation),
-                              child: FadeTransition(
+                              child: AppFadeTransition(
                                 opacity: animation,
                                 child: child,
                               ),
@@ -1286,7 +1286,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                           ? const SizedBox.shrink()
                           : IgnorePointer(
                               ignoring: widget.motion.value < .95,
-                              child: FadeTransition(
+                              child: AppFadeTransition(
                                 opacity: widget.motion,
                                 child: child,
                               ),

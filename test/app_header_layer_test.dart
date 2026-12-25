@@ -1527,4 +1527,219 @@ void main() {
     },
     variant: kBothPlatforms,
   );
+
+  testWidgets(
+    'light glass header row 1 stays light during selection and tab transitions',
+    (tester) async {
+      final surface = GlobalKey();
+      final selected = ValueNotifier(false);
+      final tab = ValueNotifier(0);
+      addTearDown(selected.dispose);
+      addTearDown(tab.dispose);
+      final theme = ThemeData(
+        brightness: Brightness.light,
+        platform: defaultTargetPlatform,
+        extensions: [AppDesignTokens.light.copyWith(barGlassEnabled: true)],
+      );
+
+      Widget buildTab(int idx) => Scaffold(
+        backgroundColor: theme.colorScheme.surface,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            AppPageContentTransition(
+              child: ColoredBox(color: theme.colorScheme.surface),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: selected,
+                builder: (_, selecting, _) => AppHeaderTransition(
+                  child: TopPageHeader(
+                    key: ValueKey('header-$idx-$selecting'),
+                    useSafeAreaTop: false,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    topCapsuleTitle: selecting ? 'Select' : 'Tab $idx',
+                    title: 'Row 2',
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: surface,
+          child: MaterialApp(
+            theme: theme,
+            builder: (_, child) => AppPageTransitionHost(child: child!),
+            home: AppFadeThroughIndexedStack.lazy(
+              indexListenable: tab,
+              itemCount: 2,
+              separateHeader: true,
+              itemBuilder: (_, idx) => buildTab(idx),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> checkHeaderNotDark(String phase) async {
+        final row1Rect = tester.getRect(find.byType(HeaderTopCapsule).last);
+        final row2Rect = tester.getRect(
+          find.byType(HeaderFloatingSurface).last,
+        );
+        final samples = await _pixels(tester, surface, [
+          Offset(row1Rect.center.dx, row1Rect.top + 8),
+          Offset(row2Rect.center.dx, row2Rect.top + 8),
+        ]);
+        for (var i = 0; i < samples.length; i++) {
+          final c = samples[i];
+          expect(
+            c.a,
+            closeTo(1.0, 0.01),
+            reason:
+                '$phase row${i + 1} punched alpha hole: $c (row1=${samples[0]}, row2=${samples[1]})',
+          );
+          expect(
+            c.r,
+            greaterThan(0.75),
+            reason:
+                '$phase row${i + 1} turned dark: $c (row1=${samples[0]}, row2=${samples[1]})',
+          );
+          expect(
+            c.g,
+            greaterThan(0.75),
+            reason:
+                '$phase row${i + 1} turned dark: $c (row1=${samples[0]}, row2=${samples[1]})',
+          );
+          expect(
+            c.b,
+            greaterThan(0.75),
+            reason:
+                '$phase row${i + 1} turned dark: $c (row1=${samples[0]}, row2=${samples[1]})',
+          );
+        }
+      }
+
+      await checkHeaderNotDark('settled');
+
+      // 1. Enter & exit multi-select mode.
+      for (final mode in [true, false]) {
+        selected.value = mode;
+        await tester.pump();
+        for (var step = 1; step <= 8; step++) {
+          await tester.pump(const Duration(milliseconds: 25));
+          await checkHeaderNotDark('select=$mode step=$step');
+        }
+        await tester.pumpAndSettle();
+      }
+
+      // 2. Switch tabs (with AppHeaderTransition).
+      tab.value = 1;
+      await tester.pump();
+      await tester.pump();
+      var sawTwoHeaders = false;
+      for (var step = 1; step <= 12; step++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        if (find.byType(HeaderTopCapsule).evaluate().length == 2) {
+          sawTwoHeaders = true;
+        }
+        await checkHeaderNotDark('tabSwitch step=$step');
+      }
+      expect(sawTwoHeaders, isTrue);
+      await tester.pumpAndSettle();
+
+      // 3. Also test standalone TopPageHeader (without AppHeaderTransition, e.g. My/Settings).
+      final standaloneTab = ValueNotifier(0);
+      final standaloneNav = GlobalKey<NavigatorState>();
+      addTearDown(standaloneTab.dispose);
+      Widget buildStandaloneTab(int idx) => Scaffold(
+        backgroundColor: theme.colorScheme.surface,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            AppPageContentTransition(
+              child: ColoredBox(color: theme.colorScheme.surface),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: TopPageHeader(
+                key: ValueKey('standalone-$idx'),
+                useSafeAreaTop: false,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                topCapsuleTitle: 'Standalone $idx',
+                title: 'Row 2',
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: surface,
+          child: MaterialApp(
+            navigatorKey: standaloneNav,
+            theme: theme,
+            builder: (_, child) => AppPageTransitionHost(child: child!),
+            home: AppFadeThroughIndexedStack.lazy(
+              indexListenable: standaloneTab,
+              itemCount: 2,
+              separateHeader: true,
+              itemBuilder: (_, idx) => buildStandaloneTab(idx),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await checkHeaderNotDark('standalone-settled');
+      standaloneTab.value = 1;
+      await tester.pump();
+      await tester.pump();
+      var sawTwoStandalone = false;
+      for (var step = 1; step <= 12; step++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        if (find.byType(HeaderTopCapsule).evaluate().length == 2) {
+          sawTwoStandalone = true;
+        }
+        await checkHeaderNotDark('standalone-tabSwitch step=$step');
+      }
+      expect(sawTwoStandalone, isTrue);
+      await tester.pumpAndSettle();
+
+      // 4. Route push/pop on standalone TopPageHeader over light surface.
+      unawaited(
+        standaloneNav.currentState!.push(
+          buildAppPageRoute<void>(
+            context: standaloneNav.currentContext!,
+            separateHeader: true,
+            child: buildStandaloneTab(99),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      for (var step = 1; step <= 12; step++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        await checkHeaderNotDark('standalone-routePush step=$step');
+      }
+      await tester.pumpAndSettle();
+      standaloneNav.currentState!.pop();
+      await tester.pump();
+      await tester.pump();
+      for (var step = 1; step <= 12; step++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        await checkHeaderNotDark('standalone-routePop step=$step');
+      }
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
 }

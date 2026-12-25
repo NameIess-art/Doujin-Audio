@@ -830,6 +830,9 @@ class EqualizerPage extends ConsumerWidget {
                     style: sessionDetailResetButtonStyle(context),
                     onPressed: hasAdjustedEqBands
                         ? () {
+                            AppInteractionFeedback.trigger(
+                              AppInteractionFeedbackType.selection,
+                            );
                             final flat = builtInEqPresets.first;
                             unawaited(
                               playback.applySessionEqPreset(session.id, flat),

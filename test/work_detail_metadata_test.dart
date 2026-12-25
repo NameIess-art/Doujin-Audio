@@ -1,15 +1,82 @@
+import 'support/asmr_controller_test_fixture.dart';
 import 'support/test_helpers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:doujin_audio/app/presentation/element_action_menu.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart'
     show AppButtonPointerRegion;
+import 'package:doujin_audio/core/persistence/app_database.dart';
+import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
+import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_preferences.dart';
+import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_metadata.dart';
+import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/core/widgets/horizontal_edge_fade_scroll.dart';
+
+class _InMemoryAsmrPreferencesStore extends AsmrPreferencesStore {
+  _InMemoryAsmrPreferencesStore()
+    : super(repository: SqliteAsmrRepository(database: AppDatabase.instance));
+
+  AsmrTagPreferences _tags = AsmrTagPreferences();
+  AsmrTagPreferences _voices = AsmrTagPreferences();
+  AsmrTagPreferences _circles = AsmrTagPreferences();
+
+  @override
+  Future<
+    ({
+      AsmrTagPreferences tags,
+      AsmrTagPreferences voiceActors,
+      AsmrTagPreferences circles,
+    })
+  >
+  loadAllInterestPreferences() async => (
+    tags: AsmrTagPreferences.fromJson(
+      _tags.toJson(),
+      catalog: _tags.toCatalogJson(),
+    ),
+    voiceActors: AsmrTagPreferences.fromJson(
+      _voices.toJson(),
+      catalog: _voices.toCatalogJson(),
+    ),
+    circles: AsmrTagPreferences.fromJson(
+      _circles.toJson(),
+      catalog: _circles.toCatalogJson(),
+    ),
+  );
+
+  @override
+  Future<void> saveTagPreferences(AsmrTagPreferences value) async {
+    _tags = AsmrTagPreferences.fromJson(
+      value.toJson(),
+      catalog: value.toCatalogJson(),
+    );
+  }
+
+  @override
+  Future<void> saveVoiceActorPreferences(AsmrTagPreferences value) async {
+    _voices = AsmrTagPreferences.fromJson(
+      value.toJson(),
+      catalog: value.toCatalogJson(),
+    );
+  }
+
+  @override
+  Future<void> saveCirclePreferences(AsmrTagPreferences value) async {
+    _circles = AsmrTagPreferences.fromJson(
+      value.toJson(),
+      catalog: value.toCatalogJson(),
+    );
+  }
+}
 
 Future<List<int>> _pixel(
   WidgetTester tester,
@@ -504,5 +571,407 @@ void main() {
       expect(copied, ['Voice', 'Tag', 'Tag']);
     },
     variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'Tag, voice actor, and circle context menus toggle interest/disinterest with undo prompts',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = LoadedEmptyAsmrLibraryController(
+        createTestAsmrServices(
+          preferencesStore: _InMemoryAsmrPreferencesStore(),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.ensureTagInterests(localTracks: const []);
+
+      Future<void> openMenuOn(Finder target) async {
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          await tester.tap(
+            target,
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+        } else {
+          await tester.longPress(target);
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      Future<void> tapAndSettleShort(Finder target) async {
+        await tester.tap(target);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            supportedLocales: const [Locale('zh')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ElementActionMenu(
+                      value: '耳舐め',
+                      kind: LibraryLikeElementKind.tag,
+                      onCopy: () {},
+                      child: const Text('#耳舐め'),
+                    ),
+                    const ElementActionMenu.workCard(
+                      '声优A',
+                      Text('声优A'),
+                      kind: LibraryLikeElementKind.voiceActor,
+                    ),
+                    ElementActionMenu(
+                      value: '社团B',
+                      kind: LibraryLikeElementKind.circle,
+                      onCopy: () {},
+                      child: const Text('社团B'),
+                    ),
+                    const ElementActionMenu.workCard(
+                      'RJ123456',
+                      Text('RJ123456'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Non-interest elements (e.g. RJ code) do not show interest/disinterest actions.
+      await openMenuOn(find.text('RJ123456'));
+      expect(find.text('添加感兴趣'), findsNothing);
+      expect(find.text('添加不感兴趣'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Tag: add interest -> undo restores to neither -> add interest again ->
+      // add disinterest (switches from interested to excluded) -> undo restores interested!
+      await openMenuOn(find.text('#耳舐め'));
+      expect(find.text('添加感兴趣'), findsOneWidget);
+      expect(find.text('添加不感兴趣'), findsOneWidget);
+      await tapAndSettleShort(find.text('添加感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '耳舐め'),
+        (interested: true, excluded: false, autoSelected: false),
+      );
+      expect(find.text('已添加感兴趣：耳舐め'), findsOneWidget);
+      await tapAndSettleShort(find.textContaining('撤销'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '耳舐め'),
+        (interested: false, excluded: false, autoSelected: false),
+      );
+
+      await openMenuOn(find.text('#耳舐め'));
+      await tapAndSettleShort(find.text('添加感兴趣'));
+      await openMenuOn(find.text('#耳舐め'));
+      expect(find.text('取消感兴趣'), findsOneWidget);
+      expect(find.text('添加不感兴趣'), findsOneWidget);
+      await tapAndSettleShort(find.text('添加不感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '耳舐め'),
+        (interested: false, excluded: true, autoSelected: false),
+      );
+      expect(find.text('已添加不感兴趣：耳舐め'), findsOneWidget);
+      await tapAndSettleShort(find.textContaining('撤销'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '耳舐め'),
+        (interested: true, excluded: false, autoSelected: false),
+      );
+
+      // Tag: remove interest -> undo restores interested.
+      await openMenuOn(find.text('#耳舐め'));
+      await tapAndSettleShort(find.text('取消感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '耳舐め'),
+        (interested: false, excluded: false, autoSelected: false),
+      );
+      expect(find.text('已取消感兴趣：耳舐め'), findsOneWidget);
+      await tapAndSettleShort(find.textContaining('撤销'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '耳舐め'),
+        (interested: true, excluded: false, autoSelected: false),
+      );
+
+      // Voice actor (workCard): add disinterest -> remove disinterest -> undo restores excluded.
+      await openMenuOn(find.text('声优A'));
+      await tapAndSettleShort(find.text('添加不感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.voiceActor, '声优A'),
+        (interested: false, excluded: true, autoSelected: false),
+      );
+      await openMenuOn(find.text('声优A'));
+      expect(find.text('添加感兴趣'), findsOneWidget);
+      expect(find.text('取消不感兴趣'), findsOneWidget);
+      await tapAndSettleShort(find.text('取消不感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.voiceActor, '声优A'),
+        (interested: false, excluded: false, autoSelected: false),
+      );
+      expect(find.text('已取消不感兴趣：声优A'), findsOneWidget);
+      await tapAndSettleShort(find.textContaining('撤销'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.voiceActor, '声优A'),
+        (interested: false, excluded: true, autoSelected: false),
+      );
+
+      // Circle: add interest works too.
+      await openMenuOn(find.text('社团B'));
+      await tapAndSettleShort(find.text('添加感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.circle, '社团B'),
+        (interested: true, excluded: false, autoSelected: false),
+      );
+      expect(find.text('已添加感兴趣：社团B'), findsOneWidget);
+
+      // Drain undo countdown timer before test teardown.
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'Auto-selected top 20 interests cannot be added or canceled via context menu or controller',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = LoadedEmptyAsmrLibraryController(
+        createTestAsmrServices(
+          preferencesStore: _InMemoryAsmrPreferencesStore(),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.ensureTagInterests(localTracks: const []);
+      // Mark 自动标签02 manually first, then record listening for 21 tags so
+      // 自动标签01..自动标签20 become the auto-selected top 20 and 自动标签21 is #21.
+      await controller.setInterestPreferenceByName(
+        AsmrInterestKind.tag,
+        '自动标签02',
+        interested: true,
+        excluded: false,
+      );
+      await controller.recordTagListeningBatch(
+        batchId: 'test:1',
+        contributions: [
+          for (var i = 1; i <= 21; i++)
+            (
+              tags: ['自动标签${i.toString().padLeft(2, '0')}'],
+              duration: Duration(minutes: 22 - i),
+            ),
+        ],
+      );
+
+      // Controller guards prevent adding or canceling interest on auto-selected top 20.
+      await controller.setInterestPreferenceByName(
+        AsmrInterestKind.tag,
+        '自动标签01',
+        interested: true,
+        excluded: false,
+      );
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '自动标签01'),
+        (interested: false, excluded: false, autoSelected: true),
+      );
+      await controller.setInterestPreferenceByName(
+        AsmrInterestKind.tag,
+        '自动标签02',
+        interested: false,
+        excluded: false,
+      );
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '自动标签02'),
+        (interested: true, excluded: false, autoSelected: true),
+      );
+
+      Future<void> openMenuOn(Finder target) async {
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          await tester.tap(
+            target,
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+        } else {
+          await tester.longPress(target);
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      Future<void> tapAndSettleShort(Finder target) async {
+        await tester.tap(target);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            supportedLocales: const [Locale('zh')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ElementActionMenu(
+                      value: '自动标签01',
+                      kind: LibraryLikeElementKind.tag,
+                      onCopy: () {},
+                      child: const Text('#自动标签01'),
+                    ),
+                    ElementActionMenu(
+                      value: '自动标签02',
+                      kind: LibraryLikeElementKind.tag,
+                      onCopy: () {},
+                      child: const Text('#自动标签02'),
+                    ),
+                    const ElementActionMenu.workCard(
+                      '自动标签21',
+                      Text('#自动标签21'),
+                      kind: LibraryLikeElementKind.tag,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Rank #1 (auto-selected): cannot add or cancel interest, can still exclude.
+      await openMenuOn(find.text('#自动标签01'));
+      expect(find.text('添加感兴趣'), findsNothing);
+      expect(find.text('取消感兴趣'), findsNothing);
+      expect(find.text('添加不感兴趣'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Rank #2 (auto-selected + legacy manual flag): still cannot add or cancel interest.
+      await openMenuOn(find.text('#自动标签02'));
+      expect(find.text('添加感兴趣'), findsNothing);
+      expect(find.text('取消感兴趣'), findsNothing);
+      expect(find.text('添加不感兴趣'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Rank #21 (outside top 20): can add interest normally.
+      await openMenuOn(find.text('#自动标签21'));
+      expect(find.text('添加感兴趣'), findsOneWidget);
+      expect(find.text('添加不感兴趣'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Excluding #1 promotes #21 into the auto-selected top 20; #1 can only un-exclude.
+      await openMenuOn(find.text('#自动标签01'));
+      await tapAndSettleShort(find.text('添加不感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '自动标签01'),
+        (interested: false, excluded: true, autoSelected: true),
+      );
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '自动标签21'),
+        (interested: false, excluded: false, autoSelected: true),
+      );
+
+      await openMenuOn(find.text('#自动标签21'));
+      expect(find.text('添加感兴趣'), findsNothing);
+      expect(find.text('取消感兴趣'), findsNothing);
+      expect(find.text('添加不感兴趣'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await openMenuOn(find.text('#自动标签01'));
+      expect(find.text('添加感兴趣'), findsNothing);
+      expect(find.text('取消不感兴趣'), findsOneWidget);
+      await tapAndSettleShort(find.text('取消不感兴趣'));
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '自动标签01'),
+        (interested: false, excluded: false, autoSelected: true),
+      );
+      expect(
+        controller.interestStatusForName(AsmrInterestKind.tag, '自动标签21'),
+        (interested: false, excluded: false, autoSelected: false),
+      );
+
+      // Drain undo countdown timer before test teardown.
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'LibraryLikeMetadataWorkCardContent passes element kinds for list and grid cards',
+    (tester) async {
+      for (final mode in [
+        WorkLibraryDisplayMode.list,
+        WorkLibraryDisplayMode.grid,
+      ]) {
+        final built = <(String, LibraryLikeElementKind)>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: mode == WorkLibraryDisplayMode.grid ? 260 : 520,
+                child: LibraryLikeMetadataWorkCardContent(
+                  title: 'Work Title',
+                  metadata: LibraryLikeInfoMetadata(
+                    workCode: 'RJ000001',
+                    circleName: 'CircleOne',
+                    voiceActors: const ['ActorOne'],
+                    tags: const ['TagOne'],
+                    releaseDate: DateTime(2026, 1, 2),
+                  ),
+                  voiceActorLabel: 'CV',
+                  circleLabel: 'Circle',
+                  tagsLabel: 'Tags',
+                  releaseDateLabel: 'Date',
+                  ratingLabel: 'Rating',
+                  displayMode: mode,
+                  gridContentWidth: mode == WorkLibraryDisplayMode.grid
+                      ? 260
+                      : null,
+                  coverBuilder: (_) => const SizedBox(width: 80, height: 80),
+                  elementBuilder:
+                      (
+                        value,
+                        child, {
+                        LibraryLikeElementKind kind =
+                            LibraryLikeElementKind.other,
+                      }) {
+                        built.add((value, kind));
+                        return child;
+                      },
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          built,
+          containsAll([
+            ('CircleOne', LibraryLikeElementKind.circle),
+            ('ActorOne', LibraryLikeElementKind.voiceActor),
+            ('TagOne', LibraryLikeElementKind.tag),
+            ('RJ000001', LibraryLikeElementKind.other),
+          ]),
+        );
+      }
+    },
   );
 }

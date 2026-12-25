@@ -237,13 +237,42 @@ void SubtitleWindow::SyncHitTesting() {
   if (next != style) SetWindowLongPtrW(window_, GWL_EXSTYLE, next);
 }
 
+void SubtitleWindow::SyncAnchorFromBounds(const RECT& bounds) {
+  if (!window_) return;
+  MONITORINFO monitor{sizeof(MONITORINFO)};
+  const HMONITOR target_monitor =
+      MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  if (!target_monitor || !GetMonitorInfo(target_monitor, &monitor)) return;
+  const auto& area = monitor.rcWork;
+  const LONG mid_window = (bounds.top + bounds.bottom) / 2;
+  const LONG mid_work = (area.top + area.bottom) / 2;
+  bottom_anchored_ = mid_window >= mid_work;
+  anchor_edge_y_ = bottom_anchored_ ? bounds.bottom : bounds.top;
+  has_anchor_ = true;
+}
+
+void SubtitleWindow::PresentNow() {
+  if (!window_) return;
+  HDC screen = GetDC(nullptr);
+  if (!screen) {
+    InvalidateRect(window_, nullptr, FALSE);
+    return;
+  }
+  Paint(screen);
+  ReleaseDC(nullptr, screen);
+  ValidateRect(window_, nullptr);
+}
+
 void SubtitleWindow::Show(bool visible) {
   if (visible) {
     if (!EnsureWindow()) return;
     SyncHitTesting();
-    if (!IsWindowVisible(window_)) FitText();
+    if (!IsWindowVisible(window_)) {
+      FitText();
+      PresentNow();
+    }
     ShowWindow(window_, SW_SHOWNOACTIVATE);
-    InvalidateRect(window_, nullptr, FALSE);
+    if (!surface_uploaded_) PresentNow();
   } else {
     entries_.clear();
     has_cues_ = false;
@@ -284,7 +313,7 @@ void SubtitleWindow::Update(std::vector<Entry> entries) {
   if (!window_ || !IsWindowVisible(window_)) return;
   SyncHitTesting();
   FitText();
-  InvalidateRect(window_, nullptr, FALSE);
+  PresentNow();
 }
 void SubtitleWindow::Style(const flutter::EncodableMap& style) {
   // Validate the whole numeric patch before mutating state or converting to
@@ -331,7 +360,7 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
   content_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
   if (layout_changed) FitText();
-  InvalidateRect(window_, nullptr, FALSE);
+  PresentNow();
 }
 void SubtitleWindow::CancelResizePaintTimer() {
   if (resize_paint_timer_) KillTimer(window_, kResizePaintTimer);
@@ -408,7 +437,11 @@ void SubtitleWindow::FitText() {
   const LONG max_left = std::max<LONG>(area.left, area.right - clamped_width);
   const LONG max_top = std::max<LONG>(area.top, area.bottom - height);
   const LONG left = std::clamp<LONG>(bounds.left, area.left, max_left);
-  const LONG top = std::clamp<LONG>(bounds.top, area.top, max_top);
+  if (!has_anchor_) SyncAnchorFromBounds(bounds);
+  const LONG desired_top = bottom_anchored_
+      ? (anchor_edge_y_ - height)
+      : anchor_edge_y_;
+  const LONG top = std::clamp<LONG>(desired_top, area.top, max_top);
   if (left != bounds.left || top != bounds.top ||
       clamped_width != current_width || height != bounds.bottom - bounds.top) {
     SetWindowPos(window_, nullptr, left, top, clamped_width,
@@ -539,8 +572,8 @@ bool SubtitleWindow::EnsureMaskSurface(HDC screen, int width, int rows) {
   return true;
 }
 void SubtitleWindow::ClearStripCache() {
-  unclamped_strip_cache_.Clear();
-  clamped_strip_cache_.Clear();
+  for (auto& cache : unclamped_strip_cache_) cache.Clear();
+  for (auto& cache : clamped_strip_cache_) cache.Clear();
   active_strip_cache_ = nullptr;
 }
 
@@ -605,8 +638,10 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
       radius < half_height && rows >= 2 * edge_span && edge_span > 0;
   const bool has_middle = top_rows < rows - top_rows;
   const UINT dpi = surface_dpi_ > 0 ? surface_dpi_ : SafeWindowDpi(window_);
-  BackgroundStripCache& cache =
-      height_unclamped ? unclamped_strip_cache_ : clamped_strip_cache_;
+  const int hover_slot = hovered_ ? 1 : 0;
+  BackgroundStripCache& cache = height_unclamped
+      ? unclamped_strip_cache_[hover_slot]
+      : clamped_strip_cache_[hover_slot];
   const bool cache_hit =
       cache.valid &&
       cache.top_rows == top_rows &&
@@ -1144,6 +1179,43 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
         static_cast<LONG>(std::lround(44 * scale))};
     return 0;
   }
+  if (message == WM_SIZING && self->in_size_move_) {
+    auto* rect = reinterpret_cast<RECT*>(lp);
+    if (rect) {
+      const LONG proposed_w = rect->right - rect->left;
+      const UINT dpi = SafeWindowDpi(hwnd);
+      const double scale = dpi / 96.0;
+      const int pad_x = self->HorizontalPadding(scale);
+      const int pad_y = self->VerticalPadding(scale);
+      const int text_w = std::max(1L, proposed_w - 2 * pad_x);
+      const int source_w = std::max(1, text_w - 2 * self->SourceHorizontalInset(scale));
+      if (self->EnsureFont(dpi)) {
+        HDC dc = GetDC(hwnd);
+        int text_h = 0;
+        if (dc) {
+          text_h = self->MeasureText(dc, text_w, source_w, dpi);
+          ReleaseDC(hwnd, dc);
+        }
+        const LONG base_h = self->BaselineHeight(dpi);
+        const LONG desired_h = text_h > 0
+            ? std::max<LONG>(base_h, text_h + 2 * pad_y)
+            : base_h;
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        const HMONITOR target_monitor =
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        LONG max_h = desired_h;
+        if (target_monitor && GetMonitorInfo(target_monitor, &monitor)) {
+          max_h = std::max<LONG>(base_h, monitor.rcWork.bottom - monitor.rcWork.top);
+        }
+        const LONG clamped_h = std::min<LONG>(desired_h, max_h);
+        if (self->bottom_anchored_) {
+          rect->top = rect->bottom - clamped_h;
+        } else {
+          rect->bottom = rect->top + clamped_h;
+        }
+      }
+    }
+  }
   if (message == WM_ENTERSIZEMOVE) {
     self->in_size_move_ = true;
     self->resizing_ = false;
@@ -1153,6 +1225,10 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->in_size_move_ = false;
     self->resizing_ = false;
     self->CancelResizePaintTimer();
+    RECT final_bounds{};
+    if (GetWindowRect(hwnd, &final_bounds)) {
+      self->SyncAnchorFromBounds(final_bounds);
+    }
     self->SavePlacement();
     if (was_resizing) {
       self->has_fitted_cue_ = false;
@@ -1160,7 +1236,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
       self->content_dirty_ = true;
       if (IsWindowVisible(hwnd)) {
         self->FitText();
-        InvalidateRect(hwnd, nullptr, FALSE);
+        self->PresentNow();
       }
     }
     self->SyncHoverState();
@@ -1192,8 +1268,12 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
         SWP_NOZORDER | SWP_NOACTIVATE);
     self->dpi_changing_ = false;
     if (!self->sized_during_dpi_change_ && IsWindowVisible(hwnd)) {
+      RECT dpi_bounds{};
+      if (GetWindowRect(hwnd, &dpi_bounds)) {
+        self->SyncAnchorFromBounds(dpi_bounds);
+      }
       self->FitText();
-      InvalidateRect(hwnd, nullptr, FALSE);
+      self->PresentNow();
     }
     return 0;
   }

@@ -54,8 +54,15 @@ class _WindowsFloatingPlayerHostState extends State<WindowsFloatingPlayerHost> {
       child: widget.child,
       builder: (context, floating, mainWindow) => LayoutBuilder(
         builder: (context, constraints) {
-          if (!floating) _desktopSize = constraints.biggest;
-          final size = floating ? _desktopSize : null;
+          final incoming = constraints.biggest;
+          final isDesktopSized =
+              incoming.width >= 600 && incoming.height >= 400;
+          if (!floating && isDesktopSized) {
+            _desktopSize = incoming;
+          }
+          // Hold the last full desktop size if Win32 delivers the restored
+          // WM_SIZE one frame after floatingPlayer flips back to false.
+          final size = (floating || !isDesktopSized) ? _desktopSize : null;
           return Stack(
             fit: StackFit.expand,
             children: [

@@ -25,6 +25,7 @@ import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/features/player/domain/online_subtitle_store.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/application/work_text_service.dart';
@@ -202,8 +203,11 @@ class _FailedTranslationService extends PlaybackSubtitleService {
   SubtitleGenerationJob get generationJob => job;
 }
 
+class _MenuStore extends Fake implements OnlineSubtitleStore {}
+
 class _SubtitleSelectionService extends PlaybackSubtitleService {
-  _SubtitleSelectionService(this.files) : super(trackResolver: (_) => null);
+  _SubtitleSelectionService(this.files, {super.onlineStore, MusicTrack? track})
+      : super(trackResolver: (_) => track);
 
   List<({String sourcePath, String name})> files;
   String current = 'original.srt';
@@ -420,7 +424,7 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
-      'online audio disables subtitle selection on $platform',
+      'remote selection without a subtitle store stays disabled on $platform',
       (tester) async {
         final language = _testLanguage();
         final service = _selectionService('translation.srt');
@@ -948,7 +952,43 @@ void main() {
     variant: kBothPlatforms,
   );
 
-  testWidgets('ASMR.ONE subtitle edit entry is disabled', (tester) async {
+  testWidgets('online works expose subtitle actions and local script picking', (
+    tester,
+  ) async {
+    const url = 'https://example.test/track.mp3';
+    final language = _testLanguage();
+    final service = _SubtitleSelectionService(
+      [(sourcePath: 'original', name: 'first.srt'),
+       (sourcePath: 'original:other', name: 'second.srt')],
+      onlineStore: _MenuStore(),
+      track: MusicTrack(
+        path: url, displayName: 'track', groupKey: 'work', groupTitle: 'work',
+        groupSubtitle: '', isSingle: false, remoteMetadataKind: 'asmr.one',
+        remoteMetadata: const {
+          'availableScripts': [
+            {'url': 'https://example.test/script.md', 'name': 'script.md', 'path': 'text/script.md'},
+          ],
+        },
+      ),
+    );
+    addTearDown(service.dispose);
+    await tester.pumpWidget(_subtitleApp(
+      language: language, service: service, body: _generationMenu(url),
+    ));
+    await tester.pumpAndSettle();
+    for (final action in ['select', 'import', 'edit', 'script', 'transcribe']) {
+      final tile = find.byKey(ValueKey('subtitle_${action}_tile'));
+      expect(tester.widget<ListTile>(tile).enabled, isTrue, reason: action);
+    }
+    final script = find.byKey(const ValueKey('subtitle_script_tile'));
+    await tester.ensureVisible(script);
+    await tester.tap(script);
+    await tester.pumpAndSettle();
+    expect(find.text('text/script.md'), findsOneWidget);
+    expect(find.text(language.tr('subtitle_pick_local_script')), findsOneWidget);
+  }, variant: kBothPlatforms);
+
+  testWidgets('ASMR.ONE edit requires a subtitle store', (tester) async {
     const audioPath = 'https://example.com/asmr.mp3';
     final service = PlaybackSubtitleService(
       trackResolver: (_) => MusicTrack(

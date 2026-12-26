@@ -17,11 +17,28 @@ List<MusicTrack> flattenAsmrPlayableTracks(
 ) {
   final result = <MusicTrack>[];
   final workMetadata = work.toJson();
+  final scripts = <Map<String, String>>[];
+  final available = <Map<String, String>>[];
   final subtitleByStem = <String, AsmrTrackFile>{};
   final subtitlesByBaseName = <String, List<AsmrTrackFile>>{};
 
   void indexSubtitles(Iterable<AsmrTrackFile> nodes) {
     for (final node in nodes) {
+      final url = node.streamUrl ?? node.downloadUrl;
+      if (url != null && PathMatcher.isRemoteUri(url)) {
+        final entry = {
+          'url': url,
+          'name': node.title,
+          'path': node.relativePath,
+        };
+        if (node.isSubtitle) available.add(entry);
+        if (const {
+          '.txt',
+          '.md',
+        }.contains(path.extension(node.title).toLowerCase())) {
+          scripts.add(entry);
+        }
+      }
       if (node.isSubtitle) {
         subtitleByStem.putIfAbsent(node.stemKey, () => node);
         subtitlesByBaseName
@@ -42,6 +59,8 @@ List<MusicTrack> flattenAsmrPlayableTracks(
     if (reference.isHls || reference.isChapter) {
       metadata['mediaReference'] = reference.toJson();
     }
+    if (scripts.isNotEmpty) metadata['availableScripts'] = scripts;
+    if (available.isNotEmpty) metadata['availableSubtitles'] = available;
     metadata['trackRelativePath'] = node.relativePath;
     metadata['trackStableKey'] = node.stableKey;
     metadata['trackDirectoryPath'] = path.dirname(node.relativePath);

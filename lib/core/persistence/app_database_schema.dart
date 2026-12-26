@@ -23,6 +23,7 @@ Future<void> _onCreate(Database db, int version) async {
   await _createPerformanceIndexesV27(db);
   await _createPlaybackSyncIndex(db);
   await _createCollectionTables(db);
+  await _createOnlineSubtitles(db);
 }
 
 Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -274,6 +275,23 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
   if (oldVersion < 31 && newVersion >= 31) {
     await _migrateToV31(db);
   }
+  if (oldVersion < 32 && newVersion >= 32) await _createOnlineSubtitles(db);
+}
+
+Future<void> _createOnlineSubtitles(DatabaseExecutor db) async {
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS online_subtitle_tracks (
+      track_key TEXT PRIMARY KEY, selected_id TEXT,
+      offset_ms INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS online_subtitle_files (
+      track_key TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+      content BLOB NOT NULL, updated_at INTEGER NOT NULL,
+      PRIMARY KEY(track_key, id)
+    )
+  ''');
 }
 
 Future<void> _createCollectionTables(Database db) async {

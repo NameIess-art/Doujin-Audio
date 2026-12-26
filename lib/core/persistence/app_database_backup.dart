@@ -665,6 +665,7 @@ Future<void> _validateRestoreSchema(
     )).map((row) => row['name']).toSet();
     for (final table in requiredTables) {
       final name = table['name']! as String;
+      if (version < 32 && name.startsWith('online_subtitle_')) continue;
       if (name == 'library_search_fts_keys') {
         if (version < 31) continue;
       } else if (name.startsWith('library_search_fts_')) {

@@ -392,6 +392,20 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     setState(() => _importing = true);
     try {
       final i18n = ref.read(appLanguageProviderInstanceProvider);
+      if (_subtitles.managesOnline(_currentTrackPath)) {
+        setState(() {
+          _scriptFiles = [
+            ..._subtitles.onlineScripts(_currentTrackPath),
+            WorkTextFile(
+              name: i18n.tr('subtitle_pick_local_script'),
+              relativePath: '',
+              path: '',
+            ),
+          ];
+          _selectionMenuHeight = menuHeight;
+        });
+        return;
+      }
       final target = ref
           .read(libraryFacadeProvider)
           .audioDetailTargetForPath(_currentTrackPath);
@@ -441,6 +455,23 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final trackPath = _currentTrackPath;
     try {
+      if (selected.path.isEmpty) {
+        final result = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['txt', 'md'],
+        );
+        final file = result?.files.singleOrNull;
+        if (!mounted || trackPath != _currentTrackPath || file == null) return;
+        final source = file.identifier?.startsWith('content://') == true
+            ? file.identifier
+            : file.path;
+        if (source == null || source.isEmpty) return;
+        selected = WorkTextFile(
+          name: file.name,
+          relativePath: '',
+          path: source,
+        );
+      }
       final selectedPath = selected.path;
       if (path.extension(selected.name).toLowerCase() == '.txt' &&
           await subtitles.isTimedSubtitleFile(selectedPath)) {
@@ -474,6 +505,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
       ], checkKey: 'script')) {
         return;
       }
+      if (!mounted) return;
       final downloadingInBackground = subtitles.modelStore
           .snapshot(SubtitleModelStore.japaneseCtc)
           .active;
@@ -539,6 +571,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     String trackPath, {
     String messageKey = 'subtitle_import_overwrite_hint',
   }) async {
+    if (subtitles.managesOnline(trackPath)) return false;
     final exists = await subtitles.hasLocalSubtitleFile(trackPath);
     if (!mounted) return null;
     if (!exists) return false;
@@ -766,6 +799,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
       )) {
         return;
       }
+      if (!mounted) return;
       final downloadingInBackground = subtitles.modelStore
           .bundleSnapshot(asrSpecs)
           .active;
@@ -904,19 +938,21 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             trackPath.isNotEmpty &&
             (activeTrack?.cues.isNotEmpty == true ||
                 subtitles.hasKnownSubtitle(trackPath));
+        final online = subtitles.managesOnline(trackPath);
         final importEnabled =
             trackPath.isNotEmpty &&
-            subtitles.canEditSubtitle(trackPath) &&
+            (online || subtitles.canEditSubtitle(trackPath)) &&
             !_importing &&
             !_subtitleBusy &&
             !(generationBusy && generationJob?.trackPath == trackPath);
         final selectionEnabled =
             trackPath.isNotEmpty &&
-            !PathMatcher.isRemoteUri(trackPath) &&
+            (!PathMatcher.isRemoteUri(trackPath) || online) &&
             !_importing &&
             !_subtitleBusy &&
             !generationBusy &&
-            _availableSubtitleCount > 1;
+            (_availableSubtitleCount > 1 ||
+                (online && activeTrack == null && _availableSubtitleCount > 0));
         final generateEnabled =
             importEnabled &&
             !generationBusy &&
@@ -946,6 +982,29 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                 .toList(growable: false) ??
             const <({String sourcePath, String name})>[];
         final selectionBusy = _subtitleBusy || generationBusy;
+        final selectedSource = online && subtitleFiles != null
+            ? subtitles.selectedOnlineSource(trackPath)
+            : activeTrack?.sourcePath;
+        String choiceLabel(int index) {
+          final item = selectionFiles[index];
+          if (subtitleFiles == null || !subtitles.managesOnline(trackPath)) {
+            return item.name;
+          }
+          final id = path.basename(item.sourcePath);
+          final label = switch (id.split('-').first) {
+            'transcription' => i18n.tr('subtitle_transcribe_generate'),
+            'script' => i18n.tr('subtitle_script_generate'),
+            'edited' => i18n.tr('subtitle_edit'),
+            'translation' => i18n.tr(
+              item.name.endsWith('.en.srt')
+                  ? 'subtitle_language_en'
+                  : 'subtitle_language_zh',
+            ),
+            _ => item.name,
+          };
+          return '${index + 1}. $label';
+        }
+
         Widget buildMenu({
           Key? key,
           required Widget header,
@@ -1158,7 +1217,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                           color: cs.primary,
                                         ),
                                         title: Text(
-                                          selectionFiles[index].name,
+                                          choiceLabel(index),
                                           style: theme.textTheme.bodyLarge
                                               ?.copyWith(
                                                 fontWeight: FontWeight.w600,
@@ -1168,7 +1227,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                             subtitleFiles != null &&
                                                 selectionFiles[index]
                                                         .sourcePath ==
-                                                    activeTrack?.sourcePath
+                                                    selectedSource
                                             ? Icon(
                                                 Icons.check_rounded,
                                                 color: cs.primary,

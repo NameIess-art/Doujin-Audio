@@ -849,6 +849,7 @@ const Map<String, String> appLanguageZh = {
   'subtitle_transcribe_overwrite_hint':
       '此音频已有本地主字幕。继续识别会用新生成的 SRT 替换这份主字幕，其余字幕会保留。',
   'subtitle_transcription_source_changed': '主字幕已变更。请重新开始语音识别。',
+  'subtitle_pick_local_script': '选择本地台本',
   'subtitle_script_generate': '台本识别字幕',
   'subtitle_script_selection_title': '台本选择',
   'subtitle_script_hint': '选择 TXT 或 MD 台本，为当前音频匹配时间轴',

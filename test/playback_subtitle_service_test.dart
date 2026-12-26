@@ -811,7 +811,7 @@ void main() {
     });
   }
 
-  test('ASMR.ONE subtitles cannot be edited or saved', () async {
+  test('ASMR.ONE edits without a private store cannot overwrite originals', () async {
     final directory = await createTempTestDir('asmr_edit_');
     const audioPath = 'https://example.com/asmr.mp3';
     final service = PlaybackSubtitleService(

@@ -147,6 +147,8 @@ const Set<String> _heavyRemoteMetadataKeys = <String>{
   'children',
   'files',
   'workFiles',
+  'availableSubtitles',
+  'availableScripts',
   'textFiles',
   'images',
   'subtitles',

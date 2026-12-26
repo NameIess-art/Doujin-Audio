@@ -122,7 +122,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
   }) async {
     try {
       if (_disposed) return null;
-      if (!const {'asmr.one', 'jp-asmr'}.contains(track.remoteMetadataKind)) {
+      if (!track.isRemoteMedia) {
         if (ownerId != null) releaseOwner(ownerId);
         return null;
       }
@@ -384,6 +384,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
   /// ASMR.ONE mirrors (asmr.one / asmr-100 / asmr-200 / asmr-300) hits the
   /// same local cached audio file instead of re-downloading.
   static String _canonicalCacheKey(String source, MusicTrack track) {
+    if (track.isRemoteSource) return source;
     final reference = PlaybackMediaReference.parse(source);
     final fragmentSuffix = reference.isChapter
         ? '#${reference.startMs}-${reference.endMs ?? ''}'

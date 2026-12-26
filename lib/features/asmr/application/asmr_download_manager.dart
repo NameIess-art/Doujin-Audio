@@ -13,6 +13,7 @@ import '../../../core/logging/app_log_service.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/media/path_display.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../library/application/dlsite_metadata_service.dart'
     show DlsiteRequestCancellation;
@@ -113,6 +114,40 @@ class AsmrDownloadManager {
   Future<void>? _initializationFuture;
   Future<void>? _shutdownFuture;
   Object? _initializationError;
+
+  Future<String?> completedAudioPath(
+    String workKey,
+    String relativePath,
+  ) async {
+    final task = getTask(workKey);
+    if (task == null) return null;
+    final flattened = PathDisplay.withoutJapaneseAsmrSiteFolder(relativePath);
+    final item = [
+      relativePath,
+      flattened,
+    ].where(task.completedFilePaths.contains).firstOrNull;
+    if (item == null) return null;
+    final output = task.actualOutputPaths[item] ?? item;
+    try {
+      final target = _planner.joinFolderPath(task.workRootPath, output);
+      final local = PathMatcher.isContentUri(target)
+          ? await _fileCacheGateway.resolveDocumentFileSystemPath(target)
+          : target;
+      if (local == null) return null;
+      final stat = await File(local).stat();
+      final expected = task.fileTotalBytes[item];
+      if (stat.type != FileSystemEntityType.file ||
+          stat.size <= 0 ||
+          (expected != null && expected > 0 && stat.size != expected)) {
+        return null;
+      }
+      return local;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   List<AsmrDownloadTaskSnapshot> get tasks => _store.tasks;
   List<String> get taskIds => _store.taskIds;

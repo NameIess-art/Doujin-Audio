@@ -12,6 +12,9 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/cache/app_cache_service.dart';
 import '../../../core/media/music_track.dart';
+import '../../../core/media/playback_media_reference.dart';
+import '../domain/online_subtitle_store.dart';
+import '../domain/playback_track_cache.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/subtitle_parser.dart';
 import '../../../core/platform/app_platform.dart';
@@ -22,6 +25,8 @@ import '../../library/application/work_text_service.dart';
 import 'subtitle_ai_engine.dart';
 import 'subtitle_generation.dart';
 import 'subtitle_model_store.dart';
+
+part 'playback_online_subtitles.dart';
 
 class SubtitleSourceChanged implements Exception {
   const SubtitleSourceChanged();
@@ -56,6 +61,9 @@ class SubtitleGenerationJob {
 class PlaybackSubtitleService extends ChangeNotifier {
   PlaybackSubtitleService({
     required PlaybackTrackResolver trackResolver,
+    OnlineSubtitleStore? onlineStore,
+    PlaybackTrackCache? audioCache,
+    Future<String?> Function(String, String)? downloadedAudio,
     FileCachePlatformGateway? fileCacheGateway,
     void Function(String trackPath, SubtitleTrack? track)? onTrackLoaded,
     PlaybackSubtitleLoader? subtitleLoader,
@@ -65,6 +73,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
     SubtitleAiEngine? aiEngine,
     DateTime Function()? now,
   }) : _trackResolver = trackResolver,
+       _onlineStore = onlineStore,
+       _audioCache = audioCache,
+       _downloadedAudio = downloadedAudio,
        _fileCacheGateway =
            fileCacheGateway ?? FileCachePlatformGateway.instance,
        _onTrackLoaded = onTrackLoaded,
@@ -86,6 +97,16 @@ class PlaybackSubtitleService extends ChangeNotifier {
   }
 
   final PlaybackTrackResolver _trackResolver;
+  final OnlineSubtitleStore? _onlineStore;
+  final PlaybackTrackCache? _audioCache;
+  final Future<String?> Function(String, String)? _downloadedAudio;
+  bool _localOffsetsDirty = false;
+  final _pendingOnlineOffsets = <String, Duration>{};
+  final _onlineWrites = <String>{};
+  final _onlineKeys = Expando<String>('online_subtitle_identity');
+  final _selectedOriginals = <String, String>{};
+  MusicTrack? _lastKeyTrack;
+
   final FileCachePlatformGateway _fileCacheGateway;
   final void Function(String trackPath, SubtitleTrack? track)? _onTrackLoaded;
   final PlaybackSubtitleLoader? _subtitleLoader;
@@ -131,6 +152,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
   }
 
   bool canEditSubtitle(String trackPath) =>
+      managesOnline(trackPath) ||
       _trackResolver(trackPath)?.isRemoteMedia != true;
 
   bool startScriptGeneration(
@@ -199,10 +221,21 @@ class PlaybackSubtitleService extends ChangeNotifier {
   String? _lastTrackKeyValue;
 
   String _trackKey(String trackPath) {
-    if (trackPath == _lastTrackKeyInput && _lastTrackKeyValue != null) {
+    final track = managesOnline(trackPath) ? _trackResolver(trackPath) : null;
+    if (trackPath == _lastTrackKeyInput &&
+        identical(_lastKeyTrack, track) &&
+        _lastTrackKeyValue != null) {
       return _lastTrackKeyValue!;
     }
-    final key = PathMatcher.equivalenceKey(trackPath);
+    _lastKeyTrack = track;
+    final String key;
+    if (track != null && track.path == trackPath) {
+      key = _onlineKeys[track] ??= _onlineKey(trackPath, track);
+    } else if (managesOnline(trackPath)) {
+      key = _onlineKey(trackPath, track);
+    } else {
+      key = PathMatcher.equivalenceKey(trackPath);
+    }
     _lastTrackKeyInput = trackPath;
     _lastTrackKeyValue = key;
     return key;
@@ -221,6 +254,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     PrimarySubtitleRevision? expectedPrimary,
   }) {
     if (_disposed) return false;
+    if (_onlineWrites.contains(_trackKey(trackPath))) return false;
     final existing = _generationJob;
     if (existing?.status == SubtitleGenerationStatus.running) {
       return false;
@@ -251,6 +285,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     PrimarySubtitleRevision? expectedPrimary,
   ) async {
     try {
+      final targetKey = _trackKey(job.trackPath);
       final draft = await prepare(
         (progress) {
           if (_disposed ||
@@ -269,6 +304,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
       } else if (draft == null || draft.cues.isEmpty) {
         job._status = SubtitleGenerationStatus.noMatch;
       } else {
+        if (_trackKey(job.trackPath) != targetKey) {
+          throw const SubtitleSourceChanged();
+        }
         job._progress = const SubtitleTaskProgress('saving', 0, '');
         _notifyIfActive();
         await saveDraft(
@@ -442,10 +480,12 @@ class PlaybackSubtitleService extends ChangeNotifier {
 
   Future<PrimarySubtitleRevision> transcriptionSubtitleTarget(
     String trackPath,
-  ) => _fileCacheGateway.primarySubtitleRevision(
-    trackPath: trackPath,
-    groupKey: _trackResolver(trackPath)?.groupKey,
-  );
+  ) => managesOnline(trackPath)
+      ? Future.value((sourcePath: null, revision: null))
+      : _fileCacheGateway.primarySubtitleRevision(
+          trackPath: trackPath,
+          groupKey: _trackResolver(trackPath)?.groupKey,
+        );
 
   Future<bool> hasLocalSubtitleFile(
     String trackPath, {
@@ -507,12 +547,14 @@ class PlaybackSubtitleService extends ChangeNotifier {
   }
 
   Future<bool> isTimedSubtitleFile(String filePath) async {
-    final bytes = await _fileCacheGateway.readDocumentBytes(filePath);
+    final bytes = await _readSubtitleInput(filePath);
     if (bytes == null) return false;
     final parsed = await _parseSubtitleBytes(
       sourcePath: filePath,
       bytes: bytes,
-      extension: path.extension(filePath).toLowerCase(),
+      extension: PathMatcher.isRemoteUri(filePath)
+          ? '.txt'
+          : path.extension(filePath).toLowerCase(),
     );
     return parsed != null && parsed.cues.isNotEmpty;
   }
@@ -523,24 +565,52 @@ class PlaybackSubtitleService extends ChangeNotifier {
     void Function(SubtitleTaskProgress)? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,
-  }) => _aiEngine.prepareScript(
-    trackPath,
-    scriptPath,
-    onProgress: onProgress,
-    isCancelled: isCancelled,
-    cancellation: cancellation,
-  );
+  }) => _withSubtitleAudio(trackPath, cancellation, isCancelled, (audio) async {
+    if (!PathMatcher.isRemoteUri(scriptPath)) {
+      return _aiEngine.prepareScript(
+        audio,
+        scriptPath,
+        onProgress: onProgress,
+        isCancelled: isCancelled,
+        cancellation: cancellation,
+      );
+    }
+    final bytes = await _readSubtitleInput(scriptPath);
+    if (bytes == null) throw const FileSystemException('Script unavailable');
+    final temp = await _remoteSubtitlesDirectoryResolver();
+    await temp.create(recursive: true);
+    final dir = await temp.createTemp('subtitle-script-');
+    try {
+      final script = await File(
+        path.join(dir.path, 'script.txt'),
+      ).writeAsBytes(bytes);
+      return await _aiEngine.prepareScript(
+        audio,
+        script.path,
+        onProgress: onProgress,
+        isCancelled: isCancelled,
+        cancellation: cancellation,
+      );
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
 
   Future<SubtitleDraft?> prepareTranscriptionSubtitle(
     String trackPath, {
     void Function(SubtitleTaskProgress)? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,
-  }) => _aiEngine.prepareTranscription(
+  }) => _withSubtitleAudio(
     trackPath,
-    onProgress: onProgress,
-    isCancelled: isCancelled,
-    cancellation: cancellation,
+    cancellation,
+    isCancelled,
+    (audio) => _aiEngine.prepareTranscription(
+      audio,
+      onProgress: onProgress,
+      isCancelled: isCancelled,
+      cancellation: cancellation,
+    ),
   );
 
   Future<SubtitleDraft> prepareTranslation(
@@ -631,6 +701,17 @@ class PlaybackSubtitleService extends ChangeNotifier {
       throw ArgumentError.value(draft.targetLanguage, 'targetLanguage');
     }
     final suffix = translation ? '.translated.$targetLanguage' : null;
+    if (managesOnline(trackPath)) {
+      return _saveOnline(
+        trackPath,
+        bytes,
+        extension,
+        name:
+            '${draft.kind.name}${targetLanguage == null ? '' : '.$targetLanguage'}$extension',
+        kind: draft.kind.name,
+        isCancelled: isCancelled,
+      );
+    }
     String? savedPath;
     if (draft.kind == SubtitleDraftKind.transcription) {
       if (expectedPrimary == null || _isRemote(trackPath)) {
@@ -737,6 +818,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     String trackPath,
   ) async {
     await _settingsReady;
+    if (managesOnline(trackPath)) return _onlineChoices(trackPath);
     final files = <String, ({String sourcePath, String name})>{};
     if (_isRemote(trackPath)) {
       final track = _trackResolver(trackPath);
@@ -801,6 +883,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     if (_generationJob?.status == SubtitleGenerationStatus.running) {
       throw StateError('Cannot switch subtitles during generation');
     }
+    if (managesOnline(trackPath)) return _selectOnline(trackPath, sourcePath);
     final files = await availableSubtitleFiles(trackPath);
     if (!files.any((file) => file.sourcePath == sourcePath)) {
       throw StateError('Subtitle file is unavailable for this audio');
@@ -854,6 +937,12 @@ class PlaybackSubtitleService extends ChangeNotifier {
       _offsets[key] = offset;
       _offsetRawPaths[key] = trackPath;
     }
+    if (managesOnline(trackPath)) {
+      _pendingOnlineOffsets[key] = offset;
+      _offsetRawPaths.remove(key);
+    } else {
+      _localOffsetsDirty = true;
+    }
     _schedulePersistOffsets();
     final currentTrack = trackSync(trackPath);
     if (currentTrack != null) {
@@ -874,7 +963,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     bool overwrite = false,
   }) async {
     await _settingsReady;
-    final bytes = await _fileCacheGateway.readDocumentBytes(filePath);
+    final bytes = await _readSubtitleInput(filePath);
     if (bytes == null) return null;
     final key = _trackKey(trackPath);
     if (!_importingTracks.add(key)) return null;
@@ -886,6 +975,14 @@ class PlaybackSubtitleService extends ChangeNotifier {
         extension: extension,
       );
       if (parsed == null || parsed.cues.isEmpty) return null;
+      if (managesOnline(trackPath)) {
+        return await _saveOnline(
+          trackPath,
+          bytes,
+          extension,
+          name: path.basename(fileName ?? filePath),
+        );
+      }
       if (_isRemote(trackPath)) {
         if (_customPaths.containsKey(key) && !overwrite) return null;
         final dest = await _remoteSubtitleFile(trackPath, extension);
@@ -1060,6 +1157,23 @@ class PlaybackSubtitleService extends ChangeNotifier {
     );
     if (parsed == null || parsed.cues.length != cues.length) {
       throw StateError('Edited cues cannot be stored in the subtitle format');
+    }
+    if (managesOnline(trackPath)) {
+      if (_customPaths[key] != selectedPath ||
+          !listEquals(
+            bytes,
+            await _fileCacheGateway.readDocumentBytes(sourcePath),
+          )) {
+        throw const SubtitleSourceChanged();
+      }
+      return _saveOnline(
+        trackPath,
+        editedBytes,
+        path.extension(sourcePath),
+        name: 'edited${path.extension(sourcePath)}',
+        kind: 'edited',
+        editing: sourcePath,
+      );
     }
     if (isContent) {
       if (_customPaths[key] != selectedPath ||
@@ -1402,7 +1516,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
             final rawTrackKey = item.substring(0, idx);
             final ms = int.tryParse(item.substring(idx + 1));
             if (ms != null && rawTrackKey.isNotEmpty) {
-              final key = _trackKey(rawTrackKey);
+              final key = PathMatcher.equivalenceKey(rawTrackKey);
               if (!_offsets.containsKey(key)) {
                 _offsets[key] = Duration(milliseconds: ms);
                 _offsetRawPaths[key] = rawTrackKey;
@@ -1445,7 +1559,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
               customPath != null &&
               rawTrackKey.isNotEmpty &&
               customPath.isNotEmpty) {
-            final key = _trackKey(rawTrackKey);
+            final key = PathMatcher.equivalenceKey(rawTrackKey);
             if (!_customPaths.containsKey(key)) {
               _customPaths[key] = customPath;
               _customRawPaths[key] = rawTrackKey;
@@ -1479,7 +1593,25 @@ class PlaybackSubtitleService extends ChangeNotifier {
   }
 
   Future<void> _persistOffsets() async {
+    final pending = Map.of(_pendingOnlineOffsets);
+    for (final entry in pending.entries) {
+      try {
+        await _onlineStore!.setOffset(entry.key, entry.value);
+        if (_pendingOnlineOffsets[entry.key] == entry.value) {
+          _pendingOnlineOffsets.remove(entry.key);
+        }
+      } catch (error, stack) {
+        AppLogService.warning(
+          'online_subtitle_offset_failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    if (pending.isNotEmpty && !_localOffsetsDirty) return;
+    _localOffsetsDirty = false;
     final list = _offsets.entries
+        .where((e) => !e.key.startsWith('online:'))
         .map(
           (e) => '${_offsetRawPaths[e.key] ?? e.key}|${e.value.inMilliseconds}',
         )
@@ -1490,6 +1622,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
   Future<void> _persistCustomPaths({bool throwOnFailure = false}) async {
     await _flushPendingOffsets();
     final list = _customPaths.entries
+        .where((e) => !e.key.startsWith('online:'))
         .map(
           (e) => jsonEncode(<String, String>{
             'track': _customRawPaths[e.key] ?? e.key,
@@ -1503,6 +1636,16 @@ class PlaybackSubtitleService extends ChangeNotifier {
     );
     if (!saved && throwOnFailure) {
       throw StateError('Failed to save subtitle file selection');
+    }
+  }
+
+  Future<void> shutdown() async {
+    if (_disposed) return;
+    try {
+      await _flushPendingOffsets();
+      if (_pendingOnlineOffsets.isNotEmpty) await _persistOffsets();
+    } finally {
+      dispose();
     }
   }
 
@@ -1570,6 +1713,19 @@ class PlaybackSubtitleService extends ChangeNotifier {
       try {
         await _settingsReady;
         if (_disposed) return null;
+        if (managesOnline(trackPath)) {
+          await _restoreOnline(
+            trackPath,
+            key,
+            () =>
+                identical(_loading[key], task) &&
+                requestRevision == (_trackRevisions[key] ?? 0) &&
+                key == _trackKey(trackPath),
+          );
+          if (!identical(_loading[key], task) || key != _trackKey(trackPath)) {
+            return trackSync(trackPath);
+          }
+        }
         source = _subtitleSource(trackPath);
         if (identical(_loading[key], task)) {
           _loadingSources[key] = source;
@@ -1619,7 +1775,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
           _touchCachedTrack(key);
           return cachedTrack;
         }
-        if (subtitleTrack != null || !_hasRemoteSubtitleUrl(track)) {
+        if (subtitleTrack != null ||
+            (!_hasRemoteSubtitleUrl(track) &&
+                !_selectedOriginals.containsKey(key))) {
           _putCachedTrack(key, subtitleTrack, source);
         } else {
           // Progress-driven consumers may revisit a failed URL every tick.
@@ -1869,6 +2027,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     if (customPath != null) {
       loaded = await _loadFromFile(customPath);
       if (loaded == null &&
+          !managesOnline(trackPath) &&
           !_editingDocumentPaths.contains(customPath) &&
           _customPaths[key] == customPath) {
         _customPaths.remove(key);
@@ -1882,7 +2041,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
         loaded = await _loadContentTrack(trackPath, track);
       } else if (track?.isRemoteMedia == true && track != null) {
         loaded = await _loadAsmrTrack(
-          track,
+          _selectedRemoteTrack(track, key),
           source: source,
           isCurrent: isCurrent,
         );
@@ -2077,7 +2236,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
             utf8.encode(
               json.encode([
                 track.path,
-                source.$1,
+                subtitleUrl,
                 source.$2,
                 source.$3,
                 source.$4,

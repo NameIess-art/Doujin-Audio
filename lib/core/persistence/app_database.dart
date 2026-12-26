@@ -30,6 +30,7 @@ export 'sqlite_database.dart'
         inMemoryDatabasePath,
         sqliteFirstIntValue;
 
+part 'app_database_online_subtitles.dart';
 part 'app_database_tracks.dart';
 part 'app_database_backup.dart';
 part 'app_database_sessions.dart';
@@ -48,7 +49,7 @@ const int _sqliteInClauseBatchSize = 900;
 class AppDatabase {
   AppDatabase._({Future<Database> Function()? opener}) : _opener = opener;
 
-  static const int schemaVersion = 31;
+  static const int schemaVersion = 32;
   static const String fileName = 'audio_player.db';
 
   @visibleForTesting

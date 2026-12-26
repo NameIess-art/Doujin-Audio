@@ -855,6 +855,7 @@ const Map<String, String> appLanguageJa = {
   'subtitle_transcribe_overwrite_hint':
       'ローカルの主字幕があります。音声認識で新しいSRTに置き換え、他の字幕は保持します。',
   'subtitle_transcription_source_changed': '主字幕が変わりました。音声認識をやり直してください。',
+  'subtitle_pick_local_script': '端末の台本を選択',
   'subtitle_script_generate': '台本照合で字幕生成',
   'subtitle_script_selection_title': '台本選択',
   'subtitle_script_hint': 'TXT・MDの台本を選び、この音声と同期',

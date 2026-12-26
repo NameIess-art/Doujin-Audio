@@ -911,6 +911,7 @@ const Map<String, String> appLanguageEn = {
       'A local primary subtitle exists. Transcribing replaces it with a new SRT. Other subtitles stay.',
   'subtitle_transcription_source_changed':
       'Primary subtitle changed. Restart transcription.',
+  'subtitle_pick_local_script': 'Choose a local script',
   'subtitle_script_generate': 'Match script to audio',
   'subtitle_script_selection_title': 'Select script',
   'subtitle_script_hint': 'Choose a TXT or MD script to time to this audio',

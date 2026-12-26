@@ -1,5 +1,7 @@
 import '../../features/work_collection/domain/collection_store.dart';
 import '../../infrastructure/sqlite/sqlite_collection_store.dart';
+import '../../infrastructure/sqlite/sqlite_online_subtitle_store.dart';
+import '../../features/player/domain/online_subtitle_store.dart';
 import '../../features/library/application/work_text_service.dart';
 import '../../features/library/application/lan_media_server_service.dart';
 import '../../features/library/application/remote_library_controller.dart';
@@ -135,6 +137,7 @@ AppRuntimeGraph createAppRuntimeGraph({
   LibraryScanCoordinator? libraryScans,
   LibraryScanLabels Function()? libraryScanLabels,
   PlaybackTrackCache? asmrPlaybackCacheService,
+  OnlineSubtitleStore? onlineSubtitles,
   FileCachePlatformGateway? fileCacheGateway,
   bool persistenceEnabled = true,
   ListeningActivityService? listeningActivity,
@@ -164,7 +167,11 @@ AppRuntimeGraph createAppRuntimeGraph({
     retargetPinnedPaths: settings.retargetPinnedLibraryPaths,
   );
   final resolvedLibraryScans = libraryScans ?? LibraryScanCoordinator();
+  final audioCache = asmrPlaybackCacheService ?? AsmrPlaybackCacheService();
   final subtitles = PlaybackSubtitleService(
+    audioCache: audioCache,
+    downloadedAudio: asmrDownloads?.completedAudioPath,
+    onlineStore: onlineSubtitles,
     trackResolver: audioPaths.trackByPath,
     onTrackLoaded: notifications.handleSubtitleTrackLoaded,
     aiEngine: SubtitleAiEngine(
@@ -235,8 +242,7 @@ AppRuntimeGraph createAppRuntimeGraph({
     audioPaths: audioPaths,
     subtitles: subtitles,
     activateAudioSession: keepAlive.activateAudioSession,
-    asmrPlaybackCacheService:
-        asmrPlaybackCacheService ?? AsmrPlaybackCacheService(),
+    asmrPlaybackCacheService: audioCache,
     notifyPlaybackChanged: syncPlaybackState,
     syncNotificationState: notifications.syncRuntimePlaybackState,
     onAudiblePlaybackChanged: listeningActivity?.schedulePlaybackRefresh,
@@ -468,7 +474,13 @@ AppRuntimeGraph createAppRuntimeGraph({
     asmrDownloads: asmrDownloads,
     disposeWorkTexts: workTexts.dispose,
     disposeLibraryScans: resolvedLibraryScans.dispose,
-    closeDatabase: closeDatabase,
+    closeDatabase: () async {
+      try {
+        await subtitles.shutdown();
+      } finally {
+        await closeDatabase?.call();
+      }
+    },
     bindings: bindings,
     listeningActivity: listeningActivity,
     initializeSecondaryData: initializeSecondaryData,
@@ -744,6 +756,7 @@ ProductionAppRuntime createProductionAppRuntime({
   }
 
   runtimeGraph = createAppRuntimeGraph(
+    onlineSubtitles: SqliteOnlineSubtitleStore(database),
     asmrNetworkBinding: attachAsmrNetworkBinding(),
     workReviewSyncBinding: WorkReviewSyncRuntimeBinding(
       library: libraryFacade,

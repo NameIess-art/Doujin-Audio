@@ -2061,12 +2061,28 @@ class RemoteLibraryController extends ChangeNotifier {
     final mediaFiles = <RemoteMediaFile>[];
     final subtitleByStem = <String, RemoteMediaFile>{};
     final allSubtitlesInFolder = <String, List<RemoteMediaFile>>{};
+    final scripts = <Map<String, String>>[];
 
     void collect(List<RemoteMediaFile> nodes, String folderKey) {
       for (final node in nodes) {
         if (node.isFolder) {
           collect(node.children, node.relativePath);
           continue;
+        }
+        final scriptUrl = node.streamUrl ?? node.downloadUrl;
+        if (scriptUrl != null &&
+            const {
+              '.txt',
+              '.md',
+            }.contains(path.extension(node.title).toLowerCase())) {
+          scripts.add({
+            'url': PlaybackMediaReference.bindRemoteSource(
+              scriptUrl,
+              work.sourceId,
+            ),
+            'name': node.title,
+            'path': node.relativePath,
+          });
         }
         if (node.isSubtitle) {
           subtitleByStem.putIfAbsent(node.stemKey, () => node);
@@ -2147,6 +2163,7 @@ class RemoteLibraryController extends ChangeNotifier {
           ),
           'subtitleTitle': pairedSub.title,
         },
+        if (scripts.isNotEmpty) 'availableScripts': scripts,
         if (siblingSubs.isNotEmpty)
           'availableSubtitles': [
             for (final sub in siblingSubs)
@@ -2157,6 +2174,7 @@ class RemoteLibraryController extends ChangeNotifier {
                     work.sourceId,
                   ),
                   'name': sub.title,
+                  'path': sub.relativePath,
                 },
           ],
       };

@@ -37,8 +37,8 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('schema starts from version 28', () {
-    expect(AppDatabase.schemaVersion, 31);
+  test('schema includes online subtitles', () {
+    expect(AppDatabase.schemaVersion, 32);
   });
 
   test('v27 backups gain all collection tables without losing data', () async {

@@ -190,7 +190,7 @@ void main() {
                   .widgetList<FadeTransition>(
                     find.ancestor(
                       of: pinBadge,
-                      matching: find.byType(FadeTransition),
+                      matching: find.bySubtype<FadeTransition>(),
                     ),
                   )
                   .fold(1.0, (value, fade) => value * fade.opacity.value);

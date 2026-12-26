@@ -375,5 +375,34 @@ class FileCacheSubtitleWriteTest {
         assertTrue(source.exists())
     }
 
+    @Test
+    fun `subtitle move rejects audio track and non-subtitle files as deletion source`() {
+        val track = temporary.newFile("voice.mp3").apply { writeText("audio") }
+        val otherAudio = temporary.newFile("other.mp3").apply { writeText("other") }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            saveLocalTrackSubtitle(track.path, ".srt", "sub".toByteArray(), track.path, true)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            saveLocalTrackSubtitle(track.path, ".srt", "sub".toByteArray(), otherAudio.path, true)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            trackSubtitleWriteAction(
+                arguments(mapOf(
+                    "trackPath" to track.path,
+                    "extension" to ".srt",
+                    "bytes" to "sub".toByteArray(),
+                    "sourcePath" to track.path,
+                    "overwrite" to true
+                )),
+                { _, _, _, _, _ -> error("Unexpected edit") },
+                { _, _, _, _, _, _, _, _ -> error("Unexpected track write") }
+            )
+        }
+        assertTrue(track.exists())
+        assertTrue(otherAudio.exists())
+        assertFalse(File(track.parentFile, "voice.srt").exists())
+    }
+
     private fun arguments(input: Map<String, Any>) = MethodCall(FileCacheMethods.WRITE_TRACK_SUBTITLE, input).argumentReader()
 }

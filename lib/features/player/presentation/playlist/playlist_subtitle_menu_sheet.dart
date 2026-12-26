@@ -355,6 +355,20 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
           icon: Icons.error_outline_rounded,
         );
       }
+    } catch (error, stackTrace) {
+      AppLogService.warning(
+        'subtitle_import_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted && context.mounted) {
+        showAppSnackBar(
+          context,
+          i18n.tr('subtitle_import_failed'),
+          tone: AppFeedbackTone.warning,
+          icon: Icons.error_outline_rounded,
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {

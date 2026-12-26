@@ -56,6 +56,8 @@ class BrowsePageScroll extends ConsumerStatefulWidget {
 
 class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
     with WidgetsBindingObserver {
+  static const int _maxRestoreAttempts = 6;
+
   late final BrowsePageStateStore _store;
   final Map<String, BuildContext> _anchors = {};
   bool _restored = false;
@@ -63,6 +65,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
   bool _restoreScheduled = false;
   bool _anchorRestored = false;
   bool _applyingRestore = false;
+  int _restoreAttempts = 0;
   late int _epoch;
   List<String> _anchorIds = const [];
   Map<String, int> _anchorIndices = const {};
@@ -146,6 +149,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
     // without notifying widgets or painting the old pixel window for one frame.
     position.correctBy(destination - position.pixels);
     _anchorRestored = false;
+    _restoreAttempts = 0;
   }
 
   @override
@@ -174,6 +178,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
       _restored = false;
       _changingPage = true;
       _anchorRestored = false;
+      _restoreAttempts = 0;
       _scheduleRestore();
     }
     if (oldWidget.anchorIndices != null && widget.anchorIndices == null) {
@@ -301,10 +306,14 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
           _applyingRestore = true;
           position.jumpTo(clamped);
           _applyingRestore = false;
-          _scheduleRestore();
-          return;
+          _restoreAttempts++;
+          if (_restoreAttempts < _maxRestoreAttempts) {
+            _scheduleRestore();
+            return;
+          }
         }
       }
+      _restoreAttempts = 0;
       _anchorRestored = true;
     });
   }
@@ -365,6 +374,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
         return;
       }
       _anchorRestored = false;
+      _restoreAttempts = 0;
       _scheduleRestore();
     });
   }
@@ -419,6 +429,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
                 _metricsRestoreTimer?.cancel();
                 _metricsRestoreTimer = null;
                 _anchorRestored = false;
+                _restoreAttempts = 0;
                 _scheduleRestore();
               }
             } else {
@@ -443,6 +454,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
                 _epoch = _store.epoch;
               }
               _restored = _anchorRestored = true;
+              _restoreAttempts = 0;
             }
             if (notification is ScrollEndNotification) _save();
             return false;
@@ -451,6 +463,7 @@ class _BrowsePageScrollState extends ConsumerState<BrowsePageScroll>
             onPointerDown: (_) {
               if (!widget.restoreReady && widget.controller.hasClients) {
                 _restored = _anchorRestored = true;
+              _restoreAttempts = 0;
               }
             },
             child: KeyedSubtree(key: _contentKey, child: widget.child),

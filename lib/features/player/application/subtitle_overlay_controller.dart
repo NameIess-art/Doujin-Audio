@@ -65,6 +65,15 @@ final class SubtitleOverlayController {
   PlaybackSubtitleService? _observedRuntimeSubtitles;
   List<SubtitleOverlayEntry>? _lastRuntimeFrame;
   SubtitleOverlayRuntimeStyle? _appliedRuntimeStyle;
+  int _frameSequence = 0;
+  int _styleSequence = 0;
+  Future<void> _platformTail = Future<void>.value();
+
+  Future<T> _enqueuePlatform<T>(Future<T> Function() action) {
+    final next = _platformTail.then((_) => action());
+    _platformTail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
   bool Function()? _isRuntimeEnabled;
   List<SubtitleOverlayTarget> Function()? _runtimeTargets;
   PlaybackSubtitleService Function()? _runtimeSubtitles;
@@ -193,11 +202,15 @@ final class SubtitleOverlayController {
     _cancelStyleThrottle();
     final wasRunning = _runtimeRunning;
     _setRuntimeRunning(false);
+    _frameSequence++;
+    _styleSequence++;
     _lastRuntimeFrame = null;
     _appliedRuntimeStyle = null;
     final unbound = _unbindRuntime();
     if (wasRunning || immediate) {
-      if (!immediate) await _platform.updateSubtitle(const []);
+      if (!immediate) {
+        await _enqueuePlatform(() => _platform.updateSubtitle(const []));
+      }
       await stopOverlay(immediate: immediate);
     }
     await unbound;
@@ -241,16 +254,32 @@ final class SubtitleOverlayController {
       }
       _armStyleThrottle();
     }
+    return _sendRuntimeStyle(style);
+  }
+
+  Future<void> _sendRuntimeStyle(SubtitleOverlayRuntimeStyle style) {
+    final sequence = ++_styleSequence;
     _appliedRuntimeStyle = style;
-    return updateStyle(
-      fontSize: style.fontSize,
-      backgroundColor: style.backgroundColor,
-      textColor: style.textColor,
-      backgroundOpacity: style.backgroundOpacity,
-      fontFamily: style.fontFamily,
-      borderDepth: style.borderDepth,
-      language: style.language,
-    );
+    return _enqueuePlatform(() async {
+      if (_disposed || !_runtimeEnabled || sequence != _styleSequence) {
+        return;
+      }
+      final ok = await updateStyle(
+        fontSize: style.fontSize,
+        backgroundColor: style.backgroundColor,
+        textColor: style.textColor,
+        backgroundOpacity: style.backgroundOpacity,
+        fontFamily: style.fontFamily,
+        borderDepth: style.borderDepth,
+        language: style.language,
+      );
+      if (!ok &&
+          sequence == _styleSequence &&
+          _appliedRuntimeStyle != null &&
+          _sameStyle(_appliedRuntimeStyle!, style)) {
+        _appliedRuntimeStyle = null;
+      }
+    });
   }
 
   void _armStyleThrottle() {
@@ -267,19 +296,8 @@ final class SubtitleOverlayController {
       final style = styleReader();
       final previous = _appliedRuntimeStyle;
       if (previous != null && _sameStyle(previous, style)) return;
-      _appliedRuntimeStyle = style;
       _armStyleThrottle();
-      unawaited(
-        updateStyle(
-          fontSize: style.fontSize,
-          backgroundColor: style.backgroundColor,
-          textColor: style.textColor,
-          backgroundOpacity: style.backgroundOpacity,
-          fontFamily: style.fontFamily,
-          borderDepth: style.borderDepth,
-          language: style.language,
-        ),
-      );
+      unawaited(_sendRuntimeStyle(style));
     });
   }
 
@@ -367,8 +385,26 @@ final class SubtitleOverlayController {
       frame.add((source: target.source, text: text));
     }
     if (listEquals(frame, _lastRuntimeFrame)) return;
+    final sequence = ++_frameSequence;
     _lastRuntimeFrame = frame;
-    unawaited(_platform.updateSubtitle(frame));
+    unawaited(_commitRuntimeFrame(frame, sequence));
+  }
+
+  Future<void> _commitRuntimeFrame(
+    List<SubtitleOverlayEntry> frame,
+    int sequence,
+  ) {
+    return _enqueuePlatform(() async {
+      if (_disposed || !_runtimeRunning || sequence != _frameSequence) {
+        return;
+      }
+      final ok = await _platform.updateSubtitle(frame);
+      if (!ok &&
+          sequence == _frameSequence &&
+          listEquals(_lastRuntimeFrame, frame)) {
+        _lastRuntimeFrame = null;
+      }
+    });
   }
 
   Future<bool> canDrawOverlays() => _platform.canDrawOverlays();
@@ -382,7 +418,7 @@ final class SubtitleOverlayController {
     _stopTimer = null;
     if (!await _platform.startOverlay()) return false;
     if (_disposed || generation != _commandGeneration) {
-      await _platform.stopOverlay();
+      await _enqueuePlatform(_platform.stopOverlay);
       return false;
     }
     return true;
@@ -393,24 +429,27 @@ final class SubtitleOverlayController {
     _stopTimer?.cancel();
     _stopTimer = null;
     if (immediate) {
-      await _doStop();
+      await _doStop(generation);
     } else {
       if (_disposed) return;
       _stopTimer = _stopTimerFactory(const Duration(milliseconds: 300), () {
         if (!_disposed && generation == _commandGeneration) {
-          unawaited(_doStop());
+          unawaited(_doStop(generation));
         }
       });
     }
   }
 
-  Future<void> _doStop() async {
+  Future<void> _doStop(int generation) async {
     _stopTimer?.cancel();
     _stopTimer = null;
-    await _platform.stopOverlay();
+    await _enqueuePlatform(() async {
+      if (generation != _commandGeneration) return;
+      await _platform.stopOverlay();
+    });
   }
 
-  Future<void> updateStyle({
+  Future<bool> updateStyle({
     double? fontSize,
     String? backgroundColor,
     String? textColor,
@@ -428,12 +467,16 @@ final class SubtitleOverlayController {
       'borderDepth': borderDepth,
       'language': language,
     }..removeWhere((_, value) => value == null);
-    await _platform.updateStyle(args);
+    return _platform.updateStyle(args);
   }
 
   Future<void> dispose() async {
     if (_disposed) return;
     _runtimeGeneration++;
+    _frameSequence++;
+    _styleSequence++;
+    _lastRuntimeFrame = null;
+    _appliedRuntimeStyle = null;
     _cancelStyleThrottle();
     _setRuntimeRunning(false);
     final unbound = _unbindRuntime();
@@ -445,7 +488,7 @@ final class SubtitleOverlayController {
     _commandGeneration++;
     _stopTimer?.cancel();
     _stopTimer = null;
-    await _platform.stopOverlay();
+    await _enqueuePlatform(_platform.stopOverlay);
     await unbound;
   }
 }

@@ -19,6 +19,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   static const double defaultRadiusSection = 16.0;
   static const double defaultRadiusOverlay = 20.0;
   static const double defaultRadiusCapsule = 999.0;
+  static const Duration defaultMotionFast = Duration(milliseconds: 220);
+  static const Duration defaultMotionStandard = Duration(milliseconds: 280);
+  static const Duration defaultMotionSlow = Duration(milliseconds: 380);
   static const folderIcon = Icons.folder_rounded;
   static const openFolderIcon = Icons.folder_open_rounded;
   static const audioFileIcon = Icons.audio_file_rounded;
@@ -80,6 +83,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     this.pageHorizontalPadding = defaultSpaceMd,
     this.compactContentMaxWidth = 720,
     this.readableContentMaxWidth = 1040,
+    this.radiusMicro = defaultRadiusMicro,
     this.radiusSmall = defaultRadiusSmall,
     this.radiusControl = defaultRadiusControl,
     this.radiusCard = defaultRadiusCard,
@@ -87,9 +91,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     this.radiusOverlay = defaultRadiusOverlay,
     this.radiusCapsule = defaultRadiusCapsule,
     this.iconContainerSize = 36,
-    this.motionFast = const Duration(milliseconds: 220),
-    this.motionStandard = const Duration(milliseconds: 280),
-    this.motionSlow = const Duration(milliseconds: 380),
+    this.motionFast = defaultMotionFast,
+    this.motionStandard = defaultMotionStandard,
+    this.motionSlow = defaultMotionSlow,
   });
 
   static const light = AppDesignTokens(
@@ -193,6 +197,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final double pageHorizontalPadding;
   final double compactContentMaxWidth;
   final double readableContentMaxWidth;
+  final double radiusMicro;
   final double radiusSmall;
   final double radiusControl;
   final double radiusCard;
@@ -235,6 +240,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     double? pageHorizontalPadding,
     double? compactContentMaxWidth,
     double? readableContentMaxWidth,
+    double? radiusMicro,
     double? radiusSmall,
     double? radiusControl,
     double? radiusCard,
@@ -279,6 +285,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
           compactContentMaxWidth ?? this.compactContentMaxWidth,
       readableContentMaxWidth:
           readableContentMaxWidth ?? this.readableContentMaxWidth,
+      radiusMicro: radiusMicro ?? this.radiusMicro,
       radiusSmall: radiusSmall ?? this.radiusSmall,
       radiusControl: radiusControl ?? this.radiusControl,
       radiusCard: radiusCard ?? this.radiusCard,
@@ -365,6 +372,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         other.readableContentMaxWidth,
         t,
       )!,
+      radiusMicro: lerpDouble(radiusMicro, other.radiusMicro, t)!,
       radiusSmall: lerpDouble(radiusSmall, other.radiusSmall, t)!,
       radiusControl: lerpDouble(radiusControl, other.radiusControl, t)!,
       radiusCard: lerpDouble(radiusCard, other.radiusCard, t)!,
@@ -381,6 +389,96 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       motionSlow: _lerpDuration(motionSlow, other.motionSlow, t),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AppDesignTokens &&
+        other.subtleBorderAlpha == subtleBorderAlpha &&
+        other.standardBorderAlpha == standardBorderAlpha &&
+        other.success == success &&
+        other.onSuccess == onSuccess &&
+        other.successContainer == successContainer &&
+        other.onSuccessContainer == onSuccessContainer &&
+        other.warning == warning &&
+        other.onWarning == onWarning &&
+        other.warningContainer == warningContainer &&
+        other.onWarningContainer == onWarningContainer &&
+        other.folderColor == folderColor &&
+        other.textFileColor == textFileColor &&
+        other.imageFileColor == imageFileColor &&
+        other.barGlassEnabled == barGlassEnabled &&
+        other.pureBlack == pureBlack &&
+        other.highContrast == highContrast &&
+        other.spaceXxs == spaceXxs &&
+        other.spaceXs == spaceXs &&
+        other.spaceSm == spaceSm &&
+        other.spaceMd == spaceMd &&
+        other.spaceLg == spaceLg &&
+        other.spaceXl == spaceXl &&
+        other.spaceXxl == spaceXxl &&
+        other.minimumTapTarget == minimumTapTarget &&
+        other.iconSmall == iconSmall &&
+        other.iconStandard == iconStandard &&
+        other.pageHorizontalPadding == pageHorizontalPadding &&
+        other.compactContentMaxWidth == compactContentMaxWidth &&
+        other.readableContentMaxWidth == readableContentMaxWidth &&
+        other.radiusMicro == radiusMicro &&
+        other.radiusSmall == radiusSmall &&
+        other.radiusControl == radiusControl &&
+        other.radiusCard == radiusCard &&
+        other.radiusSection == radiusSection &&
+        other.radiusOverlay == radiusOverlay &&
+        other.radiusCapsule == radiusCapsule &&
+        other.iconContainerSize == iconContainerSize &&
+        other.motionFast == motionFast &&
+        other.motionStandard == motionStandard &&
+        other.motionSlow == motionSlow;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    subtleBorderAlpha,
+    standardBorderAlpha,
+    success,
+    onSuccess,
+    successContainer,
+    onSuccessContainer,
+    warning,
+    onWarning,
+    warningContainer,
+    onWarningContainer,
+    folderColor,
+    textFileColor,
+    imageFileColor,
+    barGlassEnabled,
+    pureBlack,
+    highContrast,
+    spaceXxs,
+    spaceXs,
+    spaceSm,
+    spaceMd,
+    spaceLg,
+    spaceXl,
+    spaceXxl,
+    minimumTapTarget,
+    iconSmall,
+    iconStandard,
+    pageHorizontalPadding,
+    compactContentMaxWidth,
+    readableContentMaxWidth,
+    radiusMicro,
+    radiusSmall,
+    radiusControl,
+    radiusCard,
+    radiusSection,
+    radiusOverlay,
+    radiusCapsule,
+    iconContainerSize,
+    motionFast,
+    motionStandard,
+    motionSlow,
+  ]);
 }
 
 Duration _lerpDuration(Duration a, Duration b, double t) {

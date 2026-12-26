@@ -182,6 +182,35 @@ class AppPreferences {
     _instance = preferences;
   }
 
+  /// Restores only the specified keys without clearing unrelated preferences.
+  /// A null value removes the key if present.
+  static Future<void> restoreKeys(Map<String, Object?> previousValues) async {
+    final preferences = await _prefs;
+    String? failedKey;
+    for (final entry in previousValues.entries) {
+      final value = entry.value;
+      final ok = switch (value) {
+        null =>
+          !preferences.containsKey(entry.key)
+              ? true
+              : await preferences.remove(entry.key),
+        String s => await preferences.setString(entry.key, s),
+        bool b => await preferences.setBool(entry.key, b),
+        int i => await preferences.setInt(entry.key, i),
+        double d => await preferences.setDouble(entry.key, d),
+        List<String> l => await preferences.setStringList(entry.key, l),
+        _ => false,
+      };
+      if (!ok) {
+        failedKey ??= entry.key;
+      }
+    }
+    _instance = preferences;
+    if (failedKey != null) {
+      throw StateError('preferences_restore_failed:$failedKey');
+    }
+  }
+
   static Future<T?> readJson<T>(String key, JsonValueReader<T> reader) async {
     final raw = await getString(key);
     if (raw == null || raw.isEmpty) {

@@ -167,15 +167,27 @@ class _MyPageState extends ConsumerState<MyPage>
   WindowsSmoothScrollController get _scroll => _scrolls[_page];
   final _category = ValueNotifier(0);
   int get _page => _category.value;
-  WorkListenStatus? _status;
+  final _statusNotifier = ValueNotifier<WorkListenStatus?>(null);
+  WorkListenStatus? get _status => _statusNotifier.value;
   final _expandedInterests = <MyInterestType>{};
-  int _interestRevision = 0;
+  final _interestRevisionNotifier = ValueNotifier<int>(0);
   final _selected = <MyInterestType, String>{};
-  Set<String> _selectedWorkIds = const {};
+  final _selectedWorkIdsNotifier = ValueNotifier<Set<String>>(const {});
+  Set<String> get _selectedWorkIds => _selectedWorkIdsNotifier.value;
+  late final Listenable _interestSectionListenable = Listenable.merge([
+    _interestRevisionNotifier,
+    _selectedWorkIdsNotifier,
+    _category,
+  ]);
+  late final Listenable _worksSectionListenable = Listenable.merge([
+    _statusNotifier,
+    _selectedWorkIdsNotifier,
+    _category,
+  ]);
 
   void _exitSelection() {
     if (mounted && _selectedWorkIds.isNotEmpty) {
-      setState(() => _selectedWorkIds = const {});
+      _selectedWorkIdsNotifier.value = const {};
     }
   }
 
@@ -183,11 +195,9 @@ class _MyPageState extends ConsumerState<MyPage>
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
     );
-    setState(() {
-      final next = {..._selectedWorkIds};
-      if (!next.add(id)) next.remove(id);
-      _selectedWorkIds = next;
-    });
+    final next = {..._selectedWorkIds};
+    if (!next.add(id)) next.remove(id);
+    _selectedWorkIdsNotifier.value = next;
   }
 
   bool _handleKey(KeyEvent event) {
@@ -209,15 +219,13 @@ class _MyPageState extends ConsumerState<MyPage>
     WorkListenStatus? status,
     bool scrollToStart = false,
   }) {
-    setState(() {
-      _selectedWorkIds = const {};
-      _category.value = index;
-      if (focus != null) {
-        _selected[MyInterestType.values[index - 1]] = focus.key;
-        _interestRevision++;
-      }
-      if (index == 4 && status != null) _status = status;
-    });
+    _selectedWorkIdsNotifier.value = const {};
+    _category.value = index;
+    if (focus != null) {
+      _selected[MyInterestType.values[index - 1]] = focus.key;
+      _interestRevisionNotifier.value++;
+    }
+    if (index == 4 && status != null) _statusNotifier.value = status;
     if (focus != null || status != null || scrollToStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _page != index) return;
@@ -272,7 +280,7 @@ class _MyPageState extends ConsumerState<MyPage>
     }
     if (oldWidget.activeTabIndexListenable != widget.activeTabIndexListenable ||
         oldWidget.tabIndex != widget.tabIndex) {
-      _applyActiveState(_isTabActive);
+      _applyActiveState(_isTabActive, deferSelectionClear: true);
     }
   }
 
@@ -287,10 +295,20 @@ class _MyPageState extends ConsumerState<MyPage>
     );
   }
 
-  bool _applyActiveState(bool nextActive) {
+  bool _applyActiveState(bool nextActive, {bool deferSelectionClear = false}) {
     if (nextActive == _isActive) return false;
     if (!nextActive) {
-      _selectedWorkIds = const {};
+      if (_selectedWorkIdsNotifier.value.isNotEmpty) {
+        if (deferSelectionClear) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_isActive) {
+              _selectedWorkIdsNotifier.value = const {};
+            }
+          });
+        } else {
+          _selectedWorkIdsNotifier.value = const {};
+        }
+      }
       _cachedActivity = ref.read(listeningActivityProvider);
     }
     _isActive = nextActive;
@@ -322,6 +340,9 @@ class _MyPageState extends ConsumerState<MyPage>
     widget.activeTabIndexListenable?.removeListener(_handleActiveTabChanged);
     disposeTabState();
     _category.dispose();
+    _statusNotifier.dispose();
+    _interestRevisionNotifier.dispose();
+    _selectedWorkIdsNotifier.dispose();
     UiInteractionCoordinator.instance.cancelCommit(_refreshCommitKey);
     UiInteractionCoordinator.instance.cancelCommit(_activeCommitKey);
     for (final sc in _scrolls) {
@@ -403,82 +424,98 @@ class _MyPageState extends ConsumerState<MyPage>
       context,
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
     );
-    return PopScope(
-      canPop: _selectedWorkIds.isEmpty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _exitSelection();
-      },
-      child: SafeArea(
-        top: false,
-        bottom: false,
-        child: ScrollActivityGate(
-          deferVisualUpdates: true,
-          child: PageHeaderInset(
-            topInset: top,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: buildScrollToTopTransition(
-                    AppPageContentTransition(
-                      child: AppFadeThroughIndexedStack.lazy(
-                        duration: kAppMotionFast,
-                        indexListenable: _category,
-                        itemCount: _scrolls.length,
-                        // Do not include _page here: changing sub-tabs must retain
-                        // prepared sub-tab trees inside AppFadeThroughIndexedStack.
-                        contentRevision: (
-                          _status,
-                          _selectedWorkIds,
-                          _interestRevision,
-                          _isActive,
-                          top,
-                        ),
-                        itemBuilder: (context, index) => Consumer(
-                          builder: (context, ref, _) =>
-                              _buildSection(context, ref, index, top),
-                        ),
-                      ),
-                    ),
-                  ),
+    final sectionStack = Positioned.fill(
+      child: buildScrollToTopTransition(
+        AppPageContentTransition(
+          child: AppFadeThroughIndexedStack.lazy(
+            duration: kAppMotionFast,
+            indexListenable: _category,
+            itemCount: _scrolls.length,
+            // Do not include _page or selection/filter revisions here so
+            // overview chart and recommendation stay mounted without rebuilding
+            // when toggling multi-select or filtering sub-tabs.
+            contentRevision: (_isActive, top),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Consumer(
+                  builder: (context, ref, _) =>
+                      _buildSection(context, ref, index, top),
+                );
+              }
+              return ListenableBuilder(
+                listenable: index == 4
+                    ? _worksSectionListenable
+                    : _interestSectionListenable,
+                builder: (context, _) => Consumer(
+                  builder: (context, ref, _) =>
+                      _buildSection(context, ref, index, top),
                 ),
-                if (_selectedWorkIds.isEmpty)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: TopPageHeader(
-                      icon: Icons.person_rounded,
-                      topCapsuleTitle: i18n.tr('nav_my'),
-                      collapseController: _scroll,
-                      titleWidget: _MyTabs(
-                        labels: [
-                          for (final key in [
-                            'work_status_all',
-                            'my_tags',
-                            'my_voices',
-                            'my_circles',
-                            'my_works',
-                          ])
-                            i18n.tr(key),
-                        ],
-                        selected: _page,
-                        onSelect: _go,
-                      ),
-                      trailing: HeaderFloatingButton(
-                        child: IconButton(
-                          tooltip: i18n.tr('my_history'),
-                          icon: const Icon(Icons.history_rounded),
-                          onPressed: () => Navigator.of(context).push<void>(
-                            buildAppPageRoute<void>(
-                              context: context,
-                              child: const MyHistoryPage(),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: _selectedWorkIdsNotifier,
+      child: sectionStack,
+      builder: (context, selectedWorkIds, stackChild) => PopScope(
+        canPop: selectedWorkIds.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _exitSelection();
+        },
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: ScrollActivityGate(
+            deferVisualUpdates: true,
+            child: PageHeaderInset(
+              topInset: top,
+              child: Stack(
+                children: [
+                  stackChild!,
+                  if (selectedWorkIds.isEmpty)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: _category,
+                        builder: (context, activePage, _) => TopPageHeader(
+                          icon: Icons.person_rounded,
+                          topCapsuleTitle: i18n.tr('nav_my'),
+                          collapseController: _scrolls[activePage],
+                          titleWidget: _MyTabs(
+                            labels: [
+                              for (final key in [
+                                'work_status_all',
+                                'my_tags',
+                                'my_voices',
+                                'my_circles',
+                                'my_works',
+                              ])
+                                i18n.tr(key),
+                            ],
+                            selected: activePage,
+                            onSelect: _go,
+                          ),
+                          trailing: HeaderFloatingButton(
+                            child: IconButton(
+                              tooltip: i18n.tr('my_history'),
+                              icon: const Icon(Icons.history_rounded),
+                              onPressed: () => Navigator.of(context).push<void>(
+                                buildAppPageRoute<void>(
+                                  context: context,
+                                  child: const MyHistoryPage(),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -694,10 +731,8 @@ class _MyPageState extends ConsumerState<MyPage>
                 } else if (overview) {
                   _go(4, status: status);
                 } else {
-                  setState(() {
-                    _selectedWorkIds = const {};
-                    _status = status;
-                  });
+                  _selectedWorkIdsNotifier.value = const {};
+                  _statusNotifier.value = status;
                   if (_scroll.hasClients) _scroll.jumpTo(0);
                 }
               },
@@ -853,11 +888,11 @@ class _MyPageState extends ConsumerState<MyPage>
                   maxWidth: double.infinity,
                   accentColor: colors.primary,
                   selected: active?.key == tag.key,
-                  onPressed: () => setState(() {
-                    _selectedWorkIds = const {};
+                  onPressed: () {
+                    _selectedWorkIdsNotifier.value = const {};
                     _selected[type] = tag.key;
-                    _interestRevision++;
-                  }),
+                    _interestRevisionNotifier.value++;
+                  },
                 ),
         );
       }
@@ -931,15 +966,15 @@ class _MyPageState extends ConsumerState<MyPage>
                             : Icons.expand_more_rounded,
                       ),
                       label: Text(i18n.tr(expanded ? 'collapse' : 'expand')),
-                      onPressed: () => setState(() {
+                      onPressed: () {
                         if (expanded) {
                           _expandedInterests.remove(type);
                           if (_scroll.hasClients) _scroll.jumpTo(0);
                         } else {
                           _expandedInterests.add(type);
                         }
-                        _interestRevision++;
-                      }),
+                        _interestRevisionNotifier.value++;
+                      },
                     ),
                   ),
               ],
@@ -1072,7 +1107,11 @@ class _MyPageState extends ConsumerState<MyPage>
           builder: (context, box) {
             final recommendation = KeyedSubtree(
               key: _recommendationKey,
-              child: _Recommendation(active: _isActive && page == _page),
+              child: ValueListenableBuilder<int>(
+                valueListenable: _category,
+                builder: (_, activePage, _) =>
+                    _Recommendation(active: _isActive && page == activePage),
+              ),
             );
             final chart = KeyedSubtree(
               key: _chartKey,
@@ -1234,7 +1273,7 @@ class _MyPageState extends ConsumerState<MyPage>
                   itemBuilder: (context, index) => Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: page == 0
+                        maxWidth: (page == 0 || page == 4)
                             ? AppDesignTokens.of(
                                 context,
                               ).readableContentMaxWidth
@@ -1295,9 +1334,9 @@ class _MyPageState extends ConsumerState<MyPage>
     if (chosen.length != ids.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && identical(ids, _selectedWorkIds)) {
-          setState(
-            () => _selectedWorkIds = chosen.map((work) => work.id).toSet(),
-          );
+          _selectedWorkIdsNotifier.value = chosen
+              .map((work) => work.id)
+              .toSet();
         }
       });
     }
@@ -1319,12 +1358,10 @@ class _MyPageState extends ConsumerState<MyPage>
             exit: exit,
             onPlaylistFinished: (failed) {
               if (!mounted || !identical(ids, _selectedWorkIds)) return;
-              setState(
-                () => _selectedWorkIds = {
-                  for (final work in chosen)
-                    if (failed.contains(work.online?.workKey)) work.id,
-                },
-              );
+              _selectedWorkIdsNotifier.value = {
+                for (final work in chosen)
+                  if (failed.contains(work.online?.workKey)) work.id,
+              };
             },
           );
     final List<ItemCommand> actions;
@@ -1379,9 +1416,11 @@ class _MyPageState extends ConsumerState<MyPage>
       i18n: i18n,
       selectedCount: chosen.length,
       allSelected: chosen.length == available.length,
-      onSelectAll: () => setState(
-        () => _selectedWorkIds = available.map((work) => work.id).toSet(),
-      ),
+      onSelectAll: () {
+        _selectedWorkIdsNotifier.value = available
+            .map((work) => work.id)
+            .toSet();
+      },
       onExit: _exitSelection,
       leading: ItemActionBar(
         prefix: 'my_',

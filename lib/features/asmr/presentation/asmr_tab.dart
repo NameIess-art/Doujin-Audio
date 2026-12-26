@@ -63,6 +63,7 @@ import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/selection_checkmark.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/page_translation_scope.dart';
+import '../../../core/widgets/playlist_icon.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 
 import 'asmr_download_page.dart';
@@ -247,6 +248,110 @@ List<ItemCommand> asmrWorkActions(
   collect: () => chooseWorkGroups(context, ref, [CollectionWork.online(work)]),
   download: () => _downloadAsmrWorks(context, [work]),
 );
+
+enum _AsmrContextMenuGroup { primary, personal, manage }
+
+List<UnifiedMenuEntry<VoidCallback>> asmrWorkContextMenuEntries(
+  BuildContext context,
+  WidgetRef ref,
+  AsmrWork work, {
+  VoidCallback? select,
+  LibraryLikeCardActions? cardActions,
+  bool playbackBusy = false,
+}) {
+  final i18n = ref.read(appLanguageProviderInstanceProvider);
+  final playback = ref.read(asmrPlaybackCoordinatorProvider);
+  final ready = ref.read(coreRuntimeReadyProvider);
+  final addCallback = cardActions == null
+      ? () => _addAsmrWorksToPlaylist(context: context, ref: ref, works: [work])
+      : cardActions.onAdd;
+  final playCallback =
+      cardActions?.onPlay ?? () => _playSelectedAsmrWork(context, ref, work);
+  final playbackEnabled =
+      !playbackBusy && playback != null && ready && addCallback != null;
+  final collected = isWorkCollected(
+    ref,
+    CollectionWork.online(work),
+    watch: false,
+  );
+  final collectAction = collected ? ItemAction.collected : ItemAction.collect;
+  final downloadManager = ref.read(asmrDownloadManagerProvider);
+  return <UnifiedMenuEntry<VoidCallback>>[
+    UnifiedMenuEntry.action(
+      value: playbackEnabled ? playCallback : null,
+      enabled: playbackEnabled,
+      group: _AsmrContextMenuGroup.primary,
+      icon: ItemAction.play.icon,
+      label: i18n.tr(ItemAction.play.label),
+    ),
+    UnifiedMenuEntry.action(
+      value: playbackEnabled ? addCallback : null,
+      enabled: playbackEnabled,
+      group: _AsmrContextMenuGroup.primary,
+      icon: ItemAction.playlist.icon,
+      iconWidget: const PlaylistIcon.add(),
+      label: i18n.tr(ItemAction.playlist.label),
+    ),
+    UnifiedMenuEntry.action(
+      value: playbackEnabled
+          ? () => addWorksToQueue(context, ref, [CollectionWork.online(work)])
+          : null,
+      enabled: playbackEnabled,
+      group: _AsmrContextMenuGroup.primary,
+      icon: ItemAction.queue.icon,
+      label: i18n.tr(ItemAction.queue.label),
+    ),
+    if (canCollectWorks(ref, watch: false))
+      UnifiedMenuEntry.action(
+        value: () =>
+            chooseWorkGroups(context, ref, [CollectionWork.online(work)]),
+        group: _AsmrContextMenuGroup.personal,
+        icon: collectAction.icon,
+        label: i18n.tr(collectAction.label),
+      ),
+    UnifiedMenuEntry.action(
+      value: () => openAsmrWorkReviewEditor(context, ref, work),
+      group: _AsmrContextMenuGroup.personal,
+      icon: ItemAction.review.icon,
+      label: i18n.tr(ItemAction.review.label),
+    ),
+    if (downloadManager != null)
+      UnifiedMenuEntry.action(
+        value: () => _downloadAsmrWorks(context, [work]),
+        group: _AsmrContextMenuGroup.manage,
+        icon: ItemAction.download.icon,
+        label: i18n.tr(ItemAction.download.label),
+      ),
+    if (select != null)
+      UnifiedMenuEntry.action(
+        value: select,
+        group: _AsmrContextMenuGroup.manage,
+        icon: ItemAction.select.icon,
+        label: i18n.tr(ItemAction.select.label),
+      ),
+  ];
+}
+
+Future<void> _showAsmrAccountPanel(
+  BuildContext context,
+  WidgetRef ref, {
+  bool preferRelogin = false,
+}) {
+  final i18n = ref.read(appLanguageProviderInstanceProvider);
+  return showAppOverlayPanel<void>(
+    context: context,
+    barrierLabel: i18n.tr('close'),
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: (MediaQuery.sizeOf(context).height - 96).clamp(280.0, 560.0),
+      ),
+      child: AppEditPanelSurface(
+        surfaceKey: const ValueKey('asmr_panel_surface'),
+        child: _AsmrAccountPanel(preferRelogin: preferRelogin),
+      ),
+    ),
+  );
+}
 
 List<ItemCommand> _asmrActions(
   BuildContext context,
@@ -698,6 +803,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   }
 
   void _retryActivation() {
+    if (_activationTask != null || _activationScheduled) return;
     setState(() => _activationError = null);
     _ensureActivated();
   }
@@ -920,31 +1026,8 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     );
   }
 
-  Future<T?> _showAsmrPanel<T>({required WidgetBuilder builder}) {
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
-    return showAppOverlayPanel<T>(
-      context: context,
-      barrierLabel: i18n.tr('close'),
-      builder: builder,
-    );
-  }
-
-  Future<void> _showAccountDialog() {
-    return _showAsmrPanel<void>(
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: (MediaQuery.sizeOf(context).height - 96).clamp(
-            280.0,
-            560.0,
-          ),
-        ),
-        child: const AppEditPanelSurface(
-          surfaceKey: ValueKey('asmr_panel_surface'),
-          child: _AsmrAccountPanel(),
-        ),
-      ),
-    );
-  }
+  Future<void> _showAccountDialog({bool preferRelogin = false}) =>
+      _showAsmrAccountPanel(context, ref, preferRelogin: preferRelogin);
 
   bool _handleHardwareKey(KeyEvent event) =>
       _handleSelectionEscapeKey(event, active: _isActive);
@@ -1063,15 +1146,24 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                             top: headerContentHeight,
                             bottom: bottomInset + 16,
                           ),
-                          child: Center(
-                            child: Icon(
-                              Icons.cloud_off_rounded,
-                              size: 48,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant
-                                  .withValues(alpha: 0.45),
+                          child: AppEmptyState(
+                            key: const ValueKey<String>(
+                              'asmr_activation_error',
                             ),
+                            icon:
+                                _activationError != null &&
+                                    AsmrApiException.isAuthenticationError(
+                                      _activationError!,
+                                    )
+                                ? Icons.account_circle_outlined
+                                : Icons.cloud_off_rounded,
+                            title: localizedAsmrCatalogErrorText(
+                              i18n,
+                              _activationError,
+                            ),
+                            actionLabel: i18n.tr('retry'),
+                            actionIcon: Icons.refresh_rounded,
+                            onAction: _retryActivation,
                           ),
                         ),
                   content: AppFadeThroughIndexedStack.lazy(
@@ -1098,6 +1190,8 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                         topInset: headerContentHeight,
                         bottomInset: bottomInset,
                         onRefresh: _refreshCategoryWithFeedback,
+                        onOpenAccount: () =>
+                            unawaited(_showAccountDialog(preferRelogin: true)),
                         selectionListenable: _selectionListenable,
                         onToggleSelection: _toggleWorkSelection,
                       );
@@ -1107,13 +1201,6 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
               ),
             ),
           ),
-          if (_activationError != null)
-            AppOperationFeedback(
-              message: localizedAsmrCatalogErrorText(i18n, _activationError),
-              active: _isActive,
-              onAction: _retryActivation,
-              actionLabel: i18n.tr('retry'),
-            ),
           Positioned(
             top: 0,
             left: 0,
@@ -1140,6 +1227,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                   state.lastError
                                       is AsmrPartialCatalogException,
                               isBusy: state.isLoading || state.isRefreshing,
+                              hasAttemptedLoad: state.hasAttemptedLoad,
                             );
                           }),
                         )
@@ -1153,9 +1241,14 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                   } else if (stats?.isPartialError == true) {
                     statsKey = 'asmr_header_stats_loaded';
                   }
-                  final asmrStatsText = i18n.tr(statsKey, {
-                    'count': totalWorks.toString(),
-                  });
+                  final showStats =
+                      _activationCompleted &&
+                      stats != null &&
+                      (totalWorks > 0 ||
+                          (stats.hasAttemptedLoad && !stats.isBusy));
+                  final asmrStatsText = showStats
+                      ? i18n.tr(statsKey, {'count': totalWorks.toString()})
+                      : null;
                   return ValueListenableBuilder<
                     ({bool active, Set<String> ids})
                   >(

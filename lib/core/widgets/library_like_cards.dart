@@ -29,6 +29,8 @@ const _libraryLikeInfoLineHeight = LibraryLikeCardMetrics.contentHeight / 5;
 const double kResponsiveLibraryCardMinWidth = 420;
 const double kResponsiveLibraryGridMinWidth = 188;
 const double kResponsiveLibraryCardSpacing = 8;
+const int kMaxResponsiveLibraryCardColumns = 4;
+const int kMaxResponsiveLibraryGridColumns = 10;
 const String kLibraryLikeTagSeparator = '   ';
 
 int responsiveLibraryCardColumnCount(double availableWidth) {
@@ -37,13 +39,13 @@ int responsiveLibraryCardColumnCount(double availableWidth) {
       ((availableWidth + kResponsiveLibraryCardSpacing) /
               (kResponsiveLibraryCardMinWidth + kResponsiveLibraryCardSpacing))
           .floor();
-  return count < 1 ? 1 : count;
+  return count.clamp(1, kMaxResponsiveLibraryCardColumns);
 }
 
 int responsiveLibraryGridColumnCount(double availableWidth) {
   if (!availableWidth.isFinite || availableWidth <= 0) return 2;
   final count = (availableWidth / kResponsiveLibraryGridMinWidth).floor();
-  return count < 2 ? 2 : count;
+  return count.clamp(2, kMaxResponsiveLibraryGridColumns);
 }
 
 double responsiveLibraryGridCardWidth(
@@ -995,17 +997,12 @@ class _CardTextContext {
   late final Color listSecondaryColor = colorScheme.onSurfaceVariant.withValues(
     alpha: highContrast ? 1 : 0.80,
   );
-  late final TextStyle listSecondaryStyle = isWindows
-      ? theme.textTheme.bodySmall!.copyWith(
-          fontSize: 11,
-          fontWeight: FontWeight.w400,
-          color: listSecondaryColor,
-        )
-      : TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w400,
-          color: listSecondaryColor,
-        );
+  late final TextStyle listSecondaryStyle =
+      (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
+        fontSize: 11,
+        fontWeight: FontWeight.w400,
+        color: listSecondaryColor,
+      );
   late final TextStyle listSecondaryHighlightStyle = listSecondaryStyle
       .copyWith(color: colorScheme.primary, fontWeight: FontWeight.w700);
 
@@ -1032,7 +1029,7 @@ class _CardTextContext {
     alpha: highContrast ? 1 : 0.84,
   );
   late final TextStyle gridFooterStyle =
-      (isWindows ? theme.textTheme.bodySmall! : const TextStyle()).copyWith(
+      (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
         fontSize: 11,
         fontWeight: FontWeight.w500,
         height: 1.2,
@@ -1852,7 +1849,7 @@ Widget _libraryLikeElementSequence(
       maxRowWidth != null &&
       maxRowWidth.isFinite &&
       elements.length > 6 &&
-      !(defaultTargetPlatform == TargetPlatform.windows &&
+      !(textContext.isWindows &&
           !MarqueePauseScope.isPausedOf(context))) {
     final resolvedStyle = textContext.resolveStyle(style);
     final sepWidth = separator.isEmpty
@@ -2226,14 +2223,18 @@ class _RenderInlineElementSequenceRow extends RenderBox
   }
 }
 
-Widget _wrapCardMarqueeScope(Widget content) =>
-    defaultTargetPlatform == TargetPlatform.android
-    ? content
-    : MarqueePauseScope(
-        isPaused: false,
-        hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
-        child: content,
-      );
+Widget _wrapCardMarqueeScope(BuildContext context, Widget content) {
+  final platform =
+      WorkCardThemeScope.maybeOf(context)?.platform ??
+      Theme.of(context).platform;
+  return platform == TargetPlatform.android
+      ? content
+      : MarqueePauseScope(
+          isPaused: false,
+          hoverToRun: platform == TargetPlatform.windows,
+          child: content,
+        );
+}
 
 final RegExp _cardLineBreakPattern = RegExp(r'[\r\n]+');
 
@@ -2266,6 +2267,7 @@ class LibraryLikeWorkCardContent extends StatelessWidget {
         LibraryLikeCardMetrics.coverHeight *
         LibraryLikeCardMetrics.coverAspectRatio;
     return _wrapCardMarqueeScope(
+      context,
       SizedBox(
         height: LibraryLikeCardMetrics.contentHeight,
         child: Row(
@@ -2387,7 +2389,8 @@ class _LibraryLikeCardInfo extends StatelessWidget {
       ],
     );
     // Five fixed-height rows already fit the cover at normal text sizes.
-    // Keep scaling for larger accessibility fonts or additional metadata rows.
+    // Keep scaling for larger accessibility fonts or additional metadata rows
+    // so list cards stay aligned to the fixed row extent without overflowing.
     final titleSize = titleStyle.fontSize!;
     final infoSize = infoStyle.fontSize!;
     final fitsWithoutScaling =
@@ -2441,13 +2444,11 @@ Widget _libraryLikeSecondaryInfo(
   final highlightColor = accentColor ?? theme.colorScheme.primary;
   final style =
       textContext?.listSecondaryStyle ??
-      (isWindows
-          ? theme.textTheme.bodySmall!.copyWith(
-              fontSize: 11,
-              fontWeight: FontWeight.w400,
-              color: color,
-            )
-          : TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: color));
+      (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
+        fontSize: 11,
+        fontWeight: FontWeight.w400,
+        color: color,
+      );
   final highlightStyle = accentColor == null && textContext != null
       ? textContext.listSecondaryHighlightStyle
       : style.copyWith(color: highlightColor, fontWeight: FontWeight.w700);
@@ -2511,11 +2512,12 @@ Widget _libraryLikeSecondaryInfo(
     ),
   );
   if (isWindows || trailingActions == null) return row;
-  // Expand the vertical touch target for compact mobile bottom-right actions
-  // without altering the 18px line layout.
+  // Expand the touch target for compact mobile bottom-right actions to 44dp
+  // vertically (14 + 18 + 12) plus horizontal slack without altering layout.
   return _ExpandedVerticalHitBox(
-    topOverflow: 10,
-    bottomOverflow: 6,
+    topOverflow: 14,
+    bottomOverflow: 12,
+    horizontalOverflow: 4,
     child: row,
   );
 }
@@ -2524,17 +2526,20 @@ class _ExpandedVerticalHitBox extends SingleChildRenderObjectWidget {
   const _ExpandedVerticalHitBox({
     required this.topOverflow,
     required this.bottomOverflow,
+    this.horizontalOverflow = 0,
     required super.child,
   });
 
   final double topOverflow;
   final double bottomOverflow;
+  final double horizontalOverflow;
 
   @override
   _RenderExpandedVerticalHitBox createRenderObject(BuildContext context) =>
       _RenderExpandedVerticalHitBox(
         topOverflow: topOverflow,
         bottomOverflow: bottomOverflow,
+        horizontalOverflow: horizontalOverflow,
       );
 
   @override
@@ -2544,7 +2549,8 @@ class _ExpandedVerticalHitBox extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..topOverflow = topOverflow
-      ..bottomOverflow = bottomOverflow;
+      ..bottomOverflow = bottomOverflow
+      ..horizontalOverflow = horizontalOverflow;
   }
 }
 
@@ -2552,27 +2558,38 @@ class _RenderExpandedVerticalHitBox extends RenderProxyBox {
   _RenderExpandedVerticalHitBox({
     required this.topOverflow,
     required this.bottomOverflow,
+    required this.horizontalOverflow,
   });
 
   double topOverflow;
   double bottomOverflow;
+  double horizontalOverflow;
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (position.dx < 0 || position.dx >= size.width) return false;
+    if (position.dx < -horizontalOverflow ||
+        position.dx >= size.width + horizontalOverflow) {
+      return false;
+    }
     if (position.dy < -topOverflow ||
         position.dy >= size.height + bottomOverflow) {
       return false;
     }
     final target = child;
-    if (target == null || size.height <= 0) return false;
+    if (target == null || size.width <= 0 || size.height <= 0) return false;
+    final maxX = math.max(0.0, size.width - 0.5);
     final maxY = math.max(0.0, size.height - 0.5);
+    final clampedX = position.dx.clamp(0.0, maxX);
     final clampedY = position.dy.clamp(0.0, maxY);
-    if (clampedY == position.dy) {
+    if (clampedX == position.dx && clampedY == position.dy) {
       return target.hitTest(result, position: position);
     }
     return result.addWithRawTransform(
-      transform: Matrix4.translationValues(0, clampedY - position.dy, 0),
+      transform: Matrix4.translationValues(
+        clampedX - position.dx,
+        clampedY - position.dy,
+        0,
+      ),
       position: position,
       hitTest: (result, transformed) =>
           target.hitTest(result, position: transformed),
@@ -2597,23 +2614,30 @@ class LibraryLikeCardActions extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      _LibraryLikeCardAction(
-        Icons.add_circle_rounded,
-        addLabel,
-        onAdd,
-        compact,
-      ),
-      _LibraryLikeCardAction(
-        Icons.play_arrow_rounded,
-        playLabel,
-        onPlay,
-        compact,
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final platform =
+        WorkCardThemeScope.maybeOf(context)?.platform ??
+        Theme.of(context).platform;
+    final isWindows = platform == TargetPlatform.windows;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _LibraryLikeCardAction(
+          Icons.add_circle_rounded,
+          addLabel,
+          onAdd,
+          compact,
+        ),
+        if (!isWindows) const SizedBox(width: 4),
+        _LibraryLikeCardAction(
+          Icons.play_arrow_rounded,
+          playLabel,
+          onPlay,
+          compact,
+        ),
+      ],
+    );
+  }
 }
 
 class _LibraryLikeCardAction extends StatefulWidget {
@@ -3183,8 +3207,11 @@ class LibraryLikeCardText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final normalizedText = _normalizeSingleLineText(text);
+    final platform =
+        WorkCardThemeScope.maybeOf(context)?.platform ??
+        Theme.of(context).platform;
     final animate =
-        defaultTargetPlatform == TargetPlatform.windows &&
+        platform == TargetPlatform.windows &&
         !MarqueePauseScope.isPausedOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
     final child =
@@ -3661,99 +3688,161 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
           ],
           if (hasFooter || trailingActions != null) ...[
             const SizedBox(height: 6),
-            Row(
-              children: [
-                if (hasFooter && hasLeftFooter)
-                  Expanded(
-                    flex: releaseDateText.isNotEmpty
-                        ? (leftFooterItemCount > 1 ? 5 : 2)
-                        : 1,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (ratingText.isNotEmpty)
-                              ...buildLeftFooterItem(
-                                leadingGap: false,
-                                tooltip: ratingLabel,
-                                icon: Icons.star_rounded,
-                                color: footerColor,
-                                value: ratingText,
-                                textStyle: footerStyle,
-                              ),
-                            if (hasUserRating)
-                              ...buildLeftFooterItem(
-                                leadingGap: ratingText.isNotEmpty,
-                                tooltip: userRatingLabel ?? ratingLabel,
-                                icon: Icons.star_rounded,
-                                color: resolvedAccent,
-                                value: '${metadata.userRating}',
-                                textStyle: highlightFooterStyle,
-                              ),
-                            if (hasReviewNote)
-                              ...buildLeftFooterItem(
-                                leadingGap:
-                                    ratingText.isNotEmpty || hasUserRating,
-                                tooltip: reviewNoteLabel ?? '',
-                                icon: Icons.notes_rounded,
-                                color: resolvedAccent,
-                              ),
-                            if (durationText.isNotEmpty)
-                              ...buildLeftFooterItem(
-                                leadingGap:
-                                    ratingText.isNotEmpty ||
-                                    hasUserRating ||
-                                    hasReviewNote,
-                                tooltip: durationLabel ?? '',
-                                icon: Icons.schedule_rounded,
-                                color: footerColor,
-                                value: durationText,
-                                textStyle: footerStyle,
-                                searchable: false,
-                                wrapElement: false,
-                              ),
-                          ],
-                        ),
+            Builder(
+              builder: (_) {
+                final leftFooterItems = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (ratingText.isNotEmpty)
+                      ...buildLeftFooterItem(
+                        leadingGap: false,
+                        tooltip: ratingLabel,
+                        icon: Icons.star_rounded,
+                        color: footerColor,
+                        value: ratingText,
+                        textStyle: footerStyle,
                       ),
-                    ),
-                  )
-                else
-                  const Spacer(),
-                if (hasFooter && hasLeftFooter && releaseDateText.isNotEmpty)
-                  const SizedBox(width: 6),
-                if (hasFooter && releaseDateText.isNotEmpty)
-                  Expanded(
-                    flex: hasLeftFooter ? (leftFooterItemCount > 1 ? 4 : 3) : 2,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: _LazyCardTooltip(
-                        message: releaseDateLabel,
-                        textDirection: textDirection,
-                        child: _libraryLikeElement(
-                          elementBuilder,
-                          releaseDateText,
-                          _libraryLikeText(
-                            releaseDateText,
-                            hasSearchTerms: hasSearchTerms,
-                            textContext: textContext,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: footerStyle,
-                          ),
-                        ),
+                    if (hasUserRating)
+                      ...buildLeftFooterItem(
+                        leadingGap: ratingText.isNotEmpty,
+                        tooltip: userRatingLabel ?? ratingLabel,
+                        icon: Icons.star_rounded,
+                        color: resolvedAccent,
+                        value: '${metadata.userRating}',
+                        textStyle: highlightFooterStyle,
                       ),
+                    if (hasReviewNote)
+                      ...buildLeftFooterItem(
+                        leadingGap: ratingText.isNotEmpty || hasUserRating,
+                        tooltip: reviewNoteLabel ?? '',
+                        icon: Icons.notes_rounded,
+                        color: resolvedAccent,
+                      ),
+                    if (durationText.isNotEmpty)
+                      ...buildLeftFooterItem(
+                        leadingGap:
+                            ratingText.isNotEmpty ||
+                            hasUserRating ||
+                            hasReviewNote,
+                        tooltip: durationLabel ?? '',
+                        icon: Icons.schedule_rounded,
+                        color: footerColor,
+                        value: durationText,
+                        textStyle: footerStyle,
+                        searchable: false,
+                        wrapElement: false,
+                      ),
+                  ],
+                );
+                final releaseDateWidget = _LazyCardTooltip(
+                  message: releaseDateLabel,
+                  textDirection: textDirection,
+                  child: _libraryLikeElement(
+                    elementBuilder,
+                    releaseDateText,
+                    _libraryLikeText(
+                      releaseDateText,
+                      hasSearchTerms: hasSearchTerms,
+                      textContext: textContext,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: footerStyle,
                     ),
                   ),
-                if (trailingActions != null) ...[
-                  if (hasFooter) const SizedBox(width: 4),
-                  trailingActions!,
-                ],
-              ],
+                );
+                final actionsWidget = trailingActions == null
+                    ? null
+                    : textContext.isWindows
+                    ? trailingActions!
+                    : _ExpandedVerticalHitBox(
+                        topOverflow: 14,
+                        bottomOverflow: 12,
+                        horizontalOverflow: 4,
+                        child: trailingActions!,
+                      );
+                final stackFooter =
+                    hasFooter &&
+                    hasLeftFooter &&
+                    releaseDateText.isNotEmpty &&
+                    cardWidth > 0 &&
+                    (cardWidth < 130 ||
+                        (textContext.textScaler.scale(11) > 13.5 &&
+                            cardWidth < 210));
+                if (stackFooter) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: leftFooterItems,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: releaseDateWidget,
+                              ),
+                            ),
+                          ),
+                          if (actionsWidget != null) ...[
+                            const SizedBox(width: 4),
+                            actionsWidget,
+                          ],
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    if (hasFooter && hasLeftFooter)
+                      Expanded(
+                        flex: releaseDateText.isNotEmpty
+                            ? (leftFooterItemCount > 1 ? 5 : 2)
+                            : 1,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: leftFooterItems,
+                          ),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (hasFooter &&
+                        hasLeftFooter &&
+                        releaseDateText.isNotEmpty)
+                      const SizedBox(width: 6),
+                    if (hasFooter && releaseDateText.isNotEmpty)
+                      Expanded(
+                        flex: hasLeftFooter
+                            ? (leftFooterItemCount > 1 ? 4 : 3)
+                            : 2,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: releaseDateWidget,
+                        ),
+                      ),
+                    if (actionsWidget != null) ...[
+                      if (hasFooter) const SizedBox(width: 4),
+                      actionsWidget,
+                    ],
+                  ],
+                );
+              },
             ),
           ],
         ],
@@ -3796,6 +3885,7 @@ class LibraryLikeSingleAudioCardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _wrapCardMarqueeScope(
+    context,
     _LibraryLikeCardInfo(
       title: title,
       lines: lines,
@@ -4225,20 +4315,18 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
       ancestor: overlayBox,
     );
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final tooltipTheme = TooltipTheme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final decoration =
         tooltipTheme.decoration ??
         BoxDecoration(
-          color: (isDark ? Colors.white : Colors.grey[700]!).withValues(
-            alpha: 0.9,
-          ),
-          borderRadius: const BorderRadius.all(Radius.circular(4)),
+          color: cs.inverseSurface.withValues(alpha: 0.94),
+          borderRadius: AppRadius.borderSmall,
         );
     final textStyle =
         tooltipTheme.textStyle ??
         theme.textTheme.bodyMedium?.copyWith(
-          color: isDark ? Colors.black : Colors.white,
+          color: cs.onInverseSurface,
           fontSize: 12,
         );
     final padding =

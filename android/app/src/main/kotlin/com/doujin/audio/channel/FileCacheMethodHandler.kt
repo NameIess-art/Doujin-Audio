@@ -55,6 +55,11 @@ internal fun trackSubtitleWriteAction(
     val sourcePath = arguments.optionalString("sourcePath")?.let {
         arguments.requiredString("sourcePath")
     }
+    if (sourcePath != null) {
+        require(sourcePath.trim() != trackPath.trim()) {
+            "Subtitle source cannot be the audio track"
+        }
+    }
     val overwrite = arguments.optionalBoolean("overwrite", false)
     val createNew = arguments.optionalBoolean("createNew", false)
     val suffix = arguments.optionalString("fileNameSuffix")
@@ -296,6 +301,7 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.READ_JSON_DOCUMENT -> {
                 val locationKind = arguments.requiredString("locationKind")
+                validateJsonDocumentLocationKind(locationKind)
                 val basePath = arguments.requiredString("basePath")
                 val name = arguments.requiredString("name")
                 runAsync(result, errorCode = { "json_document_read_failed" }) {
@@ -317,11 +323,13 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.WRITE_JSON_DOCUMENT -> {
                 val locationKind = arguments.requiredString("locationKind")
+                validateJsonDocumentLocationKind(locationKind)
                 val basePath = arguments.requiredString("basePath")
                 val name = arguments.requiredString("name")
                 val bytes = arguments.requiredByteArray("bytes")
                 val mode = arguments.requiredString("mode")
                 val expectedRevision = arguments.optionalString("expectedRevision")
+                validateJsonDocumentWriteMode(mode, expectedRevision)
                 runAsync(result, errorCode = { "json_document_write_failed" }) {
                     operations.documentStorage.writeJsonDocument(
                         locationKind,
@@ -335,6 +343,7 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.DELETE_JSON_DOCUMENT -> {
                 val locationKind = arguments.requiredString("locationKind")
+                validateJsonDocumentLocationKind(locationKind)
                 val basePath = arguments.requiredString("basePath")
                 val name = arguments.requiredString("name")
                 val expectedRevision = arguments.requiredString("expectedRevision")
@@ -395,7 +404,13 @@ internal class FileCacheMethodHandler(
             }
             FileCacheMethods.DELETE_DOCUMENT_PATH -> {
                 val targetPath = arguments.requiredString("path")
-                runAsync(result, errorCode = { "delete_document_failed" }) {
+                if (targetPath.trim().contains("::")) {
+                    com.doujin.audio.storage.parseStrictSyntheticChildPath(targetPath)
+                }
+                runAsync(result, errorCode = {
+                    if (it is IllegalArgumentException) ChannelErrorCodes.INVALID_ARGUMENT
+                    else "delete_document_failed"
+                }) {
                     operations.documentStorage.deleteDocumentPath(targetPath)
                 }
             }
@@ -500,6 +515,7 @@ internal class FileCacheMethodHandler(
                 )
                 runAsync(result, errorCode = {
                     when (it) {
+                        is IllegalArgumentException -> ChannelErrorCodes.INVALID_ARGUMENT
                         is SubtitleExistsException -> "subtitle_exists"
                         is SubtitleSourceChangedException -> "subtitle_source_changed"
                         else -> "subtitle_write_failed"

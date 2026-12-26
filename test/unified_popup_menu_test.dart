@@ -285,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
     final selectAll = find.byIcon(Icons.select_all_rounded);
     final row = find.ancestor(of: selectAll, matching: find.byType(AppEntryInkWell));
-    expect(tester.getRect(row).size, const Size(184, 32));
+    expect(tester.getRect(row).size, const Size(168, 33));
     expect(find.byType(AppModalBackground), findsNothing);
     await _tapAndSettle(tester, selectAll);
     expect(controller.selection.textInside(text), text);
@@ -442,17 +442,17 @@ void main() {
         final corner = Offset(atLeft ? 0 : box.size.width, box.size.height);
         final pinnedPoint = box.localToGlobal(corner);
         var scale = box.getTransformTo(null).entry(0, 0);
-        expect(scale, 1.0);
+        expect(scale, 0.75);
         for (var frame = 0; frame < 14; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           final nextScale = box.getTransformTo(null).entry(0, 0);
-          expect(nextScale, 1.0);
+          expect(nextScale, 0.75);
           final cornerInViewport = box.localToGlobal(corner);
           expect(cornerInViewport.dx, closeTo(pinnedPoint.dx, 0.001));
           expect(cornerInViewport.dy, closeTo(pinnedPoint.dy, 0.001));
           scale = nextScale;
         }
-        expect(scale, 1.0);
+        expect(scale, 0.75);
         await _dismissMenu(tester);
         expect(await result, isNull);
       },
@@ -594,18 +594,13 @@ void main() {
           final cardBounds = tester.getRect(card);
           final firstRow = tester.getRect(rows.first);
           final lastRow = tester.getRect(rows.last);
-          final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-          final desktopContext = isWindows && mode == 'context';
-          final scale = mode == 'context' && !isWindows ? 0.75 : 1.0;
-          final inset =
-              (desktopContext ? 4.0 : AppControlMetrics.menuOuterInset) * scale;
+          final scale = mode == 'context' ? 0.75 : 1.0;
+          final inset = AppControlMetrics.menuOuterInset * scale;
           expect(firstRow.top, closeTo(cardBounds.top + inset, 0.01));
           expect(lastRow.bottom, closeTo(cardBounds.bottom - inset, 0.01));
           expect(firstRow.left, closeTo(cardBounds.left + inset, 0.01));
           expect(firstRow.right, closeTo(cardBounds.right - inset, 0.01));
-          final rowHeight = desktopContext
-              ? 32.0
-              : (isWindows ? 36.0 : 44.0) * scale;
+          final rowHeight = 44.0 * scale;
           expect(firstRow.height, closeTo(rowHeight, 0.01));
           expect(lastRow.height, closeTo(rowHeight, 0.01));
           expect(rows.first.hitTestable(at: const Alignment(0, -0.95)), findsOneWidget);
@@ -623,9 +618,7 @@ void main() {
 
           final short = glyphBounds('Short');
           final long = glyphBounds('Long option');
-          final extraWidth = desktopContext
-              ? 52.0
-              : (isWindows ? 66.0 : 68.0) * scale;
+          final extraWidth = 68.0 * scale;
           expect(cardBounds.width, closeTo(long.width + extraWidth, 1));
           expect(short.left, closeTo(long.left, 0.01));
           await _dismissMenu(tester);
@@ -692,18 +685,10 @@ void main() {
           final iconTheme = IconTheme.of(tester.element(find.byIcon(Icons.folder)));
           final textStyle = tester.widget<Text>(label).style;
           final text = tester.renderObject<RenderParagraph>(label);
-          final isWindows = theme.platform == TargetPlatform.windows;
-          final desktopContext = isWindows && mode == 'context';
-          final iconSize = desktopContext
-              ? 16.0
-              : isWindows
-              ? 18.0
-              : 20.0;
-          final scale = mode == 'context' && !isWindows ? 0.75 : 1.0;
-          final expectedHeight = desktopContext
-              ? 32.0
-              : (isWindows ? 36.0 : 44.0) * scale;
-          final horizontalChrome = desktopContext ? 28.0 : 36.0;
+          const iconSize = 20.0;
+          final scale = mode == 'context' ? 0.75 : 1.0;
+          final expectedHeight = 44.0 * scale;
+          const horizontalChrome = 36.0;
           expect(tester.getRect(row).height, closeTo(expectedHeight, 0.01));
           expect(
             tester.getRect(row).width,
@@ -718,14 +703,13 @@ void main() {
           expect(
             textStyle,
             Theme.of(tester.element(label)).textTheme.bodyMedium!.copyWith(
-              fontSize: desktopContext ? 13.0 : null,
               color: theme.colorScheme.onSurface,
-              fontWeight: isWindows ? FontWeight.w500 : FontWeight.w700,
+              fontWeight: FontWeight.w700,
             ),
           );
           expect(iconTheme.size, iconSize);
           expect(tester.getRect(find.byIcon(Icons.folder)).width, closeTo(iconSize * scale, 0.01));
-          expect(iconTheme.color, theme.colorScheme.onSurface);
+          expect(iconTheme.color, theme.colorScheme.primary);
           await _dismissMenu(tester);
           expect(label, findsNothing);
           expect(tester.takeException(), isNull);
@@ -881,8 +865,8 @@ void main() {
         }
 
         expect(isHighlighted(first), isFalse);
-        expect(tester.getCenter(first).dy, closeTo(220, 0.01));
-        expect(tester.getCenter(second).dy, closeTo(252, 0.01));
+        expect(tester.getCenter(first).dy, closeTo(221, 0.01));
+        expect(tester.getCenter(second).dy, closeTo(254, 0.01));
 
         await mouse.moveTo(tester.getCenter(first));
         await tester.pumpAndSettle();

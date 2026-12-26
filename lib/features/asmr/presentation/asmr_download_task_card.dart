@@ -13,6 +13,8 @@ import '../../library/domain/library_node.dart';
 
 import 'asmr_download_format.dart';
 
+enum _AsmrDownloadTaskMenuGroup { primary, removal }
+
 class AsmrDownloadTaskCard extends StatelessWidget {
   const AsmrDownloadTaskCard({
     super.key,
@@ -177,12 +179,30 @@ class AsmrDownloadTaskCard extends StatelessWidget {
       AsmrDownloadTaskStatus.paused => ItemAction.resume,
       _ => ItemAction.pause,
     };
-    return resolveItemActions(i18n, {
-      ItemAction.details: onOpen,
+    return [
+      UnifiedMenuEntry.action(
+        value: onOpen,
+        group: _AsmrDownloadTaskMenuGroup.primary,
+        icon: ItemAction.details.icon,
+        label: i18n.tr(ItemAction.details.label),
+      ),
       if (task.status != AsmrDownloadTaskStatus.completed)
-        toggle: onTogglePause,
-      ItemAction.removeDownload: onRemove,
-    });
+        UnifiedMenuEntry.action(
+          value: onTogglePause,
+          enabled: onTogglePause != null,
+          group: _AsmrDownloadTaskMenuGroup.primary,
+          icon: toggle.icon,
+          label: i18n.tr(toggle.label),
+        ),
+      UnifiedMenuEntry.action(
+        value: onRemove,
+        enabled: onRemove != null,
+        group: _AsmrDownloadTaskMenuGroup.removal,
+        icon: ItemAction.removeDownload.icon,
+        label: i18n.tr(ItemAction.removeDownload.label),
+        destructive: true,
+      ),
+    ];
   }
 }
 

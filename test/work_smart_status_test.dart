@@ -17,10 +17,12 @@ import 'package:doujin_audio/features/asmr/application/asmr_remote_catalog_servi
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
 import 'package:doujin_audio/features/library/application/library_service.dart';
+import 'package:doujin_audio/features/player/application/audio_state_services.dart';
 import 'package:doujin_audio/features/player/application/listening_activity_service.dart';
 import 'package:doujin_audio/features/player/application/playback_facade.dart';
 import 'package:doujin_audio/features/player/application/timer_facade.dart';
 import 'package:doujin_audio/features/player/domain/listening_activity.dart';
+import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/domain/playback_usage.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_listening_activity_repository.dart';
@@ -113,6 +115,7 @@ void main() {
     late LibraryFacade library;
     late AsmrLibraryController asmrController;
     late PlaybackFacade playback;
+    late TimerService timerService;
     late TimerFacade timer;
     late ListeningActivityService listeningActivity;
     late WorkSmartStatusCoordinator coordinator;
@@ -176,7 +179,8 @@ void main() {
         service: libraryService,
       );
       playback = PlaybackFacade.create(databaseRepository: persistence);
-      timer = TimerFacade.create();
+      timerService = TimerService();
+      timer = TimerFacade.create(service: timerService);
 
       final asmrRepo = SqliteAsmrRepository(database: appDatabase);
       final prefs = AsmrPreferencesStore(repository: asmrRepo);
@@ -497,6 +501,94 @@ void main() {
         expect(
           (await library.loadAudioDetail(target)).detail.listenStatus,
           WorkListenStatus.listening,
+        );
+      },
+    );
+
+    test(
+      'sleep timer pause on another session does not block auto-listened for unrelated work',
+      () async {
+        final workA = Directory('${tempDir.path}${Platform.pathSeparator}WorkA');
+        final workB = Directory('${tempDir.path}${Platform.pathSeparator}WorkB');
+        await workA.create(recursive: true);
+        await workB.create(recursive: true);
+        final trackAPath = '${workA.path}${Platform.pathSeparator}01.mp3';
+        final trackBPath = '${workB.path}${Platform.pathSeparator}01.mp3';
+        await File(trackAPath).writeAsBytes(const <int>[1]);
+        await File(trackBPath).writeAsBytes(const <int>[1]);
+
+        final trackA = MusicTrack(
+          path: trackAPath,
+          displayName: '01',
+          groupKey: workA.path,
+          groupTitle: 'WorkA',
+          groupSubtitle: workA.path,
+          isSingle: false,
+          duration: const Duration(minutes: 10),
+        );
+        final trackB = MusicTrack(
+          path: trackBPath,
+          displayName: '01',
+          groupKey: workB.path,
+          groupTitle: 'WorkB',
+          groupSubtitle: workB.path,
+          isSingle: false,
+          duration: const Duration(minutes: 10),
+        );
+        library.addTracks(<MusicTrack>[trackA, trackB], persist: false);
+
+        final sessionA = playback.createTrackSession(trackA);
+        timerService.pausedByTimerSessionIds.add(sessionA.id);
+        timer.syncPresentationState();
+
+        await emitUsage(track: trackB, duration: const Duration(minutes: 9));
+        final targetB = AudioDetailTarget.libraryRootFolder(workB.path);
+        expect(
+          (await library.loadAudioDetail(targetB)).detail.listenStatus,
+          WorkListenStatus.listened,
+        );
+      },
+    );
+
+    test(
+      'natural completion survives until delayed usage flush crosses minimum audible threshold',
+      () async {
+        final workDir = Directory('${tempDir.path}${Platform.pathSeparator}ShortNat');
+        await workDir.create(recursive: true);
+        final trackPath = '${workDir.path}${Platform.pathSeparator}01.mp3';
+        await File(trackPath).writeAsBytes(const <int>[1]);
+        final track = MusicTrack(
+          path: trackPath,
+          displayName: '01',
+          groupKey: workDir.path,
+          groupTitle: 'ShortNat',
+          groupSubtitle: workDir.path,
+          isSingle: false,
+          duration: const Duration(minutes: 10),
+        );
+        library.addTracks(<MusicTrack>[track], persist: false);
+
+        // Emit 175s (< 180s natural completion minimum), then complete track,
+        // then flush final +10s (185s >= 180s, still < 240s coverage & < 510s duration).
+        await emitUsage(track: track, duration: const Duration(seconds: 175));
+        final session = playback.createTrackSession(track);
+        session.setOptimisticState(
+          playing: true,
+          processingState: ProcessingState.ready,
+        );
+        playback.publishSessionState(session.id);
+        session.setOptimisticState(
+          playing: false,
+          processingState: ProcessingState.completed,
+        );
+        playback.publishSessionState(session.id);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await emitUsage(track: track, duration: const Duration(seconds: 10));
+
+        final target = AudioDetailTarget.libraryRootFolder(workDir.path);
+        expect(
+          (await library.loadAudioDetail(target)).detail.listenStatus,
+          WorkListenStatus.listened,
         );
       },
     );

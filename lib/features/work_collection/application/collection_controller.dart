@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../library/domain/remote_media_source.dart';
 import '../domain/collection_store.dart';
@@ -147,20 +148,44 @@ class CollectionController extends ChangeNotifier {
     for (final row in rows) {
       final d = row.data;
       if (row.kind == 'group') {
-        names[row.id] = d['name']!;
-        updated[row.id] = int.parse(d['created']!);
+        final name = d['name'];
+        final created = int.tryParse(d['created'] ?? '');
+        if (name == null || name.trim().isEmpty || created == null) {
+          AppLogService.warning('collection_invalid_group id=${row.id}');
+          continue;
+        }
+        names[row.id] = name;
+        updated[row.id] = created;
       } else if (row.bindingKey case final key?) {
         bindings[row.id] = key;
       }
     }
     final references = <String, CollectionWork>{};
+    final items = <({String id, String group, String work, int created})>[];
     for (final row in rows) {
+      if (row.kind != 'item') continue;
       final data = row.data;
-      if (row.kind != 'item' || !names.containsKey(data['group'])) continue;
-      references.putIfAbsent(
-        data['work']!,
-        () => _parsedItemCache[data] ??= CollectionWork.fromItem(data),
-      );
+      final group = data['group'];
+      final work = data['work'];
+      final created = int.tryParse(data['created'] ?? '');
+      if (group == null || group.trim().isEmpty ||
+          work == null || work.trim().isEmpty || created == null ||
+          data['title'] == null ||
+          (data['source'] != 'local' && int.tryParse(data['onlineId'] ?? '') == null)) {
+        AppLogService.warning('collection_invalid_item id=${row.id}');
+        continue;
+      }
+      if (!names.containsKey(group)) continue;
+      try {
+        references.putIfAbsent(
+          work,
+          () => _parsedItemCache[data] ??= CollectionWork.fromItem(data),
+        );
+      } on FormatException {
+        AppLogService.warning('collection_invalid_item_metadata id=${row.id}');
+        continue;
+      }
+      items.add((id: row.id, group: group, work: work, created: created));
     }
     final localIds = <String, String>{
       for (final entry in bindings.entries)
@@ -219,16 +244,13 @@ class CollectionController extends ChangeNotifier {
       (id, reference) =>
           MapEntry(id, (reference: reference, work: resolve(reference))),
     );
-    for (final row in rows) {
-      if (row.kind != 'item') continue;
-      final d = row.data;
-      final groupId = d['group']!;
-      if (!names.containsKey(groupId)) continue;
-      final workId = d['work']!;
-      final work = resolved[workId]!.work;
-      final created = int.parse(d['created']!);
-      updated[groupId] = max(updated[groupId]!, created);
-      (members[groupId] ??= []).add((id: row.id, work: work, created: created));
+    for (final item in items) {
+      updated[item.group] = max(updated[item.group]!, item.created);
+      (members[item.group] ??= []).add((
+        id: item.id,
+        work: resolved[item.work]!.work,
+        created: item.created,
+      ));
     }
     if (_closed) return;
     int compareByTime(String a, String b, int aTime, int bTime) {

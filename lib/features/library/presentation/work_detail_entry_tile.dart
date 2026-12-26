@@ -147,7 +147,9 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       fileSize != null && fileSize > 0
           ? formatMediaFileSize(fileSize)
           : widget.unknownSizeLabel,
-      if (item.type == WorkEntryType.audio && item.duration != null)
+      if (item.type == WorkEntryType.audio &&
+          item.duration != null &&
+          item.duration! > Duration.zero)
         formatDurationWithUnits(item.duration!),
       if (item.extension.isNotEmpty) item.extension.substring(1),
     ].join(' · ');

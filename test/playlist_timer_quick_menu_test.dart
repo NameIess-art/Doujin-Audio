@@ -102,8 +102,13 @@ void main() {
       final resume = find.byKey(const ValueKey('playlist_resume_last_button'));
       expect(tester.widget<IconButton>(resume).onPressed, isNull);
       expect(
-        tester.widget<IconButton>(resume).tooltip,
-        fixture.languageProvider.tr('resume_last_playback'),
+        find.descendant(
+          of: resume,
+          matching: find.text(
+            fixture.languageProvider.tr('resume_last_playback'),
+          ),
+        ),
+        findsOneWidget,
       );
       final pause = tester.getRect(resume);
       final clear = tester.getRect(
@@ -112,16 +117,18 @@ void main() {
       final add = tester.getRect(
         find.byKey(const ValueKey('playlist_add_queue_button')),
       );
-      final timer = tester.getSize(
+      final timerRect = tester.getRect(
         find.byTooltip(fixture.languageProvider.tr('timer')),
       );
       final pillButton = HeaderActionPill.buttonConstraints.smallest;
-      expect(pillButton.height, timer.height);
-      expect(pause.size, pillButton);
-      expect(clear.size, pillButton);
-      expect(add.size, pillButton);
-      expect(clear.center.dx - pause.center.dx, pillButton.width);
-      expect(add.center.dx - clear.center.dx, pillButton.width);
+      expect(pillButton.height, timerRect.height);
+      expect(pause.height, pillButton.height);
+      expect(pause.width, greaterThanOrEqualTo(pillButton.width));
+      expect(clear.width, greaterThanOrEqualTo(pillButton.width));
+      expect(add.width, greaterThanOrEqualTo(pillButton.width));
+      expect(clear.left, closeTo(pause.right, 0.5));
+      expect(add.left, closeTo(clear.right, 0.5));
+      expect(timerRect.left - add.right, greaterThanOrEqualTo(6));
 
       final i18n = fixture.languageProvider;
       await tester.longPress(

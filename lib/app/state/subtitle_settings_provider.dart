@@ -129,6 +129,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
   bool _editingAppearance = false;
   final Map<String, String?> _pendingAppearanceWrites = {};
   Future<void>? _appearancePersistence;
+  final _pendingLists = <String, List<String>>{};
   Future<void>? _listPersistence;
   SubtitleSettingsState? _standaloneState;
   final StreamController<SubtitleSettingsState> _streamController =
@@ -202,7 +203,12 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       final parts = s.split('|');
       if (parts.length == 2) globalMap[parts[0]] = parts[1] == 'true';
     }
-    final backgroundOpacity = double.tryParse(opacityStr ?? '') ?? 0.2;
+    double readNumber(String? raw, double min, double max, double fallback) {
+      final value = double.tryParse(raw ?? '');
+      if (value == null || !value.isFinite) return fallback;
+      return value.clamp(min, max).toDouble();
+    }
+
     Color? fontColor;
     if (fontColorStr != null && fontColorStr.isNotEmpty) {
       final c = int.tryParse(fontColorStr, radix: 16);
@@ -213,17 +219,15 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       final c = int.tryParse(bgColorStr, radix: 16);
       if (c != null) backgroundColor = Color(c);
     }
-    final borderDepth = double.tryParse(borderDepthStr ?? '') ?? 0.5;
-    final fontSize = double.tryParse(fontSizeStr ?? '') ?? 16;
     return SubtitleSettingsState(
       showSubtitlesMap: showMap,
       globalSubtitlesMap: globalMap,
       fontFamily: fontFamily ?? '',
       fontColor: fontColor,
-      backgroundOpacity: backgroundOpacity,
+      backgroundOpacity: readNumber(opacityStr, 0, 1, 0.2),
       backgroundColor: backgroundColor,
-      borderDepth: borderDepth,
-      fontSize: fontSize,
+      borderDepth: readNumber(borderDepthStr, 0, 1, 0.5),
+      fontSize: readNumber(fontSizeStr, 12, 32, 16),
     );
   }
 
@@ -280,6 +284,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
   Future<void> reloadPersistedState() {
     _persistenceGeneration++;
     _pendingAppearanceWrites.clear();
+    _pendingLists.clear();
     _editingAppearance = false;
     final revision = ++_loadRevision;
     final pendingAppearance = _appearancePersistence;
@@ -304,9 +309,12 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
   }
 
   Future<void> flushPendingWrites() async {
-    final appearance = flushAppearancePersistence();
-    final lists = _listPersistence;
-    await Future.wait<void>([appearance, ?lists]);
+    final generation = _persistenceGeneration;
+    await Future.wait([flushAppearancePersistence(), _flushLists()]);
+    if (generation == _persistenceGeneration &&
+        (_pendingLists.isNotEmpty || _pendingAppearanceWrites.isNotEmpty)) {
+      throw StateError('subtitle_preferences_write_failed');
+    }
   }
 
   Future<void> flushAppearancePersistence() {
@@ -356,21 +364,37 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
   }
 
   void _persistStringList(String key, List<String> value) {
+    _pendingLists[key] = List<String>.unmodifiable(value);
+    unawaited(_flushLists());
+  }
+
+  Future<void> _flushLists() {
+    if (_pendingLists.isEmpty) {
+      return _listPersistence ?? Future<void>.value();
+    }
     final generation = _persistenceGeneration;
-    final snapshot = List<String>.unmodifiable(value);
     final previous = _listPersistence ?? Future<void>.value();
     late final Future<void> next;
     next = previous
         .then((_) async {
           if (generation != _persistenceGeneration) return;
-          await AppPreferences.setStringList(key, snapshot);
+          for (final entry in _pendingLists.entries.toList()) {
+            if (generation != _persistenceGeneration) return;
+            final saved = await AppPreferences.setStringList(
+              entry.key,
+              entry.value,
+            );
+            if (saved && identical(_pendingLists[entry.key], entry.value)) {
+              _pendingLists.remove(entry.key);
+            }
+          }
         })
         .whenComplete(() {
           if (identical(_listPersistence, next)) {
             _listPersistence = null;
           }
         });
-    _listPersistence = next;
+    return _listPersistence = next;
   }
 
   void _invalidatePendingLoad() {

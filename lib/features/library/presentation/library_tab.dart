@@ -20,6 +20,7 @@ import '../domain/remote_media_source.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/ui_operation_service.dart';
+import '../../../core/ui/undoable_removal_service.dart';
 import '../application/library_scanner_service.dart';
 import '../application/library_catalog.dart';
 import '../application/library_scan_coordinator.dart';
@@ -415,44 +416,80 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     if (!isSelectableLibraryNode(node)) return;
     final key = selectionKeyForLibraryNode(node);
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    setState(() {
-      if (!_selectedLibraryPaths.add(key)) {
-        _selectedLibraryPaths.remove(key);
-        if (_selectedLibraryPaths.isEmpty) _isSelectionMode = false;
+    if (!_selectedLibraryPaths.add(key)) {
+      _selectedLibraryPaths.remove(key);
+    }
+    if (_selectedLibraryPaths.isEmpty) {
+      if (_isSelectionMode) {
+        setState(() {
+          _isSelectionMode = false;
+          _selectionVersion.value++;
+        });
       }
+      return;
+    }
+    if (!_isSelectionMode) {
+      setState(() {
+        _isSelectionMode = true;
+        _selectionVersion.value++;
+      });
+    } else {
       _selectionVersion.value++;
-    });
+    }
   }
 
   void _toggleRemoteSelection(RemoteLibraryWork work) {
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
-    setState(() {
-      if (!_selectedRemoteWorkIds.add(work.workId)) {
-        _selectedRemoteWorkIds.remove(work.workId);
-        if (_selectedRemoteWorkIds.isEmpty) _isSelectionMode = false;
+    if (!_selectedRemoteWorkIds.add(work.workId)) {
+      _selectedRemoteWorkIds.remove(work.workId);
+    }
+    if (_selectedRemoteWorkIds.isEmpty) {
+      if (_isSelectionMode) {
+        setState(() {
+          _isSelectionMode = false;
+          _selectionVersion.value++;
+        });
       }
+      return;
+    }
+    if (!_isSelectionMode) {
+      setState(() {
+        _isSelectionMode = true;
+        _selectionVersion.value++;
+      });
+    } else {
       _selectionVersion.value++;
-    });
+    }
   }
 
   void _selectAllRemote(List<RemoteLibraryWork> visibleWorks) {
-    setState(() {
-      _selectedRemoteWorkIds
-        ..clear()
-        ..addAll(visibleWorks.map((work) => work.workId));
+    _selectedRemoteWorkIds
+      ..clear()
+      ..addAll(visibleWorks.map((work) => work.workId));
+    if (!_isSelectionMode) {
+      setState(() {
+        _isSelectionMode = _selectedRemoteWorkIds.isNotEmpty;
+        _selectionVersion.value++;
+      });
+    } else {
       _selectionVersion.value++;
-    });
+    }
   }
 
   void _selectAllLibrary(List<LibraryNode> tree) {
-    setState(() {
-      _selectedLibraryPaths
-        ..clear()
-        ..addAll(
-          tree.where(isSelectableLibraryNode).map(selectionKeyForLibraryNode),
-        );
+    _selectedLibraryPaths
+      ..clear()
+      ..addAll(
+        tree.where(isSelectableLibraryNode).map(selectionKeyForLibraryNode),
+      );
+    if (!_isSelectionMode) {
+      setState(() {
+        _isSelectionMode = _selectedLibraryPaths.isNotEmpty;
+        _selectionVersion.value++;
+      });
+    } else {
       _selectionVersion.value++;
-    });
+    }
   }
 
   Future<void> _scheduleWatchedFoldersRefresh({
@@ -935,97 +972,100 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                 // The normal header can reappear while its old copy fades out.
                 key: headerKey,
                 child: _isSelectionMode
-                    ? (selectedRemoteSource != null
-                          ? Consumer(
-                              builder: (context, ref, _) {
-                                final (works: sortedVisible, :indexById) =
-                                    ref
-                                        .watch(
-                                          remoteLibraryBrowseProjectionProvider(
-                                            selectedRemoteSource.id,
-                                          ),
-                                        )
-                                        .asData
-                                        ?.value ??
-                                    emptyRemoteLibraryProjection;
-                                final selectedIndices = [
-                                  for (final id in _selectedRemoteWorkIds)
-                                    ?indexById[id],
-                                ]..sort();
-                                final selectedWorks = [
-                                  for (final index in selectedIndices)
-                                    sortedVisible[index],
-                                ];
-                                final allSelected =
-                                    sortedVisible.isNotEmpty &&
-                                    selectedWorks.length >=
-                                        sortedVisible.length;
-                                return LibraryBatchSelectionHeader(
-                                  keyPrefix: 'library',
-                                  i18n: i18n,
-                                  selectedCount: selectedWorks.length,
-                                  allSelected: allSelected,
-                                  onSelectAll: sortedVisible.isEmpty
-                                      ? null
-                                      : () => _selectAllRemote(sortedVisible),
-                                  actions: remoteItemActions(
-                                    context,
-                                    ref,
-                                    selectedWorks,
-                                    exit: _exitSelectionMode,
-                                  ),
-                                  onExit: _exitSelectionMode,
-                                );
-                              },
-                            )
-                          : Consumer(
-                              builder: (context, ref, _) {
-                                final pinnedLibraryPaths = ref
-                                    .watch(
-                                      settingsStateProvider.select(
-                                        (state) =>
-                                            state.value?.pinnedLibraryPaths ??
-                                            const <String>[],
-                                      ),
-                                    )
-                                    .toSet();
-                                final tree = ref.watch(
-                                  librarySortedTreeUiProvider,
-                                );
-                                final selectableCount = tree
-                                    .where(isSelectableLibraryNode)
-                                    .length;
-                                final selectedSelections =
-                                    selectedLibraryNodeSelections(
-                                      tree,
-                                      _selectedLibraryPaths,
-                                    );
-                                final allSelected =
-                                    selectableCount > 0 &&
-                                    selectedSelections.length >=
-                                        selectableCount;
-                                return LibraryBatchSelectionHeader(
-                                  keyPrefix: 'library',
-                                  i18n: i18n,
-                                  selectedCount: selectedSelections.length,
-                                  allSelected: allSelected,
-                                  onSelectAll: selectableCount == 0
-                                      ? null
-                                      : () => _selectAllLibrary(tree),
-                                  actions: libraryItemActions(
-                                    context,
-                                    ref,
-                                    selectedSelections,
-                                    pinned: (item) =>
-                                        pinnedLibraryPaths.contains(
-                                          PathMatcher.normalize(item.path),
+                    ? ValueListenableBuilder<int>(
+                        valueListenable: _selectionVersion,
+                        builder: (context, _, _) => selectedRemoteSource != null
+                            ? Consumer(
+                                builder: (context, ref, _) {
+                                  final (works: sortedVisible, :indexById) =
+                                      ref
+                                          .watch(
+                                            remoteLibraryBrowseProjectionProvider(
+                                              selectedRemoteSource.id,
+                                            ),
+                                          )
+                                          .asData
+                                          ?.value ??
+                                      emptyRemoteLibraryProjection;
+                                  final selectedIndices = [
+                                    for (final id in _selectedRemoteWorkIds)
+                                      ?indexById[id],
+                                  ]..sort();
+                                  final selectedWorks = [
+                                    for (final index in selectedIndices)
+                                      sortedVisible[index],
+                                  ];
+                                  final allSelected =
+                                      sortedVisible.isNotEmpty &&
+                                      selectedWorks.length >=
+                                          sortedVisible.length;
+                                  return LibraryBatchSelectionHeader(
+                                    keyPrefix: 'library',
+                                    i18n: i18n,
+                                    selectedCount: selectedWorks.length,
+                                    allSelected: allSelected,
+                                    onSelectAll: sortedVisible.isEmpty
+                                        ? null
+                                        : () => _selectAllRemote(sortedVisible),
+                                    actions: remoteItemActions(
+                                      context,
+                                      ref,
+                                      selectedWorks,
+                                      exit: _exitSelectionMode,
+                                    ),
+                                    onExit: _exitSelectionMode,
+                                  );
+                                },
+                              )
+                            : Consumer(
+                                builder: (context, ref, _) {
+                                  final pinnedLibraryPaths = ref
+                                      .watch(
+                                        settingsStateProvider.select(
+                                          (state) =>
+                                              state.value?.pinnedLibraryPaths ??
+                                              const <String>[],
                                         ),
-                                    exit: _exitSelectionMode,
-                                  ),
-                                  onExit: _exitSelectionMode,
-                                );
-                              },
-                            ))
+                                      )
+                                      .toSet();
+                                  final tree = ref.watch(
+                                    librarySortedTreeUiProvider,
+                                  );
+                                  final selectableCount = tree
+                                      .where(isSelectableLibraryNode)
+                                      .length;
+                                  final selectedSelections =
+                                      selectedLibraryNodeSelections(
+                                        tree,
+                                        _selectedLibraryPaths,
+                                      );
+                                  final allSelected =
+                                      selectableCount > 0 &&
+                                      selectedSelections.length >=
+                                          selectableCount;
+                                  return LibraryBatchSelectionHeader(
+                                    keyPrefix: 'library',
+                                    i18n: i18n,
+                                    selectedCount: selectedSelections.length,
+                                    allSelected: allSelected,
+                                    onSelectAll: selectableCount == 0
+                                        ? null
+                                        : () => _selectAllLibrary(tree),
+                                    actions: libraryItemActions(
+                                      context,
+                                      ref,
+                                      selectedSelections,
+                                      pinned: (item) =>
+                                          pinnedLibraryPaths.contains(
+                                            PathMatcher.normalize(item.path),
+                                          ),
+                                      exit: _exitSelectionMode,
+                                    ),
+                                    onExit: _exitSelectionMode,
+                                  );
+                                },
+                              ),
+                      )
                     : Consumer(
                         key: const ValueKey<String>('library_top_header_host'),
                         builder: (context, ref, _) {
@@ -1053,29 +1093,49 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                     (c) => c.worksFor(selectedRemoteSource.id),
                                   ),
                                 );
-                          final removals = ref.watch(
-                            undoableRemovalStateProvider,
-                          );
+                          final removalNamespace = selectedRemoteSource == null
+                              ? 'library'
+                              : 'remote_library';
+                          final hiddenKeys = ref
+                              .watch(
+                                undoableRemovalStateProvider.select(
+                                  (state) => _LibraryHiddenKeySet(
+                                    state.hiddenKeys.isEmpty
+                                        ? const <UndoableRemovalKey>{}
+                                        : {
+                                            for (final key in state.hiddenKeys)
+                                              if (key.namespace ==
+                                                  removalNamespace)
+                                                key,
+                                          },
+                                  ),
+                                ),
+                              )
+                              .keys;
                           final visibleLocalWorkCount =
                               selectedRemoteSource == null
-                              ? localRawTree
-                                    .where(
-                                      (node) => !removals.isHidden(
-                                        libraryRemovalKey(node.path),
-                                      ),
-                                    )
-                                    .length
+                              ? (hiddenKeys.isEmpty
+                                    ? localRawTree.length
+                                    : localRawTree
+                                          .where(
+                                            (node) => !hiddenKeys.contains(
+                                              libraryRemovalKey(node.path),
+                                            ),
+                                          )
+                                          .length)
                               : 0;
                           final visibleRemoteWorks =
                               selectedRemoteSource == null
                               ? const <RemoteLibraryWork>[]
-                              : remoteWorks
-                                    .where(
-                                      (w) => !removals.isHidden(
-                                        remoteWorkRemovalKey(w),
-                                      ),
-                                    )
-                                    .toList(growable: false);
+                              : (hiddenKeys.isEmpty
+                                    ? remoteWorks
+                                    : remoteWorks
+                                          .where(
+                                            (w) => !hiddenKeys.contains(
+                                              remoteWorkRemovalKey(w),
+                                            ),
+                                          )
+                                          .toList(growable: false));
                           final remoteTrackTotal = selectedRemoteSource == null
                               ? 0
                               : visibleRemoteWorks.fold<int>(
@@ -1502,12 +1562,20 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
   }) {
     return HeaderActionPill(
       shrinkSpacingToFit: true,
+      expandToFill: true,
       children: [
         UnifiedPopupMenuButton<_LibraryAddAction>(
           key: const ValueKey<String>('library_add_button'),
           enabled: !localImportDisabled,
           iconWidget: const BoldAddIcon(),
           tooltip: i18n.tr('add'),
+          triggerBuilder: (context, onPressed) =>
+              HeaderActionPill.buildAdaptiveTrigger(
+                context,
+                icon: const BoldAddIcon(),
+                label: i18n.tr('add'),
+                onPressed: onPressed,
+              ),
           iconSize: 20,
           padding: EdgeInsets.zero,
           constraints: HeaderActionPill.buttonConstraints,
@@ -1563,4 +1631,17 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       ],
     );
   }
+}
+
+final class _LibraryHiddenKeySet {
+  const _LibraryHiddenKeySet(this.keys);
+
+  final Set<UndoableRemovalKey> keys;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _LibraryHiddenKeySet && setEquals(keys, other.keys);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(keys);
 }

@@ -27,6 +27,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
     this.customWorkFolderName,
     this.destinationRoot,
     this.fileGroups = const {},
+    this.fileGroupStats = const {},
     this.onToggleFileGroup,
     this.hasActiveTask = false,
     this.onViewTasks,
@@ -40,6 +41,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
   final String? customWorkFolderName;
   final String? destinationRoot;
   final Map<AsmrDownloadFileGroup, bool?> fileGroups;
+  final Map<AsmrDownloadFileGroup, AsmrDownloadFileGroupStats?> fileGroupStats;
   final ValueChanged<AsmrDownloadFileGroup>? onToggleFileGroup;
   final bool hasActiveTask;
   final VoidCallback? onViewTasks;
@@ -234,19 +236,23 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                 child: Text(
                   i18n.tr('asmr_download_summary_selected', {
                     'count': selectedLeafCount,
-                    'size': selectedHasUnknownSize
-                        ? i18n.tr('asmr_download_size_unknown')
-                        : formatMediaFileSize(selectedTotalSizeBytes),
+                    'size': formatAsmrSelectionSize(
+                      i18n,
+                      totalSizeBytes: selectedTotalSizeBytes,
+                      hasUnknownSize: selectedHasUnknownSize,
+                    ),
                   }),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
             ],
           ),
-          if (fileGroups.values.any((value) => value != null)) ...[
+          if (fileGroups.values.any((value) => value != null) ||
+              fileGroupStats.values.any((value) => value != null)) ...[
             const SizedBox(height: 4),
             appNoPointerInkTheme(
               context: context,
@@ -256,26 +262,66 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                 runSpacing: 4,
                 children: [
                   for (final group in AsmrDownloadFileGroup.values)
-                    if (fileGroups[group] != null)
-                      FilterChip(
-                        key: ValueKey('asmr_download_file_group_${group.name}'),
-                        label: Text(switch (group) {
-                          AsmrDownloadFileGroup.image => i18n.tr(
-                            'asmr_download_file_group_image',
-                          ),
-                          _ => group.name.toUpperCase(),
-                        }),
-                        labelStyle: theme.chipTheme.labelStyle?.copyWith(
-                          fontSize: theme.textTheme.labelSmall?.fontSize,
-                        ),
-                        materialTapTargetSize: compactChipTapTarget
-                            ? MaterialTapTargetSize.shrinkWrap
-                            : MaterialTapTargetSize.padded,
-                        showCheckmark: false,
-                        selected: fileGroups[group] == true,
-                        onSelected: toggleFileGroup == null
-                            ? null
-                            : (_) => toggleFileGroup(group),
+                    if (fileGroupStats[group] != null ||
+                        fileGroups[group] != null)
+                      Builder(
+                        builder: (context) {
+                          final stats = fileGroupStats[group];
+                          final isSelected =
+                              fileGroups[group] ??
+                              (stats != null &&
+                                  stats.totalCount > 0 &&
+                                  stats.selectedCount == stats.totalCount);
+                          final isPartial =
+                              !isSelected &&
+                              stats != null &&
+                              stats.selectedCount > 0 &&
+                              stats.selectedCount < stats.totalCount;
+                          final baseLabel = switch (group) {
+                            AsmrDownloadFileGroup.image => i18n.tr(
+                              'asmr_download_file_group_image',
+                            ),
+                            AsmrDownloadFileGroup.subtitle => i18n.tr(
+                              'subtitles',
+                            ),
+                            _ => group.name.toUpperCase(),
+                          };
+                          final label =
+                              stats != null &&
+                                  stats.totalCount > 0 &&
+                                  stats.selectedCount > 0
+                              ? '$baseLabel ${stats.selectedCount}/${stats.totalCount}'
+                              : baseLabel;
+                          return FilterChip(
+                            key: ValueKey(
+                              'asmr_download_file_group_${group.name}',
+                            ),
+                            label: Text(label),
+                            labelStyle: theme.chipTheme.labelStyle?.copyWith(
+                              fontSize: theme.textTheme.labelSmall?.fontSize,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: isPartial ? cs.primary : null,
+                            ),
+                            backgroundColor: isPartial
+                                ? cs.primaryContainer.withValues(alpha: 0.35)
+                                : null,
+                            side: isPartial
+                                ? BorderSide(
+                                    color: cs.primary.withValues(alpha: 0.6),
+                                  )
+                                : null,
+                            materialTapTargetSize: compactChipTapTarget
+                                ? MaterialTapTargetSize.shrinkWrap
+                                : MaterialTapTargetSize.padded,
+                            showCheckmark: false,
+                            selected: isSelected,
+                            onSelected: toggleFileGroup == null
+                                ? null
+                                : (_) => toggleFileGroup(group),
+                          );
+                        },
                       ),
                 ],
               ),

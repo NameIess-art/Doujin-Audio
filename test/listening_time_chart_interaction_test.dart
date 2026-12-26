@@ -1309,6 +1309,76 @@ void main() {
       contains(listeningDurationText(i18n, const Duration(minutes: 15))),
     );
   });
+
+  testWidgets(
+    'empty bar window shows empty prompt and sub-second duration formats as <1s',
+    (tester) async {
+      await pumpChart(tester);
+      expect(
+        find.byKey(const ValueKey('listening-chart-empty')),
+        findsOneWidget,
+      );
+      expect(find.text(i18n.tr('listening_chart_empty')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('listening-chart-window-max')),
+        findsNothing,
+      );
+
+      await pumpChart(
+        tester,
+        days: [
+          ListeningDay(date: today, duration: const Duration(milliseconds: 500)),
+        ],
+      );
+      expect(
+        find.byKey(const ValueKey('listening-chart-empty')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('listening-chart-window-max')),
+            )
+            .data,
+        '<1s',
+      );
+    },
+  );
+
+  testWidgets(
+    'heatmap headers stay sparse without colliding across narrow columns',
+    (tester) async {
+      await pumpChart(
+        tester,
+        style: ListeningChartStyle.heatmap,
+        width: 360,
+        days: [
+          ListeningDay(date: today, duration: const Duration(minutes: 30)),
+        ],
+      );
+      // Switch to week interval where every column crosses a month boundary.
+      final weekChip = find.widgetWithText(
+        ChoiceChip,
+        i18n.tr('my_interval_week'),
+      );
+      await tester.ensureVisible(weekChip);
+      await tester.tap(weekChip);
+      await tester.pumpAndSettle();
+      // Opening date picker in heatmap mode never asserts.
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(
+        find.text(
+          MaterialLocalizations.of(
+            tester.element(find.byType(DatePickerDialog)),
+          ).cancelButtonLabel,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _CountingDays extends ListBase<ListeningDay> {

@@ -175,6 +175,8 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
   int _systemAccentRequest = 0;
   double _stablePortraitTopPadding = 0;
   double _stableLandscapeTopPadding = 0;
+  Size? _lastScreenDimensions;
+  double? _lastReportedShortestSide;
   late final AppOrientationController _orientationController;
   late final AppLanguageProvider _languageProvider;
   late final ValueNotifier<bool> _appTickersEnabled;
@@ -621,22 +623,65 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                       final rawTop = mediaQuery.padding.top;
                       final isLandscape =
                           mediaQuery.orientation == Orientation.landscape;
+                      final screenDimensions = Size(
+                        mediaQuery.size.shortestSide,
+                        mediaQuery.size.longestSide,
+                      );
+                      final lastDimensions = _lastScreenDimensions;
+                      final screenDimensionsChanged =
+                          lastDimensions != null &&
+                          ((lastDimensions.width - screenDimensions.width)
+                                      .abs() >
+                                  1 ||
+                              (lastDimensions.height - screenDimensions.height)
+                                      .abs() >
+                                  1);
+                      _lastScreenDimensions = screenDimensions;
 
-                      if (!isLandscape && rawTop > _stablePortraitTopPadding) {
-                        _stablePortraitTopPadding = rawTop;
-                      }
-
-                      final isAndroidLandscape =
-                          defaultTargetPlatform == TargetPlatform.android &&
-                          mediaQuery.orientation == Orientation.landscape;
-                      if (isAndroidLandscape) {
-                        // Playback hides the status bar; retain the same header inset
-                        // for the main page and every route in the navigator.
-                        _stableLandscapeTopPadding = math.max(
-                          _stableLandscapeTopPadding,
-                          math.max(rawTop, mediaQuery.viewPadding.top),
+                      if (screenDimensions.width > 0 &&
+                          _lastReportedShortestSide != screenDimensions.width) {
+                        _lastReportedShortestSide = screenDimensions.width;
+                        unawaited(
+                          _orientationController.updateShortestSide(
+                            screenDimensions.width,
+                          ),
                         );
                       }
+
+                      if (screenDimensionsChanged) {
+                        _stablePortraitTopPadding = 0;
+                        _stableLandscapeTopPadding = 0;
+                      }
+
+                      final isImmersive =
+                          _orientationController.isImmersiveMode;
+                      final isAndroidLandscape =
+                          defaultTargetPlatform == TargetPlatform.android &&
+                          isLandscape;
+
+                      if (!isLandscape) {
+                        if (rawTop > 0) {
+                          _stablePortraitTopPadding = isImmersive
+                              ? math.max(_stablePortraitTopPadding, rawTop)
+                              : rawTop;
+                        }
+                      } else if (isAndroidLandscape) {
+                        final liveLandscapeTop = math.max(
+                          rawTop,
+                          mediaQuery.viewPadding.top,
+                        );
+                        if (liveLandscapeTop > 0) {
+                          // Playback hides the status bar; retain the same header inset
+                          // for the main page and every route in the navigator.
+                          _stableLandscapeTopPadding = isImmersive
+                              ? math.max(
+                                  _stableLandscapeTopPadding,
+                                  liveLandscapeTop,
+                                )
+                              : liveLandscapeTop;
+                        }
+                      }
+
                       final stableTop = isAndroidLandscape
                           // The first landscape frame can arrive after immersive
                           // mode has hidden both inset values. Retain the known
@@ -681,9 +726,12 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                         .navigationInputAllowed,
                     child: navigatorContent,
                   );
-            final content = ListenableBuilder(
+            Widget wrapWithGlobalShortcuts(
+              Widget target, {
+              ValueListenable<bool>? playbackOnly,
+            }) => ListenableBuilder(
               listenable: _runtimeBootstrapController,
-              child: lockedContent,
+              child: target,
               builder: (context, child) => Consumer(
                 child: child,
                 builder: (context, ref, shortcutsChild) {
@@ -697,25 +745,31 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
                     navigationAllowed: UiInteractionCoordinator
                         .instance
                         .navigationInputAllowed,
+                    playbackOnly: playbackOnly,
                     child: shortcutsChild!,
                   );
                 },
               ),
             );
-            final platformContent = isWindows && widget.showWindowsTitleBar
-                ? AppRootPageFrame(
-                    navigatorKey: _navigatorKey,
-                    builder: _windowsRootPageFrameBuilder,
-                    child: content,
-                  )
-                : content;
+            final Widget hostedContent;
+            if (isWindows) {
+              final platformContent = widget.showWindowsTitleBar
+                  ? AppRootPageFrame(
+                      navigatorKey: _navigatorKey,
+                      builder: _windowsRootPageFrameBuilder,
+                      child: lockedContent,
+                    )
+                  : lockedContent;
+              hostedContent = wrapWithGlobalShortcuts(
+                WindowsFloatingPlayerHost(child: platformContent),
+                playbackOnly: windowsFloatingPlayerControls.floatingPlayer,
+              );
+            } else {
+              hostedContent = wrapWithGlobalShortcuts(lockedContent);
+            }
             return ValueListenableBuilder<bool>(
               valueListenable: _appTickersEnabled,
-              child: AppThemeRevealHost(
-                child: isWindows
-                    ? WindowsFloatingPlayerHost(child: platformContent)
-                    : platformContent,
-              ),
+              child: AppThemeRevealHost(child: hostedContent),
               builder: (context, enabled, child) =>
                   TickerMode(enabled: enabled, child: child!),
             );

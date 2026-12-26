@@ -19,6 +19,7 @@ import '../../library/application/dlsite_metadata_service.dart'
     show DlsiteRequestCancellation;
 import 'asmr_download_models.dart';
 import 'asmr_download_task_store.dart';
+import 'asmr_download_subtitles.dart';
 
 import 'asmr_download_planner.dart';
 import 'asmr_download_transfer_executor.dart';
@@ -38,6 +39,7 @@ export 'asmr_download_io.dart'
 class AsmrDownloadManager {
   AsmrDownloadManager({
     FileCachePlatformGateway? fileCacheGateway,
+    DownloadSubtitleReader? subtitles,
     JsonDocumentStore? jsonDocumentStore,
     Future<DlsiteMetadata> Function(String rjCode)? metadataLookup,
     Future<Directory> Function()? temporaryDirectoryProvider,
@@ -59,6 +61,7 @@ class AsmrDownloadManager {
        ),
        _persistenceReader = persistenceReader,
        _metadataLookup = metadataLookup,
+       _subtitles = subtitles,
        _persistTasks = persistTasks {
     _outputs = AsmrDownloadOutputStore(
       fileCacheGateway: _fileCacheGateway,
@@ -86,6 +89,7 @@ class AsmrDownloadManager {
   }
 
   final FileCachePlatformGateway _fileCacheGateway;
+  final DownloadSubtitleReader? _subtitles;
   static const AudioDetailJsonCodec _audioDetailJsonCodec =
       AudioDetailJsonCodec();
   final bool _persistTasks;
@@ -544,8 +548,7 @@ class AsmrDownloadManager {
           }
           if (existingTask.status == AsmrDownloadTaskStatus.paused ||
               existingTask.status == AsmrDownloadTaskStatus.failed) {
-            _enqueueExistingTask(existingTask);
-            await _store.pendingPersistenceWrites;
+            await _enqueueExistingTask(existingTask);
             return;
           }
         }
@@ -567,12 +570,11 @@ class AsmrDownloadManager {
       );
       _plannedFilesMap[workId] = plannedFiles;
       _store[workId] = queuedTask;
-
       if (!_queue.contains(workId) && !_activeTasks.contains(workId)) {
         _queue.add(workId);
       }
       _store.notifyTaskChanged();
-      await _store.pendingPersistenceWrites;
+      await _store.flushPersistence();
       _processQueue();
     } finally {
       _startingTasks.remove(workId);
@@ -768,7 +770,20 @@ class AsmrDownloadManager {
       }
 
       _transfers.throwIfCancelled(workId);
-      final succeeded = progress.failed == 0;
+      final allPlannedFiles = _planner.collectTaskFiles(taskSnapshot);
+      final succeeded = progress.failed == 0 &&
+          allPlannedFiles.every(
+            (file) => progress.completedFilePaths.contains(file.relativePath),
+          );
+      final subtitles = _subtitles;
+      if (succeeded && subtitles != null) {
+        await _outputs.saveDownloadSubtitles(
+          _store[workId]!,
+          subtitles,
+          () => _transfers.throwIfCancelled(workId),
+        );
+        _transfers.throwIfCancelled(workId);
+      }
       final finalDownloadedBytes = !succeeded
           ? progress.downloadedBytes
           : _store[workId]!.totalBytes;
@@ -966,7 +981,7 @@ class AsmrDownloadManager {
         await _transfers.waitFor(workId);
         continue;
       }
-      _enqueueExistingTask(task);
+      await _enqueueExistingTask(task);
       return;
     }
   }
@@ -1010,12 +1025,12 @@ class AsmrDownloadManager {
     } else {
       _manualRetryOnlyPaths[workId] = <String>{normalizedPath};
       _plannedFilesMap[workId] = <PlannedDownloadFile>[plannedFile];
-      _enqueueExistingTask(retryingTask);
+      await _enqueueExistingTask(retryingTask);
     }
     return true;
   }
 
-  void _enqueueExistingTask(AsmrDownloadTaskSnapshot task) {
+  Future<void> _enqueueExistingTask(AsmrDownloadTaskSnapshot task) async {
     final workId = task.work.workKey;
 
     _store[workId] = task.copyWith(
@@ -1024,6 +1039,7 @@ class AsmrDownloadManager {
     );
     if (!_queue.contains(workId)) _queue.add(workId);
     _store.notifyTaskChanged();
+    await _store.flushPersistence();
     _processQueue();
   }
 
@@ -1036,9 +1052,45 @@ class AsmrDownloadManager {
       if (_disposed) return restored.fromFile;
       for (final snapshot in restored.tasks) {
         final workKey = snapshot.task.work.workKey;
+        final workRoot = snapshot.task.workRootPath;
+        Set<String>? allowedStaging;
+        Future<Set<String>> ensureAllowedStaging() async =>
+            allowedStaging ??= await _outputs.allowedPersistentStagingPaths(
+              snapshot.task,
+              _planner.collectTaskFiles(snapshot.task),
+            );
+        final ownedPaths = <String>{};
+        for (final value in snapshot.createdOutputPaths) {
+          if (AsmrDownloadOutputStore.isPathWithinTaskScope(
+            value,
+            workRootPath: workRoot,
+          )) {
+            ownedPaths.add(value);
+          } else if (value.trim().endsWith('.doujin.part') &&
+              AsmrDownloadOutputStore.isPathWithinTaskScope(
+                value,
+                workRootPath: workRoot,
+                allowedStagingPaths: await ensureAllowedStaging(),
+              )) {
+            ownedPaths.add(value);
+          }
+        }
+        if (_disposed) return restored.fromFile;
+        final ownedJson = <String, CreatedDownloadJsonDocument>{
+          for (final entry in snapshot.createdJsonDocuments.entries)
+            if (AsmrDownloadOutputStore.isPathWithinTaskScope(
+                  entry.key,
+                  workRootPath: workRoot,
+                ) &&
+                AsmrDownloadOutputStore.isPathWithinTaskScope(
+                  entry.value.location.basePath,
+                  workRootPath: workRoot,
+                ))
+              entry.key: entry.value,
+        };
         _store.restoreTask(snapshot.task);
-        _outputs.createdOutputPaths[workKey] = snapshot.createdOutputPaths;
-        _outputs.createdJsonDocuments[workKey] = snapshot.createdJsonDocuments;
+        _outputs.createdOutputPaths[workKey] = ownedPaths;
+        _outputs.createdJsonDocuments[workKey] = ownedJson;
       }
       return restored.fromFile;
     } catch (error, stackTrace) {

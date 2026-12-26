@@ -15,6 +15,11 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  restoring_startup_placement_ = true;
+  const auto startup_placement =
+      DesktopIntegration::RestoreStartupPlacement(GetHandle());
+  restoring_startup_placement_ = false;
+
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -26,7 +31,9 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
-  desktop_ = std::make_unique<DesktopIntegration>(GetHandle(), flutter_controller_->engine()->messenger());
+  desktop_ = std::make_unique<DesktopIntegration>(
+      GetHandle(), flutter_controller_->engine()->messenger(),
+      startup_placement);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   desktop_->AttachContent(flutter_controller_->view()->GetNativeWindow());
   if (pending_activation_) {
@@ -95,6 +102,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_DPICHANGED: {
+      if (restoring_startup_placement_) {
+        return 0;
+      }
+      if (desktop_ && desktop_->IsFloatingPlayer()) {
+        if (auto handled = desktop_->HandleMessage(message, wparam, lparam)) {
+          return *handled;
+        }
+      }
       const auto result = Win32Window::MessageHandler(hwnd, message, wparam, lparam);
       if (desktop_) desktop_->HandleMessage(message, wparam, lparam);
       return result;

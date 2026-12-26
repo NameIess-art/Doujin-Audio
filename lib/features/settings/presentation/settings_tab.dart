@@ -103,6 +103,47 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   bool _observingLifecycle = false;
 
   final ScrollController _scrollController = WindowsSmoothScrollController();
+  _SettingsCategory _selectedCategory = _SettingsCategory.common;
+  Object? _detailLeaveGuardOwner;
+  _SettingsLeaveGuard? _detailLeaveGuard;
+  _AiSettingsDraft? _aiDraft;
+  _NetworkSettingsDraft? _networkDraft;
+
+  static const double _masterDetailBreakpoint = 880;
+  static const double _masterRailWidth = 248;
+  static const double _masterDetailContentMaxWidth = 660;
+
+  void _preserveAiDraft(_AiSettingsDraft? draft) {
+    _aiDraft = draft;
+  }
+
+  void _preserveNetworkDraft(_NetworkSettingsDraft? draft) {
+    _networkDraft = draft;
+  }
+
+  void _registerDetailLeaveGuard(Object owner, _SettingsLeaveGuard? guard) {
+    if (guard != null) {
+      _detailLeaveGuardOwner = owner;
+      _detailLeaveGuard = guard;
+    } else if (identical(_detailLeaveGuardOwner, owner)) {
+      _detailLeaveGuardOwner = null;
+      _detailLeaveGuard = null;
+    }
+  }
+
+  Future<void> _selectMasterCategory(_SettingsCategory category) async {
+    if (category == _selectedCategory) return;
+    final guard = _detailLeaveGuard;
+    if (guard != null) {
+      final canLeave = await guard();
+      if (!canLeave || !mounted) return;
+    }
+    setState(() {
+      _detailLeaveGuardOwner = null;
+      _detailLeaveGuard = null;
+      _selectedCategory = category;
+    });
+  }
 
   @override
   int get tabIndex => widget.tabIndex;
@@ -234,61 +275,187 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     final rightInset = 16 + mediaPadding.right;
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
     final tokens = AppDesignTokens.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return ScrollActivityGate(
       child: PageHeaderInset(
         topInset: contentTopInset,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: buildScrollToTopTransition(
-                AppPageContentTransition(
-                  child: ListView(
-                    controller: _scrollController,
-                    padding: EdgeInsets.fromLTRB(
-                      leftInset,
-                      contentTopInset,
-                      rightInset,
-                      bottomInset + AppSpacing.sm,
-                    ),
-                    clipBehavior: Clip.none,
-                    children: [
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: tokens.compactContentMaxWidth,
-                          ),
-                          child: SettingsTileTheme.categories(
-                            child: AppSettingsGroupCard(
-                              children: [
-                                for (final category in _SettingsCategory.values)
-                                  _SettingsCategoryTile(
-                                    category: category,
-                                    i18n: i18n,
-                                    onTap: () =>
-                                        _openSettingsCategory(category),
-                                  ),
-                              ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isMasterDetail =
+                constraints.maxWidth >= _masterDetailBreakpoint &&
+                (theme.platform == TargetPlatform.windows ||
+                    constraints.maxWidth > constraints.maxHeight);
+            if (isMasterDetail) {
+              return Stack(
+                key: const ValueKey('settings_master_detail_layout'),
+                children: [
+                  Positioned.fill(
+                    child: buildScrollToTopTransition(
+                      AppPageContentTransition(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              width: _masterRailWidth + mediaPadding.left,
+                              child: ListView(
+                                key: const ValueKey(
+                                  'settings_master_rail_list',
+                                ),
+                                controller: _scrollController,
+                                padding: EdgeInsets.fromLTRB(
+                                  12 + mediaPadding.left,
+                                  contentTopInset,
+                                  12,
+                                  bottomInset + AppSpacing.sm,
+                                ),
+                                children: [
+                                  for (final category
+                                      in _SettingsCategory.values)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: _SettingsMasterRailTile(
+                                        category: category,
+                                        i18n: i18n,
+                                        selected: category == _selectedCategory,
+                                        onTap: () => unawaited(
+                                          _selectMasterCategory(category),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
+                            Padding(
+                              padding: EdgeInsets.only(top: contentTopInset),
+                              child: VerticalDivider(
+                                width: 1,
+                                thickness: 1,
+                                color: cs.outlineVariant.withValues(
+                                  alpha: tokens.subtleBorderAlpha,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: KeyedSubtree(
+                                key: ValueKey<String>(
+                                  'settings_master_detail_${_selectedCategory.name}',
+                                ),
+                                child:
+                                    _selectedCategory == _SettingsCategory.about
+                                    ? AboutPage(
+                                        versionFuture:
+                                            _ensureAppVersionFuture(),
+                                        embedded: true,
+                                        maxContentWidth:
+                                            _masterDetailContentMaxWidth,
+                                      )
+                                    : _SettingsCategoryBody(
+                                        category: _selectedCategory,
+                                        maxContentWidth:
+                                            _masterDetailContentMaxWidth,
+                                        useLeftMediaPadding: false,
+                                        updateInfoListenable:
+                                            _updateInfoNotifier,
+                                        currentVersion:
+                                            _selectedCategory ==
+                                                _SettingsCategory
+                                                    .updatesPermissions
+                                            ? _ensureAppVersionFuture()
+                                            : null,
+                                        onShowSubtitleWindowSettings: () =>
+                                            _showSubtitleWindowSettings(
+                                              context,
+                                            ),
+                                        onChooseAsmrDownloadDestination:
+                                            _chooseAsmrDownloadDestination,
+                                        onClearApplicationCache: () =>
+                                            _clearApplicationCache(context),
+                                        onCheckForUpdates: () =>
+                                            _checkForUpdates(context),
+                                        onRegisterLeaveGuard:
+                                            _registerDetailLeaveGuard,
+                                        aiDraft: _aiDraft,
+                                        onPreserveAiDraft: _preserveAiDraft,
+                                        networkDraft: _networkDraft,
+                                        onPreserveNetworkDraft:
+                                            _preserveNetworkDraft,
+                                      ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: TopPageHeader(
+                      icon: Icons.settings_rounded,
+                      topCapsuleTitle: i18n.tr('settings'),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: buildScrollToTopTransition(
+                    AppPageContentTransition(
+                      child: ListView(
+                        controller: _scrollController,
+                        padding: EdgeInsets.fromLTRB(
+                          leftInset,
+                          contentTopInset,
+                          rightInset,
+                          bottomInset + AppSpacing.sm,
+                        ),
+                        clipBehavior: Clip.none,
+                        children: [
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: tokens.compactContentMaxWidth,
+                              ),
+                              child: SettingsTileTheme.categories(
+                                child: AppSettingsGroupCard(
+                                  children: [
+                                    for (final category
+                                        in _SettingsCategory.values)
+                                      _SettingsCategoryTile(
+                                        category: category,
+                                        i18n: i18n,
+                                        onTap: () =>
+                                            _openSettingsCategory(category),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: TopPageHeader(
-                icon: Icons.settings_rounded,
-                topCapsuleTitle: i18n.tr('settings'),
-                collapseController: _scrollController,
-              ),
-            ),
-          ],
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TopPageHeader(
+                    icon: Icons.settings_rounded,
+                    topCapsuleTitle: i18n.tr('settings'),
+                    collapseController: _scrollController,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -313,6 +480,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           onChooseAsmrDownloadDestination: _chooseAsmrDownloadDestination,
           onClearApplicationCache: () => _clearApplicationCache(context),
           onCheckForUpdates: () => _checkForUpdates(context),
+          aiDraft: _aiDraft,
+          onPreserveAiDraft: _preserveAiDraft,
+          networkDraft: _networkDraft,
+          onPreserveNetworkDraft: _preserveNetworkDraft,
         ),
       ),
     );
@@ -421,7 +592,7 @@ class _SettingsCategoryTile extends StatelessWidget {
               i18n.tr(category.labelKeyFor(theme.platform)),
               maxLines: 2,
               softWrap: true,
-              overflow: TextOverflow.visible,
+              overflow: TextOverflow.ellipsis,
               style:
                   listTileTheme.titleTextStyle ?? theme.textTheme.titleMedium,
             ),
@@ -444,7 +615,86 @@ class _SettingsCategoryTile extends StatelessWidget {
   }
 }
 
-class _SettingsCategoryPage extends ConsumerStatefulWidget {
+class _SettingsMasterRailTile extends StatelessWidget {
+  const _SettingsMasterRailTile({
+    required this.category,
+    required this.i18n,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _SettingsCategory category;
+  final AppLanguageProvider i18n;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final radius = BorderRadius.circular(tokens.radiusCard);
+    final label = i18n.tr(category.labelKeyFor(theme.platform));
+    final needsBorder =
+        tokens.highContrast ||
+        tokens.pureBlack ||
+        MediaQuery.highContrastOf(context);
+    final foreground = selected ? cs.onSecondaryContainer : cs.onSurface;
+    final iconColor = selected ? cs.primary : cs.onSurfaceVariant;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        key: ValueKey<String>('settings_master_rail_${category.name}'),
+        color: selected ? cs.secondaryContainer : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: selected && needsBorder
+              ? BorderSide(color: appOverlayBorderColor(cs, tokens))
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: AppEntryInkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  category.icon,
+                  color: iconColor,
+                  size: AppDesignTokens.opticalIconSize(category.icon, 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: foreground,
+                      fontWeight: selected
+                          ? (theme.platform == TargetPlatform.windows
+                                ? FontWeight.w600
+                                : FontWeight.w700)
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsCategoryPage extends ConsumerWidget {
   const _SettingsCategoryPage({
     required this.category,
     required this.updateInfoListenable,
@@ -453,6 +703,10 @@ class _SettingsCategoryPage extends ConsumerStatefulWidget {
     required this.onChooseAsmrDownloadDestination,
     required this.onClearApplicationCache,
     required this.onCheckForUpdates,
+    this.aiDraft,
+    this.onPreserveAiDraft,
+    this.networkDraft,
+    this.onPreserveNetworkDraft,
   }) : assert(category != _SettingsCategory.about);
 
   final _SettingsCategory category;
@@ -462,13 +716,103 @@ class _SettingsCategoryPage extends ConsumerStatefulWidget {
   final VoidCallback onChooseAsmrDownloadDestination;
   final VoidCallback onClearApplicationCache;
   final VoidCallback onCheckForUpdates;
+  final _AiSettingsDraft? aiDraft;
+  final ValueChanged<_AiSettingsDraft?>? onPreserveAiDraft;
+  final _NetworkSettingsDraft? networkDraft;
+  final ValueChanged<_NetworkSettingsDraft?>? onPreserveNetworkDraft;
 
   @override
-  ConsumerState<_SettingsCategoryPage> createState() =>
-      _SettingsCategoryPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageStateProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
+
+    return ScrollActivityGate(
+      child: Scaffold(
+        backgroundColor: cs.surface,
+        body: PageHeaderInset(
+          topInset: contentTopInset,
+          child: Stack(
+            children: [
+              AppPageContentTransition(
+                child: _SettingsCategoryBody(
+                  category: category,
+                  maxContentWidth: tokens.compactContentMaxWidth,
+                  useLeftMediaPadding: true,
+                  updateInfoListenable: updateInfoListenable,
+                  currentVersion: currentVersion,
+                  onShowSubtitleWindowSettings: onShowSubtitleWindowSettings,
+                  onChooseAsmrDownloadDestination:
+                      onChooseAsmrDownloadDestination,
+                  onClearApplicationCache: onClearApplicationCache,
+                  onCheckForUpdates: onCheckForUpdates,
+                  aiDraft: aiDraft,
+                  onPreserveAiDraft: onPreserveAiDraft,
+                  networkDraft: networkDraft,
+                  onPreserveNetworkDraft: onPreserveNetworkDraft,
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TopPageHeader(
+                  icon: category.icon,
+                  title: i18n.tr(
+                    category.labelKeyFor(Theme.of(context).platform),
+                  ),
+                  leading: const AppHeaderBackButton(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
+class _SettingsCategoryBody extends ConsumerStatefulWidget {
+  const _SettingsCategoryBody({
+    required this.category,
+    required this.maxContentWidth,
+    required this.useLeftMediaPadding,
+    required this.updateInfoListenable,
+    required this.currentVersion,
+    required this.onShowSubtitleWindowSettings,
+    required this.onChooseAsmrDownloadDestination,
+    required this.onClearApplicationCache,
+    required this.onCheckForUpdates,
+    this.onRegisterLeaveGuard,
+    this.aiDraft,
+    this.onPreserveAiDraft,
+    this.networkDraft,
+    this.onPreserveNetworkDraft,
+  }) : assert(category != _SettingsCategory.about);
+
+  final _SettingsCategory category;
+  final double maxContentWidth;
+  final bool useLeftMediaPadding;
+  final ValueListenable<AppUpdateInfo?> updateInfoListenable;
+  final Future<AppVersionInfo>? currentVersion;
+  final VoidCallback onShowSubtitleWindowSettings;
+  final VoidCallback onChooseAsmrDownloadDestination;
+  final VoidCallback onClearApplicationCache;
+  final VoidCallback onCheckForUpdates;
+  final _RegisterLeaveGuard? onRegisterLeaveGuard;
+  final _AiSettingsDraft? aiDraft;
+  final ValueChanged<_AiSettingsDraft?>? onPreserveAiDraft;
+  final _NetworkSettingsDraft? networkDraft;
+  final ValueChanged<_NetworkSettingsDraft?>? onPreserveNetworkDraft;
+
+  @override
+  ConsumerState<_SettingsCategoryBody> createState() =>
+      _SettingsCategoryBodyState();
+}
+
+class _SettingsCategoryBodyState extends ConsumerState<_SettingsCategoryBody> {
   final ScrollController _scrollController = WindowsSmoothScrollController();
   final Map<int, GlobalKey> _sectionTitleKeys = <int, GlobalKey>{};
   final _sectionTitleLayerKey = GlobalKey();
@@ -486,48 +830,17 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
-    final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
-
-    return ScrollActivityGate(
-      child: Scaffold(
-        backgroundColor: cs.surface,
-        body: PageHeaderInset(
-          topInset: contentTopInset,
-          child: Stack(
-            children: [
-              AppPageContentTransition(child: Consumer(builder: _buildContent)),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: TopPageHeader(
-                  icon: widget.category.icon,
-                  title: i18n.tr(
-                    widget.category.labelKeyFor(Theme.of(context).platform),
-                  ),
-                  leading: const AppHeaderBackButton(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildContent(BuildContext context, WidgetRef ref, Widget? child) {
-    ref.watch(appLanguageStateProvider);
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
     final settings = ref.read(settingsRepositoryProvider);
     final settingsController = ref.read(settingsCommandControllerProvider);
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final platform = theme.platform;
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
     final mediaPadding = MediaQuery.paddingOf(context);
     final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
-    final leftInset = 16 + mediaPadding.left;
-    final rightInset = 16 + mediaPadding.right;
+    final leftInset =
+        16.0 + (widget.useLeftMediaPadding ? mediaPadding.left : 0.0);
+    final rightInset = 16.0 + mediaPadding.right;
 
     Widget buildSections(List<_SettingsSectionCard> rawSections) {
       final sections = <Widget>[];
@@ -584,7 +897,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
                 Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: tokens.compactContentMaxWidth,
+                      maxWidth: widget.maxContentWidth,
                     ),
                     child: SettingsTileTheme(child: Column(children: sections)),
                   ),
@@ -599,12 +912,10 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
             right: rightInset,
             child: Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: tokens.compactContentMaxWidth,
-                ),
+                constraints: BoxConstraints(maxWidth: widget.maxContentWidth),
                 child: IgnorePointer(
                   child: ExcludeSemantics(
-                    child: defaultTargetPlatform == TargetPlatform.android
+                    child: platform == TargetPlatform.android
                         ? titleLayer
                         : BackdropGroup(
                             backdropKey: _sectionTitleBackdropKey,
@@ -624,6 +935,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
         valueListenable: widget.updateInfoListenable,
         builder: (context, updateInfo, _) => buildSections(
           _buildSettingsUpdateSection(
+            platform: platform,
             i18n: i18n,
             settings: settings,
             cs: cs,
@@ -652,6 +964,7 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
         onShowSubtitleWindowSettings: widget.onShowSubtitleWindowSettings,
       ),
       _SettingsCategory.playback => _buildSettingsPlaybackSection(
+        platform: platform,
         i18n: i18n,
         settings: settings,
         settingsController: settingsController,
@@ -681,9 +994,15 @@ class _SettingsCategoryPageState extends ConsumerState<_SettingsCategoryPage> {
     return switch (widget.category) {
       _SettingsCategory.network => _NetworkSettingsControls(
         buildSections: buildSections,
+        onRegisterLeaveGuard: widget.onRegisterLeaveGuard,
+        initialDraft: widget.networkDraft,
+        onPreserveDraft: widget.onPreserveNetworkDraft,
       ),
       _SettingsCategory.aiModels => _AiSettingsControls(
         buildSections: buildSections,
+        onRegisterLeaveGuard: widget.onRegisterLeaveGuard,
+        initialDraft: widget.aiDraft,
+        onPreserveDraft: widget.onPreserveAiDraft,
       ),
       _ => const SizedBox.shrink(),
     };

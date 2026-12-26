@@ -1,3 +1,31 @@
+num? _number(Object? value) {
+  if (value == null) return null;
+  if (value is num && value.isFinite) return value;
+  throw const FormatException('invalid_sync_payload');
+}
+
+List<Object?> _list(Object? value) {
+  if (value == null) return const [];
+  if (value is List<Object?>) return value;
+  throw const FormatException('invalid_sync_payload');
+}
+
+Map<String, Object?> _object(Object? value) {
+  if (value is Map<String, Object?>) return value;
+  if (value is Map && value.keys.every((key) => key is String)) {
+    return Map<String, Object?>.from(value);
+  }
+  throw const FormatException('invalid_sync_payload');
+}
+
+Map<String, int> _ledgerValues(Object? value) =>
+    _object(value).map((key, amount) {
+      if (amount is! num || !amount.isFinite) {
+        throw const FormatException('invalid_sync_payload');
+      }
+      return MapEntry(key, amount.toInt());
+    });
+
 class SyncTrackStateEntry {
   const SyncTrackStateEntry({
     required this.workKey,
@@ -40,12 +68,12 @@ class SyncTrackStateEntry {
     return SyncTrackStateEntry(
       workKey: workKey,
       relativePath: relativePath,
-      positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
-      progressUpdatedAtMs: (json['progressUpdatedAtMs'] as num?)?.toInt(),
-      lastPlayedAtMs: (json['lastPlayedAtMs'] as num?)?.toInt(),
+      positionMs: _number(json['positionMs'])?.toInt() ?? 0,
+      progressUpdatedAtMs: _number(json['progressUpdatedAtMs'])?.toInt(),
+      lastPlayedAtMs: _number(json['lastPlayedAtMs'])?.toInt(),
       isFavorite: json['isFavorite'] == true,
-      favoriteUpdatedAtMs: (json['favoriteUpdatedAtMs'] as num?)?.toInt() ?? 0,
-      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
+      favoriteUpdatedAtMs: _number(json['favoriteUpdatedAtMs'])?.toInt() ?? 0,
+      updatedAtMs: _number(json['updatedAtMs'])?.toInt() ?? 0,
     );
   }
 }
@@ -84,8 +112,8 @@ class SyncHistoryWorkEntry {
         title: json['title']?.toString() ?? '',
         subtitle: json['subtitle']?.toString() ?? '',
         remoteCoverUrl: json['remoteCoverUrl']?.toString(),
-        lastPlayedAtMs: (json['lastPlayedAtMs'] as num?)?.toInt() ?? 0,
-        updatedAtMs: (json['updatedAtMs'] as num?)?.toInt(),
+        lastPlayedAtMs: _number(json['lastPlayedAtMs'])?.toInt() ?? 0,
+        updatedAtMs: _number(json['updatedAtMs'])?.toInt(),
       );
 }
 
@@ -136,11 +164,11 @@ class SyncTimeSegmentEntry {
       workKey: workKey,
       relativePath: relativePath,
       name: json['name']?.toString() ?? '',
-      startMs: (json['startMs'] as num?)?.toInt() ?? 0,
-      endMs: (json['endMs'] as num?)?.toInt() ?? 0,
-      colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF64B5F6,
-      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
-      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
+      startMs: _number(json['startMs'])?.toInt() ?? 0,
+      endMs: _number(json['endMs'])?.toInt() ?? 0,
+      colorValue: _number(json['colorValue'])?.toInt() ?? 0xFF64B5F6,
+      createdAtMs: _number(json['createdAtMs'])?.toInt() ?? 0,
+      updatedAtMs: _number(json['updatedAtMs'])?.toInt() ?? 0,
     );
   }
 }
@@ -205,22 +233,22 @@ class SyncWorkStateEntry {
       rjCode: json['rjCode']?.toString().trim() ?? '',
       workTitle: json['workTitle']?.toString() ?? '',
       circleName: json['circleName']?.toString() ?? '',
-      voiceActors: (json['voiceActors'] as List? ?? const [])
+      voiceActors: _list(json['voiceActors'])
           .map((e) => e.toString().trim())
           .where((e) => e.isNotEmpty)
           .toList(growable: false),
-      tags: (json['tags'] as List? ?? const [])
+      tags: _list(json['tags'])
           .map((e) => e.toString().trim())
           .where((e) => e.isNotEmpty)
           .toList(growable: false),
-      releaseDateMs: (json['releaseDateMs'] as num?)?.toInt(),
-      salesCount: (json['salesCount'] as num?)?.toInt(),
-      rating: (json['rating'] as num?)?.toDouble(),
-      detailUpdatedAtMs: (json['detailUpdatedAtMs'] as num?)?.toInt() ?? 0,
+      releaseDateMs: _number(json['releaseDateMs'])?.toInt(),
+      salesCount: _number(json['salesCount'])?.toInt(),
+      rating: _number(json['rating'])?.toDouble(),
+      detailUpdatedAtMs: _number(json['detailUpdatedAtMs'])?.toInt() ?? 0,
       listenStatus: json['listenStatus']?.toString(),
-      userRating: (json['userRating'] as num?)?.toInt(),
+      userRating: _number(json['userRating'])?.toInt(),
       reviewText: json['reviewText']?.toString() ?? '',
-      reviewUpdatedAtMs: (json['reviewUpdatedAtMs'] as num?)?.toInt() ?? 0,
+      reviewUpdatedAtMs: _number(json['reviewUpdatedAtMs'])?.toInt() ?? 0,
     );
   }
 }
@@ -335,7 +363,7 @@ class CrossPlatformSyncBundle {
     if (json['format'] != formatMagic) {
       throw const FormatException('invalid_sync_format');
     }
-    final version = (json['formatVersion'] as num?)?.toInt() ?? -1;
+    final version = _number(json['formatVersion'])?.toInt() ?? -1;
     if (version < 1 || version > currentFormatVersion) {
       throw const FormatException('unsupported_sync_version');
     }
@@ -345,45 +373,22 @@ class CrossPlatformSyncBundle {
       throw const FormatException('invalid_sync_payload');
     }
 
-    final tracks = (json['tracks'] as List? ?? const [])
-        .whereType<Map<Object?, Object?>>()
-        .map((m) => SyncTrackStateEntry.fromJson(Map<String, Object?>.from(m)))
+    final tracks = _list(json['tracks'])
+        .map((row) => SyncTrackStateEntry.fromJson(_object(row)))
         .toList(growable: false);
-
-    final dayLedger = <String, Map<String, int>>{};
-    if (json['deviceDayLedger'] is Map) {
-      for (final dev in (json['deviceDayLedger'] as Map).entries) {
-        if (dev.value is! Map) continue;
-        dayLedger[dev.key.toString()] = (dev.value as Map).map(
-          (k, v) => MapEntry(k.toString(), (v as num).toInt()),
-        );
-      }
-    }
-
-    final workDayLedger = <String, Map<String, Map<String, int>>>{};
-    if (json['deviceWorkDayLedger'] is Map) {
-      for (final dev in (json['deviceWorkDayLedger'] as Map).entries) {
-        if (dev.value is! Map) continue;
-        final dates = <String, Map<String, int>>{};
-        for (final dateEntry in (dev.value as Map).entries) {
-          if (dateEntry.value is! Map) continue;
-          dates[dateEntry.key.toString()] = (dateEntry.value as Map).map(
-            (k, v) => MapEntry(k.toString(), (v as num).toInt()),
-          );
-        }
-        workDayLedger[dev.key.toString()] = dates;
-      }
-    }
-
-    final history = (json['history'] as List? ?? const [])
-        .whereType<Map<Object?, Object?>>()
-        .map((m) => SyncHistoryWorkEntry.fromJson(Map<String, Object?>.from(m)))
+    final dayLedger = _object(json['deviceDayLedger'] ?? const {})
+        .map((device, days) => MapEntry(device, _ledgerValues(days)));
+    final workDayLedger = _object(json['deviceWorkDayLedger'] ?? const {})
+        .map((device, days) => MapEntry(
+          device,
+          _object(days).map((day, works) => MapEntry(day, _ledgerValues(works))),
+        ));
+    final history = _list(json['history'])
+        .map((row) => SyncHistoryWorkEntry.fromJson(_object(row)))
         .where((h) => h.workKey.isNotEmpty)
         .toList(growable: false);
-
-    final segments = (json['timeSegments'] as List? ?? const [])
-        .whereType<Map<Object?, Object?>>()
-        .map((m) => SyncTimeSegmentEntry.fromJson(Map<String, Object?>.from(m)))
+    final segments = _list(json['timeSegments'])
+        .map((row) => SyncTimeSegmentEntry.fromJson(_object(row)))
         .toList(growable: false);
 
     final deletedHistory = <String, int>{};
@@ -408,16 +413,13 @@ class CrossPlatformSyncBundle {
     if (json['interests'] is Map) {
       for (final entry in (json['interests'] as Map).entries) {
         if (entry.value is Map) {
-          interests[entry.key.toString()] = Map<String, Object?>.from(
-            entry.value as Map,
-          );
+          interests[entry.key.toString()] = _object(entry.value);
         }
       }
     }
 
-    final workStates = (json['workStates'] as List? ?? const [])
-        .whereType<Map<Object?, Object?>>()
-        .map((m) => SyncWorkStateEntry.fromJson(Map<String, Object?>.from(m)))
+    final workStates = _list(json['workStates'])
+        .map((row) => SyncWorkStateEntry.fromJson(_object(row)))
         .toList(growable: false);
 
     return CrossPlatformSyncBundle(
@@ -435,7 +437,7 @@ class CrossPlatformSyncBundle {
       deletedTimeSegments: deletedSegments,
       interests: interests,
       collections: [
-        for (final row in json['collections'] as List? ?? const [])
+        for (final row in _list(json['collections']))
           _decodeCollection(row),
       ],
       workStates: workStates,

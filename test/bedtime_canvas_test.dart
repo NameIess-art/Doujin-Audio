@@ -749,15 +749,15 @@ void main() {
         await tester.pump();
         expect(opacity(), 0.36);
         await tester.pump(const Duration(seconds: 16));
-        expect(opacity(), 0.20);
+        expect(opacity(), 0.22);
         reduced.value = false;
         await tester.pump();
         await tester.pump(const Duration(seconds: 2));
-        expect(opacity(), 0.16);
+        expect(opacity(), 0.22);
         await tester.tap(find.byType(BedtimeCanvasPage));
         await tester.pump();
         await tester.pump(const Duration(seconds: 2));
-        expect(opacity(), greaterThan(0.18));
+        expect(opacity(), greaterThan(0.24));
         reduced.value = true;
         await tester.pump();
         tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -792,7 +792,7 @@ void main() {
         // Wait for animateTo(0.0) duration (1200ms) to complete
         await tester.pump(const Duration(milliseconds: 1300));
 
-        // After stopping at 0.0, the opacity should be at baseline 0.16
+        // After stopping at 0.0, the opacity should be at baseline 0.22
         final textFinder = find.textContaining(':');
         expect(textFinder, findsOneWidget);
         final breathingFade = find.ancestor(
@@ -802,7 +802,7 @@ void main() {
         expect(breathingFade, findsOneWidget);
         expect(
           tester.widget<FadeTransition>(breathingFade).opacity.value,
-          closeTo(0.16, 0.01),
+          closeTo(0.22, 0.01),
         );
 
         // Touch the screen (PointerDown) to wake breathing animation
@@ -812,11 +812,11 @@ void main() {
         await gesture.up();
         await tester.pump();
 
-        // Advance 2 seconds into breathing animation (tween between 0.16 and 0.42)
+        // Advance 2 seconds into breathing animation (tween between 0.22 and 0.44)
         await tester.pump(const Duration(seconds: 2));
         expect(
           tester.widget<FadeTransition>(breathingFade).opacity.value,
-          greaterThan(0.18),
+          greaterThan(0.24),
         );
         final breathingContent = tester.widget<FadeTransition>(breathingFade);
         await tester.pump(const Duration(milliseconds: 100));

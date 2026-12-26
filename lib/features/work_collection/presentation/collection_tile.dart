@@ -11,6 +11,7 @@ import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/duration_overlay.dart';
 import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/work_listen_status_badge.dart';
+import '../../asmr/domain/asmr_models.dart' show AsmrWork;
 import '../../asmr/presentation/asmr_favorite_action.dart'
     show readAsmrWorkReviewDraft;
 import '../../asmr/presentation/asmr_providers.dart';
@@ -57,6 +58,7 @@ Widget collectionCover(
   double width, {
   bool artworkOnly = false,
   String? sourceLabel,
+  Duration? duration,
 }) {
   if (work.online case final online?) {
     return AsmrWorkCover(
@@ -71,6 +73,7 @@ Widget collectionCover(
       ? _LanCollectionCover(url: url, logicalWidth: width)
       : _LocalCollectionCover(path: work.cover, logicalWidth: width);
   if (artworkOnly) return artwork;
+  final hasDuration = duration != null && duration > Duration.zero;
   return SizedBox(
     width: width,
     height: width / kStandardCoverAspectRatio,
@@ -82,16 +85,27 @@ Widget collectionCover(
         fit: StackFit.expand,
         children: [
           artwork,
-          if (sourceLabel != null)
+          if (sourceLabel != null || hasDuration)
             Positioned(
               left: 4,
               right: 24,
               bottom: 4,
               child: Align(
                 alignment: AlignmentDirectional.bottomStart,
-                child: Tooltip(
-                  message: sourceLabel,
-                  child: CoverOverlayLabel(label: sourceLabel),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasDuration) DurationOverlay(duration: duration),
+                    if (hasDuration && sourceLabel != null)
+                      const SizedBox(width: 4),
+                    if (sourceLabel != null)
+                      Flexible(
+                        child: Tooltip(
+                          message: sourceLabel,
+                          child: CoverOverlayLabel(label: sourceLabel),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -262,12 +276,18 @@ class CollectionWorkTile extends ConsumerWidget {
       double width,
       WorkListenStatus? status, {
       String? sourceLabel,
+      Duration? duration,
     }) => SelectableCollectionCover(
       id: work.id,
       selected: selected,
       child: Stack(
         children: [
-          collectionCover(work, width, sourceLabel: sourceLabel),
+          collectionCover(
+            work,
+            width,
+            sourceLabel: sourceLabel,
+            duration: duration,
+          ),
           coverOverlay,
           if (status != null)
             Positioned(
@@ -284,21 +304,8 @@ class CollectionWorkTile extends ConsumerWidget {
 
     final Widget content;
     if (work.online case final online?) {
-      final controller = ref.watch(asmrLibraryControllerProvider);
-      final status = controller == null
-          ? online.listenStatus
-          : ref.watch(
-              asmrLibraryGlobalStateProvider.select(
-                (_) => readAsmrWorkReviewDraft(controller, online).listenStatus,
-              ),
-            );
-      content = AsmrWorkCardContent(
-        work: status == online.listenStatus
-            ? online
-            : online.copyWith(
-                listenStatus: status,
-                clearListenStatus: status == null,
-              ),
+      content = _OnlineCollectionWorkContent(
+        online: online,
         coverOverlay: coverOverlay,
         selected: selected,
         displayMode: mode,
@@ -313,7 +320,9 @@ class CollectionWorkTile extends ConsumerWidget {
       );
       final library = ref.read(libraryFacadeProvider);
       final prepared = library.resolvedPreparedWork(target);
-      final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
+      final detail = library.supportsPreparedWorkIndex
+          ? null
+          : library.resolvedAudioDetail(target);
       final Widget localContent;
       if (target.isLibraryRootFolder) {
         localContent = RootFolderCardContent(
@@ -356,7 +365,12 @@ class CollectionWorkTile extends ConsumerWidget {
                     fallbackCover(width, detail?.listenStatus),
               );
       }
-      content = prepared != null
+      content = library.supportsPreparedWorkIndex
+          ? PreparedLibraryCardScope.forTarget(
+              target: target,
+              child: localContent,
+            )
+          : prepared != null
           ? PreparedLibraryCardScope(work: prepared, child: localContent)
           : localContent;
     } else {
@@ -376,6 +390,9 @@ class CollectionWorkTile extends ConsumerWidget {
       final label = work.remoteOffline
           ? lang.tr('collection_remote_offline')
           : source;
+      final duration = peer != null && peer.durationMs > 0
+          ? Duration(milliseconds: peer.durationMs)
+          : null;
       content = LibraryLikeMetadataWorkCardContent(
         title: title,
         elementBuilder: ElementActionMenu.workCard,
@@ -406,12 +423,13 @@ class CollectionWorkTile extends ConsumerWidget {
           width,
           WorkListenStatus.tryFromWireValue(peer?.listenStatus),
           sourceLabel: label,
+          duration: duration,
         ),
       );
     }
     return CollectionCardSurface(
-      onTap: work.remoteOffline ? null : onTap,
-      onLongPress: work.remoteOffline ? null : onLongPress,
+      onTap: work.remoteOffline && !selectionMode ? null : onTap,
+      onLongPress: onLongPress,
       selectionMode: selectionMode,
       grid: gridWidth != null,
       child: work.available
@@ -420,6 +438,51 @@ class CollectionWorkTile extends ConsumerWidget {
               colorFilter: unavailableCollectionWorkColorFilter,
               child: content,
             ),
+    );
+  }
+}
+
+class _OnlineCollectionWorkContent extends ConsumerWidget {
+  const _OnlineCollectionWorkContent({
+    required this.online,
+    required this.coverOverlay,
+    required this.selected,
+    required this.displayMode,
+    required this.gridContentWidth,
+    required this.trailingActions,
+  });
+
+  final AsmrWork online;
+  final Widget coverOverlay;
+  final bool selected;
+  final WorkLibraryDisplayMode displayMode;
+  final double? gridContentWidth;
+  final Widget? trailingActions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(asmrLibraryControllerProvider);
+    final status = controller == null
+        ? online.listenStatus
+        : ref.watch(
+            asmrLibraryGlobalStateProvider.select(
+              (state) => state.hasValue
+                  ? readAsmrWorkReviewDraft(controller, online).listenStatus
+                  : online.listenStatus,
+            ),
+          );
+    return AsmrWorkCardContent(
+      work: status == online.listenStatus
+          ? online
+          : online.copyWith(
+              listenStatus: status,
+              clearListenStatus: status == null,
+            ),
+      coverOverlay: coverOverlay,
+      selected: selected,
+      displayMode: displayMode,
+      gridContentWidth: gridContentWidth,
+      trailingActions: trailingActions,
     );
   }
 }

@@ -276,6 +276,10 @@ class _FakeAsmrApiService extends AsmrApiService {
   Completer<void>? verifyTokenEntered;
   String? authFailureToken;
   Object? checkSessionError;
+  Object? loginError;
+  Object? putReviewError;
+  bool workCollected = true;
+  bool repeatFirstReviewPage = false;
   bool returnEmptyCheckSessionUserName = false;
   int verifyCalls = 0;
 
@@ -286,6 +290,7 @@ class _FakeAsmrApiService extends AsmrApiService {
     AsmrRequestCancellationToken? cancellationToken,
   }) async {
     loginCalls.add((name, password));
+    if (loginError != null) throw loginError!;
     return AsmrAuthSession(token: 'token-$name', userName: name);
   }
 
@@ -332,11 +337,17 @@ class _FakeAsmrApiService extends AsmrApiService {
     if (token == authFailureToken) {
       throw const AsmrApiException('Unauthorized', statusCode: 401);
     }
-    if (page > 1) return const <AsmrReviewRecord>[];
+    if (page > 1 && !repeatFirstReviewPage) return const <AsmrReviewRecord>[];
     return filter == null
         ? reviewsByFilter.values.expand((records) => records).toList()
         : reviewsByFilter[filter] ?? const <AsmrReviewRecord>[];
   }
+
+  @override
+  Future<bool> isWorkCollected(
+    int workId, {
+    AsmrRequestCancellationToken? cancellationToken,
+  }) async => workCollected;
 
   @override
   Future<void> putReviewProgress({
@@ -347,6 +358,7 @@ class _FakeAsmrApiService extends AsmrApiService {
     if (token == authFailureToken) {
       throw const AsmrApiException('Unauthorized', statusCode: 401);
     }
+    if (putReviewError != null) throw putReviewError!;
     putCalls.add((workId, progress, token));
   }
 
@@ -895,6 +907,99 @@ void main() {
       final relogged = await auth.restoreSession();
       expect(relogged?.userName, ' alice ');
       expect(api.loginCalls.last, (' alice ', 'secret'));
+    },
+  );
+
+  test(
+    'failed re-login restores previous authenticated session in controller',
+    () async {
+      final repo = _InMemoryAsmrRepository();
+      final prefs = AsmrPreferencesStore(repository: repo);
+      final api = _FakeAsmrApiService();
+      addTearDown(api.close);
+      final tokenStore = _MemoryAsmrTokenStore();
+      final auth = AsmrAuthService(apiService: api, tokenStore: tokenStore);
+      final sync = AsmrAccountSyncService(
+        authService: auth,
+        apiService: api,
+        preferencesStore: prefs,
+      );
+      final controller = AsmrLibraryController(
+        preferencesStore: prefs,
+        remoteCatalogService: AsmrRemoteCatalogService(
+          apiService: api,
+          persistenceRepository: repo,
+        ),
+        accountSyncService: sync,
+        backgroundSyncDebounce: Duration.zero,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize();
+      await controller.loginAsmrAccount('alice', 'secret');
+      expect(controller.asmrAccountName, 'alice');
+
+      api.loginError = const AsmrApiException('Bad credentials', statusCode: 401);
+      await expectLater(
+        controller.loginAsmrAccount('bob', 'wrong'),
+        throwsA(isA<AsmrApiException>()),
+      );
+
+      expect(controller.asmrAccountName, 'alice');
+      expect(controller.authViewState.userName, 'alice');
+      expect(sync.snapshot.session?.userName, 'alice');
+    },
+  );
+
+  test(
+    'HTTP 422 on existing work preserves pending sync operation and pagination stall aborts sync',
+    () async {
+      final repo = _InMemoryAsmrRepository();
+      final prefs = AsmrPreferencesStore(repository: repo);
+      final api = _FakeAsmrApiService();
+      addTearDown(api.close);
+      final tokenStore = _MemoryAsmrTokenStore();
+      final auth = AsmrAuthService(apiService: api, tokenStore: tokenStore);
+      final sync = AsmrAccountSyncService(
+        authService: auth,
+        apiService: api,
+        preferencesStore: prefs,
+      );
+
+      await sync.initialize();
+      await sync.login('alice', 'secret');
+      final work = _work(4201);
+      await sync.toggleFavorite(work);
+      expect(sync.snapshot.pendingOperations, hasLength(1));
+
+      // HTTP 422 while work still exists must retain the pending operation.
+      api.putReviewError = const AsmrApiException(
+        'Validation failed',
+        statusCode: 422,
+      );
+      api.workCollected = true;
+      final failed = await sync.synchronize(
+        language: AsmrContentLanguage.zh,
+        cancellationToken: AsmrRequestCancellationToken(),
+      );
+      expect(failed.succeeded, isFalse);
+      expect(sync.snapshot.pendingOperations, hasLength(1));
+
+      // Repeated page 1 forever must terminate with failure rather than looping.
+      api.putReviewError = null;
+      api.reviewsByFilter['marked'] = [
+        AsmrReviewRecord(
+          work: work,
+          progress: 'marked',
+          updatedAt: DateTime.utc(2026),
+        ),
+      ];
+      api.repeatFirstReviewPage = true;
+      final stalled = await sync.synchronize(
+        language: AsmrContentLanguage.zh,
+        cancellationToken: AsmrRequestCancellationToken(),
+      );
+      expect(stalled.succeeded, isFalse);
     },
   );
 }

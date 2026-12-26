@@ -92,7 +92,7 @@ const collectionLabelsEn = <String, String>{
 };
 const collectionLabelsJa = <String, String>{
   'collection_title': '作品コレクション',
-  'collection_collect': 'コレクションに追加',
+  'collection_collect': 'コレクション',
   'collection_collected': '追加済み',
   'collection_add_playlist': 'プレイリストに追加',
   'collection_choose': 'グループを選択',

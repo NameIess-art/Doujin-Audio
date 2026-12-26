@@ -107,6 +107,60 @@ class _LibrarySearchAllResultsState
   );
   final _rowOffsets = LibraryRowOffsets();
   int _layoutColumns = 1;
+  final Map<String, bool> _folderExpansionOverrides = <String, bool>{};
+  List<LibrarySearchRow>? _overrideVisibleRows;
+
+  bool _isFolderExpanded(
+    FilteredLibraryTreeResult result,
+    FolderNode folder,
+  ) =>
+      _folderExpansionOverrides[folder.normalizedPath] ??
+      result.expandedFolderPaths.contains(folder.normalizedPath);
+
+  bool _hasAnyExpandedFolder(FilteredLibraryTreeResult result) {
+    if (_folderExpansionOverrides.isEmpty) {
+      return result.expandedFolderPaths.isNotEmpty;
+    }
+    for (final path in result.expandedFolderPaths) {
+      if (_folderExpansionOverrides[path] ?? true) return true;
+    }
+    return _folderExpansionOverrides.values.any((expanded) => expanded);
+  }
+
+  List<LibrarySearchRow> _projectVisibleRows(
+    FilteredLibraryTreeResult result,
+  ) {
+    if (_folderExpansionOverrides.isEmpty) return result.initialRows;
+    if (_overrideVisibleRows case final cached?) return cached;
+    final rows = <LibrarySearchRow>[];
+    void visit(LibraryNode node, int depth) {
+      rows.add((node: node, depth: depth));
+      if (node is! FolderNode || !_isFolderExpanded(result, node)) return;
+      for (final child in node.children) {
+        visit(child, depth + 1);
+      }
+    }
+
+    for (final node in result.tree) {
+      visit(node, 0);
+    }
+    return _overrideVisibleRows = List<LibrarySearchRow>.unmodifiable(rows);
+  }
+
+  void _handleFolderExpansionChanged(FolderNode folder, bool expanded) {
+    final result = _visibleSearchResult;
+    if (result == null) return;
+    final path = folder.normalizedPath;
+    final defaultExpanded = result.expandedFolderPaths.contains(path);
+    setState(() {
+      if (expanded == defaultExpanded) {
+        _folderExpansionOverrides.remove(path);
+      } else {
+        _folderExpansionOverrides[path] = expanded;
+      }
+      _overrideVisibleRows = null;
+    });
+  }
 
   @override
   void didUpdateWidget(covariant LibrarySearchAllResults oldWidget) {
@@ -284,6 +338,8 @@ class _LibrarySearchAllResultsState
                 _visibleSearchResult = result;
                 _visibleSearchKey = requestKey;
                 _pendingSearch = null;
+                _folderExpansionOverrides.clear();
+                _overrideVisibleRows = null;
                 _clearSearchError();
               });
               widget.onTreeChanged(result.tree);
@@ -363,7 +419,7 @@ class _LibrarySearchAllResultsState
         onEditSearch: widget.onEditSearch,
       );
     } else {
-      final visibleItems = result.initialRows;
+      final visibleItems = _projectVisibleRows(result);
       final displayMode = ref.watch(workLibraryDisplayModeProvider);
       final language =
           ref.watch(appLanguageStateProvider).value?.language ?? i18n.language;
@@ -380,7 +436,8 @@ class _LibrarySearchAllResultsState
           : <String>{
               for (final path in pinnedPaths) PathMatcher.normalize(path),
             };
-      final canUseGrid = result.expandedFolderPaths.isEmpty;
+      final hasAnyExpanded = _hasAnyExpandedFolder(result);
+      final canUseGrid = result.expandedFolderPaths.isEmpty && !hasAnyExpanded;
       final useMasonryGrid =
           canUseGrid && displayMode == WorkLibraryDisplayMode.grid;
       final fixedExtents =
@@ -410,9 +467,12 @@ class _LibrarySearchAllResultsState
               : WorkLibraryDisplayMode.list,
           gridContentWidth: gridContentWidth,
           initiallyExpanded:
+              node is FolderNode && _isFolderExpanded(result, node),
+          onFolderExpansionChanged:
               node is FolderNode &&
-              result.expandedFolderPaths.isNotEmpty &&
-              result.expandedFolderPaths.contains(node.normalizedPath),
+                  result.expandedFolderPaths.contains(node.normalizedPath)
+              ? _handleFolderExpansionChanged
+              : null,
           renderChildrenInline: false,
           searchQuery: highlightQuery,
           isSelectionMode: isRoot && widget.isSelectionMode,
@@ -433,7 +493,7 @@ class _LibrarySearchAllResultsState
         }
         return Padding(
           key: ValueKey<String>('search_${node.path}'),
-          padding: EdgeInsets.only(left: item.depth * 8.0),
+          padding: EdgeInsets.only(left: math.min(item.depth * 8.0, 64.0)),
           child: ExcludeFocus(
             excluding: !canInteract,
             child: ExcludeSemantics(
@@ -527,8 +587,9 @@ class _LibrarySearchAllResultsState
                         libraryTileExtent(visibleItems[index].node),
                     onReady: () {
                       if (mounted &&
+                          _visibleSearchResult != null &&
                           identical(
-                            _visibleSearchResult?.initialRows,
+                            _projectVisibleRows(_visibleSearchResult!),
                             visibleItems,
                           ) &&
                           _layoutColumns == columnCount) {

@@ -432,6 +432,10 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
               builder: (context, _) {
                 final (suggestions, error, isLoadingSuggestions) =
                     _suggestions.value;
+                final voiceActors = suggestions?.voiceActors ?? const [];
+                final tags = suggestions?.tags ?? const [];
+                final hasAnySuggestions =
+                    voiceActors.isNotEmpty || tags.isNotEmpty;
                 final errorText = error == null
                     ? null
                     : localizedAsmrCatalogErrorText(i18n, error);
@@ -440,12 +444,83 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                 bool isSuggestionSelected(String value) =>
                     selectedDraftElements.isNotEmpty &&
                     selectedDraftElements.contains(value.toLowerCase());
+                void retrySuggestions() => unawaited(
+                  _searchController?.ensureSearchSuggestions(force: true),
+                );
+                final theme = Theme.of(context);
+                final cs = theme.colorScheme;
+                final tokens = AppDesignTokens.of(context);
+                final mergedErrorSliver = errorText == null
+                    ? null
+                    : SliverToBoxAdapter(
+                        child: Padding(
+                          key: const ValueKey<String>(
+                            'asmr_search_suggestions_error',
+                          ),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: cs.errorContainer.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusCard,
+                              ),
+                              border: Border.all(
+                                color: cs.error.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.cloud_off_rounded,
+                                    size: 18,
+                                    color: cs.error,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      errorText,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: cs.onSurface),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  TextButton.icon(
+                                    key: const ValueKey<String>(
+                                      'asmr_search_suggestions_retry',
+                                    ),
+                                    style: appCompactTextButtonStyle(),
+                                    onPressed: isLoadingSuggestions
+                                        ? null
+                                        : retrySuggestions,
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(i18n.tr('retry')),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                if (mergedErrorSliver != null &&
+                    !hasAnySuggestions &&
+                    !isLoadingSuggestions) {
+                  return mergedErrorSliver;
+                }
                 return SliverMainAxisGroup(
                   slivers: [
+                    ?mergedErrorSliver,
                     AppSearchSuggestionSection(
                       key: const ValueKey('asmr_search_voice_actors'),
                       title: i18n.tr('search_hot_voice_actors'),
-                      items: suggestions?.voiceActors ?? const [],
+                      items: voiceActors,
                       maxExpandedItems: AsmrSearchSuggestions.displayLimit,
                       isLoading: isLoadingSuggestions,
                       isSelected: isSuggestionSelected,
@@ -454,18 +529,11 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       expandLabel: i18n.tr('expand'),
                       collapseLabel: i18n.tr('collapse'),
                       accentColor: accent,
-                      errorText: errorText,
-                      retryLabel: i18n.tr('retry'),
-                      onRetry: () => unawaited(
-                        _searchController?.ensureSearchSuggestions(
-                          force: true,
-                        ),
-                      ),
                     ),
                     AppSearchSuggestionSection(
                       key: const ValueKey('asmr_search_tags'),
                       title: i18n.tr('search_hot_tags'),
-                      items: suggestions?.tags ?? const [],
+                      items: tags,
                       maxExpandedItems: AsmrSearchSuggestions.displayLimit,
                       isLoading: isLoadingSuggestions,
                       isSelected: isSuggestionSelected,
@@ -474,13 +542,6 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       expandLabel: i18n.tr('expand'),
                       collapseLabel: i18n.tr('collapse'),
                       accentColor: accent,
-                      errorText: errorText,
-                      retryLabel: i18n.tr('retry'),
-                      onRetry: () => unawaited(
-                        _searchController?.ensureSearchSuggestions(
-                          force: true,
-                        ),
-                      ),
                     ),
                   ],
                 );
@@ -581,6 +642,9 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                     ? null
                     : _clearFilters,
                 onEditSearch: _editSearch,
+                onOpenAccount: () => unawaited(
+                  _showAsmrAccountPanel(context, ref, preferRelogin: true),
+                ),
                 selectionListenable: _selectionListenable,
                 onToggleSelection: _toggleWorkSelection,
               );

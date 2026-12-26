@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:doujin_audio/app/application/work_review_sync_runtime_binding.dart';
+import 'package:doujin_audio/app/localization/app_language_en.dart';
+import 'package:doujin_audio/app/localization/app_language_ja.dart';
 import 'package:doujin_audio/app/localization/app_language_zh.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
@@ -979,6 +981,106 @@ void main() {
           await tester.pumpAndSettle();
           expect(rating, 1);
         }
+      },
+    );
+
+    testWidgets(
+      'Android rating bar stays left-to-right on phone widths and keeps stars left-aligned on overflow',
+      (tester) async {
+        // Flutter tests render with the square Ahem font, where ASCII letters
+        // are ~1.8x wider than real proportional fonts while CJK matches 1em.
+        final cases = <(Map<String, String>, double)>[
+          (appLanguageZh, 328),
+          (appLanguageJa, 328),
+          (appLanguageEn, 390),
+        ];
+        for (final (locale, width) in cases) {
+          for (final reviewText in ['', 'Saved note']) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: ThemeData(platform: TargetPlatform.android),
+                home: Scaffold(
+                  body: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: width,
+                      child: WorkUserReviewSection(
+                        listenStatus: null,
+                        userRating: null,
+                        reviewText: reviewText,
+                        translate: (key) => locale[key] ?? key,
+                        onStatusChanged: (_) {},
+                        onRatingChanged: (_) {},
+                        onOpenNoteEditor: () {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            final section = tester.getRect(find.byType(WorkUserReviewSection));
+            final star1 = tester.getRect(
+              find.byKey(const ValueKey<String>('work_review_star_1')),
+            );
+            final star5 = tester.getRect(
+              find.byKey(const ValueKey<String>('work_review_star_5')),
+            );
+            final note = tester.getRect(
+              find.byKey(const ValueKey<String>('work_review_note_button')),
+            );
+
+            expect(star1.left, section.left);
+            expect(note.right, section.right);
+            expect(note.left, greaterThan(star5.right));
+            expect(note.center.dy, star1.center.dy);
+            expect(star1.height, greaterThanOrEqualTo(44));
+            expect(note.height, greaterThanOrEqualTo(44));
+          }
+        }
+
+        // Under extreme narrow width + 2x text scale, wrapping keeps stars flush-left.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 260,
+                  child: MediaQuery(
+                    data: const MediaQueryData(
+                      textScaler: TextScaler.linear(2.0),
+                    ),
+                    child: WorkUserReviewSection(
+                      listenStatus: null,
+                      userRating: null,
+                      reviewText: '',
+                      translate: tr,
+                      onStatusChanged: (_) {},
+                      onRatingChanged: (_) {},
+                      onOpenNoteEditor: () {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final overflowSection = tester.getRect(
+          find.byType(WorkUserReviewSection),
+        );
+        final overflowStar1 = tester.getRect(
+          find.byKey(const ValueKey<String>('work_review_star_1')),
+        );
+        final overflowNote = tester.getRect(
+          find.byKey(const ValueKey<String>('work_review_note_button')),
+        );
+        expect(overflowStar1.left, overflowSection.left);
+        expect(overflowNote.top, greaterThanOrEqualTo(overflowStar1.bottom));
       },
     );
   });

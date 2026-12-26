@@ -11,20 +11,31 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../domain/asmr_models.dart';
+import '../application/asmr_api_service.dart';
 import '../application/asmr_download_models.dart';
 import '../application/asmr_download_selection.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/top_page_header.dart';
+import '../../../core/widgets/windows_smooth_scroll_controller.dart';
+import 'asmr_download_format.dart';
 import 'asmr_download_summary_card.dart';
 import 'asmr_download_selection_tree.dart';
 import 'asmr_download_task_page.dart';
+import 'asmr_error_text.dart';
 export 'asmr_download_task_page.dart';
+
+class _AsmrDownloadBootstrapMessageException implements Exception {
+  const _AsmrDownloadBootstrapMessageException(this.message);
+  final String message;
+}
 
 enum AsmrDownloadPageResult { added, skipped, canceled }
 
@@ -75,6 +86,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     super.initState();
     _work = widget.work;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       unawaited(_bootstrap());
     });
   }
@@ -142,7 +154,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                 }
                 work = await libraryController!.findWorkByRjCode(rjCode);
                 if (work == null) {
-                  throw StateError(
+                  throw _AsmrDownloadBootstrapMessageException(
                     i18n.tr('audio_detail_asmr_work_not_found', {'rj': rjCode}),
                   );
                 }
@@ -404,7 +416,6 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     final hasDestination = (_destinationRoot?.trim().isNotEmpty ?? false);
     final mediaPadding = MediaQuery.paddingOf(context);
     final isBatch = (widget.batchTotal ?? 0) > 1;
-    final isWindows = theme.platform == TargetPlatform.windows;
     final destinationLabel = i18n.tr(
       hasDestination
           ? 'asmr_download_change_path'
@@ -419,6 +430,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
           key: const ValueKey('asmr_download_destination'),
           tooltip: destinationLabel,
           color: primaryColor,
+          iconSize: 20,
+          padding: EdgeInsets.zero,
+          constraints: HeaderActionPill.buttonConstraints,
           onPressed: _starting || _loading || _choosingDestination
               ? null
               : _chooseDestination,
@@ -429,6 +443,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
           key: const ValueKey('asmr_download_skip_work'),
           tooltip: i18n.tr('batch_download_skip'),
           color: primaryColor,
+          iconSize: 20,
+          padding: EdgeInsets.zero,
+          constraints: HeaderActionPill.buttonConstraints,
           onPressed: _starting || _choosingDestination
               ? null
               : () => Navigator.of(context).pop(AsmrDownloadPageResult.skipped),
@@ -439,7 +456,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
     );
-    final listBottomPadding = 76 + bottomInset;
+    final listBottomPadding = 88 + bottomInset;
 
     final activeTaskStatus = _work == null
         ? null
@@ -452,9 +469,25 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         activeTaskStatus != AsmrDownloadTaskStatus.failed;
 
     final listTopPadding = AppPageHeaderMetrics.contentTopInset(context);
-    final fabRightInset = isWindows
-        ? math.max(20.0, 16.0 + mediaPadding.right)
-        : 16.0 + mediaPadding.right;
+
+    String bootstrapErrorMessage() {
+      final error = _bootstrapError;
+      if (error is _AsmrDownloadBootstrapMessageException) {
+        return error.message;
+      }
+      return localizedAsmrCatalogErrorText(i18n, error);
+    }
+
+    IconData bootstrapErrorIcon() {
+      final error = _bootstrapError;
+      if (error is _AsmrDownloadBootstrapMessageException) {
+        return Icons.search_off_rounded;
+      }
+      if (error != null && AsmrApiException.isAuthenticationError(error)) {
+        return Icons.account_circle_outlined;
+      }
+      return Icons.cloud_off_rounded;
+    }
 
     Widget buildSummaryHeader() {
       final summary = selection?.selectedSummary();
@@ -471,6 +504,11 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
           if (selection != null)
             for (final group in AsmrDownloadFileGroup.values)
               group: selection.groupSelection(group),
+        },
+        fileGroupStats: {
+          if (selection != null)
+            for (final group in AsmrDownloadFileGroup.values)
+              group: selection.groupStats(group),
         },
         onToggleFileGroup:
             selection == null || _loading || _starting || _choosingDestination
@@ -489,6 +527,157 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         switchInCurve: kAppFadeCurve,
         switchOutCurve: kAppFadeCurve,
         child: card,
+      );
+    }
+
+    Widget buildStickyBottomBar() {
+      if (selection == null) return const SizedBox.shrink();
+      final summary = selection.selectedSummary();
+      final allState = selection.allSelectionState;
+      final hasLeaves = selection.totalLeafCount > 0;
+      final canModifySelection =
+          !_loading && !_starting && !_choosingDestination && hasLeaves;
+      final sizeLabel = formatAsmrSelectionSize(
+        i18n,
+        totalSizeBytes: summary.totalSizeBytes,
+        hasUnknownSize: summary.hasUnknownSize,
+      );
+      final isAndroid = theme.platform == TargetPlatform.android;
+      final barBackground = HeaderFloatingSurface.backgroundColorFor(cs);
+      return DecoratedBox(
+        key: const ValueKey<String>('asmr_download_bottom_bar'),
+        decoration: BoxDecoration(
+          color: barBackground,
+          border: Border(
+            top: BorderSide(color: appOverlayBorderColor(cs, tokens)),
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            16 + mediaPadding.left,
+            10,
+            16 + mediaPadding.right,
+            10 + bottomInset,
+          ),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: tokens.readableContentMaxWidth,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        SizedBox.square(
+                          dimension: isAndroid ? 48 : 36,
+                          child: Checkbox(
+                            key: const ValueKey<String>(
+                              'asmr_download_select_all_checkbox',
+                            ),
+                            tristate: true,
+                            value: hasLeaves ? allState : false,
+                            activeColor: primaryColor,
+                            materialTapTargetSize: isAndroid
+                                ? MaterialTapTargetSize.padded
+                                : MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            onChanged: canModifySelection
+                                ? (_) {
+                                    selection.toggleAll(allState != true);
+                                    _refreshSelection();
+                                  }
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusSmall,
+                            ),
+                            onTap: canModifySelection
+                                ? () {
+                                    selection.toggleAll(allState != true);
+                                    _refreshSelection();
+                                  }
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    i18n.tr(
+                                      allState == true
+                                          ? 'deselect_all'
+                                          : 'select_all',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: cs.onSurface,
+                                        ),
+                                  ),
+                                  Text(
+                                    i18n.tr('asmr_download_summary_selected', {
+                                      'count': summary.leafCount,
+                                      'size': sizeLabel,
+                                    }),
+                                    key: const ValueKey<String>(
+                                      'asmr_download_bottom_summary',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  AppPrimaryButton(
+                    key: const ValueKey<String>('asmr_download_start_button'),
+                    expanded: false,
+                    icon: hasActiveTask
+                        ? Icons.downloading_rounded
+                        : Icons.download_rounded,
+                    label: i18n.tr(
+                      hasActiveTask
+                          ? 'asmr_download_view_task'
+                          : 'asmr_download_action',
+                    ),
+                    isLoading: !hasActiveTask && _starting,
+                    onPressed: hasActiveTask
+                        ? _openDownloadTasks
+                        : (_starting ||
+                              _choosingDestination ||
+                              summary.leafCount == 0)
+                        ? null
+                        : _startDownload,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
 
@@ -554,24 +743,25 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                                         buildSummaryHeader(),
                                         const SizedBox(height: 12),
                                       ],
-                                      Align(
-                                        alignment: Alignment.topCenter,
-                                        child: AppOperationFeedback(
-                                          message: i18n.tr(
-                                            'asmr_detail_load_failed',
-                                          ),
-                                          onAction: () {
-                                            setState(() {
-                                              _loading = true;
-                                              _bootstrapError = null;
-                                            });
-                                            unawaited(_bootstrap());
-                                          },
+                                      AppEmptyState(
+                                        key: const ValueKey<String>(
+                                          'asmr_download_bootstrap_error',
                                         ),
+                                        icon: bootstrapErrorIcon(),
+                                        title: bootstrapErrorMessage(),
+                                        actionLabel: i18n.tr('retry'),
+                                        actionIcon: Icons.refresh_rounded,
+                                        onAction: () {
+                                          setState(() {
+                                            _loading = true;
+                                            _bootstrapError = null;
+                                          });
+                                          unawaited(_bootstrap());
+                                        },
                                       ),
                                     ],
                                   ),
-                                )
+                                ).withWindowsSmoothScroll()
                               : ListenableBuilder(
                                   listenable: _selectionRevision,
                                   builder: (context, _) =>
@@ -593,20 +783,14 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                     ),
                   ),
                   Positioned(
-                    bottom: 16 + bottomInset,
-                    right: fabRightInset,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
                     child: AppDeferredFade(
                       visible: !_loading && _selection != null && _work != null,
-                      child: HeaderFloatingActionPill(
-                        pillKey: const ValueKey<String>(
-                          'asmr_download_start_button',
-                        ),
-                        icon: Icons.download_rounded,
-                        label: i18n.tr('asmr_download_action'),
-                        loading: _starting,
-                        onTap: _starting || _choosingDestination
-                            ? null
-                            : _startDownload,
+                      child: ListenableBuilder(
+                        listenable: _selectionRevision,
+                        builder: (context, _) => buildStickyBottomBar(),
                       ),
                     ),
                   ),
@@ -636,6 +820,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                               ? cs.onSurface
                               : cs.onSurfaceVariant,
                           fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       )
                     : null,

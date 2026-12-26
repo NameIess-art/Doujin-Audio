@@ -63,6 +63,35 @@ void main() {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
   });
 
+  testWidgets(
+    'bilingual timeline shows translation first and original exactly once',
+    (tester) async {
+      const source = '一行目\n二行目';
+      const translation = '第一行\n第二行';
+      await tester.pumpWidget(
+        _fixture().build(
+          TimelineSubtitleView(
+            cues: const [
+              SubtitleCue(
+                start: Duration.zero,
+                end: Duration(seconds: 4),
+                text: '$source\n$translation',
+                originalText: source,
+              ),
+            ],
+            onSeek: (_) async {},
+          ),
+        ),
+      );
+      await tester.pump();
+      final primary = find.byKey(const ValueKey('subtitle_timeline_text_0'));
+      expect(tester.widget<Text>(primary).data, translation);
+      expect(find.text(source), findsOneWidget);
+      expect(tester.getTopLeft(primary).dy, lessThan(tester.getTopLeft(find.text(source)).dy));
+    },
+    variant: kBothPlatforms,
+  );
+
   group('TimelineSubtitleView empty cues (#48)', () {
     testWidgets(
       'mounts with empty cues and transitions non-empty -> empty -> non-empty cleanly',
@@ -633,14 +662,22 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final surfaceRect = tester.getRect(surface);
         final feedbackCard = find.byKey(const ValueKey('fullscreen_video_feedback_card'));
 
-        void expectPureCircularFeedback(
+        void expectFeedback(
           IconData expectedIcon, {
           required bool hasProgressRing,
+          Pattern? expectedLabel,
         }) {
           expect(feedbackCard, findsOneWidget);
           final material = tester.widget<Material>(feedbackCard);
-          expect(material.shape, const CircleBorder());
-          expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
+          if (expectedLabel == null) {
+            expect(material.shape, const CircleBorder());
+            expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
+          } else {
+            expect(
+              find.descendant(of: feedbackCard, matching: find.textContaining(expectedLabel)),
+              findsOneWidget,
+            );
+          }
           expect(
             find.descendant(of: feedbackCard, matching: find.byIcon(expectedIcon)),
             findsOneWidget,
@@ -658,7 +695,11 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.tapAt(rightDoubleTap);
         await tester.pump(const Duration(milliseconds: 50));
         expect(session.position, const Duration(seconds: 35));
-        expectPureCircularFeedback(Icons.forward_5_rounded, hasProgressRing: false);
+        expectFeedback(
+          Icons.forward_5_rounded,
+          hasProgressRing: false,
+          expectedLabel: '00:35 (+5s)',
+        );
         expect(tester.getCenter(feedbackCard).dx, greaterThan(surfaceRect.center.dx));
 
         await tester.tapAt(rightDoubleTap);
@@ -667,14 +708,18 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump(const Duration(milliseconds: 50));
         expect(session.position, const Duration(seconds: 40));
 
-        // Double-tap on the left side skips -5s and shows left-aligned circular icon.
+        // Double-tap on the left side skips -5s and shows left-aligned feedback.
         final leftDoubleTap = Offset(surfaceRect.left + 40, surfaceRect.center.dy);
         await tester.tapAt(leftDoubleTap);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.tapAt(leftDoubleTap);
         await tester.pump(const Duration(milliseconds: 220));
         expect(session.position, const Duration(seconds: 35));
-        expectPureCircularFeedback(Icons.replay_5_rounded, hasProgressRing: false);
+        expectFeedback(
+          Icons.replay_5_rounded,
+          hasProgressRing: false,
+          expectedLabel: '00:35 (-5s)',
+        );
         expect(tester.getCenter(feedbackCard).dx, lessThan(surfaceRect.center.dx));
 
         final slider = find.descendant(
@@ -697,25 +742,29 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump(const Duration(milliseconds: 50));
         await tester.tapAt(surfaceRect.center);
         await tester.pump(const Duration(milliseconds: 220));
-        expectPureCircularFeedback(Icons.play_arrow_rounded, hasProgressRing: false);
+        expectFeedback(Icons.play_arrow_rounded, hasProgressRing: false);
         expect(tester.getCenter(feedbackCard).dx, closeTo(surfaceRect.center.dx, 0.1));
 
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pump(const Duration(milliseconds: 220));
 
-        // Horizontal drag shows circular fast-forward icon + progress ring, no text.
+        // Horizontal drag shows fast-forward icon + progress ring + target timecode/delta.
         final hDrag = await tester.startGesture(surfaceRect.center);
         await hDrag.moveBy(const Offset(40, 0));
         await hDrag.moveBy(const Offset(80, 0));
         await tester.pump(const Duration(milliseconds: 50));
-        expectPureCircularFeedback(Icons.fast_forward_rounded, hasProgressRing: true);
+        expectFeedback(
+          Icons.fast_forward_rounded,
+          hasProgressRing: true,
+          expectedLabel: RegExp(r'\d{2}:\d{2} \(\+\d+s\)'),
+        );
         await hDrag.up();
         await tester.pump();
         expect(session.position, greaterThan(const Duration(seconds: 35)));
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump(const Duration(milliseconds: 220));
 
-        // Left-side vertical drag adjusts brightness with circular ring icon, no text.
+        // Left-side vertical drag adjusts brightness with ring icon + percentage.
         final bDrag = await tester.startGesture(
           Offset(surfaceRect.left + 80, surfaceRect.center.dy),
         );
@@ -723,7 +772,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await bDrag.moveBy(const Offset(0, -80));
         await tester.pump(const Duration(milliseconds: 50));
         expect(feedbackCard, findsOneWidget);
-        expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
+        expect(
+          find.descendant(of: feedbackCard, matching: find.textContaining(RegExp(r'^\d+%$'))),
+          findsOneWidget,
+        );
         expect(
           find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget,
@@ -734,7 +786,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump(const Duration(milliseconds: 220));
 
-        // Right-side vertical drag adjusts volume with circular ring icon, no text.
+        // Right-side vertical drag adjusts volume with ring icon + percentage.
         final vDrag = await tester.startGesture(
           Offset(surfaceRect.right - 80, surfaceRect.center.dy),
         );
@@ -742,7 +794,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await vDrag.moveBy(const Offset(0, 100));
         await tester.pump(const Duration(milliseconds: 50));
         expect(feedbackCard, findsOneWidget);
-        expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
+        expect(
+          find.descendant(of: feedbackCard, matching: find.textContaining(RegExp(r'^\d+%$'))),
+          findsOneWidget,
+        );
         expect(
           find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget,
@@ -757,7 +812,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final hold = await tester.startGesture(surfaceRect.center);
         await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
         expect(repo.temporarySpeedCalls, [2.0]);
-        expectPureCircularFeedback(Icons.speed_rounded, hasProgressRing: false);
+        expectFeedback(Icons.speed_rounded, hasProgressRing: false);
         await hold.up();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 220));
@@ -777,7 +832,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.pump();
         expect(repo.temporarySpeedCalls, [2.0, null, 2.0, null, 2.0]);
         expect(session.temporarySpeed, 2.0);
-        expectPureCircularFeedback(Icons.speed_rounded, hasProgressRing: false);
+        expectFeedback(Icons.speed_rounded, hasProgressRing: false);
         await secondHold.up();
         await tester.pump();
         expect(repo.temporarySpeedCalls, [2.0, null, 2.0, null, 2.0, null]);
@@ -898,7 +953,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final surface = find.byKey(const ValueKey('fullscreen_video_gesture_surface'));
         final center = tester.getCenter(surface);
 
-        // Scroll up increases volume and displays circular ring icon without text.
+        // Scroll up increases volume and displays ring icon with percentage.
         await tester.sendEventToBinding(
           PointerScrollEvent(position: center, scrollDelta: const Offset(0, -120)),
         );
@@ -906,8 +961,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         expect(session.volume, greaterThan(1.0));
         final feedbackCard = find.byKey(const ValueKey('fullscreen_video_feedback_card'));
         expect(feedbackCard, findsOneWidget);
-        expect(tester.widget<Material>(feedbackCard).shape, const CircleBorder());
-        expect(find.descendant(of: feedbackCard, matching: find.byType(Text)), findsNothing);
+        expect(
+          find.descendant(of: feedbackCard, matching: find.textContaining(RegExp(r'^\d+%$'))),
+          findsOneWidget,
+        );
         expect(
           find.descendant(of: feedbackCard, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget,
@@ -1034,10 +1091,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         // without overlapping the cue text in portrait.
         final focusedCue = find.byKey(const ValueKey('subtitle_timeline_text_1'));
         final dashes = find.byKey(const ValueKey('subtitle_timeline_seek_dashes'));
-        final scale = tester.widget<AnimatedScale>(
+        expect(
           find.ancestor(of: focusedCue, matching: find.byType(AnimatedScale)),
+          findsNothing,
         );
-        expect(scale.scale, 1);
         final focusedCueRect = tester.getRect(focusedCue);
         final dashesRect = tester.getRect(dashes);
         expect(buttonRect.center.dy, closeTo(focusedCueRect.center.dy, 0.5));

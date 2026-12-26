@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:doujin_audio/core/network/network_route_settings.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
+import 'package:doujin_audio/core/translation/translation_service_settings.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_media_sources.dart';
 import 'package:doujin_audio/features/settings/application/network_service_probe.dart';
 import 'package:doujin_audio/features/settings/application/settings_repository.dart';
@@ -337,4 +338,165 @@ void main() {
     await probe.test('slow', Uri.parse('http://127.0.0.1:${server.port}'));
     expect(probe.result('slow').status, NetworkProbeStatus.failed);
   });
+
+  test(
+    'changing proxy host or translation endpoint clears saved credentials instead of reusing them',
+    () async {
+      String? proxySecret;
+      String? apiKeySecret;
+      String? appliedProxySecret;
+      String? appliedApiKey;
+      final settings = SettingsRepository(
+        readProxyPassword: () async => proxySecret,
+        writeProxyPassword: (value) async => proxySecret = value,
+        readTranslationApiKey: () async => apiKeySecret,
+        writeTranslationApiKey: (value) async => apiKeySecret = value,
+        onNetworkRouteChanged: (_, password) async {
+          appliedProxySecret = password;
+        },
+        onTranslationSettingsChanged: (_, apiKey) async {
+          appliedApiKey = apiKey;
+        },
+      );
+      addTearDown(settings.dispose);
+
+      const routeA = NetworkRouteSettings(
+        proxyMode: AppProxyMode.http,
+        proxyHost: 'proxy-a.example',
+        proxyPort: 8080,
+        proxyAuthenticationEnabled: true,
+        proxyUsername: 'alice',
+        proxyPasswordConfigured: true,
+      );
+      await settings.setNetworkRouteSettings(routeA, password: 'secret-a');
+      expect(proxySecret, 'secret-a');
+      expect(appliedProxySecret, 'secret-a');
+
+      // Changing proxy host without a new password must clear old secret.
+      await expectLater(
+        settings.setNetworkRouteSettings(
+          routeA.copyWith(proxyHost: 'proxy-b.example'),
+        ),
+        throwsFormatException,
+      );
+      expect(proxySecret, 'secret-a');
+
+      // Switching to non-authenticated route B clears stored secret.
+      await settings.setNetworkRouteSettings(
+        routeA.copyWith(
+          proxyHost: 'proxy-b.example',
+          proxyAuthenticationEnabled: false,
+          proxyPasswordConfigured: false,
+        ),
+      );
+      expect(proxySecret, isNull);
+      expect(appliedProxySecret, isNull);
+
+      const translationA = TranslationServiceSettings(
+        provider: TranslationProviderKind.openAiCompatible,
+        apiBaseUrl: 'https://api-a.example/v1',
+        model: 'gpt-4o-mini',
+        apiKeyConfigured: true,
+      );
+      await settings.setTranslationSettings(translationA, apiKey: 'key-a');
+      expect(apiKeySecret, 'key-a');
+      expect(appliedApiKey, 'key-a');
+
+      // Changing translation endpoint without a new key must clear old key.
+      await settings.setTranslationSettings(
+        translationA.copyWith(apiBaseUrl: 'https://api-b.example/v1'),
+      );
+      expect(apiKeySecret, isNull);
+      expect(appliedApiKey, isNull);
+      expect(settings.translationSettings.apiKeyConfigured, isFalse);
+    },
+  );
+
+  test(
+    'queued back-to-back endpoint and proxy changes never transfer credentials between targets',
+    () async {
+      String? proxySecret;
+      String? apiKeySecret;
+      String? appliedProxySecret;
+      String? appliedApiKey;
+      final settings = SettingsRepository(
+        readProxyPassword: () async => proxySecret,
+        writeProxyPassword: (value) async => proxySecret = value,
+        readTranslationApiKey: () async => apiKeySecret,
+        writeTranslationApiKey: (value) async => apiKeySecret = value,
+        onNetworkRouteChanged: (_, password) async {
+          appliedProxySecret = password;
+        },
+        onTranslationSettingsChanged: (_, apiKey) async {
+          appliedApiKey = apiKey;
+        },
+      );
+      addTearDown(settings.dispose);
+
+      const translationA = TranslationServiceSettings(
+        provider: TranslationProviderKind.openAiCompatible,
+        apiBaseUrl: 'https://api-a.example/v1',
+        model: 'gpt-4o-mini',
+        apiKeyConfigured: true,
+      );
+      const translationB = TranslationServiceSettings(
+        provider: TranslationProviderKind.openAiCompatible,
+        apiBaseUrl: 'https://api-b.example/v1',
+        model: 'gpt-4o-mini',
+        apiKeyConfigured: true,
+      );
+      await settings.setTranslationSettings(translationA, apiKey: 'key-a');
+
+      // Enqueue A -> B(key-b) and immediately enqueue B -> A(no key) without
+      // awaiting the first update. The second update must see B as the prior
+      // committed state and clear key-b instead of transferring it to A.
+      final firstTranslation = settings.setTranslationSettings(
+        translationB,
+        apiKey: 'key-b',
+      );
+      final secondTranslation = settings.setTranslationSettings(translationA);
+      await Future.wait([firstTranslation, secondTranslation]);
+
+      expect(
+        settings.translationSettings.apiBaseUrl,
+        'https://api-a.example/v1',
+      );
+      expect(settings.translationSettings.apiKeyConfigured, isFalse);
+      expect(apiKeySecret, isNull);
+      expect(appliedApiKey, isNull);
+
+      const routeA = NetworkRouteSettings(
+        proxyMode: AppProxyMode.http,
+        proxyHost: 'proxy-a.example',
+        proxyPort: 8080,
+        proxyAuthenticationEnabled: true,
+        proxyUsername: 'alice',
+        proxyPasswordConfigured: true,
+      );
+      const routeB = NetworkRouteSettings(
+        proxyMode: AppProxyMode.http,
+        proxyHost: 'proxy-b.example',
+        proxyPort: 8080,
+        proxyAuthenticationEnabled: true,
+        proxyUsername: 'bob',
+        proxyPasswordConfigured: true,
+      );
+      await settings.setNetworkRouteSettings(routeA, password: 'secret-a');
+
+      // Enqueue A -> B(secret-b) and immediately enqueue B -> A(no password).
+      // The second update must see B as the committed route and refuse to
+      // transfer secret-b to route A.
+      final firstRoute = settings.setNetworkRouteSettings(
+        routeB,
+        password: 'secret-b',
+      );
+      final secondRoute = settings.setNetworkRouteSettings(routeA);
+      await firstRoute;
+      await expectLater(secondRoute, throwsFormatException);
+
+      expect(settings.networkRouteSettings.proxyHost, 'proxy-b.example');
+      expect(proxySecret, 'secret-b');
+      expect(appliedProxySecret, 'secret-b');
+    },
+  );
 }

@@ -374,6 +374,143 @@ void main() {
     expect(styleCalls.last['language'], 'ja');
     await controller.detachRuntime();
   });
+
+  test('failed subtitle frame and style updates retry on the next sync', () async {
+    const channel = MethodChannel('test.subtitle.overlay.retry');
+    var failNextFrame = true;
+    var failNextStyle = true;
+    var frameCalls = 0;
+    var styleCalls = 0;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'updateSubtitle') {
+        frameCalls++;
+        if (failNextFrame) {
+          failNextFrame = false;
+          return <String, Object?>{
+            'ok': false,
+            'errorCode': 'platform_error',
+            'error': 'transient failure',
+          };
+        }
+      }
+      if (call.method == 'updateStyle') {
+        styleCalls++;
+        if (failNextStyle) {
+          failNextStyle = false;
+          return <String, Object?>{
+            'ok': false,
+            'errorCode': 'platform_error',
+            'error': 'transient failure',
+          };
+        }
+      }
+      return <String, Object?>{'ok': true, 'value': true};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final session = _OverlaySession(id: 'a', path: '/music/a.mp3');
+    addTearDown(session.positions.close);
+    final subtitles = _CountingSubtitles();
+    addTearDown(subtitles.dispose);
+    final controller = SubtitleOverlayController(
+      platform: SubtitleOverlayPlatformService(channel: channel),
+      styleThrottleInterval: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    controller.attachRuntime(
+      enabled: () => true,
+      targets: () => [_target(session)],
+      subtitles: () => subtitles,
+      style: () => (
+        fontSize: 20,
+        backgroundColor: null,
+        textColor: null,
+        backgroundOpacity: null,
+        fontFamily: null,
+        borderDepth: null,
+        language: 'zh',
+      ),
+    );
+
+    controller.requestRuntimeSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(styleCalls, 1);
+    expect(frameCalls, 1);
+
+    // Same style and same subtitle text must retry because the first send failed.
+    controller.requestRuntimeSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(styleCalls, 2);
+    expect(frameCalls, 2);
+
+    // Once succeeded, identical style and subtitle remain deduplicated.
+    controller.requestRuntimeSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(styleCalls, 2);
+    expect(frameCalls, 2);
+
+    await controller.detachRuntime();
+  });
+
+  test('serialized platform queue drops superseded frames before stopOverlay', () async {
+    const channel = MethodChannel('test.subtitle.overlay.serial');
+    final firstFrameCompleter = Completer<void>();
+    final methods = <String>[];
+    final frames = <Object?>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      methods.add(call.method);
+      if (call.method == 'updateSubtitle') {
+        frames.add(call.arguments);
+        if (frames.length == 1) {
+          await firstFrameCompleter.future;
+        }
+      }
+      return <String, Object?>{'ok': true, 'value': true};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final session = _OverlaySession(id: 'a', path: '/music/a.mp3');
+    addTearDown(session.positions.close);
+    final subtitles = _CountingSubtitles();
+    addTearDown(subtitles.dispose);
+    final controller = SubtitleOverlayController(
+      platform: SubtitleOverlayPlatformService(channel: channel),
+      styleThrottleInterval: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    controller.attachRuntime(
+      enabled: () => true,
+      targets: () => [_target(session)],
+      subtitles: () => subtitles,
+      style: () => (
+        fontSize: null,
+        backgroundColor: null,
+        textColor: null,
+        backgroundOpacity: null,
+        fontFamily: null,
+        borderDepth: null,
+        language: null,
+      ),
+    );
+
+    controller.requestRuntimeSync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(frames, hasLength(1));
+
+    // Queue a second frame while the first is in flight, then immediately stop.
+    session.emit(const Duration(seconds: 2));
+    final stopping = controller.stopRuntime(immediate: true);
+    firstFrameCompleter.complete();
+    await stopping;
+
+    // The superseded frame must NOT be sent after stopRuntime, and stopOverlay is last.
+    expect(frames, hasLength(1));
+    expect(methods.last, 'stopOverlay');
+  });
 }
 
 SubtitleOverlayTarget _target(PlaybackSession session, [String? source]) => (

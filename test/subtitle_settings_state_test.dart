@@ -26,6 +26,47 @@ class _CountingPreferences extends InMemorySharedPreferencesStore {
 }
 
 void main() {
+  test('invalid subtitle numbers fall back independently on restore', () async {
+    SharedPreferences.setMockInitialValues({
+      'subtitle_font_size': '33',
+      'subtitle_background_opacity': 'NaN',
+      'subtitle_border_depth': '0.8',
+    });
+    await AppPreferences.init();
+    final notifier = SubtitleSettingsNotifier();
+    addTearDown(notifier.dispose);
+    await notifier.reloadPersistedState();
+    expect(notifier.state.fontSize, 32);
+    expect(notifier.state.backgroundOpacity, 0.2);
+    expect(notifier.state.borderDepth, 0.8);
+
+    await AppPreferences.setString('subtitle_font_size', '32');
+    await AppPreferences.setString('subtitle_background_opacity', '-1');
+    await AppPreferences.setString('subtitle_border_depth', 'Infinity');
+    await notifier.reloadPersistedState();
+    expect(notifier.state.fontSize, 32);
+    expect(notifier.state.backgroundOpacity, 0.0);
+    expect(notifier.state.borderDepth, 0.5);
+  });
+
+  test('flush reports rejected lists and retries the latest snapshot', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _CountingPreferences()..rejectWrites = true;
+    SharedPreferencesStorePlatform.instance = store;
+    await AppPreferences.init();
+    final notifier = SubtitleSettingsNotifier();
+    addTearDown(notifier.dispose);
+    notifier.setGlobalEnabled('first', true);
+    notifier.setGlobalEnabled('second', true);
+    await expectLater(notifier.flushPendingWrites(), throwsStateError);
+    store.rejectWrites = false;
+    await notifier.flushPendingWrites();
+    expect((await store.getAll())['flutter.subtitle_global_map'], [
+      'first|true',
+      'second|true',
+    ]);
+  });
+
   test(
     'failed appearance writes keep the latest preview available for retry',
     () async {
@@ -40,6 +81,7 @@ void main() {
       await notifier.flushAppearancePersistence();
       expect(notifier.state.fontSize, 24);
       expect(notifier.state.appearanceSaveFailed, isTrue);
+      await expectLater(notifier.flushPendingWrites(), throwsStateError);
       notifier.beginAppearanceEdit();
       notifier.setFontSize(28);
       store.rejectWrites = false;

@@ -1192,7 +1192,9 @@ class AsmrLibraryController extends ChangeNotifier
       _refreshLoadedCategoriesForCurrentAuth();
     } catch (error) {
       if (operationEpoch != _authEpoch) return;
-      _authSession = null;
+      final restoredSnapshot = _accountSyncService.snapshot;
+      _authSession = restoredSnapshot.session;
+      _applyLocalAccountState(restoredSnapshot);
       _syncPhase = AsmrSyncPhase.failed;
       _lastSyncError = error;
       _bumpGlobalRevision();

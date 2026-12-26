@@ -744,6 +744,7 @@ extension _TimerTabBody on _TimerTabState {
                                       text: i18n.tr(
                                         'set_timer_to_enable_auto_resume',
                                       ),
+                                      allowWrap: true,
                                     ),
                                   ),
                                 ),

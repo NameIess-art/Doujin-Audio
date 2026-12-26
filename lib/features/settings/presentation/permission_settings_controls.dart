@@ -140,8 +140,9 @@ class _PermissionSettingsControlsState
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final status = _status;
-    final backgroundDescription =
-        status?.sleepStandbyOptimizationEnabled == true
+    final hasSleepStandbyRisk =
+        status?.sleepStandbyOptimizationEnabled == true;
+    final backgroundDescription = hasSleepStandbyRisk
         ? '${i18n.tr('permission_background_description')}\n\n${i18n.tr('permission_sleep_standby_warning')}'
         : i18n.tr('permission_background_description');
     final content = AppSettingsGroupCard(
@@ -152,6 +153,10 @@ class _PermissionSettingsControlsState
           enabled: status?.backgroundRunAllowed,
           enabledLabel: i18n.tr('permission_enabled'),
           disabledLabel: i18n.tr('permission_not_enabled'),
+          warning: hasSleepStandbyRisk,
+          warningText: hasSleepStandbyRisk
+              ? i18n.tr('permission_sleep_standby_inline_warning')
+              : null,
           onTap: () => _open(
             title: i18n.tr('allow_background_run'),
             description: backgroundDescription,
@@ -228,6 +233,8 @@ class _PermissionActionTile extends StatelessWidget {
     required this.enabledLabel,
     required this.disabledLabel,
     required this.onTap,
+    this.warning = false,
+    this.warningText,
   });
 
   final String title;
@@ -236,10 +243,12 @@ class _PermissionActionTile extends StatelessWidget {
   final String enabledLabel;
   final String disabledLabel;
   final VoidCallback onTap;
+  final bool warning;
+  final String? warningText;
 
   @override
   Widget build(BuildContext context) {
-    return AppSettingsActionTile(
+    final tile = AppSettingsActionTile(
       title: title,
       icon: icon,
       onTap: onTap,
@@ -247,7 +256,66 @@ class _PermissionActionTile extends StatelessWidget {
         enabled: enabled,
         enabledLabel: enabledLabel,
         disabledLabel: disabledLabel,
+        warning: warning,
       ),
+    );
+    if (warningText == null) return tile;
+    final theme = Theme.of(context);
+    final tokens = AppDesignTokens.of(context);
+    final cs = theme.colorScheme;
+    final radius = BorderRadius.circular(tokens.radiusControl);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        tile,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Material(
+            key: const ValueKey('permission_sleep_standby_inline_warning'),
+            color: tokens.warningContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: tokens.highContrast || tokens.pureBlack
+                  ? BorderSide(color: appOverlayBorderColor(cs, tokens))
+                  : BorderSide.none,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: tokens.onWarningContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        warningText!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.onWarningContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -258,11 +326,13 @@ class PermissionStatusBadge extends StatelessWidget {
     required this.enabled,
     required this.enabledLabel,
     required this.disabledLabel,
+    this.warning = false,
   });
 
   final bool? enabled;
   final String enabledLabel;
   final String disabledLabel;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
@@ -273,10 +343,18 @@ class PermissionStatusBadge extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final color = isEnabled ? tokens.onSuccessContainer : cs.onErrorContainer;
-    final backgroundColor = isEnabled
-        ? tokens.successContainer
-        : cs.errorContainer;
+    final Color color;
+    final Color backgroundColor;
+    if (!isEnabled) {
+      color = cs.onErrorContainer;
+      backgroundColor = cs.errorContainer;
+    } else if (warning) {
+      color = tokens.onWarningContainer;
+      backgroundColor = tokens.warningContainer;
+    } else {
+      color = tokens.onSuccessContainer;
+      backgroundColor = tokens.successContainer;
+    }
     final label = isEnabled ? enabledLabel : disabledLabel;
     return PlaceholderContentTransition(
       showPlaceholder: enabled == null,

@@ -505,7 +505,11 @@ final class DefaultJsonDocumentStore implements JsonDocumentStore {
         bytesWritten: bytes.length,
       );
     } on Object catch (error) {
-      if (await temporary.exists()) await temporary.delete();
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } on Object {
+        // Proceed to restore the displaced document even if temp cleanup fails.
+      }
       if (movedExisting != null && await movedExisting.exists()) {
         if (await target.exists()) await target.delete();
         await movedExisting.rename(target.path);

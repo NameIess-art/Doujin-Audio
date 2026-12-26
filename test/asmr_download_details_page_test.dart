@@ -639,7 +639,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(retryButton, findsOneWidget);
     expect(tester.widget<IconButton>(retryButton).onPressed, isNotNull);
-    expect(tester.getSize(retryButton), const Size.square(44));
+    final expectedSize =
+        Theme.of(tester.element(retryButton)).platform == TargetPlatform.windows
+        ? const Size.square(36)
+        : const Size.square(48);
+    expect(tester.getSize(retryButton), expectedSize);
     expect(tester.widget<IconButton>(retryButton).tooltip, 'Retry');
     await tester.tap(retryButton);
     expect(manager.retriedPaths, <String>['Track.mp3']);
@@ -714,7 +718,7 @@ void main() {
     expect(retryButton, findsOneWidget);
     expect(tester.widget<IconButton>(retryButton).onPressed, isNotNull);
     expect(find.text('Retrying (1/7)'), findsNothing);
-  });
+  }, variant: kBothPlatforms);
 
   testWidgets('paused failed file keeps its manual retry action disabled', (
     tester,

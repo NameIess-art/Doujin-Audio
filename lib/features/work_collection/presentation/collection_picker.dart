@@ -67,6 +67,7 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_handleScroll);
     if (!widget.local) {
       _online = ref.read(asmrLibraryControllerProvider);
       _online?.beginSearchSession();
@@ -78,12 +79,23 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
 
   @override
   void dispose() {
+    _scroll.removeListener(_handleScroll);
     _searchDebounce?.cancel();
     _online?.endSearchSession();
     _scroll.dispose();
     _field.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _handleScroll() {
+    if (widget.local || !_more || _busy || _failed || !_scroll.hasClients) {
+      return;
+    }
+    final position = _scroll.position;
+    if (position.hasContentDimensions && position.extentAfter < 320) {
+      unawaited(_load(more: true));
+    }
   }
 
   Future<void> _load({bool more = false, bool retry = false}) async {

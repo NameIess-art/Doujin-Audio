@@ -66,17 +66,32 @@ class DocumentFolderScanTest {
     }
 
     @Test
-    fun `null display name or mime skips malformed row without aborting directory scan`() {
+    fun `null display name or mime skips malformed row and marks scan incomplete`() {
         val nullNameRow = audioRow.toMutableList().apply { this[1] = null }
         val nullMimeRow = audioRow.toMutableList().apply { this[2] = null }
         val cursor = FakeCursor(listOf(nullNameRow, nullMimeRow, audioRow))
         val discovered = mutableListOf<ScannedDocument>()
 
-        assertEquals(0, scanDocumentChildren(
+        assertEquals(1, scanDocumentChildren(
             { cursor.cursor }, NoopFolderScanObserver, discovered::add
         ))
         assertEquals(listOf(ScannedDocument("track", "track.mp3", "audio/mpeg", 42L, 1000L)), discovered)
         assertTrue(cursor.closed)
+    }
+
+    @Test
+    fun `missing mandatory display name or mime column marks scan incomplete`() {
+        val missingNameCursor = FakeCursor(
+            rows = listOf(listOf("track", "audio/mpeg")),
+            columns = listOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+        )
+        assertEquals(1, scanDocumentChildren(
+            { missingNameCursor.cursor }, NoopFolderScanObserver
+        ) {})
+        assertTrue(missingNameCursor.closed)
     }
 
     @Test
@@ -145,6 +160,7 @@ class DocumentFolderScanTest {
                 }
                 "getString" -> rows[row][args!![0] as Int] as String?
                 "getLong" -> rows[row][args!![0] as Int] as Long? ?: 0L
+                "getExtras" -> null
                 "close" -> { closed = true; null }
                 else -> error("Unexpected cursor method: ${method.name}")
             }

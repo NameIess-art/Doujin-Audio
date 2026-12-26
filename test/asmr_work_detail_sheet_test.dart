@@ -1171,7 +1171,7 @@ void main() {
         );
         expect(badgePosition.right, -2);
         expect(badgePosition.bottom, -2);
-        final badgeFade = find.ancestor(of: badge, matching: find.byType(FadeTransition)).first;
+        final badgeFade = find.ancestor(of: badge, matching: find.bySubtype<FadeTransition>()).first;
         expect(tester.widget<FadeTransition>(badgeFade).opacity.value, 0);
         await tester.pumpAndSettle();
 
@@ -1684,7 +1684,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await _tapAndSettle(tester, find.byKey(ValueKey<String>('${keyPrefix}_batch_favorite_button')));
-      expect(find.text(fixture.languageProvider.tr('collection_choose')), findsOneWidget);
+      expect(find.text(fixture.languageProvider.tr('collection_choose')), findsAtLeastNWidgets(1));
       expect(find.text(fixture.languageProvider.tr('collection_new')), findsOneWidget);
       expect(find.text('已取消想听'), findsNothing);
       expect(controller.favoriteWorks.map((work) => work.id), contains(302));

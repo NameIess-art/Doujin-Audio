@@ -533,6 +533,40 @@ class DlsiteMetadataService implements LibraryMetadataSource {
     return const <String>[];
   }
 
+  static final Map<String, Future<void>> _coverCommitLocks =
+      <String, Future<void>>{};
+
+  static String _coverCommitLockKey(String filePath) {
+    var normalized = filePath;
+    if (normalized.startsWith(r'\\?\UNC\')) {
+      normalized = r'\\' + normalized.substring(8);
+    } else if (normalized.startsWith(r'\\?\')) {
+      normalized = normalized.substring(4);
+    }
+    normalized = path.normalize(path.absolute(normalized));
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  static Future<T> _withCoverCommitLock<T>(
+    String destinationPath,
+    Future<T> Function() action,
+  ) async {
+    final key = _coverCommitLockKey(destinationPath);
+    final previous = _coverCommitLocks[key] ?? Future<void>.value();
+    final gate = Completer<void>();
+    final tail = previous.then((_) => gate.future);
+    _coverCommitLocks[key] = tail;
+    try {
+      await previous;
+      return await action();
+    } finally {
+      gate.complete();
+      if (identical(_coverCommitLocks[key], tail)) {
+        unawaited(_coverCommitLocks.remove(key));
+      }
+    }
+  }
+
   Future<CoverImageReference> downloadCover({
     required String coverUrl,
     required String folderPath,
@@ -594,6 +628,7 @@ class DlsiteMetadataService implements LibraryMetadataSource {
     final temporary = await destination.parent.createTemp('.dlsite_cover_');
     final partial = File(path.join(temporary.path, resolvedFileName));
     var received = 0;
+    var preserveBackup = false;
     try {
       final sink = partial.openWrite();
       try {
@@ -608,7 +643,50 @@ class DlsiteMetadataService implements LibraryMetadataSource {
       } finally {
         await sink.close();
       }
-      await partial.rename(destination.path);
+      final backup = File(path.join(temporary.path, '.$resolvedFileName.backup'));
+      await _withCoverCommitLock(destination.path, () async {
+        var hasBackup = false;
+        try {
+          if (await destination.exists()) {
+            await destination.rename(backup.path);
+            hasBackup = true;
+          }
+          await partial.rename(destination.path);
+          if (hasBackup && await backup.exists()) {
+            try {
+              await backup.delete();
+            } catch (error, stackTrace) {
+              AppLogService.warning(
+                'dlsite_cover_backup_cleanup_failed',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }
+          }
+        } catch (error, stackTrace) {
+          if (hasBackup && await backup.exists()) {
+            var reservedRestore = false;
+            try {
+              await destination.create(exclusive: true);
+              reservedRestore = true;
+              await backup.rename(destination.path);
+            } catch (restoreError, restoreStackTrace) {
+              if (reservedRestore) {
+                try {
+                  if (await destination.exists()) await destination.delete();
+                } catch (_) {}
+              }
+              preserveBackup = true;
+              AppLogService.warning(
+                'dlsite_cover_backup_restore_failed backup=${backup.path}',
+                error: restoreError,
+                stackTrace: restoreStackTrace,
+              );
+            }
+          }
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+      });
       return CoverImageReference(
         displayPath: destination.path,
         sourcePath: destination.path,
@@ -619,7 +697,27 @@ class DlsiteMetadataService implements LibraryMetadataSource {
         isNetworkFailure: true,
       );
     } finally {
-      await temporary.delete(recursive: true);
+      if (preserveBackup) {
+        try {
+          if (await partial.exists()) await partial.delete();
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            'dlsite_cover_partial_cleanup_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      } else {
+        try {
+          await temporary.delete(recursive: true);
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            'dlsite_cover_temporary_cleanup_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
     }
   }
 

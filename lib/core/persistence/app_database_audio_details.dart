@@ -822,7 +822,7 @@ void _writeAudioDetailRecordToBatch(Batch batch, AudioDetailRecord detail) {
       'target_path': targetPath,
       'voice_actor': detail.voiceActors[index],
       'sort_order': index,
-    });
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
   for (var index = 0; index < detail.tags.length; index++) {
     batch.insert('audio_detail_tags', <String, Object?>{
@@ -830,6 +830,6 @@ void _writeAudioDetailRecordToBatch(Batch batch, AudioDetailRecord detail) {
       'target_path': targetPath,
       'tag': detail.tags[index],
       'sort_order': index,
-    });
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 }

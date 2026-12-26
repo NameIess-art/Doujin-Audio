@@ -229,6 +229,96 @@ void main() {
     },
   );
 
+  test('folder retarget rolls back memory when library batch persistence fails', () async {
+    var failCommit = false;
+    final wrappedRepo = _InterceptingLibraryRepo(
+      repo,
+      onCommitLibraryBatch: () async {
+        if (failCommit) throw StateError('simulated rename commit failure');
+      },
+    );
+    final facade = LibraryFacade.create(databaseRepository: wrappedRepo)
+      ..configureCoverArtworkRuntime(
+        isActiveCoverKey: (_) => false,
+        onActiveCoverChanged: () {},
+      );
+    addTearDown(facade.dispose);
+    facade.configurePersistence(enabled: true);
+
+    final tempRoot = await createTempTestDir('retarget_rollback_');
+    final root = PathMatcher.normalize(tempRoot.path);
+    final oldFolder = PathMatcher.normalize(path.join(root, 'Old'));
+    final oldTrack = PathMatcher.normalize(path.join(oldFolder, '01.mp3'));
+    Directory(oldFolder).createSync(recursive: true);
+    File(oldTrack).writeAsBytesSync(const [1]);
+    final track = _track(oldTrack, groupKey: oldFolder);
+    facade.addWatchedLibrary(root);
+    facade.addWatchedFolder(oldFolder);
+    facade.addTracks([track]);
+    facade.recordLibraryEntriesForTracks(root, [track], folderPaths: [oldFolder]);
+    await facade.flushPendingPersistence();
+
+    failCommit = true;
+    final detail = AudioDetail.empty(
+      AudioDetailTarget.libraryRootFolder(oldFolder),
+    ).copyWith(workTitle: 'Old');
+    await expectLater(
+      facade.renameAudioDetailTargetToName(detail, 'New'),
+      throwsStateError,
+    );
+
+    expect(Directory(oldFolder).existsSync(), isTrue);
+    expect(Directory(path.join(root, 'New')).existsSync(), isFalse);
+    expect(facade.trackByPath(oldTrack), isNotNull);
+    final newTrack = PathMatcher.normalize(path.join(root, 'New', '01.mp3'));
+    expect(facade.trackByPath(newTrack), isNull);
+    expect(facade.libraryEntryForPath(root, oldTrack), isNotNull);
+    expect(facade.libraryEntryForPath(root, newTrack), isNull);
+  });
+
+  test('single track retarget rolls back memory when path persistence fails', () async {
+    var failReplace = false;
+    final wrappedRepo = _InterceptingLibraryRepo(
+      repo,
+      onCommitLibraryBatch: () async {},
+      onReplaceTrackPaths: (_) async {
+        if (failReplace) throw StateError('simulated path replacement failure');
+      },
+    );
+    final facade = LibraryFacade.create(databaseRepository: wrappedRepo)
+      ..configureCoverArtworkRuntime(
+        isActiveCoverKey: (_) => false,
+        onActiveCoverChanged: () {},
+      );
+    addTearDown(facade.dispose);
+    facade.configurePersistence(enabled: true);
+
+    final tempRoot = await createTempTestDir('retarget_track_rollback_');
+    final folder = PathMatcher.normalize(tempRoot.path);
+    final oldTrack = PathMatcher.normalize(path.join(folder, '01.mp3'));
+    File(oldTrack).writeAsBytesSync(const [1]);
+    final track = _track(oldTrack, groupKey: folder);
+    facade.addWatchedFolder(folder);
+    facade.addTracks([track]);
+    await facade.flushPendingPersistence();
+
+    failReplace = true;
+    await expectLater(
+      facade.renameWorkEntryToName(
+        libraryRootPath: folder,
+        entryPath: oldTrack,
+        targetName: '02',
+        isMedia: true,
+        isDirectory: false,
+      ),
+      throwsStateError,
+    );
+
+    expect(File(oldTrack).existsSync(), isTrue);
+    expect(File(path.join(folder, '02.mp3')).existsSync(), isFalse);
+    expect(facade.trackByPath(oldTrack), isNotNull);
+    expect(facade.trackByPath(PathMatcher.normalize(path.join(folder, '02.mp3'))), isNull);
+  });
   test(
     '#25 renaming work folder inside watched library retargets library_entries in memory and SQLite',
     () async {
@@ -1143,10 +1233,16 @@ final class _FakeScanCatalog implements LibraryCatalog {
 
 final class _InterceptingLibraryRepo
     implements LibraryPersistenceRepository, AudioDetailStore {
-  _InterceptingLibraryRepo(this._inner, {required this.onCommitLibraryBatch});
+  _InterceptingLibraryRepo(
+    this._inner, {
+    required this.onCommitLibraryBatch,
+    this.onReplaceTrackPaths,
+  });
 
   final SqliteLibraryRepository _inner;
   final Future<void> Function() onCommitLibraryBatch;
+  final Future<void> Function(Map<String, MusicTrack> replacements)?
+      onReplaceTrackPaths;
 
   @override
   Future<void> commitLibraryBatch({
@@ -1165,6 +1261,38 @@ final class _InterceptingLibraryRepo
       removedEntryPaths: removedEntryPaths,
     );
   }
+
+  @override
+  Future<void> replaceTrackPaths(Map<String, MusicTrack> replacements) async {
+    await onReplaceTrackPaths?.call(replacements);
+    await _inner.replaceTrackPaths(replacements);
+  }
+
+  @override
+  Future<MusicTrack?> loadTrackDetail(String path) =>
+      _inner.loadTrackDetail(path);
+
+  @override
+  Future<Map<String, MusicTrack>> loadTrackDetails(Iterable<String> paths) =>
+      _inner.loadTrackDetails(paths);
+
+  @override
+  Future<void> retargetTimeSegmentLabelsWithinPath({
+    required String oldRoot,
+    required String newRoot,
+  }) => _inner.retargetTimeSegmentLabelsWithinPath(
+    oldRoot: oldRoot,
+    newRoot: newRoot,
+  );
+
+  @override
+  Future<void> retargetTimeSegmentLabels({
+    required String oldTrackKey,
+    required String newTrackKey,
+  }) => _inner.retargetTimeSegmentLabels(
+    oldTrackKey: oldTrackKey,
+    newTrackKey: newTrackKey,
+  );
 
   @override
   Future<List<MusicTrack>> loadStartupTracks() => _inner.loadStartupTracks();

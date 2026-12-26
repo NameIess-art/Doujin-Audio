@@ -2,6 +2,7 @@ import '../../../../app/presentation/item_actions.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/widgets/app_buttons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/media/path_matcher.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
@@ -20,9 +22,12 @@ import '../../../../core/widgets/page_header_inset.dart';
 import '../../../../core/widgets/swipe_reveal_card.dart';
 import '../../../../core/widgets/top_page_header.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../application/playback_session.dart';
 import '../../application/playback_subtitle_service.dart';
 import '../playback_providers.dart';
 import '../../../../core/widgets/unified_popup_menu.dart';
+
+typedef _SubtitleHistoryEntry = ({List<SubtitleCue> cues, bool dirty});
 
 class SubtitleEditorPage extends ConsumerStatefulWidget {
   const SubtitleEditorPage({super.key, required this.trackPath});
@@ -42,7 +47,14 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     r'^(\d+):(\d{2})(?:[.,](\d{1,3}))?$',
   );
 
+  static const int _maxHistoryDepth = 30;
+
   final ScrollController _scrollController = WindowsSmoothScrollController();
+  final List<_SubtitleHistoryEntry> _undoStack = <_SubtitleHistoryEntry>[];
+  final List<_SubtitleHistoryEntry> _redoStack = <_SubtitleHistoryEntry>[];
+  final GlobalKey _scrollTargetKey = GlobalKey();
+  int? _scrollTargetIndex;
+  int _scrollSearchGeneration = 0;
   SubtitleTrack? _sourceTrack;
   List<SubtitleCue>? _cues;
   bool _saving = false;
@@ -57,6 +69,8 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   String? _errorKey;
 
   bool get _canSave => _dirty && !_saving && _cuesValid;
+  bool get _canUndo => !_saving && _cues != null && _undoStack.isNotEmpty;
+  bool get _canRedo => !_saving && _cues != null && _redoStack.isNotEmpty;
 
   int? _firstInvalidCueIndex() {
     final cues = _cues;
@@ -124,6 +138,79 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     // A pristine draft cannot be saved. Validate once it is edited.
     _cuesValid = false;
     _highlightInvalid = false;
+    _undoStack.clear();
+    _redoStack.clear();
+  }
+
+  void _pushUndoSnapshot() {
+    final cues = _cues;
+    if (cues == null) return;
+    _undoStack.add((
+      cues: List<SubtitleCue>.unmodifiable(cues),
+      dirty: _dirty,
+    ));
+    if (_undoStack.length > _maxHistoryDepth) {
+      _undoStack.removeAt(0);
+    }
+    _redoStack.clear();
+  }
+
+  void _undo() {
+    if (!_canUndo) return;
+    final currentCues = _cues!;
+    final previous = _undoStack.removeLast();
+    _redoStack.add((
+      cues: List<SubtitleCue>.unmodifiable(currentCues),
+      dirty: _dirty,
+    ));
+    if (_redoStack.length > _maxHistoryDepth) {
+      _redoStack.removeAt(0);
+    }
+    setState(() {
+      _cues = List<SubtitleCue>.of(previous.cues);
+      _dirty = previous.dirty;
+      _editGeneration++;
+      _recomputeCuesValid();
+    });
+  }
+
+  void _redo() {
+    if (!_canRedo) return;
+    final currentCues = _cues!;
+    final next = _redoStack.removeLast();
+    _undoStack.add((
+      cues: List<SubtitleCue>.unmodifiable(currentCues),
+      dirty: _dirty,
+    ));
+    if (_undoStack.length > _maxHistoryDepth) {
+      _undoStack.removeAt(0);
+    }
+    setState(() {
+      _cues = List<SubtitleCue>.of(next.cues);
+      _dirty = next.dirty;
+      _editGeneration++;
+      _recomputeCuesValid();
+    });
+  }
+
+  Duration? _currentTrackPlaybackPosition() {
+    try {
+      final playback = ref.read(playbackFacadeProvider);
+      PlaybackSession? matched;
+      for (final session in playback.sessions.values) {
+        if (PathMatcher.equalsNormalized(
+          session.currentTrackPath,
+          widget.trackPath,
+        )) {
+          if (session.effectivePlaying) return session.position;
+          matched ??= session;
+        }
+      }
+      return matched?.position;
+    } catch (_) {
+      // Standalone tests may mount SubtitleEditorPage without PlaybackFacade.
+      return null;
+    }
   }
 
   List<SubtitleCue> _mutableCues() {
@@ -142,6 +229,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   void _editCues(void Function(List<SubtitleCue>) edit) {
     setState(() {
+      _pushUndoSnapshot();
       edit(_mutableCues());
       _editGeneration++;
       _dirty = true;
@@ -280,26 +368,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final (startTime, endTime) = cue.end > cue.start
         ? (cue.start, cue.end)
         : _suggestedRangeForIndex(resolvedIndex);
-    var startText = _formatTime(startTime);
-    var endText = _formatTime(endTime);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    String? validationError;
-    Widget timeField(
-      String label,
-      String initial,
-      ValueChanged<String> onChanged, {
-      String? error,
-    }) => TextFormField(
-      contextMenuBuilder: buildAppEditableTextMenu,
-      initialValue: initial,
-      onChanged: onChanged,
-      keyboardType: TextInputType.datetime,
-      decoration: InputDecoration(
-        labelText: i18n.tr(label),
-        hintText: i18n.tr('subtitle_time_format_hint'),
-        errorText: error,
-      ),
-    );
     final header = AppEditPanelHeader(
       title: i18n.tr('subtitle_edit_time'),
       icon: Icons.schedule_rounded,
@@ -307,66 +376,54 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final next = await showAppInputPanel<(Duration, Duration)>(
       context: context,
       header: header,
-      preferredHeight: 300,
-      builder: (context, height) => StatefulBuilder(
-        builder: (context, setDialogState) => AppEditPanelForm(
-          height: height,
-          header: header,
-          fields: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              timeField(
-                'subtitle_start_time',
-                startText,
-                (value) => startText = value,
-              ),
-              const SizedBox(height: 16),
-              timeField(
-                'subtitle_end_time',
-                endText,
-                (value) => endText = value,
-                error: validationError,
-              ),
-            ],
-          ),
-          cancelLabel: i18n.tr('cancel'),
-          submitLabel: i18n.tr('save'),
-          onCancel: () => Navigator.pop(context),
-          onSubmit: () {
-            final activeIndex = _resolveCueIndex(resolvedIndex, cue);
-            if (_saving ||
-                generation != _saveGeneration ||
-                activeIndex != resolvedIndex) {
-              return;
-            }
-            final start = _parseTime(startText);
-            final end = _parseTime(endText);
-            if (start == null || end == null) {
-              setDialogState(
-                () => validationError = i18n.tr('subtitle_invalid_format'),
-              );
-              return;
-            }
-            final previousEnd = activeIndex == 0
-                ? Duration.zero
-                : _cues![activeIndex - 1].end;
-            final nextCue = activeIndex + 1 < _cues!.length
-                ? _cues![activeIndex + 1]
-                : null;
-            final nextEnd = nextCue != null && nextCue.end > nextCue.start
-                ? nextCue.end
-                : null;
-            if (start < previousEnd ||
-                end <= start ||
-                (nextEnd != null && end >= nextEnd)) {
-              setDialogState(
-                () => validationError = i18n.tr('subtitle_overlap_error'),
-              );
-              return;
-            }
-            Navigator.pop(context, (start, end));
-          },
-        ),
+      preferredHeight: 410,
+      builder: (panelContext, height) => _SubtitleTimeEditForm(
+        height: height,
+        header: header,
+        initialStart: startTime,
+        initialEnd: endTime,
+        startLabel: i18n.tr('subtitle_start_time'),
+        endLabel: i18n.tr('subtitle_end_time'),
+        formatHint: i18n.tr('subtitle_time_format_hint'),
+        useCurrentTimeLabel: i18n.tr('subtitle_use_current_time'),
+        invalidFormatError: i18n.tr('subtitle_invalid_format'),
+        overlapError: i18n.tr('subtitle_overlap_error'),
+        cancelLabel: i18n.tr('cancel'),
+        submitLabel: i18n.tr('save'),
+        readCurrentPosition: _currentTrackPlaybackPosition,
+        validateRange: (start, end) {
+          final activeIndex = _resolveCueIndex(resolvedIndex, cue);
+          if (_saving ||
+              generation != _saveGeneration ||
+              activeIndex != resolvedIndex) {
+            return (startError: null, endError: null, valid: false, stale: true);
+          }
+          final previousEnd = activeIndex == 0
+              ? Duration.zero
+              : _cues![activeIndex - 1].end;
+          final nextCue = activeIndex + 1 < _cues!.length
+              ? _cues![activeIndex + 1]
+              : null;
+          final nextEnd = nextCue != null && nextCue.end > nextCue.start
+              ? nextCue.end
+              : null;
+          String? startErr;
+          String? endErr;
+          if (start < previousEnd) {
+            startErr = i18n.tr('subtitle_overlap_error');
+          }
+          if (end <= start || (nextEnd != null && end >= nextEnd)) {
+            endErr = i18n.tr('subtitle_overlap_error');
+          }
+          return (
+            startError: startErr,
+            endError: endErr,
+            valid: startErr == null && endErr == null,
+            stale: false,
+          );
+        },
+        onCancel: () => Navigator.pop(panelContext),
+        onSubmit: (start, end) => Navigator.pop(panelContext, (start, end)),
       ),
     );
     if (!mounted ||
@@ -448,16 +505,17 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     if (_saving) return;
     final resolvedIndex = _resolveCueIndex(index, cue);
     if (resolvedIndex < 0) return;
-    final wasDirty = _dirty;
-    final deleteEditGen = ++_editGeneration;
     final deleteSaveGen = _saveGeneration;
+    late final int deleteEditGen;
     setState(() {
+      _pushUndoSnapshot();
       if (_cues!.length == 1) {
         // The outgoing list can still build its final row while fading.
         _cues = [];
       } else {
         _mutableCues().removeAt(resolvedIndex);
       }
+      deleteEditGen = ++_editGeneration;
       _dirty = true;
       _recomputeCuesValid();
     });
@@ -469,32 +527,85 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       actionLabel: i18n.tr('undo'),
       onAction: () {
         if (!mounted || _saving || _cues == null) return;
-        setState(() {
-          final restoreIndex = resolvedIndex.clamp(0, _cues!.length);
-          _mutableCues().insert(restoreIndex, cue);
-          if (_editGeneration == deleteEditGen &&
-              _saveGeneration == deleteSaveGen) {
-            _dirty = wasDirty;
-          } else {
-            _dirty = true;
-          }
-          _editGeneration++;
-          _recomputeCuesValid();
+        if (_editGeneration == deleteEditGen &&
+            _saveGeneration == deleteSaveGen &&
+            _canUndo) {
+          _undo();
+          return;
+        }
+        _editCues((cues) {
+          final restoreIndex = resolvedIndex.clamp(0, cues.length);
+          cues.insert(restoreIndex, cue);
         });
       },
     );
   }
 
+  double _estimateCueHeight(List<SubtitleCue> cues, int index) {
+    final (:primary, :original) = cues[index].displayLines;
+    final textLines = math.max(
+      1,
+      primary.split(_lineBreakPattern).fold<int>(
+        0,
+        (sum, line) => sum + math.max(1, (line.length / 26).ceil()),
+      ),
+    );
+    var height = 44.0 + textLines * 20.0;
+    if (original != null) {
+      final originalLines = math.max(
+        1,
+        original.split(_lineBreakPattern).fold<int>(
+          0,
+          (sum, line) => sum + math.max(1, (line.length / 28).ceil()),
+        ),
+      );
+      height += 4.0 + originalLines * 18.0;
+    }
+    if (_isCueInvalidAt(cues, index)) {
+      height += 26.0;
+    }
+    return height + 8.0;
+  }
+
   void _scrollToFirstInvalidCue() {
     final invalidIndex = _firstInvalidCueIndex();
     if (invalidIndex == null) return;
-    setState(() => _highlightInvalid = true);
-    if (_scrollController.hasClients && _cues != null && _cues!.isNotEmpty) {
-      final maxExtent = _scrollController.position.maxScrollExtent;
-      final estimatedOffset = _cues!.length <= 1
-          ? 0.0
-          : (invalidIndex / (_cues!.length - 1)) * maxExtent;
-      _scrollToOffset(estimatedOffset.clamp(0.0, maxExtent));
+    final searchGen = ++_scrollSearchGeneration;
+    setState(() {
+      _highlightInvalid = true;
+      _scrollTargetIndex = invalidIndex;
+    });
+    final cues = _cues;
+    if (_scrollController.hasClients && cues != null && cues.isNotEmpty) {
+      final targetContext = _scrollTargetKey.currentContext;
+      if (targetContext != null) {
+        Scrollable.ensureVisible(
+          targetContext,
+          alignment: 0.35,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : kAppMotionFast,
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        var prefixHeight = 0.0;
+        var totalHeight = 0.0;
+        for (var i = 0; i < cues.length; i++) {
+          final h = _estimateCueHeight(cues, i);
+          if (i < invalidIndex) prefixHeight += h;
+          totalHeight += h;
+        }
+        final position = _scrollController.position;
+        final maxExtent = position.maxScrollExtent;
+        final estimatedOffset = totalHeight <= 0
+            ? 0.0
+            : ((prefixHeight / totalHeight) *
+                      (maxExtent + position.viewportDimension) -
+                  position.viewportDimension * 0.35)
+                  .clamp(0.0, maxExtent);
+        _scrollToOffset(estimatedOffset);
+        _refineScrollToTarget(invalidIndex, searchGen, attemptsLeft: 3);
+      }
     }
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     showAppSnackBar(
@@ -503,6 +614,56 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       tone: AppFeedbackTone.warning,
       icon: Icons.error_outline_rounded,
     );
+  }
+
+  void _refineScrollToTarget(
+    int targetIndex,
+    int generation, {
+    required int attemptsLeft,
+  }) {
+    if (attemptsLeft <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          generation != _scrollSearchGeneration ||
+          _scrollTargetIndex != targetIndex ||
+          !_scrollController.hasClients) {
+        return;
+      }
+      final targetContext = _scrollTargetKey.currentContext;
+      if (targetContext != null) {
+        Scrollable.ensureVisible(
+          targetContext,
+          alignment: 0.35,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : kAppMotionFast,
+          curve: Curves.easeOutCubic,
+        );
+        return;
+      }
+      final cues = _cues;
+      if (cues == null || targetIndex >= cues.length) return;
+      final position = _scrollController.position;
+      final step = position.viewportDimension * 0.65;
+      final targetRatio = cues.length <= 1
+          ? 0.0
+          : targetIndex / (cues.length - 1);
+      final currentRatio = position.maxScrollExtent <= 0
+          ? 0.0
+          : position.pixels / position.maxScrollExtent;
+      final delta = targetRatio >= currentRatio ? step : -step;
+      final nextOffset = (position.pixels + delta).clamp(
+        0.0,
+        position.maxScrollExtent,
+      );
+      if ((nextOffset - position.pixels).abs() < 1.0) return;
+      _scrollController.jumpTo(nextOffset);
+      _refineScrollToTarget(
+        targetIndex,
+        generation,
+        attemptsLeft: attemptsLeft - 1,
+      );
+    });
   }
 
   Future<bool> _save() async {
@@ -676,6 +837,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
     Widget buildCue(BuildContext context, List<SubtitleCue> cues, int index) {
       final cue = cues[index];
+      final lines = cue.displayLines;
       final needsText = cue.text.trim().isEmpty;
       final needsTime = cue.end <= cue.start;
       final hasOverlap =
@@ -693,7 +855,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       final deleteLabel = i18n.tr('subtitle_delete_cue');
       final belowLabel = i18n.tr('subtitle_add_below');
       final aboveLabel = i18n.tr('subtitle_add_above');
-      return SwipeRevealCard(
+      final card = SwipeRevealCard(
         key: ObjectKey(cue),
         buildMenu: () => resolveItemActions(i18n, {
           ItemAction.insertBelow: insertBelow,
@@ -744,14 +906,12 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                             Text(
                               needsText
                                   ? i18n.tr('subtitle_new_text')
-                                  : cue.text,
+                                  : lines.primary,
                               style: needsText
                                   ? TextStyle(color: hintColor)
                                   : null,
                             ),
-                            if (cue.originalText case final original?
-                                when original.trim().isNotEmpty &&
-                                    original.trim() != cue.text.trim()) ...[
+                            if (lines.original case final original?) ...[
                               const SizedBox(height: 4),
                               Text(
                                 original,
@@ -832,6 +992,9 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
           ),
         ),
       );
+      return _scrollTargetIndex == index
+          ? KeyedSubtree(key: _scrollTargetKey, child: card)
+          : card;
     }
 
     final page = Scaffold(
@@ -980,15 +1143,42 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                       enabled: !_saving,
                       onPressed: _requestExit,
                     ),
-                    trailing: HeaderFloatingButton(
-                      child: IconButton(
-                        key: const ValueKey('subtitle_add_button'),
-                        tooltip: i18n.tr('subtitle_add_cue'),
-                        onPressed: (_saving || cues == null)
-                            ? null
-                            : _appendCue,
-                        icon: const Icon(Icons.add_rounded),
-                      ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        HeaderFloatingButton(
+                          child: IconButton(
+                            key: const ValueKey('subtitle_undo_button'),
+                            tooltip: i18n.tr('undo'),
+                            onPressed: _canUndo ? _undo : null,
+                            icon: const Icon(Icons.undo_rounded),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        HeaderFloatingButton(
+                          child: IconButton(
+                            key: const ValueKey('subtitle_redo_button'),
+                            tooltip: switch (i18n.locale.languageCode) {
+                              'ja' => 'やり直す',
+                              'en' => 'Redo',
+                              _ => '重做',
+                            },
+                            onPressed: _canRedo ? _redo : null,
+                            icon: const Icon(Icons.redo_rounded),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        HeaderFloatingButton(
+                          child: IconButton(
+                            key: const ValueKey('subtitle_add_button'),
+                            tooltip: i18n.tr('subtitle_add_cue'),
+                            onPressed: (_saving || cues == null)
+                                ? null
+                                : _appendCue,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -998,12 +1188,264 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
         ),
       ),
     );
+    bool canInvokeShortcut() =>
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorStateOfType<EditableTextState>() ==
+        null;
+
     return PopScope<void>(
       canPop: !_dirty && !_saving,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _requestExit();
       },
-      child: page,
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () {
+            if (canInvokeShortcut()) _undo();
+          },
+          const SingleActivator(LogicalKeyboardKey.keyY, control: true): () {
+            if (canInvokeShortcut()) _redo();
+          },
+          const SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: true,
+            shift: true,
+          ): () {
+            if (canInvokeShortcut()) _redo();
+          },
+        },
+        child: Focus(autofocus: true, child: page),
+      ),
+    );
+  }
+}
+
+class _SubtitleTimeEditForm extends StatefulWidget {
+  const _SubtitleTimeEditForm({
+    required this.height,
+    required this.header,
+    required this.initialStart,
+    required this.initialEnd,
+    required this.startLabel,
+    required this.endLabel,
+    required this.formatHint,
+    required this.useCurrentTimeLabel,
+    required this.invalidFormatError,
+    required this.overlapError,
+    required this.cancelLabel,
+    required this.submitLabel,
+    required this.readCurrentPosition,
+    required this.validateRange,
+    required this.onCancel,
+    required this.onSubmit,
+  });
+
+  final double? height;
+  final AppEditPanelHeader header;
+  final Duration initialStart;
+  final Duration initialEnd;
+  final String startLabel;
+  final String endLabel;
+  final String formatHint;
+  final String useCurrentTimeLabel;
+  final String invalidFormatError;
+  final String overlapError;
+  final String cancelLabel;
+  final String submitLabel;
+  final Duration? Function() readCurrentPosition;
+  final ({
+    String? startError,
+    String? endError,
+    bool valid,
+    bool stale,
+  }) Function(Duration start, Duration end)
+  validateRange;
+  final VoidCallback onCancel;
+  final void Function(Duration start, Duration end) onSubmit;
+
+  @override
+  State<_SubtitleTimeEditForm> createState() => _SubtitleTimeEditFormState();
+}
+
+class _SubtitleTimeEditFormState extends State<_SubtitleTimeEditForm> {
+  static const List<(String label, Duration delta)> _nudges = [
+    ('-0.5s', Duration(milliseconds: -500)),
+    ('-0.1s', Duration(milliseconds: -100)),
+    ('+0.1s', Duration(milliseconds: 100)),
+    ('+0.5s', Duration(milliseconds: 500)),
+  ];
+
+  late final TextEditingController _startController = TextEditingController(
+    text: _SubtitleEditorPageState._formatTime(widget.initialStart),
+  );
+  late final TextEditingController _endController = TextEditingController(
+    text: _SubtitleEditorPageState._formatTime(widget.initialEnd),
+  );
+  String? _startError;
+  String? _endError;
+
+  @override
+  void dispose() {
+    _startController.dispose();
+    _endController.dispose();
+    super.dispose();
+  }
+
+  void _applyDelta({required bool isStart, required Duration delta}) {
+    final controller = isStart ? _startController : _endController;
+    final fallback = isStart ? widget.initialStart : widget.initialEnd;
+    final parsed =
+        _SubtitleEditorPageState._parseTime(controller.text) ?? fallback;
+    final next = parsed + delta;
+    final clamped = next < Duration.zero ? Duration.zero : next;
+    _setControllerValue(controller, _SubtitleEditorPageState._formatTime(clamped));
+    setState(() {
+      if (isStart) {
+        _startError = null;
+      } else {
+        _endError = null;
+      }
+    });
+  }
+
+  void _applyCurrentTime({required bool isStart}) {
+    final pos = widget.readCurrentPosition();
+    if (pos == null) return;
+    final clamped = pos < Duration.zero ? Duration.zero : pos;
+    final controller = isStart ? _startController : _endController;
+    _setControllerValue(controller, _SubtitleEditorPageState._formatTime(clamped));
+    setState(() {
+      if (isStart) {
+        _startError = null;
+      } else {
+        _endError = null;
+      }
+    });
+  }
+
+  void _setControllerValue(TextEditingController controller, String text) {
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  void _handleSubmit() {
+    final start = _SubtitleEditorPageState._parseTime(_startController.text);
+    final end = _SubtitleEditorPageState._parseTime(_endController.text);
+    if (start == null || end == null) {
+      setState(() {
+        _startError = start == null ? widget.invalidFormatError : null;
+        _endError = end == null ? widget.invalidFormatError : null;
+      });
+      return;
+    }
+    final result = widget.validateRange(start, end);
+    if (result.stale) return;
+    if (!result.valid) {
+      setState(() {
+        _startError = result.startError;
+        _endError = result.endError;
+      });
+      return;
+    }
+    widget.onSubmit(start, end);
+  }
+
+  Widget _buildQuickRow({required bool isStart}) {
+    final cs = Theme.of(context).colorScheme;
+    final hasCurrentPos = widget.readCurrentPosition() != null;
+    final prefix = isStart ? 'start' : 'end';
+    final chipStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 28),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      side: BorderSide(color: cs.outlineVariant),
+      textStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final (label, delta) in _nudges)
+            OutlinedButton(
+              key: ValueKey('subtitle_time_${prefix}_$label'),
+              style: chipStyle,
+              onPressed: () => _applyDelta(isStart: isStart, delta: delta),
+              child: Text(label),
+            ),
+          OutlinedButton(
+            key: ValueKey('subtitle_time_${prefix}_current'),
+            style: chipStyle.copyWith(
+              foregroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return cs.onSurface.withValues(alpha: 0.38);
+                }
+                return cs.primary;
+              }),
+            ),
+            onPressed: hasCurrentPos
+                ? () => _applyCurrentTime(isStart: isStart)
+                : null,
+            child: Text(widget.useCurrentTimeLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppEditPanelForm(
+      height: widget.height,
+      header: widget.header,
+      fields: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            key: const ValueKey('subtitle_time_start_field'),
+            contextMenuBuilder: buildAppEditableTextMenu,
+            controller: _startController,
+            onChanged: (_) {
+              if (_startError != null) setState(() => _startError = null);
+            },
+            keyboardType: TextInputType.datetime,
+            decoration: InputDecoration(
+              labelText: widget.startLabel,
+              hintText: widget.formatHint,
+              errorText: _startError,
+            ),
+          ),
+          _buildQuickRow(isStart: true),
+          const SizedBox(height: 14),
+          TextFormField(
+            key: const ValueKey('subtitle_time_end_field'),
+            contextMenuBuilder: buildAppEditableTextMenu,
+            controller: _endController,
+            onChanged: (_) {
+              if (_endError != null) setState(() => _endError = null);
+            },
+            keyboardType: TextInputType.datetime,
+            decoration: InputDecoration(
+              labelText: widget.endLabel,
+              hintText: widget.formatHint,
+              errorText: _endError,
+            ),
+          ),
+          _buildQuickRow(isStart: false),
+        ],
+      ),
+      cancelLabel: widget.cancelLabel,
+      submitLabel: widget.submitLabel,
+      onCancel: widget.onCancel,
+      onSubmit: _handleSubmit,
     );
   }
 }

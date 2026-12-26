@@ -1,4 +1,5 @@
 import 'support/test_helpers.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart' show appHoverTint;
 import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
@@ -7,6 +8,7 @@ import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/core/widgets/unified_popup_menu.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -46,7 +48,12 @@ void main() {
     await tester.pumpAndSettle();
     final target = find.byKey(const ValueKey('History'));
     final ink = tester.widget<InkWell>(target);
-    expect(ink.hoverColor, Colors.transparent);
+    expect(
+      ink.hoverColor,
+      defaultTargetPlatform == TargetPlatform.windows
+          ? appHoverTint(Theme.of(tester.element(target)).colorScheme)
+          : Colors.transparent,
+    );
     expect(ink.highlightColor, Colors.transparent);
     expect(ink.splashFactory, NoSplash.splashFactory);
     Color? textColor() => tester.widget<RichText>(
@@ -746,13 +753,14 @@ void main() {
         )
         .ignoring;
     double opacity() => tester
-        .widget<Opacity>(
+        .widget<FadeTransition>(
           find.ancestor(
             of: find.byKey(actionKey),
-            matching: find.byType(Opacity),
+            matching: find.byType(FadeTransition),
           ).first,
         )
-        .opacity;
+        .opacity
+        .value;
     expect(ignoring(), isFalse);
     expect(opacity(), 1);
     for (var offset = 8.0; offset <= 64; offset += 8) {
@@ -1443,5 +1451,277 @@ void main() {
       }
     },
     variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'HeaderActionPill expandToFill reaches trailing capsule and promotes buttons to labeled capsules when width allows',
+    (tester) async {
+      final taps = <String>[];
+      Widget buildAdaptiveHeader({double textScale = 1.0}) => MaterialApp(
+        theme: ThemeData(platform: defaultTargetPlatform),
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+          child: Scaffold(
+            body: TopPageHeader(
+              useSafeAreaTop: false,
+              topCapsuleTitle: 'Library',
+              titleWidget: HeaderActionPill(
+                shrinkSpacingToFit: true,
+                expandToFill: true,
+                children: [
+                  UnifiedPopupMenuButton<int>(
+                    key: const ValueKey('adaptive_add'),
+                    tooltip: 'Add',
+                    triggerBuilder: (context, onPressed) =>
+                        HeaderActionPill.buildAdaptiveTrigger(
+                          context,
+                          icon: const Icon(Icons.add_rounded),
+                          label: 'Add',
+                          onPressed: onPressed,
+                        ),
+                    entries: const [
+                      UnifiedMenuEntry<int>.action(value: 1, label: 'Folder'),
+                    ],
+                    onSelected: (_) {},
+                  ),
+                  IconButton(
+                    key: const ValueKey('adaptive_edit'),
+                    onPressed: () => taps.add('edit'),
+                    icon: const Icon(Icons.edit_rounded),
+                    tooltip: 'Edit',
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: HeaderActionPill.buttonConstraints,
+                  ),
+                  IconButton(
+                    key: const ValueKey('adaptive_batch'),
+                    onPressed: () => taps.add('batch'),
+                    icon: const Icon(Icons.cloud_download_rounded),
+                    tooltip: 'Batch fill',
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: HeaderActionPill.buttonConstraints,
+                  ),
+                ],
+              ),
+              trailing: HeaderActionPill(
+                children: [
+                  IconButton(
+                    key: const ValueKey('trailing_search'),
+                    onPressed: () {},
+                    icon: const Icon(Icons.search_rounded),
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: HeaderActionPill.buttonConstraints,
+                  ),
+                  IconButton(
+                    key: const ValueKey('trailing_sort'),
+                    onPressed: () {},
+                    icon: const Icon(Icons.sort_rounded),
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: HeaderActionPill.buttonConstraints,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // 1. Wide layout: all three buttons show icon left + text right and cap
+      //    at their natural icon+text width without excess blank space.
+      await tester.binding.setSurfaceSize(const Size(760, 300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(buildAdaptiveHeader());
+      expect(tester.takeException(), isNull);
+
+      final leftPill = find.byType(HeaderActionPill).first;
+      final rightPill = find.byType(HeaderActionPill).last;
+      final leftSurface = tester.getRect(
+        find.descendant(
+          of: leftPill,
+          matching: find.byType(HeaderFloatingSurface),
+        ),
+      );
+      final rightSurface = tester.getRect(
+        find.descendant(
+          of: rightPill,
+          matching: find.byType(HeaderFloatingSurface),
+        ),
+      );
+      expect(rightSurface.left - leftSurface.right, greaterThan(6));
+
+      for (final (keyName, iconData, label) in const [
+        ('adaptive_add', Icons.add_rounded, 'Add'),
+        ('adaptive_edit', Icons.edit_rounded, 'Edit'),
+        ('adaptive_batch', Icons.cloud_download_rounded, 'Batch fill'),
+      ]) {
+        final button = find.byKey(ValueKey(keyName));
+        final iconFinder = find.descendant(
+          of: button,
+          matching: find.byIcon(iconData),
+        );
+        final labelFinder = find.descendant(
+          of: button,
+          matching: find.text(label),
+        );
+        expect(iconFinder, findsOneWidget);
+        expect(labelFinder, findsOneWidget);
+        final iconRect = tester.getRect(iconFinder);
+        final labelRect = tester.getRect(labelFinder);
+        final buttonRect = tester.getRect(button);
+        expect(iconRect.right, lessThan(labelRect.left));
+        // Button hugs icon + label tightly instead of adding excessive padding.
+        expect(iconRect.left - buttonRect.left, lessThanOrEqualTo(16));
+        expect(buttonRect.right - labelRect.right, lessThanOrEqualTo(16));
+        final ink = tester.widget<InkWell>(
+          find.descendant(of: button, matching: find.byType(InkWell)),
+        );
+        expect(ink.customBorder, HeaderActionPill.capsuleHighlightShape);
+        final bounds = Offset.zero & tester.getSize(button);
+        final pathBounds = ink.customBorder!.getOuterPath(bounds).getBounds();
+        expect(
+          pathBounds.width,
+          closeTo(bounds.width - HeaderActionPill.highlightInset * 2, 0.01),
+        );
+        expect(
+          pathBounds.height,
+          closeTo(bounds.height - HeaderActionPill.highlightInset * 2, 0.01),
+        );
+      }
+      expect(
+        find.descendant(of: leftPill, matching: find.byType(VerticalDivider)),
+        findsNWidgets(2),
+      );
+      // Button widths adapt to label length rather than forcing uniform slots.
+      final wideAddRect = tester.getRect(find.byKey(const ValueKey('adaptive_add')));
+      final wideEditRect = tester.getRect(find.byKey(const ValueKey('adaptive_edit')));
+      final wideBatchRect = tester.getRect(find.byKey(const ValueKey('adaptive_batch')));
+      expect(wideBatchRect.width, greaterThan(wideEditRect.width));
+      expect(wideEditRect.width, greaterThan(wideAddRect.width));
+      // Tapping near the far-left and far-right capsule ends triggers onPressed.
+      await tester.tapAt(wideEditRect.centerLeft + const Offset(8, 0));
+      await tester.tapAt(wideEditRect.centerRight - const Offset(8, 0));
+      await tester.pumpAndSettle();
+      expect(taps, ['edit', 'edit']);
+      taps.clear();
+
+      // 2. Medium layout: prioritizes showing every label that can fit (both
+      //    Add and Edit show labels while longer Batch fill stays compact 38px).
+      await tester.binding.setSurfaceSize(const Size(440, 300));
+      await tester.pumpWidget(buildAdaptiveHeader());
+      expect(tester.takeException(), isNull);
+      expect(find.text('Add'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Batch fill'), findsNothing);
+      final mediumBatch = find.byKey(const ValueKey('adaptive_batch'));
+      expect(tester.widget<IconButton>(mediumBatch).tooltip, 'Batch fill');
+      final mediumEditRect = tester.getRect(find.byKey(const ValueKey('adaptive_edit')));
+      final mediumBatchRect = tester.getRect(mediumBatch);
+      expect(mediumEditRect.width, greaterThan(mediumBatchRect.width));
+      expect(mediumBatchRect.width, closeTo(38, 0.5));
+      await tester.tapAt(mediumBatchRect.center);
+      await tester.pumpAndSettle();
+      expect(taps, ['batch']);
+      taps.clear();
+
+      // 3. Narrow layout: labels hide cleanly when none fit and buttons stay
+      //    at compact 38px icon width without exceeding trailing capsule gap.
+      await tester.binding.setSurfaceSize(const Size(260, 300));
+      await tester.pumpWidget(buildAdaptiveHeader());
+      expect(tester.takeException(), isNull);
+
+      final narrowLeft = tester.getRect(
+        find.descendant(
+          of: leftPill,
+          matching: find.byType(HeaderFloatingSurface),
+        ),
+      );
+      final narrowRight = tester.getRect(
+        find.descendant(
+          of: rightPill,
+          matching: find.byType(HeaderFloatingSurface),
+        ),
+      );
+      expect(narrowRight.left - narrowLeft.right, greaterThanOrEqualTo(6));
+      expect(find.text('Add'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Batch fill'), findsNothing);
+      final narrowEdit = find.byKey(const ValueKey('adaptive_edit'));
+      expect(tester.widget<IconButton>(narrowEdit).tooltip, 'Edit');
+      final narrowEditRect = tester.getRect(narrowEdit);
+      expect(narrowEditRect.width, closeTo(38, 0.5));
+      await tester.tapAt(narrowEditRect.center);
+      await tester.pumpAndSettle();
+      expect(taps, ['edit']);
+      taps.clear();
+
+      // 4. Large text scale drops labels that no longer fit without overflow.
+      await tester.binding.setSurfaceSize(const Size(560, 300));
+      await tester.pumpWidget(buildAdaptiveHeader(textScale: 2.0));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Batch fill'), findsNothing);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'Android HeaderFloatingButton and HeaderActionPill expand outer touch targets while keeping 38dp visual size',
+    (tester) async {
+      var leadingTaps = 0;
+      var actionTaps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                const SizedBox.expand(),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TopPageHeader(
+                    useSafeAreaTop: false,
+                    leading: HeaderFloatingButton(
+                      child: IconButton(
+                        key: const ValueKey('outer_leading'),
+                        onPressed: () => leadingTaps++,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                      ),
+                    ),
+                    title: 'Header',
+                    trailing: HeaderActionPill(
+                      children: [
+                        IconButton(
+                          key: const ValueKey('outer_action'),
+                          onPressed: () => actionTaps++,
+                          icon: const Icon(Icons.search_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final leadingRect = tester.getRect(find.byType(HeaderFloatingButton));
+      final pillRect = tester.getRect(find.byType(HeaderActionPill));
+      expect(leadingRect.size, const Size.square(38));
+      expect(pillRect.height, 38);
+
+      // Tap 3dp above and 3dp below the 38dp buttons.
+      await tester.tapAt(leadingRect.topCenter - const Offset(0, 3));
+      await tester.tapAt(leadingRect.bottomCenter + const Offset(0, 3));
+      await tester.tapAt(pillRect.topCenter - const Offset(0, 3));
+      await tester.tapAt(pillRect.bottomCenter + const Offset(0, 3));
+      await tester.pumpAndSettle();
+      expect(leadingTaps, 2);
+      expect(actionTaps, 2);
+    },
+    variant: kAndroidPlatform,
   );
 }

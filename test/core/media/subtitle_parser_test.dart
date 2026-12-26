@@ -2,6 +2,27 @@ import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('subtitle display keeps the saved bilingual cue and handles empty translations', () {
+    const source = '一行目\n二行目';
+    const translation = '第一行\n第二行';
+    const timing = '00:00:01,000 --> 00:00:03,000';
+    SubtitleCue parse(String text) => parseSubtitleTrackSync(
+      sourcePath: 'online.srt',
+      extension: '.srt',
+      raw: '1\n$timing\n$text\n',
+    )!.cues.single;
+
+    final cue = parse('$source\n$subtitleTranslationBoundary$translation');
+    expect(cue.displayLines, (primary: translation, original: source));
+    expect(cue.text, '$source\n$translation');
+    expect(cue.originalText, source);
+    for (final value in ['', source]) {
+      final repeated = parse('$source\n$subtitleTranslationBoundary$value');
+      expect(repeated.displayLines, (primary: source, original: null));
+    }
+    expect(parse(source).displayLines, (primary: source, original: null));
+  });
+
   test('parses LRC with leading BOM and offset tag', () async {
     final track = await parseSubtitleTrackFromRaw(
       sourcePath: 'test.lrc',

@@ -700,6 +700,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                   const SizedBox(height: 6),
                                   _HslColorSliderRow(
                                     label: widget.i18n.tr('theme_color_hue'),
+                                    valueLabel: '${draftHsl.hue.round()}°',
                                     value: draftHsl.hue,
                                     min: 0,
                                     max: 360,
@@ -711,6 +712,8 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                     label: widget.i18n.tr(
                                       'theme_color_saturation',
                                     ),
+                                    valueLabel:
+                                        '${(draftHsl.saturation * 100).round()}%',
                                     value: draftHsl.saturation,
                                     min: 0.1,
                                     max: 1.0,
@@ -722,6 +725,8 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                     label: widget.i18n.tr(
                                       'theme_color_lightness',
                                     ),
+                                    valueLabel:
+                                        '${(draftHsl.lightness * 100).round()}%',
                                     value: draftHsl.lightness,
                                     min: 0.25,
                                     max: 0.85,
@@ -827,6 +832,7 @@ class _ThemeColorOptionRow extends StatelessWidget {
 class _HslColorSliderRow extends StatelessWidget {
   const _HslColorSliderRow({
     required this.label,
+    required this.valueLabel,
     required this.value,
     required this.min,
     required this.max,
@@ -835,6 +841,7 @@ class _HslColorSliderRow extends StatelessWidget {
   });
 
   final String label;
+  final String valueLabel;
   final double value;
   final double min;
   final double max;
@@ -843,7 +850,8 @@ class _HslColorSliderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 40),
       child: Row(
@@ -852,7 +860,9 @@ class _HslColorSliderRow extends StatelessWidget {
             flex: 2,
             child: Text(
               label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
               ),
@@ -876,6 +886,20 @@ class _HslColorSliderRow extends StatelessWidget {
                 max: max,
                 value: value.clamp(min, max),
                 onChanged: onChanged,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 38),
+            child: Text(
+              valueLabel,
+              maxLines: 1,
+              textAlign: TextAlign.right,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),

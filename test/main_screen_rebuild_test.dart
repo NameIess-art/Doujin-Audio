@@ -65,8 +65,10 @@ void main() {
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
+      // Keep Windows inside the desktop shell while below the 880px settings
+      // master-detail split so secondary categories push and pop routes.
       tester.view.physicalSize = platform == TargetPlatform.windows
-          ? const Size(1280, 800)
+          ? const Size(1000, 800)
           : const Size(390, 820);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);

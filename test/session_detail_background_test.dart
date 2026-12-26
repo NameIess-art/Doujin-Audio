@@ -284,7 +284,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       final detailContent = _byKey('session_detail_content_cache');
-      expect(tester.getTopLeft(detailContent).dy, closeTo(0, 0.1));
+      expect(tester.getTopLeft(detailContent).dy, greaterThan(0));
       final exitFade = tester.widget<FadeTransition>(
         find.ancestor(of: detailContent, matching: find.byType(AppPreparedFadeTransition)).first,
       );

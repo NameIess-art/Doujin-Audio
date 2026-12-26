@@ -64,11 +64,11 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   late final VideoDisplayPlatformGateway _displayGateway;
   late final AnimationController _breathingController;
   late final CurvedAnimation _breathingCurve;
-  late final Animation<double> _breathingAnimation;
+  late Animation<double> _breathingAnimation;
   late final AnimationController _holdExitController;
 
   static const double _moveCancelThreshold = 24.0;
-  static const double _holdVisibleThreshold = 0.12;
+  static const double _holdVisibleThreshold = 0.20;
 
   Timer? _idleDimTimer;
   Timer? _feedbackTimer;
@@ -83,6 +83,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   String? _brightnessToken;
   bool _disposed = false;
   bool? _disableAnimations;
+  bool? _highContrast;
 
   @override
   void initState() {
@@ -127,8 +128,8 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
       curve: Curves.easeInOutSine,
     );
     _breathingAnimation = Tween<double>(
-      begin: 0.16,
-      end: 0.42,
+      begin: 0.22,
+      end: 0.44,
     ).animate(_breathingCurve);
 
     _holdExitController = AnimationController(
@@ -174,6 +175,16 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final highContrast =
+        AppDesignTokens.of(context).highContrast ||
+        MediaQuery.highContrastOf(context);
+    if (_highContrast != highContrast) {
+      _highContrast = highContrast;
+      _breathingAnimation = Tween<double>(
+        begin: highContrast ? 0.38 : 0.22,
+        end: highContrast ? 0.64 : 0.44,
+      ).animate(_breathingCurve);
+    }
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (_disableAnimations == disableAnimations) return;
     final firstAppearance = _disableAnimations == null;
@@ -477,10 +488,15 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         ),
       ),
     );
+    final highContrast = _highContrast ?? false;
+    final staticIdleOpacity = highContrast ? 0.38 : 0.22;
+    final staticActiveOpacity = highContrast ? 0.56 : 0.36;
     final clock = RepaintBoundary(
       child: FadeTransition(
         opacity: _disableAnimations == true
-            ? AlwaysStoppedAnimation(_isIdleDimmed ? 0.20 : 0.36)
+            ? AlwaysStoppedAnimation(
+                _isIdleDimmed ? staticIdleOpacity : staticActiveOpacity,
+              )
             : _breathingAnimation,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -728,6 +744,26 @@ class _BedtimeClock extends StatefulWidget {
 
 class _BedtimeClockState extends State<_BedtimeClock>
     with WidgetsBindingObserver {
+  // Deterministic cyclic ±10px offset per minute to reduce OLED burn-in.
+  static const List<Offset> _burnInOffsets = <Offset>[
+    Offset(0, 0),
+    Offset(6, -4),
+    Offset(10, 2),
+    Offset(5, 8),
+    Offset(-3, 10),
+    Offset(-9, 6),
+    Offset(-10, -2),
+    Offset(-6, -8),
+    Offset(2, -10),
+    Offset(8, -6),
+    Offset(4, 4),
+    Offset(-4, 4),
+    Offset(-8, -4),
+    Offset(0, 8),
+    Offset(9, -1),
+    Offset(-5, -10),
+  ];
+
   Timer? _tick;
   bool _tickerModeEnabled = true;
 
@@ -778,14 +814,23 @@ class _BedtimeClockState extends State<_BedtimeClock>
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    return Text(
-      formatClockTime(now.hour, now.minute),
-      style: TextStyle(
-        color: _bedtimeWarmForeground,
-        fontSize: widget.fontSize,
-        fontWeight: FontWeight.w200,
-        letterSpacing: 2,
-        fontFeatures: const [FontFeature.tabularFigures()],
+    final minuteIndex = now.hour * 60 + now.minute;
+    final burnInOffset = _burnInOffsets[minuteIndex % _burnInOffsets.length];
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Transform.translate(
+        key: const ValueKey<String>('bedtime_clock_shift'),
+        offset: burnInOffset,
+        child: Text(
+          formatClockTime(now.hour, now.minute),
+          style: TextStyle(
+            color: _bedtimeWarmForeground,
+            fontSize: widget.fontSize,
+            fontWeight: FontWeight.w200,
+            letterSpacing: 2,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ),
     );
   }

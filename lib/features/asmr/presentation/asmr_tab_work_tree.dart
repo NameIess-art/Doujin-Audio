@@ -140,12 +140,13 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
     );
 
     return UnifiedContextMenuRegion(
-      buildEntries: () => asmrWorkActions(
+      buildEntries: () => asmrWorkContextMenuEntries(
         context,
         ref,
         widget.work,
         select: widget.onLongPress,
         cardActions: actions,
+        playbackBusy: _runningAction,
       ),
       shape: cardShape,
       enabled: !widget.isSelectionMode,
@@ -194,7 +195,15 @@ class AsmrWorkCardContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final AppLanguageProvider i18n;
+    if (renderScope != null) {
+      i18n = renderScope.i18n;
+    } else {
+      ref.watch(appLanguageStateProvider);
+      i18n = ref.read(appLanguageProviderInstanceProvider);
+    }
+    final listSeparator = i18n.language == AppLanguage.en ? ', ' : '\uFF0C';
     return LibraryLikeMetadataWorkCardContent(
       title: work.title,
       metadata: _workMetadata(work),
@@ -205,7 +214,7 @@ class AsmrWorkCardContent extends ConsumerWidget {
       ratingLabel: i18n.tr('card_info_rating'),
       userRatingLabel: i18n.tr('work_user_rating'),
       reviewNoteLabel: i18n.tr('work_review_note'),
-      listSeparator: '\u3001',
+      listSeparator: listSeparator,
       elementBuilder: ElementActionMenu.workCard,
       displayMode: displayMode,
       gridContentWidth: gridContentWidth,
@@ -216,6 +225,8 @@ class AsmrWorkCardContent extends ConsumerWidget {
           width: coverWidth,
           duration: work.duration,
           listenStatus: work.listenStatus,
+          hasTopRightRibbon: coverOverlay != null,
+          hasSubtitle: work.hasSubtitle,
           isSelected: selected,
         );
         if (coverOverlay == null) return cover;

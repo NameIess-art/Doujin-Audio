@@ -2014,11 +2014,11 @@ void main() {
       kPlaceholderContentTransitionDuration,
     );
     expect(kPlaceholderContentTransitionDuration, const Duration(milliseconds: 220));
-    final fades = find.descendant(of: transition, matching: find.byType(FadeTransition));
+    final fades = find.descendant(of: transition, matching: find.bySubtype<FadeTransition>());
     expect(fades, findsNWidgets(2));
     final placeholderFade = find.ancestor(
       of: find.byKey(const ValueKey<String>('decoding_placeholder')),
-      matching: find.byType(FadeTransition),
+      matching: find.bySubtype<FadeTransition>(),
     );
     expect(tester.widget<FadeTransition>(placeholderFade.first).opacity.value, 1);
     final halfFade = kPlaceholderContentTransitionDuration ~/ 2;

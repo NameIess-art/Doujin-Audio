@@ -438,30 +438,14 @@ class AppCacheService {
     bool Function(String path)? canDelete,
   }) async {
     var deletedBytes = 0;
-    if (_beforeDelete == null && IOOverrides.current == null && canDelete == null) {
-      final candidateFiles = [
-        for (final file in files)
-          if (!_isProtected(file.path)) file,
-      ];
-      if (candidateFiles.isNotEmpty) {
-        deletedBytes += await Isolate.run(
-          () => _deleteFilesChunkSync(candidateFiles),
-        );
-      }
-      final candidateDirs = [
-        for (final dirPath in directories)
-          if (!_isProtected(dirPath) && !_containsProtectedPath(dirPath)) dirPath,
-      ];
-      if (candidateDirs.isNotEmpty) {
-        await Isolate.run(
-          () => _deleteEmptyDirectoriesChunkSync(candidateDirs),
-        );
-      }
-      return deletedBytes;
-    }
-
+    // Always recheck leases on the main isolate immediately before each async
+    // delete so a CachePathLease acquired after scanning can never race with a
+    // bulk background-isolate unlink.
     for (final file in files) {
       try {
+        if (_isProtected(file.path) || !(canDelete?.call(file.path) ?? true)) {
+          continue;
+        }
         if (await FileSystemEntity.type(file.path, followLinks: false) !=
             FileSystemEntityType.file) {
           continue;
@@ -516,20 +500,36 @@ class AppCacheService {
         scratchRoots.add(rootPath);
       }
     }
+    _enforceAfterLeaseRelease = false;
+    var needsLeaseRetry = false;
     if (asmrRoots.isNotEmpty) {
-      await _enforceRootsBudget(
-        asmrRoots,
-        maxBytes: Platform.isWindows
-            ? defaultAsmrPlaybackCacheBytesWindows
-            : defaultAsmrPlaybackCacheBytesAndroid,
-      );
+      needsLeaseRetry =
+          await _enforceRootsBudget(
+            asmrRoots,
+            maxBytes: Platform.isWindows
+                ? defaultAsmrPlaybackCacheBytesWindows
+                : defaultAsmrPlaybackCacheBytesAndroid,
+          ) ||
+          needsLeaseRetry;
     }
     if (scratchRoots.isNotEmpty) {
-      await _enforceRootsBudget(scratchRoots, maxBytes: defaultScratchCacheBytes);
+      needsLeaseRetry =
+          await _enforceRootsBudget(
+            scratchRoots,
+            maxBytes: defaultScratchCacheBytes,
+          ) ||
+          needsLeaseRetry;
+    }
+    if (needsLeaseRetry) {
+      if (_protectedPaths.isNotEmpty) {
+        _enforceAfterLeaseRelease = true;
+      } else if (_scheduledEnforceTimer == null) {
+        scheduleEnforce();
+      }
     }
   }
 
-  static Future<void> _enforceRootsBudget(
+  static Future<bool> _enforceRootsBudget(
     List<String> rootPaths, {
     required int maxBytes,
   }) async {
@@ -543,51 +543,36 @@ class AppCacheService {
       AppLogService.warning('cache_directory_scan_failed', error: error);
     }
     var totalBytes = scan.totalBytes;
-    if (totalBytes <= maxBytes) return;
+    if (totalBytes <= maxBytes) return false;
     final leaseReleaseGenBefore = _leaseReleaseGeneration;
     final entries = scan.entries
         .where((entry) => !_isProtected(entry.path))
         .toList(growable: false);
     // A lease can end while another candidate is being deleted. Arrange its
     // retry before awaiting deletion so that the skipped files are revisited.
-    _enforceAfterLeaseRelease = _protectedPaths.isNotEmpty;
+    if (_protectedPaths.isNotEmpty) {
+      _enforceAfterLeaseRelease = true;
+    }
     var deletedBytes = 0;
-    if (_beforeDelete == null && IOOverrides.current == null) {
-      final candidates = <({String path, int size})>[];
-      var plannedBytes = 0;
-      for (final entry in entries) {
-        if (totalBytes - plannedBytes <= target) break;
-        if (_isProtected(entry.path)) continue;
-        candidates.add((path: entry.path, size: entry.size));
-        plannedBytes += entry.size;
-      }
-      if (candidates.isNotEmpty) {
-        deletedBytes = await Isolate.run(
-          () => _deleteFilesChunkSync(candidates),
-        );
-        totalBytes -= deletedBytes;
-      }
-    } else {
-      for (final entry in entries) {
-        if (totalBytes <= target) break;
-        final removed = await _deleteEntity(File(entry.path));
-        deletedBytes += removed;
-        totalBytes -= removed;
-      }
+    for (final entry in entries) {
+      if (totalBytes <= target) break;
+      final removed = await _deleteEntity(File(entry.path));
+      deletedBytes += removed;
+      totalBytes -= removed;
     }
     if (deletedBytes > 0) {
       _evictionGeneration++;
     }
     if (totalBytes > target) {
       if (_protectedPaths.isNotEmpty) {
-        _enforceAfterLeaseRelease = true;
-      } else if (_leaseReleaseGeneration != leaseReleaseGenBefore &&
+        return true;
+      }
+      if (_leaseReleaseGeneration != leaseReleaseGenBefore &&
           _scheduledEnforceTimer == null) {
         scheduleEnforce();
       }
-    } else {
-      _enforceAfterLeaseRelease = false;
     }
+    return false;
   }
 
   static bool _isProtected(String candidate) => _protectedPaths.values.any(
@@ -746,38 +731,4 @@ _scanCacheRootsSync(List<String> rootPaths, {int? trimAboveBytes}) {
     return order == 0 ? a.path.compareTo(b.path) : order;
   });
   return (totalBytes: totalBytes, entries: entries, errors: errors);
-}
-
-int _deleteFilesChunkSync(List<({String path, int size})> files) {
-  var deletedBytes = 0;
-  for (final file in files) {
-    try {
-      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-          FileSystemEntityType.file) {
-        continue;
-      }
-      File(file.path).deleteSync();
-      deletedBytes += file.size;
-    } on FileSystemException {
-      // Locked or vanished cache entries can be retried in later maintenance.
-    }
-  }
-  return deletedBytes;
-}
-
-void _deleteEmptyDirectoriesChunkSync(List<String> directories) {
-  for (final dirPath in directories) {
-    try {
-      if (FileSystemEntity.typeSync(dirPath, followLinks: false) !=
-          FileSystemEntityType.directory) {
-        continue;
-      }
-      final directory = Directory(dirPath);
-      if (directory.listSync(followLinks: false).isEmpty) {
-        directory.deleteSync();
-      }
-    } on FileSystemException {
-      // Locked, vanished, or non-empty directories can remain until later.
-    }
-  }
 }

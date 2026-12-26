@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +27,7 @@ class DragOnlyScrollbar extends RawScrollbar {
 
 class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   static const _expandDuration = Duration(milliseconds: 150);
-  static const double _hoverStripWidth = 14.0;
+  static const double _hoverStripWidth = 16.0;
   final _states = <WidgetState>{};
   AnimationController? _expandController;
   ScrollPosition? _dragPosition;
@@ -410,14 +409,14 @@ class AppScrollBehavior extends MaterialScrollBehavior {
     Widget child,
     ScrollableDetails details,
   ) {
+    final isWindows = getPlatform(context) == TargetPlatform.windows;
     final controller = details.controller;
     final wrapWheel =
-        defaultTargetPlatform == TargetPlatform.windows &&
-        controller is WindowsSmoothScrollController;
+        isWindows && controller is WindowsSmoothScrollController;
     final scrollbarChild = axisDirectionToAxis(details.direction) == Axis.vertical
         ? DragOnlyScrollbar(
             controller: controller,
-            thumbVisibility: defaultTargetPlatform == TargetPlatform.windows,
+            thumbVisibility: isWindows,
             child: child,
           )
         : child;
@@ -434,15 +433,16 @@ class AppScrollBehavior extends MaterialScrollBehavior {
     ScrollableDetails details,
   ) {
     // Some pages hide the scrollbar, while refreshable lists hide overscroll.
+    final isWindows = getPlatform(context) == TargetPlatform.windows;
     final controller = details.controller;
-    if (defaultTargetPlatform == TargetPlatform.windows &&
+    if (isWindows &&
         controller is WindowsSmoothScrollController &&
         child is! _WindowsWheelReversalProxy) {
       child = controller.handleWheelReversal(context, child);
     }
     if (details.direction == AxisDirection.left ||
         details.direction == AxisDirection.right ||
-        getPlatform(context) == TargetPlatform.windows) {
+        isWindows) {
       return child;
     }
     return StretchingOverscrollIndicator(

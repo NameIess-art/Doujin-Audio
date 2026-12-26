@@ -1,8 +1,10 @@
 import 'support/test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:doujin_audio/features/player/domain/audio_effects.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/features/library/domain/library_entry.dart';
@@ -4137,6 +4139,124 @@ void main() {
         ftsDeletePlan,
         matches(RegExp(r'VIRTUAL TABLE INDEX (?:1:|0:=)')),
       );
+    },
+  );
+
+  test(
+    'wave 1 persistence invariants: outbox scoping, deduped audio details, corrupt extras, missing local restore path',
+    () async {
+      final db = await SqliteDatabase.open(inMemoryDatabasePath);
+      addTearDown(db.close);
+      await AppDatabase.createSchemaForTest(db);
+      final appDatabase = AppDatabase.test(db);
+
+      // W1-A-03: saveAsmrReviewState preserves pending history sync operations
+      // for the same workId and _decodeAsmrAccountHistory survives invalid JSON.
+      final work = AsmrWorkRecord(
+        id: 777,
+        title: 'Work 777',
+        circleName: 'Circle',
+        sourceId: 'RJ000777',
+        sourceType: 'DLSITE',
+        sourceUrl: '',
+        coverUrl: '',
+        thumbnailUrl: '',
+        mainCoverUrl: '',
+        releaseDate: null,
+        createDate: null,
+        duration: Duration.zero,
+        dlCount: 0,
+        reviewCount: 0,
+        rating: 0,
+        voiceActors: const [],
+        tags: const [],
+        hasSubtitle: false,
+        isFavorite: false,
+      );
+      await appDatabase.saveAsmrHistoryState(
+        work,
+        [work.workKey],
+        AsmrSyncOperationRecord(
+          type: 'historyAdd',
+          workId: 777,
+          sourceId: 'RJ000777',
+          createdAt: DateTime.utc(2026),
+          retryCount: 0,
+        ),
+        accountKey: 'acc1',
+      );
+      await appDatabase.saveAsmrReviewState(
+        work,
+        favorite: false,
+        reviewed: true,
+        operation: AsmrSyncOperationRecord(
+          type: 'reviewUpsert',
+          workId: 777,
+          sourceId: 'RJ000777',
+          createdAt: DateTime.utc(2026, 1, 2),
+          retryCount: 0,
+          hasReviewPayload: true,
+        ),
+        accountKey: 'acc1',
+      );
+      final ops = await appDatabase.loadAsmrSyncOperations(accountKey: 'acc1');
+      expect(ops.map((o) => o.type).toList(), ['historyAdd', 'reviewUpsert']);
+
+      await appDatabase.saveAppSetting('asmr_account_history:acc1', '{bad');
+      expect(await appDatabase.loadAsmrAccountHistory('acc1'), isEmpty);
+
+      // W1-A-05: duplicate voiceActors/tags do not abort audio detail upsert,
+      // and malformed listening_history.extras_json does not crash load.
+      await appDatabase.upsertAudioDetailRecord(
+        AudioDetailRecord(
+          targetType: 'libraryRootFolder',
+          targetPath: '/works/rj1',
+          rjCode: 'RJ1',
+          workTitle: 'Title',
+          circleName: 'Circle',
+          voiceActors: const ['VA1', 'VA1'],
+          tags: const ['T1', 'T1'],
+          cardCoverSelected: false,
+        ),
+      );
+      final detail = await appDatabase.loadAudioDetailRecord(
+        targetType: 'libraryRootFolder',
+        targetPath: '/works/rj1',
+      );
+      expect(detail?.voiceActors, ['VA1']);
+      expect(detail?.tags, ['T1']);
+
+      await db.insert('listening_history', {
+        'work_key': 'corrupt-work',
+        'track_path': '/a.mp3',
+        'display_name': 'a',
+        'group_key': '/a',
+        'group_title': 'a',
+        'group_subtitle': '',
+        'is_single': 1,
+        'is_video': 0,
+        'duration_ms': 1000,
+        'extras_json': '{not-json',
+        'last_played_at_ms': 1000,
+        'legacy_order': 0,
+      });
+      final history = await appDatabase.loadListeningHistoryRecords();
+      expect(history.single.workKey, 'corrupt-work');
+
+      // W1-A-02: preserveNewerListeningData does not create a phantom file at
+      // localPath when localPath does not exist.
+      final tempDir = await Directory.systemTemp.createTemp('w1_backup_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final candidatePath = p.join(tempDir.path, 'candidate.db');
+      final missingLocalPath = p.join(tempDir.path, 'missing_local.db');
+      await appDatabase.createPortableSnapshot(candidatePath);
+      await appDatabase.preserveNewerListeningData(
+        localPath: missingLocalPath,
+        candidatePath: candidatePath,
+        interestCatalogKeys: const {},
+        keepLocalInterest: (_, _) => false,
+      );
+      expect(await File(missingLocalPath).exists(), isFalse);
     },
   );
 }

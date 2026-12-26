@@ -892,7 +892,12 @@ class WindowsPlaybackBridge
       final device = output ?? 'auto';
       await platform.setProperty('audio-device', device);
       if (await platform.getProperty('audio-device') != device) {
-        await _blockOutput(session, player);
+        if (restricted) {
+          await _blockOutput(session, player);
+        }
+        // Keep pinnedOutput intact so the next attempt retries unpinning to 'auto'
+        // without reporting a false headphones-required error when restriction is off.
+        return;
       }
     }
     session.pinnedOutput = output;

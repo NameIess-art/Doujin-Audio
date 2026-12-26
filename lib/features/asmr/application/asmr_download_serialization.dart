@@ -714,6 +714,7 @@ Map<String, Object?> downloadTaskToJson(
   'fileEntityTags': task.fileEntityTags,
   'actualOutputPaths': task.actualOutputPaths,
   'completedFilePaths': task.completedFilePaths.toList(growable: false),
+  'skippedFilePaths': task.skippedFilePaths.toList(growable: false),
   'failedFilePaths': task.failedFilePaths.toList(growable: false),
   'selectedRoots': task.selectedRoots.map(_downloadTrackToJson).toList(),
   'createdOutputPaths': createdOutputPaths.toList(growable: false),
@@ -786,6 +787,9 @@ PersistedDownloadTask downloadTaskFromJson(Map<String, dynamic> json) {
           (json['completedFilePaths'] as List? ?? const <Object>[])
               .whereType<String>()
               .toSet(),
+      skippedFilePaths: (json['skippedFilePaths'] as List? ?? const <Object>[])
+          .whereType<String>()
+          .toSet(),
       failedFilePaths: (json['failedFilePaths'] as List? ?? const <Object>[])
           .whereType<String>()
           .toSet(),
@@ -832,6 +836,7 @@ Map<String, Object?> _downloadTrackToJson(AsmrTrackFile track) =>
       'workTitle': track.workTitle,
       'sourceId': track.sourceId,
       'relativePath': track.relativePath,
+      'originalRelativePath': ?track.originalRelativePath,
       'children': track.children.map(_downloadTrackToJson).toList(),
     };
 
@@ -856,6 +861,7 @@ AsmrTrackFile _downloadTrackFromJson(Map<String, dynamic> json) =>
       workTitle: json['workTitle'] as String? ?? '',
       sourceId: json['sourceId'] as String? ?? '',
       relativePath: json['relativePath'] as String? ?? '',
+      originalRelativePath: json['originalRelativePath'] as String?,
     );
 
 Map<String, int> _jsonIntMap(Object? value) {

@@ -6,7 +6,9 @@ import '../../../core/immutable_collections.dart';
 import '../domain/asmr_models.dart';
 import 'asmr_download_planner.dart';
 
-enum AsmrDownloadFileGroup { image, mp3, wav, txt, pdf }
+enum AsmrDownloadFileGroup { image, mp3, wav, flac, m4a, subtitle, txt, pdf }
+
+typedef AsmrDownloadFileGroupStats = ({int selectedCount, int totalCount});
 
 class AsmrDownloadSelectionModel {
   AsmrDownloadSelectionModel(List<AsmrTrackFile> roots)
@@ -65,12 +67,37 @@ class AsmrDownloadSelectionModel {
     ]);
   }
 
+  static bool isVirtualWorkRoot(AsmrDownloadSelectionNode node) =>
+      node.track.relativePath.startsWith('__work_root_');
+
   final List<AsmrDownloadSelectionNode> rootNodes;
   final Map<String, AsmrDownloadSelectionNode> _nodesByPath =
       <String, AsmrDownloadSelectionNode>{};
   final _filesByGroup =
       <AsmrDownloadFileGroup, Set<AsmrDownloadSelectionNode>>{};
   ({int leafCount, int totalSizeBytes, bool hasUnknownSize})? _cachedSummary;
+
+  int get totalLeafCount =>
+      rootNodes.fold<int>(0, (sum, node) => sum + node.totalLeafCount);
+
+  bool? get allSelectionState {
+    if (rootNodes.isEmpty) return false;
+    if (rootNodes.length == 1) return rootNodes.single.checkboxValue;
+    if (rootNodes.every((node) => node.selected)) return true;
+    if (rootNodes.any((node) => node.selected || node.indeterminate)) {
+      return null;
+    }
+    return false;
+  }
+
+  void toggleAll(bool? nextValue) {
+    if (rootNodes.isEmpty) return;
+    final shouldSelect = nextValue ?? (allSelectionState != true);
+    _cachedSummary = null;
+    for (final root in rootNodes) {
+      _setSubtree(root, shouldSelect);
+    }
+  }
 
   bool? stateForPath(String path) => _nodesByPath[path]?.checkboxValue;
 
@@ -86,6 +113,17 @@ class AsmrDownloadSelectionModel {
   /// Returns null when the group has no files to select.
   bool? groupSelection(AsmrDownloadFileGroup group) =>
       _filesByGroup[group]?.every((node) => node.selected);
+
+  /// Returns null when the group has no files to select.
+  AsmrDownloadFileGroupStats? groupStats(AsmrDownloadFileGroup group) {
+    final files = _filesByGroup[group];
+    if (files == null || files.isEmpty) return null;
+    var selectedCount = 0;
+    for (final node in files) {
+      if (node.selected) selectedCount++;
+    }
+    return (selectedCount: selectedCount, totalCount: files.length);
+  }
 
   void toggleGroup(AsmrDownloadFileGroup group) {
     final files = _filesByGroup[group];
@@ -145,15 +183,20 @@ class AsmrDownloadSelectionModel {
     if (!node.track.isFolder) {
       if (node.track.isImage) {
         (_filesByGroup[AsmrDownloadFileGroup.image] ??= {}).add(node);
+      } else if (node.track.isSubtitle) {
+        (_filesByGroup[AsmrDownloadFileGroup.subtitle] ??= {}).add(node);
+      } else {
+        final group = switch (node.track.resolvedExtension) {
+          '.mp3' => AsmrDownloadFileGroup.mp3,
+          '.wav' => AsmrDownloadFileGroup.wav,
+          '.flac' => AsmrDownloadFileGroup.flac,
+          '.m4a' => AsmrDownloadFileGroup.m4a,
+          '.txt' => AsmrDownloadFileGroup.txt,
+          '.pdf' => AsmrDownloadFileGroup.pdf,
+          _ => null,
+        };
+        if (group != null) (_filesByGroup[group] ??= {}).add(node);
       }
-      final group = switch (node.track.resolvedExtension) {
-        '.mp3' => AsmrDownloadFileGroup.mp3,
-        '.wav' => AsmrDownloadFileGroup.wav,
-        '.txt' => AsmrDownloadFileGroup.txt,
-        '.pdf' => AsmrDownloadFileGroup.pdf,
-        _ => null,
-      };
-      if (group != null) (_filesByGroup[group] ??= {}).add(node);
     }
     for (final child in node.children) {
       _index(child);

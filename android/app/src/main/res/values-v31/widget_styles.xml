@@ -1,0 +1,7 @@
+<resources>
+    <style name="WidgetRoot">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@drawable/widget_card_outline</item>
+    </style>
+</resources>

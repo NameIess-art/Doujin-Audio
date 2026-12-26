@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_design_tokens.dart';
@@ -233,13 +232,20 @@ class AppUpdateFlow {
     final i18n = _languageProvider;
     if (operations.isBusy(UiOperationScope.settingsUpdate)) return;
     VoidCallback? dismissProgress;
+    var downloadFinished = false;
     final progressChanges = operations.changes.where(
       (scope) => scope == UiOperationScope.settingsUpdate,
     );
     unawaited(
       showAppDialog<void>(
         context: context,
-        onDismissReady: (dismiss) => dismissProgress = dismiss,
+        onDismissReady: (dismiss) {
+          if (downloadFinished) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => dismiss());
+            return;
+          }
+          dismissProgress = dismiss;
+        },
         builder: (dialogContext) => StreamBuilder<UiOperationScope>(
           stream: progressChanges,
           builder: (context, _) {
@@ -261,18 +267,17 @@ class AppUpdateFlow {
                   AppLoadingTitle(
                     loading: progress == null,
                     child: Text(
-                      info.assetName!.trim(),
+                      info.assetName?.trim() ?? '',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
-                  if (progress != null)
-                    LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 4,
-                      borderRadius: BorderRadius.circular(
-                        AppDesignTokens.of(context).radiusCapsule,
-                      ),
+                  LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCapsule,
                     ),
+                  ),
                 ],
               ),
               actions: AppDialogActions(
@@ -302,6 +307,7 @@ class AppUpdateFlow {
             ),
           )
           .whenComplete(() {
+            downloadFinished = true;
             dismissProgress?.call();
           });
     } catch (error, stackTrace) {
@@ -385,7 +391,7 @@ class AppUpdateFlow {
         context,
         i18n.tr('update_ready_install'),
         tone: AppFeedbackTone.success,
-        icon: defaultTargetPlatform == TargetPlatform.windows
+        icon: Theme.of(context).platform == TargetPlatform.windows
             ? Icons.install_desktop_rounded
             : Icons.install_mobile_rounded,
       );

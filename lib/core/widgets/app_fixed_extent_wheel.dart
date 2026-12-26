@@ -256,119 +256,152 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
       );
     }
 
-    return Focus(
-      focusNode: _focusNode,
-      onFocusChange: (focused) {
-        if (_focused != focused) setState(() => _focused = focused);
-      },
-      onKeyEvent: _handleKeyEvent,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          if (widget.selectionColor != null || (isWindows && _focused))
-            IgnorePointer(
-              child: Container(
-                height: widget.itemExtent,
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: widget.selectionColor,
-                  borderRadius: BorderRadius.circular(16),
-                  border: isWindows && _focused
-                      ? Border.all(color: cs.primary, width: 2)
-                      : null,
+    final currentIndex = widget.itemCount <= 0
+        ? null
+        : widget.looping
+        ? ((widget.value % widget.itemCount) + widget.itemCount) %
+              widget.itemCount
+        : widget.value.clamp(0, widget.itemCount - 1);
+    final currentValue =
+        currentIndex == null ? null : widget.labelAt(currentIndex);
+    final canDecrease =
+        widget.itemCount > 1 && (widget.looping || (currentIndex ?? 0) > 0);
+    final canIncrease =
+        widget.itemCount > 1 &&
+        (widget.looping || (currentIndex ?? 0) < widget.itemCount - 1);
+    final increasedValue = canIncrease && currentIndex != null
+        ? widget.labelAt(
+            widget.looping
+                ? (currentIndex + 1) % widget.itemCount
+                : currentIndex + 1,
+          )
+        : null;
+    final decreasedValue = canDecrease && currentIndex != null
+        ? widget.labelAt(
+            widget.looping
+                ? (currentIndex - 1 + widget.itemCount) % widget.itemCount
+                : currentIndex - 1,
+          )
+        : null;
+
+    return Semantics(
+      value: currentValue,
+      increasedValue: increasedValue,
+      decreasedValue: decreasedValue,
+      onIncrease: canIncrease ? () => _stepBy(1) : null,
+      onDecrease: canDecrease ? () => _stepBy(-1) : null,
+      child: Focus(
+        focusNode: _focusNode,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        onKeyEvent: _handleKeyEvent,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (widget.selectionColor != null || (isWindows && _focused))
+              IgnorePointer(
+                child: Container(
+                  height: widget.itemExtent,
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: widget.selectionColor,
+                    borderRadius: BorderRadius.circular(16),
+                    border: isWindows && _focused
+                        ? Border.all(color: cs.primary, width: 2)
+                        : null,
+                  ),
                 ),
               ),
-            ),
-          AppWheelEdgeFadeMask(
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context).copyWith(
-                dragDevices: {
-                  PointerDeviceKind.touch,
-                  PointerDeviceKind.mouse,
-                  PointerDeviceKind.trackpad,
-                },
-              ),
-              child: NotificationListener<ScrollEndNotification>(
-                onNotification: (_) {
-                  _wheelTargetItem = null;
-                  return false;
-                },
-                child: ListWheelScrollView.useDelegate(
-                  controller: _controller,
-                  itemExtent: widget.itemExtent,
-                  perspective:
-                      Theme.of(context).platform == TargetPlatform.windows
-                      ? 0.0001
-                      : 0.005,
-                  diameterRatio: 1.5,
-                  physics: const FixedExtentScrollPhysics(),
-                  onSelectedItemChanged: (index) {
-                    final actualIndex = _valueAt(index);
-                    if (actualIndex != _lastReportedValue) {
-                      _lastReportedValue = actualIndex;
-                      AppInteractionFeedback.trigger(
-                        AppInteractionFeedbackType.selection,
-                      );
-                      widget.onChanged(actualIndex);
-                    }
+            AppWheelEdgeFadeMask(
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  dragDevices: {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.trackpad,
                   },
-                  childDelegate: ListWheelChildBuilderDelegate(
-                    childCount: widget.looping ? null : widget.itemCount,
-                    builder: buildLabel,
+                ),
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: (_) {
+                    _wheelTargetItem = null;
+                    return false;
+                  },
+                  child: ListWheelScrollView.useDelegate(
+                    controller: _controller,
+                    itemExtent: widget.itemExtent,
+                    perspective: isWindows ? 0.0001 : 0.005,
+                    diameterRatio: 1.5,
+                    physics: const FixedExtentScrollPhysics(),
+                    onSelectedItemChanged: (index) {
+                      final actualIndex = _valueAt(index);
+                      if (actualIndex != _lastReportedValue) {
+                        _lastReportedValue = actualIndex;
+                        AppInteractionFeedback.trigger(
+                          AppInteractionFeedbackType.selection,
+                        );
+                        widget.onChanged(actualIndex);
+                      }
+                    },
+                    childDelegate: ListWheelChildBuilderDelegate(
+                      childCount: widget.looping ? null : widget.itemCount,
+                      builder: buildLabel,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (Theme.of(context).platform == TargetPlatform.windows)
-            Positioned.fill(
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerSignal: (signal) {
-                  if (signal is PointerScrollEvent) {
-                    GestureBinding.instance.pointerSignalResolver.register(
-                      signal,
-                      (event) {
-                        final scrollEvent = event as PointerScrollEvent;
-                        final dy = scrollEvent.scrollDelta.dy;
-                        if (dy == 0) return;
-                        final now = DateTime.now();
-                        final prevAt = _lastWheelEventAt;
-                        _lastWheelEventAt = now;
-                        if (prevAt != null &&
-                            now.difference(prevAt) >
-                                const Duration(milliseconds: 150)) {
-                          _wheelDeltaAccumulator = 0.0;
-                        }
-                        if ((dy > 0 && _wheelDeltaAccumulator < 0) ||
-                            (dy < 0 && _wheelDeltaAccumulator > 0)) {
-                          _wheelDeltaAccumulator = 0.0;
-                        }
-                        // Standard mouse wheel notches are ~100-120px (1 step);
-                        // precision touchpads send 4-15px micro-deltas that
-                        // accumulate smoothly to 1 step per ~48px.
-                        if (dy.abs() >= 80.0) {
-                          _wheelDeltaAccumulator = 0.0;
-                          final steps = (dy.abs() / 100.0).round().clamp(1, 5);
-                          _stepBy(dy > 0 ? steps : -steps);
-                          return;
-                        }
-                        _wheelDeltaAccumulator += dy;
-                        const threshold = 48.0;
-                        if (_wheelDeltaAccumulator.abs() >= threshold) {
-                          final rawSteps =
-                              (_wheelDeltaAccumulator / threshold).truncate();
-                          _wheelDeltaAccumulator -= rawSteps * threshold;
-                          final steps = rawSteps.clamp(-5, 5);
-                          if (steps != 0) _stepBy(steps);
-                        }
-                      },
-                    );
-                  }
-                },
+            if (isWindows)
+              Positioned.fill(
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerSignal: (signal) {
+                    if (signal is PointerScrollEvent) {
+                      GestureBinding.instance.pointerSignalResolver.register(
+                        signal,
+                        (event) {
+                          final scrollEvent = event as PointerScrollEvent;
+                          final dy = scrollEvent.scrollDelta.dy;
+                          if (dy == 0) return;
+                          final now = DateTime.now();
+                          final prevAt = _lastWheelEventAt;
+                          _lastWheelEventAt = now;
+                          if (prevAt != null &&
+                              now.difference(prevAt) >
+                                  const Duration(milliseconds: 150)) {
+                            _wheelDeltaAccumulator = 0.0;
+                          }
+                          if ((dy > 0 && _wheelDeltaAccumulator < 0) ||
+                              (dy < 0 && _wheelDeltaAccumulator > 0)) {
+                            _wheelDeltaAccumulator = 0.0;
+                          }
+                          // Standard mouse wheel notches are ~100-120px (1 step);
+                          // precision touchpads send 4-15px micro-deltas that
+                          // accumulate smoothly to 1 step per ~48px.
+                          if (dy.abs() >= 80.0) {
+                            _wheelDeltaAccumulator = 0.0;
+                            final steps =
+                                (dy.abs() / 100.0).round().clamp(1, 5);
+                            _stepBy(dy > 0 ? steps : -steps);
+                            return;
+                          }
+                          _wheelDeltaAccumulator += dy;
+                          const threshold = 48.0;
+                          if (_wheelDeltaAccumulator.abs() >= threshold) {
+                            final rawSteps =
+                                (_wheelDeltaAccumulator / threshold).truncate();
+                            _wheelDeltaAccumulator -= rawSteps * threshold;
+                            final steps = rawSteps.clamp(-5, 5);
+                            if (steps != 0) _stepBy(steps);
+                          }
+                        },
+                      );
+                    }
+                  },
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

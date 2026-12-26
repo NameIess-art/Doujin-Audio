@@ -6,6 +6,7 @@ import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
+import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
@@ -599,12 +600,9 @@ void main() {
       ),
     );
     await _pumpFrames(tester);
-    expect(find.byType(AppOperationFeedback), findsOneWidget);
-    expect(find.byType(AppFeedbackSurface), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.byType(AppFeedbackSurface)).dy,
-      lessThan(100),
-    );
+    expect(find.byKey(const ValueKey('asmr_activation_error')), findsOneWidget);
+    expect(find.byType(AppEmptyState), findsOneWidget);
+    expect(find.byType(AppFeedbackSurface), findsNothing);
     expect(find.text('Cached work', skipOffstage: false), findsNothing);
 
     final barrier = Completer<void>();
@@ -614,7 +612,7 @@ void main() {
     await tester.tap(find.text(fixture.languageProvider.tr('retry')));
     await _pumpFrames(tester);
     expect(controller.attempts, 2);
-    expect(find.byType(AppOperationFeedback), findsNothing);
+    expect(find.byKey(const ValueKey('asmr_activation_error')), findsNothing);
     expect(find.byType(LibrarySkeletonListView), findsOneWidget);
     expect(find.text('Cached work', skipOffstage: false), findsNothing);
 
@@ -644,11 +642,15 @@ void main() {
     );
     await _pumpFrames(tester);
     expect(controller.attempts, 1);
-    expect(find.byType(AppOperationFeedback), findsOneWidget);
+    expect(find.byKey(const ValueKey('asmr_activation_error')), findsOneWidget);
+    expect(find.byType(AppEmptyState), findsOneWidget);
     expect(
       find.text(fixture.languageProvider.tr('operation_failed_retry')),
       findsOneWidget,
     );
+    // Error state stays visible past 6 seconds instead of becoming a dead screen.
+    await tester.pump(const Duration(seconds: 7));
+    expect(find.byKey(const ValueKey('asmr_activation_error')), findsOneWidget);
 
     final navigator = _coverPage(tester);
     await tester.pump();
@@ -661,14 +663,14 @@ void main() {
     await tester.tap(find.text(fixture.languageProvider.tr('retry')));
     await _pumpFrames(tester);
     expect(controller.attempts, 2);
-    expect(find.byType(AppOperationFeedback), findsOneWidget);
+    expect(find.byKey(const ValueKey('asmr_activation_error')), findsOneWidget);
 
     controller.fail = false;
     await tester.tap(find.text(fixture.languageProvider.tr('retry')));
     await _pumpFrames(tester);
     expect(controller.attempts, 3);
     expect(controller.categoryLoads, 1);
-    expect(find.byType(AppOperationFeedback), findsNothing);
+    expect(find.byKey(const ValueKey('asmr_activation_error')), findsNothing);
     expect(
       find.text(fixture.languageProvider.tr('asmr_empty_category')),
       findsOneWidget,

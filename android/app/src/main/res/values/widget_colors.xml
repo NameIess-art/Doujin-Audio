@@ -3,6 +3,8 @@
     <color name="widget_border">#57C5C8CE</color>
     <color name="widget_ink">#FFFFFF</color>
     <color name="widget_ink_muted">#E6FFFFFF</color>
+    <color name="widget_title">#24191C</color>
+    <color name="widget_subtitle">#64565B</color>
     <color name="widget_accent">#D81B60</color>
     <color name="widget_on_accent">#FFFFFF</color>
     <color name="widget_soft">#F4E4E9</color>

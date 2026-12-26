@@ -208,7 +208,13 @@ class AsmrDownloadTransferExecutor {
           progress.completedFilePaths.remove(item.relativePath);
           progress.fileDownloadedBytes.remove(item.relativePath);
           _store.setLiveFileProgress(workId, item.relativePath, null);
-          if (progress.completed > 0) progress.completed--;
+          if (progress.skippedFilePaths.remove(item.relativePath)) {
+            if (progress.skipped > 0) progress.skipped--;
+          } else if (progress.completed > 0) {
+            progress.completed--;
+          } else if (progress.skipped > 0) {
+            progress.skipped--;
+          }
         }
         pendingFiles.add(item);
       }
@@ -250,8 +256,10 @@ class AsmrDownloadTransferExecutor {
           if (!wasAlreadyAccounted) {
             if (result.saved) {
               progress.completed++;
+              progress.skippedFilePaths.remove(item.relativePath);
             } else {
               progress.skipped++;
+              progress.skippedFilePaths.add(item.relativePath);
             }
           }
           progress.completedFilePaths.add(item.relativePath);

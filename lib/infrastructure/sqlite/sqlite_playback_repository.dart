@@ -98,7 +98,14 @@ class SqlitePlaybackRepository
     if (includeQueue &&
         previous.playbackQueue != null &&
         session.playbackQueue == null) {
-      await upsertSession(session, includeEffects: includeEffects);
+      await _database.upsertSession(
+        _sessionToRecord(
+          session,
+          includeEffects: includeEffects,
+        ),
+        includeEffects: includeEffects,
+        includeSessionState: includeSessionState,
+      );
       return;
     }
     await _database.upsertSession(

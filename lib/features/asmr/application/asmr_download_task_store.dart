@@ -592,6 +592,7 @@ final class AsmrDownloadTaskStore {
         downloadedBytes: effectiveDownloadedBytes,
         fileDownloadedBytes: fileDownloadedBytes,
         completedFilePaths: outcome?.completedFilePaths,
+        skippedFilePaths: outcome?.skippedFilePaths,
         failedFilePaths: outcome?.failedFilePaths,
         manuallyRetryingFilePaths: outcome?.manuallyRetryingFilePaths,
       );

@@ -175,6 +175,54 @@ class FileCacheMethodHandlerTest {
             )
             assertEquals(false, syncErr["ok"])
             assertEquals(ChannelErrorCodes.PLATFORM_ERROR, syncErr["errorCode"])
+
+            // W6-C-06: JSON document validation must fail synchronously with invalid_argument.
+            val missingRevision = invoke(
+                FileCacheMethods.WRITE_JSON_DOCUMENT,
+                mapOf(
+                    "locationKind" to "folderChild",
+                    "basePath" to "content://provider/tree/root",
+                    "name" to "meta.json",
+                    "bytes" to "{}".toByteArray(),
+                    "mode" to "replaceIfRevision"
+                )
+            )
+            assertEquals(false, missingRevision["ok"])
+            assertEquals(ChannelErrorCodes.INVALID_ARGUMENT, missingRevision["errorCode"])
+
+            val badMode = invoke(
+                FileCacheMethods.WRITE_JSON_DOCUMENT,
+                mapOf(
+                    "locationKind" to "folderChild",
+                    "basePath" to "content://provider/tree/root",
+                    "name" to "meta.json",
+                    "bytes" to "{}".toByteArray(),
+                    "mode" to "overwrite"
+                )
+            )
+            assertEquals(false, badMode["ok"])
+            assertEquals(ChannelErrorCodes.INVALID_ARGUMENT, badMode["errorCode"])
+
+            val badLocation = invoke(
+                FileCacheMethods.READ_JSON_DOCUMENT,
+                mapOf(
+                    "locationKind" to "unknownKind",
+                    "basePath" to "content://provider/tree/root",
+                    "name" to "meta.json"
+                )
+            )
+            assertEquals(false, badLocation["ok"])
+            assertEquals(ChannelErrorCodes.INVALID_ARGUMENT, badLocation["errorCode"])
+
+            // W6-C-01: Empty synthetic SAF delete path must return invalid_argument synchronously.
+            for (badDeletePath in listOf("content://provider/tree/root::", "content://provider/tree/root::///")) {
+                val badDelete = invoke(
+                    FileCacheMethods.DELETE_DOCUMENT_PATH,
+                    mapOf("path" to badDeletePath)
+                )
+                assertEquals(false, badDelete["ok"])
+                assertEquals(ChannelErrorCodes.INVALID_ARGUMENT, badDelete["errorCode"])
+            }
         } finally {
             handler.shutdown()
             scanStream.shutdown()

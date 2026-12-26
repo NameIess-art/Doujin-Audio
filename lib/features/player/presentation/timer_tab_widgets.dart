@@ -92,7 +92,7 @@ class _ModeSelector extends ConsumerWidget {
                           Text(
                             subtitle,
                             style: TextStyle(
-                              fontSize: compact ? 10 : 11,
+                              fontSize: 12,
                               color: selected
                                   ? titleColor
                                   : cs.onSurfaceVariant,
@@ -182,6 +182,7 @@ class _TimerSummaryChip extends StatelessWidget {
     this.foregroundColor,
     this.backgroundColor,
     this.compact = false,
+    this.allowWrap = false,
   });
 
   final IconData icon;
@@ -189,12 +190,22 @@ class _TimerSummaryChip extends StatelessWidget {
   final Color? foregroundColor;
   final Color? backgroundColor;
   final bool compact;
+  final bool allowWrap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final fg = foregroundColor ?? cs.onSurfaceVariant;
     final bg = backgroundColor ?? cs.surfaceContainerHighest;
+    final textStyle =
+        (compact
+                ? Theme.of(context).textTheme.labelSmall
+                : Theme.of(context).textTheme.labelMedium)
+            ?.copyWith(
+              color: fg,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            );
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -203,7 +214,7 @@ class _TimerSummaryChip extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(allowWrap ? 18 : 999),
         border: Border.all(color: cs.outlineVariant),
       ),
       child: Row(
@@ -211,23 +222,20 @@ class _TimerSummaryChip extends StatelessWidget {
         children: [
           Icon(icon, size: compact ? 13 : 14, color: fg),
           SizedBox(width: compact ? 5 : 6),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: compact ? 180 : 220),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  (compact
-                          ? Theme.of(context).textTheme.labelSmall
-                          : Theme.of(context).textTheme.labelMedium)
-                      ?.copyWith(
-                        color: fg,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+          if (allowWrap)
+            Flexible(
+              child: Text(text, softWrap: true, style: textStyle),
+            )
+          else
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: compact ? 180 : 220),
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textStyle,
+              ),
             ),
-          ),
         ],
       ),
     );

@@ -43,6 +43,7 @@ import '../application/lan_discovery_service.dart';
 import '../application/library_sorting.dart';
 import '../domain/remote_media_source.dart';
 import 'library_card_artwork.dart' show LibraryCardRenderScope;
+import 'library_cover_ui_controller.dart';
 import 'library_providers.dart';
 import 'library_tab_empty_scan.dart';
 import 'library_tab_tree_widgets.dart'
@@ -683,6 +684,10 @@ class _RemoteLibraryBrowseViewState
   final _masonryGridKey = GlobalKey();
   List<RemoteLibraryWork>? _cachedAnchorWorks;
   List<String> _cachedAnchorIds = const <String>[];
+  LibraryCoverUiController? _coverUi;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
+  bool _tickerModeEnabled = true;
+  ModalRoute<dynamic>? _route;
 
   List<String> _anchorIdsFor(List<RemoteLibraryWork> works) {
     if (!identical(_cachedAnchorWorks, works)) {
@@ -702,11 +707,37 @@ class _RemoteLibraryBrowseViewState
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final notifier = TickerMode.getValuesNotifier(context);
+    if (!identical(notifier, _tickerModeNotifier)) {
+      _tickerModeNotifier?.removeListener(_handleActivityChanged);
+      _tickerModeNotifier = notifier;
+      notifier.addListener(_handleActivityChanged);
+    }
+    _route = ModalRoute.of(context);
+    _handleActivityChanged();
+  }
+
+  void _handleActivityChanged() {
+    _tickerModeEnabled = _tickerModeNotifier?.value.enabled ?? true;
+    _coverUi?.refreshBrowsePrefetch(this);
+  }
+
+  @override
   void didUpdateWidget(covariant RemoteLibraryBrowseView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source.id != widget.source.id) {
+      _coverUi?.cancelBrowsePrefetch(this);
       _maybeLoadInitialCatalog();
     }
+  }
+
+  @override
+  void dispose() {
+    _coverUi?.cancelBrowsePrefetch(this);
+    _tickerModeNotifier?.removeListener(_handleActivityChanged);
+    super.dispose();
   }
 
   void _maybeLoadInitialCatalog() {
@@ -798,6 +829,10 @@ class _RemoteLibraryBrowseViewState
     final initialLoading =
         (!hasLoadedCatalog && error == null) ||
         (projection.isLoading && works.isEmpty);
+    _coverUi = ref.read(libraryCoverUiControllerProvider);
+    if (initialLoading || works.isEmpty || isOffline) {
+      _coverUi!.cancelBrowsePrefetch(this);
+    }
 
     final errorLabelKey =
         error is HttpException &&
@@ -962,6 +997,38 @@ class _RemoteLibraryBrowseViewState
                 topPadding: widget.topPadding,
                 masonryGridKey: isGridMode ? _masonryGridKey : null,
               );
+              if (!isOffline) {
+                final library = ref.read(libraryFacadeProvider);
+                final logicalCoverWidth = isGridMode
+                    ? (gridContentWidth ?? 160.0)
+                    : LibraryLikeCardMetrics.coverHeight *
+                          LibraryLikeCardMetrics.coverAspectRatio;
+                _coverUi!.updateBrowsePrefetch(
+                  owner: this,
+                  context: context,
+                  scrollController: widget.scrollController,
+                  source: works,
+                  itemCount: works.length,
+                  columnCount: columns,
+                  topPadding: widget.topPadding,
+                  rowExtent: LibraryLikeCardMetrics.rootTileHeight,
+                  masonryGridKey: isGridMode ? _masonryGridKey : null,
+                  cacheWidth: coverThumbnailCacheWidth(
+                    logicalWidth: logicalCoverWidth,
+                    devicePixelRatio: devicePixelRatio,
+                    resolution: coverResolution,
+                  ),
+                  coverAt: (index) {
+                    final url = works[index].coverUrl;
+                    if (url == null || url.isEmpty) return null;
+                    return library.coverPathFutureForRemoteCover(url);
+                  },
+                  isActive: () =>
+                      mounted &&
+                      _tickerModeEnabled &&
+                      _route?.isCurrent != false,
+                );
+              }
 
               return WorkCardThemeScope.provide(
                 context,
@@ -1418,9 +1485,11 @@ class _RemoteSourceEditDialogState
   final TextEditingController _secretController = TextEditingController();
 
   bool _discovering = false;
+  bool _hasDiscoveredOnce = false;
   bool _testing = false;
   bool _saving = false;
   bool _obscureSecret = true;
+  String? _inlineError;
   List<LanDiscoveredServer> _discovered = const <LanDiscoveredServer>[];
 
   @override
@@ -1454,14 +1523,25 @@ class _RemoteSourceEditDialogState
       final list = await ref
           .read(remoteLibraryControllerProvider)
           .discoverLanSources(discover: widget.discoverLan);
-      if (mounted) setState(() => _discovered = list);
+      if (mounted) {
+        setState(() {
+          _discovered = list;
+          _hasDiscoveredOnce = true;
+        });
+      }
     } finally {
-      if (mounted) setState(() => _discovering = false);
+      if (mounted) {
+        setState(() {
+          _discovering = false;
+          _hasDiscoveredOnce = true;
+        });
+      }
     }
   }
 
   void _applyDiscovered(LanDiscoveredServer server) {
     setState(() {
+      _inlineError = null;
       if (_nameController.text.trim().isEmpty) {
         _nameController.text = server.name;
       }
@@ -1475,6 +1555,7 @@ class _RemoteSourceEditDialogState
     final rawUrl = _urlController.text.trim();
     if (rawUrl.isEmpty) return;
     setState(() {
+      _inlineError = null;
       _testing = test;
       _saving = !test;
     });
@@ -1515,21 +1596,24 @@ class _RemoteSourceEditDialogState
       );
     } on Object catch (error) {
       if (!mounted) return;
-      final message = switch (error) {
-        HttpException(:final message)
-            when test && message.contains('remote_source_unauthorized') =>
-          'remote_source_auth_failed',
-        _ when test => 'remote_source_test_failed',
+      final messageKey = switch (error) {
         RemoteMediaSourceConflict.duplicate => 'remote_source_duplicate',
-        HttpException(message: 'remote_source_unauthorized') =>
-          'remote_source_auth_failed',
-        HttpException(message: 'lan_pair_failed') => 'lan_pair_failed',
         RemoteMediaSourceConflict.localServer => 'remote_source_local_server',
-        _ => 'network_invalid_value',
+        HttpException(:final message)
+            when message.contains('remote_source_unauthorized') =>
+          'remote_source_auth_failed',
+        HttpException(:final message)
+            when message.contains('lan_pair_failed') =>
+          'lan_pair_failed',
+        FormatException() || ArgumentError() => 'network_invalid_value',
+        _ when test => 'remote_source_test_failed',
+        _ => 'remote_source_save_failed',
       };
+      final errorText = i18n.tr(messageKey);
+      setState(() => _inlineError = errorText);
       showAppSnackBar(
         context,
-        i18n.tr(message),
+        errorText,
         tone: AppFeedbackTone.destructive,
       );
     } finally {
@@ -1542,8 +1626,10 @@ class _RemoteSourceEditDialogState
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final isEditing = widget.existing != null;
     final tokens = AppDesignTokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final isLan = _type == RemoteMediaSourceType.windowsLan;
-    final canSubmit = !_saving && _urlController.text.trim().isNotEmpty;
+    final busy = _saving || _testing;
+    final canSubmit = !busy && _urlController.text.trim().isNotEmpty;
 
     return AppDialog(
       title: i18n.tr(
@@ -1563,17 +1649,26 @@ class _RemoteSourceEditDialogState
                   showCheckmark: false,
                   label: Text(i18n.tr('remote_source_type_lan')),
                   selected: isLan,
-                  onSelected: (_) {
-                    setState(() => _type = RemoteMediaSourceType.windowsLan);
-                    if (_discovered.isEmpty) unawaited(_discoverLan());
-                  },
+                  onSelected: busy
+                      ? null
+                      : (_) {
+                          setState(() {
+                            _inlineError = null;
+                            _type = RemoteMediaSourceType.windowsLan;
+                          });
+                          if (_discovered.isEmpty) unawaited(_discoverLan());
+                        },
                 ),
                 ChoiceChip(
                   showCheckmark: false,
                   label: const Text('WebDAV'),
                   selected: _type == RemoteMediaSourceType.webDav,
-                  onSelected: (_) =>
-                      setState(() => _type = RemoteMediaSourceType.webDav),
+                  onSelected: busy
+                      ? null
+                      : (_) => setState(() {
+                          _inlineError = null;
+                          _type = RemoteMediaSourceType.webDav;
+                        }),
                 ),
               ],
             ),
@@ -1593,7 +1688,7 @@ class _RemoteSourceEditDialogState
                 iconAlignment: _discovering
                     ? IconAlignment.end
                     : IconAlignment.start,
-                onPressed: _discovering ? null : _discoverLan,
+                onPressed: _discovering || busy ? null : _discoverLan,
                 icon: _discovering
                     ? const SizedBox.square(
                         dimension: 14,
@@ -1634,24 +1729,39 @@ class _RemoteSourceEditDialogState
                         ],
                       ),
                       tooltip: '${server.name} (${server.baseUrl})',
-                      onPressed: () => _applyDiscovered(server),
+                      onPressed: busy ? null : () => _applyDiscovered(server),
                     ),
                 ],
+              )
+            else if (!_discovering && _hasDiscoveredOnce)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  i18n.tr('remote_lan_no_devices'),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
               ),
           ],
           const SizedBox(height: 12),
           TextField(
+            enabled: !busy,
             contextMenuBuilder: buildAppEditableTextMenu,
             controller: _nameController,
+            onChanged: (_) {
+              if (_inlineError != null) setState(() => _inlineError = null);
+            },
             decoration: InputDecoration(
               labelText: i18n.tr('remote_source_name'),
             ),
           ),
           const SizedBox(height: 12),
           TextField(
+            enabled: !busy,
             contextMenuBuilder: buildAppEditableTextMenu,
             controller: _urlController,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _inlineError = null),
             autocorrect: false,
             decoration: InputDecoration(
               labelText: i18n.tr(
@@ -1667,8 +1777,12 @@ class _RemoteSourceEditDialogState
           if (_type == RemoteMediaSourceType.webDav) ...[
             const SizedBox(height: 12),
             TextField(
+              enabled: !busy,
               contextMenuBuilder: buildAppEditableTextMenu,
               controller: _usernameController,
+              onChanged: (_) {
+                if (_inlineError != null) setState(() => _inlineError = null);
+              },
               autocorrect: false,
               decoration: InputDecoration(
                 labelText: i18n.tr('network_proxy_username'),
@@ -1677,8 +1791,12 @@ class _RemoteSourceEditDialogState
           ],
           const SizedBox(height: 12),
           TextField(
+            enabled: !busy,
             contextMenuBuilder: buildAppEditableTextMenu,
             controller: _secretController,
+            onChanged: (_) {
+              if (_inlineError != null) setState(() => _inlineError = null);
+            },
             obscureText: _obscureSecret,
             autocorrect: false,
             enableSuggestions: false,
@@ -1698,11 +1816,38 @@ class _RemoteSourceEditDialogState
                       ? Icons.visibility_rounded
                       : Icons.visibility_off_rounded,
                 ),
-                onPressed: () =>
-                    setState(() => _obscureSecret = !_obscureSecret),
+                onPressed: busy
+                    ? null
+                    : () => setState(() => _obscureSecret = !_obscureSecret),
               ),
             ),
           ),
+          if (_inlineError != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.error_outline_rounded,
+                    size: 16,
+                    color: cs.error,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _inlineError!,
+                    key: const ValueKey<String>('remote_source_inline_error'),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: cs.error),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
       actions: AppDialogActions(
@@ -1713,13 +1858,12 @@ class _RemoteSourceEditDialogState
         ),
         children: [
           AppSecondaryButton(
-            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            onPressed: busy ? null : () => Navigator.of(context).pop(),
             label: i18n.tr('cancel'),
           ),
           AppPrimaryButton(
-            onPressed: canSubmit && !_testing
-                ? () => _submit(test: false)
-                : null,
+            isLoading: _saving,
+            onPressed: canSubmit ? () => _submit(test: false) : null,
             label: i18n.tr('confirm'),
           ),
         ],
@@ -1759,7 +1903,7 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
-                      i18n.tr('remote_source_empty'),
+                      i18n.tr('remote_sources_none_configured'),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: cs.onSurfaceVariant,

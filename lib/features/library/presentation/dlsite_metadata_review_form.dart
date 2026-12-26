@@ -300,6 +300,8 @@ class _ReviewTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final keep = missingOnly && (previous?.trim().isNotEmpty ?? false);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final decoration = InputDecorationTheme.of(context);
     final border = decoration.border;
     // Material 3 includes the outline gap in text insets but not in prefix icons.
@@ -313,6 +315,11 @@ class _ReviewTextField extends StatelessWidget {
         children: [
           TextField(
             readOnly: keep,
+            style: keep
+                ? theme.textTheme.bodyLarge?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  )
+                : null,
             contextMenuBuilder: buildAppEditableTextMenu,
             controller: controller,
             minLines: 1,
@@ -325,6 +332,10 @@ class _ReviewTextField extends StatelessWidget {
               labelText: label,
               hintText: hint,
               errorText: errorText,
+              filled: keep ? true : null,
+              fillColor: keep
+                  ? cs.surfaceContainerHighest.withValues(alpha: 0.45)
+                  : null,
               prefixIconConstraints: rjDigitsOnly
                   ? const BoxConstraints()
                   : null,
@@ -333,11 +344,8 @@ class _ReviewTextField extends StatelessWidget {
                       child: Padding(
                         padding: EdgeInsetsDirectional.only(start: textInset),
                         child: Text.rich(
-                          rjCodeSpan(
-                            '',
-                            markColor: Theme.of(context).colorScheme.primary,
-                          ),
-                          style: Theme.of(context).textTheme.labelLarge,
+                          rjCodeSpan('', markColor: cs.primary),
+                          style: theme.textTheme.labelLarge,
                         ),
                       ),
                     )
@@ -363,7 +371,7 @@ class _ReviewTextField extends StatelessWidget {
   }
 }
 
-class _FieldStatus extends StatelessWidget {
+class _FieldStatus extends StatefulWidget {
   const _FieldStatus({
     required this.previous,
     required this.current,
@@ -372,6 +380,14 @@ class _FieldStatus extends StatelessWidget {
   final String previous;
   final String current;
   final bool keep;
+
+  @override
+  State<_FieldStatus> createState() => _FieldStatusState();
+}
+
+class _FieldStatusState extends State<_FieldStatus> {
+  bool _expanded = false;
+
   @override
   Widget build(BuildContext context) {
     final i18n = ProviderScope.containerOf(
@@ -380,8 +396,12 @@ class _FieldStatus extends StatelessWidget {
     ).read(appLanguageProviderInstanceProvider);
     final theme = Theme.of(context);
     final tokens = AppDesignTokens.of(context);
-    final old = previous.trim();
-    final (label, color) = switch ((keep, old == current.trim(), old.isEmpty)) {
+    final old = widget.previous.trim();
+    final (label, color) = switch ((
+      widget.keep,
+      old == widget.current.trim(),
+      old.isEmpty,
+    )) {
       (true, _, _) => (
         i18n.tr('metadata_field_kept'),
         theme.colorScheme.onSurfaceVariant,
@@ -395,9 +415,15 @@ class _FieldStatus extends StatelessWidget {
     };
     return Padding(
       padding: const EdgeInsets.only(top: 4, left: 12),
-      child: Text(
-        label,
-        style: theme.textTheme.labelMedium?.copyWith(color: color),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: Text(
+          label,
+          maxLines: _expanded ? null : 2,
+          overflow: _expanded ? null : TextOverflow.ellipsis,
+          style: theme.textTheme.labelMedium?.copyWith(color: color),
+        ),
       ),
     );
   }

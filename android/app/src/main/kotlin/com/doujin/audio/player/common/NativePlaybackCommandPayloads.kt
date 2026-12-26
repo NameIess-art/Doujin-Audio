@@ -81,11 +81,12 @@ internal object NativePlaybackCommandPayloads {
         val queue = parseQueue(raw.requiredList("queue"))
         val index = raw.optionalInt("queueStartIndex") ?: 0
         require(queue.isEmpty() && index == 0 || index in queue.indices) { "Invalid queueStartIndex." }
-        fun mode(key: String): Boolean = if (raw.containsKey(key)) raw.requiredBoolean(key) else false
         return NativeUpdateQueueArguments(
             sessionId = raw.requiredString("sessionId"), queue = queue, queueStartIndex = index,
-            queueRevision = if (raw.containsKey("queueRevision")) raw.requiredLong("queueRevision", 0L) else 0L,
-            repeatOne = mode("repeatOne"), repeatAll = mode("repeatAll"), shuffle = mode("shuffle")
+            queueRevision = raw.requiredLong("queueRevision", 0L),
+            repeatOne = raw.requiredBoolean("repeatOne"),
+            repeatAll = raw.requiredBoolean("repeatAll"),
+            shuffle = raw.requiredBoolean("shuffle")
         )
     }
 

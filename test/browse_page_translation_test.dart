@@ -250,8 +250,10 @@ void _expectHeader(WidgetTester tester, String page) {
     final metadata = tester.getRect(
       find.byKey(const ValueKey('library_batch_metadata_button')),
     );
-    expect(metadata.center.dx - edit.center.dx, inInclusiveRange(28, 48));
-    expect(metadata.right, lessThanOrEqualTo(search.left - 12));
+    expect(edit.width, greaterThanOrEqualTo(34));
+    expect(metadata.width, greaterThanOrEqualTo(34));
+    expect(metadata.left, closeTo(edit.right, 0.5));
+    expect(metadata.right, lessThanOrEqualTo(search.left - 6));
     expect(find.byIcon(Icons.video_library_rounded), findsNothing);
   }
 }

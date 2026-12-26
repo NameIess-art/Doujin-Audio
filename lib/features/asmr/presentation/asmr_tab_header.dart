@@ -87,17 +87,25 @@ class _AsmrAccountButton extends ConsumerWidget {
     final isLoggedIn = ref.watch(
       asmrAuthStateProvider.select((state) => state.value?.isLoggedIn ?? false),
     );
-    final syncFailed = ref.watch(
-      asmrSyncStateProvider.select(
-        (state) => state.value?.phase == AsmrSyncPhase.failed,
-      ),
+    final syncStatus = ref.watch(
+      asmrSyncStateProvider.select((state) {
+        final value = state.value;
+        return (
+          failed: value?.phase == AsmrSyncPhase.failed,
+          hasPending: (value?.pendingCount ?? 0) > 0,
+        );
+      }),
     );
+    final syncFailed = syncStatus.failed;
+    final hasPending = syncStatus.hasPending;
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
     final badgeColor = !isLoggedIn
         ? null
         : syncFailed
         ? cs.error
+        : hasPending
+        ? tokens.warning
         : tokens.success;
     return IconButton(
       onPressed: onPressed,
@@ -116,6 +124,8 @@ class _AsmrAccountButton extends ConsumerWidget {
                 key: ValueKey<String>(
                   syncFailed
                       ? 'asmr_account_status_error'
+                      : hasPending
+                      ? 'asmr_account_status_pending'
                       : 'asmr_account_status_logged_in',
                 ),
                 width: 8,

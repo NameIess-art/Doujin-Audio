@@ -8,6 +8,23 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 
+internal fun validateJsonDocumentLocationKind(locationKind: String) {
+    require(locationKind == "folderChild" || locationKind == "fileSibling") {
+        "Unsupported JSON document location"
+    }
+}
+
+internal fun validateJsonDocumentWriteMode(mode: String, expectedRevision: String?) {
+    require(mode == "createIfAbsent" || mode == "replaceIfRevision") {
+        "Unsupported JSON document write mode"
+    }
+    if (mode == "replaceIfRevision") {
+        require(!expectedRevision.isNullOrBlank()) {
+            "expectedRevision is required"
+        }
+    }
+}
+
 internal class JsonDocumentStorage(
     private val context: Context,
     private val paths: DocumentPathResolver
@@ -81,12 +98,7 @@ internal class JsonDocumentStorage(
         if (!isValidJson(bytes)) {
             return jsonWriteConflict("invalid_json")
         }
-        if (mode != "createIfAbsent" && mode != "replaceIfRevision") {
-            throw IllegalArgumentException("Unsupported JSON document write mode")
-        }
-        if (mode == "replaceIfRevision" && expectedRevision.isNullOrBlank()) {
-            throw IllegalArgumentException("expectedRevision is required")
-        }
+        validateJsonDocumentWriteMode(mode, expectedRevision)
         val recovery = recoverJsonDocument(folder, name).getOrElse {
             return jsonWriteConflict(it.toString())
         }
@@ -219,10 +231,13 @@ internal class JsonDocumentStorage(
     private fun resolveJsonDocumentFolder(
         locationKind: String,
         basePath: String
-    ): DocumentFile? = when (locationKind) {
-        "folderChild" -> paths.resolveDocumentFileForFolderPath(basePath)
-        "fileSibling" -> paths.resolveParentFolderForFile(basePath)
-        else -> throw IllegalArgumentException("Unsupported JSON document location")
+    ): DocumentFile? {
+        validateJsonDocumentLocationKind(locationKind)
+        return when (locationKind) {
+            "folderChild" -> paths.resolveDocumentFileForFolderPath(basePath)
+            "fileSibling" -> paths.resolveParentFolderForFile(basePath)
+            else -> throw IllegalArgumentException("Unsupported JSON document location")
+        }
     }
 
     private fun jsonDocumentLockKey(

@@ -231,4 +231,106 @@ void main() {
     },
     variant: kAndroidPlatform,
   );
+
+  testWidgets(
+    'SubtitleRgbControls shows hex label, presets, and scales input width with text scale',
+    (tester) async {
+      Color? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) => SubtitleRgbControls(
+                  label: 'Font Color',
+                  resetTooltip: 'Reset',
+                  currentColor: selected,
+                  defaultColor: const Color(0xFFFFFFFF),
+                  cs: Theme.of(context).colorScheme,
+                  labelStyle: Theme.of(context).textTheme.bodyMedium,
+                  onChanged: (color) => setState(() => selected = color),
+                  onChangeStart: () {},
+                  onChangeEnd: () {},
+                  onReset: () => setState(() => selected = null),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('#FFFFFF'), findsOneWidget);
+      final rField = find
+          .descendant(
+            of: find.byType(SubtitleRgbControls),
+            matching: find.byType(TextField),
+          )
+          .first;
+      expect(tester.getSize(rField).width, closeTo(81.0, 0.5));
+
+      await tester.tap(find.byTooltip('#FFE57F'));
+      await tester.pump();
+      expect(selected, const Color(0xFFFFE57F));
+      expect(find.text('#FFE57F'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SubtitleWindowSettingsSheet adapts preview for short narrow and landscape layouts',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      final language = AppLanguageProvider();
+      addTearDown(language.dispose);
+
+      // Short & narrow: compact pinned preview strip without outer title row.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 420,
+                height: 440,
+                child: SubtitleWindowSettingsSheet(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(language.tr('subtitle_window_preview')), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('subtitle_window_preview_card')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Landscape: proportional left preview width (40% clamped to 240..340).
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 720,
+                height: 420,
+                child: SubtitleWindowSettingsSheet(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cardSize = tester.getSize(
+        find.byKey(const ValueKey<String>('subtitle_window_preview_card')),
+      );
+      expect(cardSize.width, closeTo(288.0, 1.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

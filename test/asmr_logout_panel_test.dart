@@ -9,6 +9,7 @@ import 'support/asmr_controller_test_fixture.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
@@ -60,6 +61,18 @@ void main() {
         matching: find.byType(TextField),
       );
       expect(fields, findsNWidgets(2));
+      expect(
+        find.descendant(of: form, matching: find.byType(AutofillGroup)),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextField>(fields.first).autofillHints,
+        contains(AutofillHints.username),
+      );
+      expect(
+        tester.widget<TextField>(fields.last).autofillHints,
+        contains(AutofillHints.password),
+      );
       expect(
         tester.widget<TextField>(fields.first).textInputAction,
         TextInputAction.next,
@@ -291,6 +304,81 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+
+  testWidgets(
+    'expired ASMR session switches primary action to relogin with prefilled username and pending badge shows warning dot',
+    (tester) async {
+      final controller = _ExpiredSyncAsmrLibraryController(
+        createTestAsmrServices(),
+      );
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(() {
+        controller.dispose();
+        fixture.dispose();
+      });
+
+      await tester.pumpWidget(
+        fixture.build(
+          const AsmrTab(),
+          overrides: [
+            asmrLibraryControllerProvider.overrideWithValue(controller),
+          ],
+        ),
+      );
+      final i18n = fixture.languageProvider;
+      final accountButton = find.byTooltip(i18n.tr('asmr_account_menu'));
+      await pumpUntilFound(tester, accountButton);
+      expect(
+        find.byKey(const ValueKey('asmr_account_status_error')),
+        findsOneWidget,
+      );
+
+      await tester.tap(accountButton);
+      final reloginButton = find.byKey(
+        const ValueKey('asmr_account_relogin_button'),
+      );
+      await pumpUntilFound(tester, reloginButton);
+      expect(find.text(i18n.tr('asmr_relogin')), findsOneWidget);
+
+      await tester.tap(reloginButton);
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      expect(tester.widget<TextField>(fields.first).controller?.text, 'alice');
+
+      // Pending state shows warning badge when not failed.
+      controller.syncState = const AsmrSyncViewState(
+        phase: AsmrSyncPhase.idle,
+        lastSyncAt: null,
+        pendingCount: 2,
+        lastError: null,
+        revision: 2,
+      );
+      controller.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('asmr_account_status_pending')),
+        findsOneWidget,
+      );
+    },
+    variant: kBothPlatforms,
+  );
+}
+
+class _ExpiredSyncAsmrLibraryController
+    extends _LogoutFailureAsmrLibraryController {
+  _ExpiredSyncAsmrLibraryController(super.services);
+
+  AsmrSyncViewState syncState = const AsmrSyncViewState(
+    phase: AsmrSyncPhase.failed,
+    lastSyncAt: null,
+    pendingCount: 0,
+    lastError: AsmrApiException('Unauthorized', statusCode: 401),
+    revision: 1,
+  );
+
+  @override
+  AsmrSyncViewState get syncViewState => syncState;
 }
 
 class _LoginPanelAsmrLibraryController

@@ -257,10 +257,9 @@ UINT SafeMonitorDpi(HMONITOR monitor, HWND fallback_window = nullptr) {
   if (dpi == 0 && fallback_window) dpi = GetDpiForWindow(fallback_window);
   return dpi > 0 ? dpi : 96;
 }
-void FitMaximizedClient(HWND window, RECT& client) {
+void FitMaximizedClientForMonitor(HMONITOR target_monitor, RECT& client) {
   MONITORINFO monitor{sizeof(monitor)};
-  if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
-                       &monitor)) return;
+  if (!target_monitor || !GetMonitorInfoW(target_monitor, &monitor)) return;
   client = monitor.rcWork;
   // An auto-hidden taskbar needs a physical pixel to receive pointer input.
   // Query this monitor explicitly, including on secondary displays.
@@ -277,6 +276,35 @@ void FitMaximizedClient(HWND window, RECT& client) {
     }
   }
 }
+void FitMaximizedClient(HWND window, RECT& client) {
+  HMONITOR monitor = (client.right > client.left && client.bottom > client.top)
+      ? MonitorFromRect(&client, MONITOR_DEFAULTTONEAREST)
+      : MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  if (!monitor) monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  FitMaximizedClientForMonitor(monitor, client);
+}
+RTL_OSVERSIONINFOW WindowsVersion() {
+  static const RTL_OSVERSIONINFOW version = [] {
+    RTL_OSVERSIONINFOW info{sizeof(info)};
+    const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (!ntdll) return info;
+    const auto get_version = reinterpret_cast<NTSTATUS(WINAPI*)(PRTL_OSVERSIONINFOW)>(
+        GetProcAddress(ntdll, "RtlGetVersion"));
+    if (!get_version || get_version(&info) != 0) {
+      info = {sizeof(info)};
+    }
+    return info;
+  }();
+  return version;
+}
+bool IsWindowsBuildAtLeast(DWORD min_build) {
+  const auto version = WindowsVersion();
+  return version.dwMajorVersion > 10 ||
+      (version.dwMajorVersion == 10 && version.dwBuildNumber >= min_build);
+}
+bool SupportsSnapLayouts() {
+  return IsWindowsBuildAtLeast(22000);
+}
 const Map& Arguments(const flutter::MethodCall<Value>& call) {
   static const Map empty;
   auto map = call.arguments() ? std::get_if<Map>(call.arguments()) : nullptr;
@@ -292,14 +320,8 @@ class ScopedTrayMenuTheme {
     };
     static const UxThemeApi api = [] {
       UxThemeApi resolved;
-      const auto ntdll = GetModuleHandleW(L"ntdll.dll");
-      if (!ntdll) return resolved;
-      const auto get_version = reinterpret_cast<NTSTATUS(WINAPI*)(PRTL_OSVERSIONINFOW)>(
-          GetProcAddress(ntdll, "RtlGetVersion"));
-      RTL_OSVERSIONINFOW version{sizeof(version)};
       // Ordinal 135 had a different signature before Windows 10 version 1903.
-      if (!get_version || get_version(&version) != 0 ||
-          version.dwMajorVersion < 10 || version.dwBuildNumber < 18362) {
+      if (!IsWindowsBuildAtLeast(18362)) {
         return resolved;
       }
       // Keep uxtheme.dll pinned once resolved to avoid repeated load/unload
@@ -652,11 +674,8 @@ struct DesktopIntegration::TrayState {
   }
 };
 
-DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* messenger) : window_(window) {
-  async_io_ = std::make_shared<AsyncIoState>();
-  async_io_->window = window;
-  tray_state_ = std::make_shared<TrayState>();
-  tray_state_->window = window;
+DesktopIntegration::StartupPlacement DesktopIntegration::RestoreStartupPlacement(HWND window) {
+  StartupPlacement result;
   WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
   DWORD bytes = sizeof(saved);
   if (RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"WindowPlacement",RRF_RT_REG_BINARY,nullptr,&saved,&bytes) == ERROR_SUCCESS && bytes == sizeof(saved)) {
@@ -732,7 +751,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       has_monitor_info =
           target_monitor != nullptr && GetMonitorInfoW(target_monitor, &monitor);
     }
-    const UINT dpi = SafeMonitorDpi(target_monitor, window_);
+    const UINT dpi = SafeMonitorDpi(target_monitor, window);
     DWORD saved_dpi = dpi, dpi_bytes = sizeof(saved_dpi);
     RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"WindowDpi",RRF_RT_REG_DWORD,nullptr,&saved_dpi,&dpi_bytes);
     if (saved_dpi == 0) saved_dpi = dpi;
@@ -769,15 +788,41 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       normal.top = static_cast<LONG>(std::clamp<LONG64>(restored_top, kLongMin, kLongMax));
       normal.right = static_cast<LONG>(std::clamp<LONG64>(restored_left + width, kLongMin, kLongMax));
       normal.bottom = static_cast<LONG>(std::clamp<LONG64>(restored_top + height, kLongMin, kLongMax));
-      if (saved.showCmd == SW_SHOWMAXIMIZED) initial_show_command_ = SW_SHOWMAXIMIZED;
       saved.length = sizeof(saved);
       saved.flags = 0;
-      // Get/SetWindowPlacement use workspace coordinates and handle changed monitors.
-      // Keep startup hidden until Flutter's first frame is ready.
-      saved.showCmd = SW_HIDE;
-      SetWindowPlacement(window_,&saved);
+      if (saved.showCmd == SW_SHOWMAXIMIZED) {
+        result.initial_show_command = SW_SHOWMAXIMIZED;
+        saved.ptMaxPosition = {-1, -1};
+        result.maximized_placement = saved;
+        // Size the hidden window to the final maximized client area before
+        // FlutterViewController creates its swap chain so the first frame
+        // renders directly at maximized dimensions.
+        RECT max_client = work;
+        FitMaximizedClientForMonitor(target_monitor, max_client);
+        const LONG max_w = std::max<LONG>(1, max_client.right - max_client.left);
+        const LONG max_h = std::max<LONG>(1, max_client.bottom - max_client.top);
+        SetWindowPos(window, nullptr, max_client.left, max_client.top,
+                     max_w, max_h, SWP_NOZORDER | SWP_NOACTIVATE);
+      } else {
+        // Get/SetWindowPlacement use workspace coordinates and handle changed monitors.
+        // Keep startup hidden until Flutter's first frame is ready.
+        saved.showCmd = SW_HIDE;
+        SetWindowPlacement(window, &saved);
+      }
     }
   }
+  return result;
+}
+
+DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* messenger,
+                                       StartupPlacement startup_placement)
+    : window_(window),
+      initial_show_command_(startup_placement.initial_show_command),
+      initial_maximized_placement_(startup_placement.maximized_placement) {
+  async_io_ = std::make_shared<AsyncIoState>();
+  async_io_->window = window;
+  tray_state_ = std::make_shared<TrayState>();
+  tray_state_->window = window;
   UpdateTheme();
   UpdateHitTestMetrics();
   subtitles_ = std::make_unique<SubtitleWindow>(GetModuleHandle(nullptr));
@@ -1240,7 +1285,13 @@ void DesktopIntegration::UpdateTheme() {
   DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
   const BOOL dark = UsesDarkTheme() ? TRUE : FALSE;
   if (applied_dark_mode_ != dark) {
-    DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark));
+    constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+    constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+    if (FAILED(DwmSetWindowAttribute(
+            window_, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark)))) {
+      DwmSetWindowAttribute(
+          window_, kDwmwaUseImmersiveDarkModeBefore20H1, &dark, sizeof(dark));
+    }
     applied_dark_mode_ = dark;
   }
   HIGHCONTRASTW contrast{sizeof(contrast)};
@@ -1337,6 +1388,13 @@ void DesktopIntegration::Show() {
 }
 void DesktopIntegration::ShowInitial() {
   initial_shown_ = true;
+  if (initial_maximized_placement_) {
+    WINDOWPLACEMENT placement = *initial_maximized_placement_;
+    initial_maximized_placement_.reset();
+    placement.showCmd = SW_SHOWMAXIMIZED;
+    SetWindowPlacement(window_, &placement);
+    return;
+  }
   ShowWindow(window_, initial_show_command_);
 }
 void DesktopIntegration::OnFirstFrame(bool show_initially) {
@@ -1471,7 +1529,7 @@ LRESULT DesktopIntegration::CaptionHit(POINT screen) const {
         else hit = HTRIGHT;
       }
     }
-    if (hit == HTNOWHERE && caption_visible_ &&
+    if (hit == HTNOWHERE && caption_visible_ && SupportsSnapLayouts() &&
         screen.y < client_screen_rect_.top + caption_height_ &&
         screen.x >= client_screen_rect_.right - maximize_left_inset_ &&
         screen.x < client_screen_rect_.right - maximize_right_inset_) {
@@ -1553,13 +1611,18 @@ void DesktopIntegration::SetFullscreen(bool enabled) {
   UpdateHitTestMetrics();
 }
 
-void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering) {
+void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering,
+                                              const RECT* dpi_suggested,
+                                              UINT override_dpi) {
   RECT rect{};
   if (!GetWindowRect(window_, &rect)) winrt::throw_last_error();
   MONITORINFO monitor{sizeof(MONITORINFO)};
-  if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
+  const HMONITOR target_monitor = dpi_suggested
+      ? MonitorFromRect(dpi_suggested, MONITOR_DEFAULTTONEAREST)
+      : MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  if (!GetMonitorInfoW(target_monitor, &monitor))
     winrt::throw_last_error();
-  const auto dpi = SafeWindowDpi(window_);
+  const auto dpi = override_dpi > 0 ? override_dpi : SafeWindowDpi(window_);
   const int height = MulDiv(logical_height, dpi, 96);
   const auto& geometry = floating_geometry_;
   const int width = MulDiv(geometry.width, dpi, 96);
@@ -1567,14 +1630,28 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
       std::max(geometry.expanded_height, logical_height), dpi, 96);
   const int margin = MulDiv(16, dpi, 96);
   const RECT& work = monitor.rcWork;
-  const LONG x = std::clamp<LONG>(entering ? work.right - width - margin : rect.left,
-      work.left, std::max<LONG>(work.left, work.right - width));
-  const LONG y = std::clamp<LONG>(entering ? work.bottom - expanded - margin : rect.top,
-      work.top, std::max<LONG>(work.top, work.bottom - expanded));
-  // The system move loop owns the origin, including across a monitor seam.
-  // Hover animation and DPI updates may still resize the player mid-drag.
+  LONG x;
+  LONG y;
+  if (dpi_suggested && floating_moving_) {
+    // Keep Windows' suggested origin during cross-DPI drags to avoid monitor-seam
+    // oscillation while still applying the exact logical size and clip region.
+    x = dpi_suggested->left;
+    y = dpi_suggested->top;
+  } else {
+    const LONG raw_x = entering
+        ? (work.right - width - margin)
+        : (dpi_suggested ? dpi_suggested->left : rect.left);
+    const LONG raw_y = entering
+        ? (work.bottom - expanded - margin)
+        : (dpi_suggested ? dpi_suggested->top : rect.top);
+    x = std::clamp<LONG>(raw_x, work.left, std::max<LONG>(work.left, work.right - width));
+    y = std::clamp<LONG>(raw_y, work.top, std::max<LONG>(work.top, work.bottom - expanded));
+  }
+  // The system move loop owns the origin, including across a monitor seam,
+  // except on WM_DPICHANGED where Windows expects the suggested origin.
+  const bool allow_move = !floating_moving_ || dpi_suggested != nullptr;
   const UINT flags = SWP_NOACTIVATE | (entering ? SWP_FRAMECHANGED : SWP_NOZORDER) |
-                     (floating_moving_ ? SWP_NOMOVE : 0);
+                     (allow_move ? 0 : SWP_NOMOVE);
   // Clip the actual HWND so neither the hidden Flutter surface nor the
   // rounded corners intercept clicks intended for the desktop.
   const double progress = std::clamp(
@@ -1584,9 +1661,10 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
   const double logical_diameter = geometry.collapsed_height * (1.0 - progress) +
                                   2.0 * geometry.expanded_radius * progress;
   const int diameter = static_cast<int>(std::lround(logical_diameter * dpi / 96.0));
-  const bool position_changed = entering || (!floating_moving_ && (rect.left != x || rect.top != y));
-  const bool size_changed =
-      entering || (rect.right - rect.left) != width || (rect.bottom - rect.top) != height;
+  const bool position_changed = entering || (allow_move && (rect.left != x || rect.top != y));
+  const int current_w = rect.right - rect.left;
+  const int current_h = rect.bottom - rect.top;
+  const bool size_changed = entering || current_w != width || current_h != height;
   const bool region_changed =
       entering || applied_floating_pixel_width_ != width ||
       applied_floating_pixel_height_ != height || applied_floating_rgn_diameter_ != diameter;
@@ -1600,9 +1678,10 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
     region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
     if (!region) winrt::throw_last_error();
   }
-  const bool shrinking_vertically =
-      !entering && (rect.right - rect.left) == width && (rect.bottom - rect.top) > height;
-  if (region && shrinking_vertically) {
+  const bool shrinking_bounds =
+      !entering && width <= current_w && height <= current_h &&
+      (width < current_w || height < current_h);
+  if (region && shrinking_bounds) {
     if (!SetWindowRgn(window_, region, FALSE)) {
       DeleteObject(region);
       throw std::runtime_error("Failed to clip floating player");
@@ -1623,7 +1702,7 @@ void DesktopIntegration::ResizeFloatingPlayer(int logical_height, bool entering)
     }
   }
   if (region) {
-    if (!SetWindowRgn(window_, region, entering ? TRUE : FALSE)) {
+    if (!SetWindowRgn(window_, region, (entering || dpi_suggested != nullptr) ? TRUE : FALSE)) {
       DeleteObject(region);
       throw std::runtime_error("Failed to clip floating player");
     }
@@ -1724,7 +1803,8 @@ void DesktopIntegration::CancelCaptionPress() {
 
 void DesktopIntegration::PublishWindowMaximized() {
   if (!ready_ || fullscreen_ || floating_player_ || IsIconic(window_)) return;
-  const bool maximized = IsZoomed(window_) != FALSE;
+  const bool maximized = IsZoomed(window_) != FALSE ||
+      (!initial_shown_ && initial_show_command_ == SW_SHOWMAXIMIZED);
   if (window_maximized_ == maximized) return;
   window_maximized_ = maximized;
   desktop_->InvokeMethod("windowMaximized", std::make_unique<Value>(maximized));
@@ -1768,13 +1848,19 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     }
   }
   if (floating_player_ && message == WM_DPICHANGED && floating_height_ > 0) {
-    // Reapply logical floating bounds and rounded clip region synchronously in
-    // the DPI message turn so no 1-frame square/unclipped rect flashes.
+    // Handle WM_DPICHANGED directly before Win32Window::MessageHandler so the
+    // floating player updates position, size, and rounded HRGN in one step
+    // without a 1-frame clip mismatch from a prior SetWindowPos.
+    const auto* suggested = reinterpret_cast<const RECT*>(lp);
+    const UINT new_dpi = HIWORD(wp) ? HIWORD(wp) : SafeWindowDpi(window_);
     try {
-      ResizeFloatingPlayer(floating_height_, false);
+      ResizeFloatingPlayer(floating_height_, false, suggested, new_dpi);
     } catch (const std::exception& error) {
       std::cerr << "Floating player DPI relayout failed: " << error.what() << std::endl;
     }
+    UpdateHitTestMetrics();
+    if (deferred_init_done_) AddTray();
+    return 0;
   } else if (floating_player_ && (message == WM_DISPLAYCHANGE ||
                                   (message == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA))) {
     PostMessage(window_, kRelayoutPlayer, 0, 0);
@@ -1815,10 +1901,37 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
             (pos->x != current.left || pos->y != current.top);
         const bool growing = pos->cx > current_w || pos->cy > current_h;
         if (size_changed && (origin_moved || growing)) {
+          int target_w = pos->cx;
+          int target_h = pos->cy;
+          if (!fullscreen_) {
+            const LONG target_left = (pos->flags & SWP_NOMOVE) ? current.left : pos->x;
+            const LONG target_top = (pos->flags & SWP_NOMOVE) ? current.top : pos->y;
+            RECT target{target_left, target_top,
+                        target_left + pos->cx, target_top + pos->cy};
+            const HMONITOR target_monitor =
+                MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO monitor{sizeof(monitor)};
+            if (target_monitor && GetMonitorInfoW(target_monitor, &monitor)) {
+              const RECT& work = monitor.rcWork;
+              const bool covers_work =
+                  target.left <= work.left && target.top <= work.top &&
+                  target.right >= work.right && target.bottom >= work.bottom;
+              const bool exceeds_work =
+                  (target.right - target.left) > (work.right - work.left) ||
+                  (target.bottom - target.top) > (work.bottom - work.top);
+              if (covers_work && (exceeds_work || IsZoomed(window_))) {
+                RECT max_client = target;
+                FitMaximizedClientForMonitor(target_monitor, max_client);
+                target_w = max_client.right - max_client.left;
+                target_h = max_client.bottom - max_client.top;
+              }
+            }
+          }
           RECT child_client{};
-          if (!GetClientRect(content_, &child_client) ||
-              child_client.right != pos->cx || child_client.bottom != pos->cy) {
-            SetWindowPos(content_, nullptr, 0, 0, pos->cx, pos->cy,
+          if (target_w > 0 && target_h > 0 &&
+              (!GetClientRect(content_, &child_client) ||
+               child_client.right != target_w || child_client.bottom != target_h)) {
+            SetWindowPos(content_, nullptr, 0, 0, target_w, target_h,
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW |
                              SWP_NOCOPYBITS);
           }

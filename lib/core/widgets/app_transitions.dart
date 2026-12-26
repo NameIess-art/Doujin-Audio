@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/app_design_tokens.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_interaction_feedback.dart';
@@ -20,8 +21,8 @@ export 'interaction_effects.dart' show kAppMotionFast, kAppPlaybackIconDuration;
 const kAppFadeDuration = Duration(milliseconds: 320);
 const kAppFadeCurve = Curves.easeInOutCubic;
 const kPlaceholderContentTransitionDuration = Duration(milliseconds: 220);
-const kAppMotionStandard = Duration(milliseconds: 280);
-const kAppMotionSlow = Duration(milliseconds: 380);
+const kAppMotionStandard = AppDesignTokens.defaultMotionStandard;
+const kAppMotionSlow = AppDesignTokens.defaultMotionSlow;
 const kAppSelectionDuration = Duration(milliseconds: 120);
 const kAppPagePushDuration = Duration(milliseconds: 320);
 const kAppPagePopDuration = Duration(milliseconds: 260);
@@ -1943,7 +1944,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     final page = _AppPageMotionScope(
       key: widget.contentKey,
       headerAnimation: _headerAnimation,
-      slidingHeaderOpacity: animatePage
+      slidingHeaderOpacity: animatePage && widget.slide
           ? _combinedHeaderOpacity
           : _coveredOpacity,
       headerViewport: _headerViewport,

@@ -302,7 +302,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     final landscape =
-        defaultTargetPlatform == TargetPlatform.windows ||
+        platform == TargetPlatform.windows ||
         MediaQuery.orientationOf(context) == Orientation.landscape;
     if (_disableAnimations || _landscapeLayout != landscape) {
       _motionActive = false;
@@ -357,8 +357,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     final cs = theme.colorScheme;
     final isWindows = theme.platform == TargetPlatform.windows;
     final isLandscapeLayout =
-        defaultTargetPlatform == TargetPlatform.windows ||
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+        isWindows || MediaQuery.orientationOf(context) == Orientation.landscape;
     final double expandedWidth = isLandscapeLayout
         ? DesktopMainNavigation.landscapeExpandedWidthFor(theme.platform)
         : _portraitExpandedWidth;
@@ -874,9 +873,20 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     ),
                   ),
                 );
-                return isMenuCollapsed
-                    ? Tooltip(message: label, child: button)
-                    : button;
+                if (isMenuCollapsed) {
+                  return Tooltip(
+                    message: enabled
+                        ? label
+                        : i18n.tr('floating_player_no_session'),
+                    child: button,
+                  );
+                }
+                return enabled
+                    ? button
+                    : Tooltip(
+                        message: i18n.tr('floating_player_no_session'),
+                        child: button,
+                      );
               }
 
               if (!isLandscapeLayout) {

@@ -2384,7 +2384,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
     );
-    const rjBarHeight = 40.0;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final rjBarHeight = math.max(40.0, textScaler.scale(13) * 1.4 + 14.0);
     final topOverlayClearance =
         AppPageHeaderMetrics.padding.top +
         AppPageHeaderMetrics.contentHeight +
@@ -2392,6 +2393,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
     final subtitleAccent = cs.primary;
     final subtitleTextStyle = Theme.of(context).textTheme.labelMedium;
+    final subtitleLabel = hasSubtitle == null
+        ? null
+        : i18n.tr(hasSubtitle ? 'asmr_has_subtitle' : 'asmr_no_subtitle');
+    final subtitleLabelStyle = subtitleTextStyle?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: hasSubtitle == true ? subtitleAccent : cs.onSurfaceVariant,
+    );
     final subtitleKey = (
       hasSubtitle,
       i18n.language,
@@ -2418,15 +2426,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 100),
                   child: Text(
-                    i18n.tr(
-                      hasSubtitle ? 'asmr_has_subtitle' : 'asmr_no_subtitle',
-                    ),
+                    subtitleLabel!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: subtitleTextStyle?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: hasSubtitle ? subtitleAccent : cs.onSurfaceVariant,
-                    ),
+                    style: subtitleLabelStyle,
                   ),
                 ),
               ],
@@ -2484,14 +2487,21 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         0.0,
         coverHeightCap,
       );
-      final coverMinHeight = coverMaxHeight.clamp(
-        0.0,
-        shortViewport
-            ? 84.0
-            : compactViewport
-            ? 112.0
-            : 120.0,
-      );
+      final minTitleCoverHeight =
+          topOverlayClearance + textScaler.scale(15) * 1.25 + 14.0;
+      final coverMinHeight = coverMaxHeight
+          .clamp(
+            0.0,
+            math.max(
+              minTitleCoverHeight,
+              shortViewport
+                  ? 84.0
+                  : compactViewport
+                  ? 112.0
+                  : 120.0,
+            ),
+          )
+          .toDouble();
       _coverCollapseExtent = coverMaxHeight - coverMinHeight;
       final entryMenus =
           <(WorkEntryType, String?), List<UnifiedMenuEntry<WorkEntryAction>>>{};
@@ -2511,6 +2521,23 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         40.0,
         MediaQuery.textScalerOf(context).scale(20) + 18,
       );
+      final metadataRowWidth = math.max(
+        0.0,
+        width - contentLeftInset - contentRightInset - 32,
+      );
+      final rjMaxWidth = metadataRowWidth * 0.45;
+      final useCompactSubtitleStatus =
+          hasSubtitle != null &&
+          width < (textScaler.scale(14) > 16.0 ? 440.0 : 400.0) &&
+          !WorkDetailHeaderDelegate.canFitSubtitleLabel(
+            context: context,
+            availableWidth: metadataRowWidth,
+            rjMaxWidth: rjMaxWidth,
+            rjCode: displayRj,
+            circleName: displayCircle,
+            subtitleLabel: subtitleLabel!,
+            subtitleStyle: subtitleLabelStyle,
+          );
       final body = Stack(
         key: _pageStackKey,
         children: [
@@ -2532,29 +2559,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     rjBarHeight: rjBarHeight,
                     title: displayTitle,
                     rjCode: displayRj,
-                    rjMaxWidth:
-                        math.max(
-                          0.0,
-                          width - contentLeftInset - contentRightInset - 32,
-                        ) *
-                        0.45,
+                    rjMaxWidth: rjMaxWidth,
                     topOverlayClearance: topOverlayClearance,
                     contentLeftInset: contentLeftInset,
                     contentRightInset: contentRightInset,
                     coverLeftInset: coverLeftInset,
                     coverRightInset: coverRightInset,
                     circleName: displayCircle,
-                    subtitleStatus:
-                        hasSubtitle != null &&
-                            defaultTargetPlatform == TargetPlatform.windows &&
-                            width < 360
+                    subtitleStatus: useCompactSubtitleStatus
                         ? Tooltip(
                             key: const ValueKey('work_detail_subtitle_status'),
-                            message: i18n.tr(
-                              hasSubtitle
-                                  ? 'asmr_has_subtitle'
-                                  : 'asmr_no_subtitle',
-                            ),
+                            message: subtitleLabel,
                             child: Icon(
                               hasSubtitle
                                   ? Icons.subtitles_rounded

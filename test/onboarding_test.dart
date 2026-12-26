@@ -163,6 +163,37 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Windows onboarding caps action buttons at 320px and autofocuses primary button',
+    (tester) async {
+      setTestViewport(tester, const Size(1280, 800));
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      await AppPreferences.init();
+      final language = AppLanguageProvider();
+      addTearDown(language.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.windows),
+            home: OnboardingPage(onComplete: () async {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final startButton = find.widgetWithText(
+        FilledButton,
+        language.tr('onboarding_start'),
+      );
+      expect(tester.getSize(startButton).width, closeTo(320, 0.5));
+      expect(tester.widget<FilledButton>(startButton).autofocus, isTrue);
+    },
+    variant: kWindowsPlatform,
+  );
 }
 
 class _OnboardingPreferences extends InMemorySharedPreferencesStore {

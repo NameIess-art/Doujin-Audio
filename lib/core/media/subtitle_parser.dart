@@ -23,6 +23,20 @@ class SubtitleCue {
   final String? originalText;
   final int? assSourceLine;
 
+  // Saved bilingual cues retain the source prefix for editing and export.
+  ({String primary, String? original}) get displayLines {
+    final source = originalText?.trim();
+    if (source == null || source.isEmpty) return (primary: text, original: null);
+    final full = text.trim();
+    final translated = full.startsWith('$source\n')
+        ? full.substring(source.length + 1).trim()
+        : full;
+    if (translated.isEmpty || translated == source) {
+      return (primary: source, original: null);
+    }
+    return (primary: translated, original: source);
+  }
+
   bool contains(Duration position) {
     return position >= start && position < end;
   }

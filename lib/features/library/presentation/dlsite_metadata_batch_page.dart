@@ -354,128 +354,129 @@ class _DlsiteMetadataBatchPageState
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
     final canStart = !_loading && _selectedEntries.isNotEmpty;
-    final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
-    final gutter =
-        (MediaQuery.sizeOf(context).width -
-            AppDesignTokens.of(context).readableContentMaxWidth) /
-        2;
-    final shortHeight = mediaSize.height < 480;
-    _scheduleHeaderMeasurement((
-      _error != null,
-      mediaSize.width,
-      shortHeight,
-      mediaPadding.top,
-      MediaQuery.textScalerOf(context),
-      i18n.language,
-    ));
-    final effectiveHeaderHeight = _headerHeight > 0
-        ? _headerHeight
-        : (_error == null
-              ? mediaPadding.top + (shortHeight ? 100.0 : 140.0)
-              : AppPageHeaderMetrics.headerHeight(context));
-    final contentTopInset =
-        effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
     final bottomInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
     );
+    final maxWidth = AppDesignTokens.of(context).readableContentMaxWidth;
     return Scaffold(
       backgroundColor: cs.surface,
-      body: PageHeaderInset(
-        topInset: contentTopInset,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: AppPageContentTransition(
-                child: _error != null
-                    ? Padding(
-                        padding: EdgeInsets.only(top: contentTopInset),
-                        child: AppEmptyState(
-                          icon: Icons.cloud_off_rounded,
-                          title: i18n.tr('batch_metadata_load_failed'),
-                          actionIcon: Icons.refresh_rounded,
-                          actionLabel: i18n.tr('retry'),
-                          onAction: _load,
-                        ),
-                      )
-                    : BatchMetadataSetupView(
-                        topInset: contentTopInset,
-                        scope: _scope,
-                        allCount: _entries.length,
-                        noMetadataCount: _noMetadataEntries.length,
-                        anyMissingCount: _anyMissingEntries.length,
-                        hasRjCodeCount: _hasRjCodeEntries.length,
-                        specificCount: _specificEntries.length,
-                        onScopeChanged: (scope) {
-                          setState(() {
-                            _scope = scope;
-                          });
-                          if (scope == DlsiteMetadataBatchScope.specific &&
-                              _specificEntries.isEmpty) {
-                            _pickSpecific();
-                          }
-                        },
-                        onPickSpecific: _pickSpecific,
-                      ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: math.max(mediaPadding.left, gutter - 16),
-              right: math.max(mediaPadding.right, gutter - 16),
-              child: TopPageHeader(
-                key: _headerKey,
-                icon: Icons.cloud_download_rounded,
-                title: i18n.tr('batch_metadata'),
-                leading: const AppHeaderBackButton(),
-                additionalChild: _error != null
-                    ? null
-                    : Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          shortHeight ? 4 : 8,
-                          16,
-                          0,
-                        ),
-                        child: HeaderFloatingSurface(
-                          height: null,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: shortHeight ? 5 : 9,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final gutter = (constraints.maxWidth - maxWidth) / 2;
+          final shortHeight = constraints.maxHeight < 480;
+          _scheduleHeaderMeasurement((
+            _error != null,
+            constraints.maxWidth,
+            shortHeight,
+            mediaPadding.top,
+            MediaQuery.textScalerOf(context),
+            i18n.language,
+          ));
+          final effectiveHeaderHeight = _headerHeight > 0
+              ? _headerHeight
+              : (_error == null
+                    ? mediaPadding.top + (shortHeight ? 100.0 : 140.0)
+                    : AppPageHeaderMetrics.headerHeight(context));
+          final contentTopInset =
+              effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
+          return PageHeaderInset(
+            topInset: contentTopInset,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: AppPageContentTransition(
+                    child: _error != null
+                        ? Padding(
+                            padding: EdgeInsets.only(top: contentTopInset),
+                            child: AppEmptyState(
+                              icon: Icons.cloud_off_rounded,
+                              title: i18n.tr('batch_metadata_load_failed'),
+                              actionIcon: Icons.refresh_rounded,
+                              actionLabel: i18n.tr('retry'),
+                              onAction: _load,
+                            ),
+                          )
+                        : BatchMetadataSetupView(
+                            topInset: contentTopInset,
+                            scope: _scope,
+                            allCount: _entries.length,
+                            noMetadataCount: _noMetadataEntries.length,
+                            anyMissingCount: _anyMissingEntries.length,
+                            hasRjCodeCount: _hasRjCodeEntries.length,
+                            specificCount: _specificEntries.length,
+                            onScopeChanged: (scope) {
+                              setState(() {
+                                _scope = scope;
+                              });
+                              if (scope == DlsiteMetadataBatchScope.specific &&
+                                  _specificEntries.isEmpty) {
+                                _pickSpecific();
+                              }
+                            },
+                            onPickSpecific: _pickSpecific,
                           ),
-                          child: Text(
-                            i18n.tr('batch_metadata_hint'),
-                            maxLines: shortHeight ? 1 : null,
-                            overflow: shortHeight
-                                ? TextOverflow.ellipsis
-                                : TextOverflow.clip,
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                  height: 1.4,
-                                ),
-                          ),
-                        ),
-                      ),
-              ),
-            ),
-            if (_error == null)
-              Positioned(
-                right: math.max(mediaPadding.right + 16, gutter),
-                bottom: 16 + bottomInset,
-                child: AppPageContentTransition(
-                  child: HeaderFloatingActionPill(
-                    pillKey: const ValueKey<String>('batch_metadata_start'),
-                    icon: Icons.play_arrow_rounded,
-                    label: i18n.tr('batch_metadata_start'),
-                    onTap: canStart ? _run : null,
                   ),
                 ),
-              ),
-          ],
-        ),
+                Positioned(
+                  top: 0,
+                  left: math.max(mediaPadding.left, gutter - 16),
+                  right: math.max(mediaPadding.right, gutter - 16),
+                  child: TopPageHeader(
+                    key: _headerKey,
+                    icon: Icons.cloud_download_rounded,
+                    title: i18n.tr('batch_metadata'),
+                    leading: const AppHeaderBackButton(),
+                    additionalChild: _error != null
+                        ? null
+                        : Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              shortHeight ? 4 : 8,
+                              16,
+                              0,
+                            ),
+                            child: HeaderFloatingSurface(
+                              height: null,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: shortHeight ? 5 : 9,
+                              ),
+                              child: Text(
+                                i18n.tr('batch_metadata_hint'),
+                                maxLines: shortHeight ? 1 : null,
+                                overflow: shortHeight
+                                    ? TextOverflow.ellipsis
+                                    : TextOverflow.clip,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                      height: 1.4,
+                                    ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                if (_error == null)
+                  Positioned(
+                    right: math.max(mediaPadding.right + 16, gutter),
+                    bottom: 16 + bottomInset,
+                    child: AppPageContentTransition(
+                      child: HeaderFloatingActionPill(
+                        pillKey: const ValueKey<String>('batch_metadata_start'),
+                        icon: Icons.play_arrow_rounded,
+                        label: i18n.tr('batch_metadata_start'),
+                        onTap: canStart ? _run : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

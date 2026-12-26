@@ -119,6 +119,9 @@ String listeningDurationText(AppLanguageProvider i18n, Duration duration) =>
     });
 
 String _compactAxisDuration(AppLanguageProvider i18n, Duration duration) {
+  if (duration > Duration.zero && duration < const Duration(seconds: 1)) {
+    return '<${i18n.tr('my_axis_seconds', {'count': 1})}';
+  }
   final hours = duration.inHours;
   final minutes = duration.inMinutes.remainder(60);
   final seconds = duration.inSeconds.remainder(60);
@@ -322,24 +325,41 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     ListeningPeriod selected,
   ) async {
     final latest = periods.last;
+    final lastDate = DateTime(
+      latest.end.year,
+      latest.end.month,
+      latest.end.day - 1,
+    );
+    var firstDate = periods.first.start;
+    if (widget.style == ListeningChartStyle.heatmap &&
+        _heatmapColumnCount > 0) {
+      final heatmapFirst = _moveListeningPeriod(
+        latest.start,
+        _interval,
+        1 - _heatmapColumnCount * _heatmapRows,
+      );
+      if (heatmapFirst.isBefore(firstDate)) {
+        firstDate = heatmapFirst;
+      }
+    }
+    if (firstDate.isAfter(lastDate)) {
+      firstDate = lastDate;
+    }
+    final rawInitial =
+        (_containsSelection(selected) ? _selected : null) ?? selected.start;
+    final initialDate = rawInitial.isBefore(firstDate)
+        ? firstDate
+        : rawInitial.isAfter(lastDate)
+        ? lastDate
+        : rawInitial;
     final date = await showAppDialog<DateTime>(
       context: context,
       maxWidth: double.infinity,
       outerPadding: EdgeInsets.zero,
       builder: (_) => DatePickerDialog(
-        initialDate: _containsSelection(selected) ? _selected : selected.start,
-        firstDate: widget.style == ListeningChartStyle.heatmap
-            ? _moveListeningPeriod(
-                latest.start,
-                _interval,
-                1 - _heatmapColumnCount * _heatmapRows,
-              )
-            : periods.first.start,
-        lastDate: DateTime(
-          latest.end.year,
-          latest.end.month,
-          latest.end.day - 1,
-        ),
+        initialDate: initialDate,
+        firstDate: firstDate,
+        lastDate: lastDate,
       ),
     );
     if (!mounted || date == null) return;
@@ -559,13 +579,41 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       ),
     );
 
+    Map<int, String> buildHeatmapHeaders(int itemCount) {
+      if (skeleton) return const {};
+      final headers = <int, String>{};
+      int? lastLabeled;
+      for (var col = 0; col < itemCount; col++) {
+        final candidate = heatmapColumnLabel(col);
+        if (candidate.isEmpty) continue;
+        if (lastLabeled != null) {
+          final minGap = lastLabeled == 0 ? 4 : 3;
+          if (col - lastLabeled < minGap) continue;
+        }
+        headers[col] = candidate;
+        lastLabeled = col;
+      }
+      return headers;
+    }
+
     Widget heatmapColumn(
       int reversedColumn,
       double cellSize,
+      double itemExtent,
       double monthHeaderHeight,
+      int itemCount,
+      Map<int, String> headers,
     ) {
-      final header = skeleton ? '' : heatmapColumnLabel(reversedColumn);
+      final header = headers[reversedColumn] ?? '';
       final first = firstRowIndex(reversedColumn);
+      final alignRight = reversedColumn == 0;
+      final availableSpan = alignRight
+          ? math.min(2.0 * itemExtent, itemCount * itemExtent)
+          : math.min(3.0 * itemExtent - 4.0, (reversedColumn + 1) * itemExtent);
+      final maxHeaderWidth = math.max(
+        cellSize,
+        math.min(cellSize * 3.5, availableSpan),
+      );
       return Align(
         alignment: Alignment.centerRight,
         child: heatmapRows(
@@ -574,9 +622,21 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
           monthHeaderHeight,
           header.isEmpty
               ? null
-              : Align(
-                  alignment: Alignment.bottomLeft,
-                  child: axisLabel(header),
+              : OverflowBox(
+                  alignment: alignRight
+                      ? Alignment.bottomRight
+                      : Alignment.bottomLeft,
+                  minWidth: 0,
+                  maxWidth: maxHeaderWidth,
+                  minHeight: 0,
+                  maxHeight: monthHeaderHeight,
+                  child: Align(
+                    alignment: alignRight
+                        ? Alignment.bottomRight
+                        : Alignment.bottomLeft,
+                    widthFactor: 1,
+                    child: axisLabel(header),
+                  ),
                 ),
           (row) => heatmapCell(first + row),
         ),
@@ -811,6 +871,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                           _heatmapExtent = itemExtent;
                           _heatmapColumnCount = itemCount;
                         }
+                        final heatmapHeaders = buildHeatmapHeaders(itemCount);
                         final heatmapList = ListView.builder(
                           key: ValueKey('listening-chart-${chartStyle.name}'),
                           controller: controller,
@@ -819,8 +880,14 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                           padding: EdgeInsets.zero,
                           itemExtent: itemExtent,
                           itemCount: itemCount,
-                          itemBuilder: (context, index) =>
-                              heatmapColumn(index, cellSize, monthHeaderHeight),
+                          itemBuilder: (context, index) => heatmapColumn(
+                            index,
+                            cellSize,
+                            itemExtent,
+                            monthHeaderHeight,
+                            itemCount,
+                            heatmapHeaders,
+                          ),
                         );
                         if (!showWeekdayAxis) return heatmapList;
                         return Row(
@@ -1195,37 +1262,77 @@ class _BarListeningChartState extends State<_BarListeningChart>
             top: 0,
             left: 0,
             right: 0,
-            height: _axisHeaderHeight,
+            height: _barPlotHeight,
             child: IgnorePointer(
               child: ValueListenableBuilder<int>(
                 valueListenable: _axisMaximum,
                 builder: (context, windowMaxMs, _) {
-                  if (windowMaxMs <= 0) return const SizedBox.shrink();
-                  return Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: Text(
-                          key: const ValueKey('listening-chart-window-max'),
-                          _compactAxisDuration(
-                            widget.i18n,
-                            Duration(milliseconds: windowMaxMs),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: widget.labelStyle.copyWith(
-                            color: colors.onSurfaceVariant,
+                  final lineColor = colors.outlineVariant.withValues(
+                    alpha: 0.35,
+                  );
+                  if (windowMaxMs <= 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          height: _axisHeaderHeight,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(height: 1, color: lineColor),
                           ),
                         ),
+                        Expanded(
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: Text(
+                                widget.i18n.tr('listening_chart_empty'),
+                                key: const ValueKey('listening-chart-empty'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: widget.labelStyle.copyWith(
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: 0.72,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      height: _axisHeaderHeight,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Text(
+                              key: const ValueKey('listening-chart-window-max'),
+                              _compactAxisDuration(
+                                widget.i18n,
+                                Duration(milliseconds: windowMaxMs),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: widget.labelStyle.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Container(height: 1, color: lineColor),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Container(
-                        height: 1,
-                        color: colors.outlineVariant.withValues(alpha: 0.35),
-                      ),
-                    ],
+                    ),
                   );
                 },
               ),

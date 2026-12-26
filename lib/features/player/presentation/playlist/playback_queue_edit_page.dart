@@ -12,6 +12,7 @@ import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_transitions.dart';
+import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import 'playlist_shared_helpers.dart';
 
@@ -237,9 +238,12 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
           QueueEditMode.createdFromSelection => 232,
         },
         builder: (context, editHeight, nameHeight) {
+          final effects = AppInteractionEffects.of(context);
           final duration = MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : kAppFadeDuration;
+              : (_editingName || _editingColor)
+              ? effects.menuEnterDuration
+              : effects.menuExitDuration;
 
           Widget? secondary;
           if (_editingName) {

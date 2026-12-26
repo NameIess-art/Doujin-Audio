@@ -108,12 +108,38 @@ class AsmrDownloadOutputStore {
 
     final ownedPaths = createdOutputPaths[workId];
     final ownedJson = createdJsonDocuments[workId];
-    final filesToDelete = <String>{...?ownedPaths};
+    Set<String>? allowedStaging;
+    Future<Set<String>> ensureAllowedStaging() async =>
+        allowedStaging ??= await allowedPersistentStagingPaths(
+          task,
+          _planner.collectTaskFiles(task),
+        );
+    final filesToDelete = <String>{};
+    for (final value in ownedPaths ?? const <String>{}) {
+      if (isPathWithinTaskScope(value, workRootPath: workRootPath)) {
+        filesToDelete.add(value);
+      } else if (value.trim().endsWith('.doujin.part') &&
+          isPathWithinTaskScope(
+            value,
+            workRootPath: workRootPath,
+            allowedStagingPaths: await ensureAllowedStaging(),
+          )) {
+        filesToDelete.add(value);
+      }
+    }
     final localFilesRemoved = <String>{};
 
     // JSON documents must be deleted with their recorded revision. A skipped
     // file, or a document changed after download, belongs to the user.
     for (final entry in [...?ownedJson?.entries]) {
+      if (!isPathWithinTaskScope(entry.key, workRootPath: workRootPath) ||
+          !isPathWithinTaskScope(
+            entry.value.location.basePath,
+            workRootPath: workRootPath,
+          )) {
+        ownedJson?.remove(entry.key);
+        continue;
+      }
       filesToDelete.remove(entry.key);
       final deleted = await _jsonDocumentStore.delete(
         location: entry.value.location,
@@ -418,6 +444,124 @@ class AsmrDownloadOutputStore {
       }
     }
     return localDownloadDirectory(normalized).exists();
+  }
+
+  Future<Set<String>> allowedPersistentStagingPaths(
+    AsmrDownloadTaskSnapshot task,
+    List<PlannedDownloadFile> plannedFiles,
+  ) async {
+    final allowed = <String>{};
+    for (final item in plannedFiles) {
+      final relativePath = _planner.validatedDownloadRelativePath(
+        item.relativePath,
+      );
+      final candidatePaths = <String>{
+        relativePath,
+        if (!item.isCover && item.mediaReference?.isHls == true)
+          _planner.hlsOutputPath(relativePath),
+      };
+      for (final candidate in candidatePaths) {
+        final staging = await persistentStagingFile(
+          task.workRootPath,
+          candidate,
+        );
+        allowed.add(
+          _normalizedLocalScopePath(stripWindowsExtendedLocalPath(staging.path)),
+        );
+      }
+    }
+    return allowed;
+  }
+
+  static String _normalizedLocalScopePath(String value) {
+    final normalized = path.normalize(
+      path.absolute(stripWindowsExtendedLocalPath(value)),
+    );
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  static bool isPathWithinTaskScope(
+    String value, {
+    required String workRootPath,
+    Set<String>? allowedStagingPaths,
+  }) {
+    final candidate = value.trim();
+    if (candidate.isEmpty) return false;
+    if (PathMatcher.isContentUri(workRootPath)) {
+      if (PathMatcher.isContentUri(candidate)) {
+        if (candidate.contains('::')) {
+          return PathMatcher.isWithinOrEqual(candidate, workRootPath);
+        }
+        return _isSafDocumentWithinWorkRoot(candidate, workRootPath);
+      }
+      if (allowedStagingPaths != null && candidate.endsWith('.doujin.part')) {
+        return allowedStagingPaths.contains(
+          _normalizedLocalScopePath(candidate),
+        );
+      }
+      return false;
+    }
+    if (PathMatcher.isContentUri(candidate)) return false;
+    final normalizedRoot = path.normalize(
+      path.absolute(stripWindowsExtendedLocalPath(workRootPath)),
+    );
+    final normalizedCandidate = path.normalize(
+      path.absolute(stripWindowsExtendedLocalPath(candidate)),
+    );
+    if (path.equals(normalizedRoot, normalizedCandidate) ||
+        path.isWithin(normalizedRoot, normalizedCandidate)) {
+      return true;
+    }
+    if (allowedStagingPaths != null && candidate.endsWith('.doujin.part')) {
+      return allowedStagingPaths.contains(_normalizedLocalScopePath(candidate));
+    }
+    return false;
+  }
+
+  static bool _isSafDocumentWithinWorkRoot(
+    String candidate,
+    String workRootPath,
+  ) {
+    final rootParts = workRootPath.split('::');
+    final rootUri = Uri.tryParse(rootParts.first);
+    final candidateUri = Uri.tryParse(candidate);
+    if (rootUri == null ||
+        candidateUri == null ||
+        rootUri.scheme != 'content' ||
+        candidateUri.scheme != 'content' ||
+        rootUri.authority != candidateUri.authority) {
+      return false;
+    }
+    final rootSegments = rootUri.pathSegments;
+    final candidateSegments = candidateUri.pathSegments;
+    if (rootSegments.length < 2 ||
+        rootSegments[0] != 'tree' ||
+        candidateSegments.length < 4 ||
+        candidateSegments[0] != 'tree' ||
+        candidateSegments[2] != 'document' ||
+        rootSegments[1] != candidateSegments[1]) {
+      return false;
+    }
+    final treeDocId = rootSegments[1].replaceAll('\\', '/');
+    final candidateDocId = candidateSegments[3].replaceAll('\\', '/');
+    final workRelative = rootParts.length > 1
+        ? rootParts
+              .sublist(1)
+              .join('::')
+              .replaceAll('\\', '/')
+              .replaceAll(RegExp(r'^/+|/+$'), '')
+        : '';
+    final expectedPrefix = workRelative.isEmpty
+        ? treeDocId
+        : treeDocId.endsWith(':') || treeDocId.endsWith('/')
+        ? '$treeDocId$workRelative'
+        : '$treeDocId/$workRelative';
+    if (candidateDocId == expectedPrefix) return true;
+    final prefixWithSlash = expectedPrefix.endsWith('/') ||
+            expectedPrefix.endsWith(':')
+        ? expectedPrefix
+        : '$expectedPrefix/';
+    return candidateDocId.startsWith(prefixWithSlash);
   }
 
   Future<File> persistentStagingFile(

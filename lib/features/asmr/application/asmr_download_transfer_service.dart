@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:path/path.dart' as path;
@@ -8,6 +9,7 @@ import '../../../core/cache/app_cache_service.dart';
 import '../../../core/persistence/json_document_store.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/media/remote_media_file.dart';
 import '../../../core/logging/app_log_service.dart';
 import 'asmr_download_models.dart';
 import 'asmr_download_internal_models.dart';
@@ -17,6 +19,8 @@ import 'asmr_download_task_store.dart';
 import 'asmr_download_io.dart';
 import 'asmr_download_media_transfer.dart';
 import 'asmr_request_cancellation.dart';
+
+enum _CommitOutcome { committed, skipped, failed }
 
 class AsmrDownloadTransferService {
   AsmrDownloadTransferService({
@@ -125,7 +129,7 @@ class AsmrDownloadTransferService {
     return stagingFile;
   }
 
-  Future<bool> _commitStagedOutput({
+  Future<_CommitOutcome> _commitStagedOutput({
     required File staging,
     required String workRootPath,
     required String relativePath,
@@ -133,17 +137,47 @@ class AsmrDownloadTransferService {
     required AsmrDownloadConflictPolicy conflictPolicy,
   }) async {
     if (PathMatcher.isContentUri(workRootPath)) {
-      return _outputs.gateway.copyFileToFolder(
+      final copied = await _outputs.gateway.copyFileToFolder(
         sourcePath: staging.path,
         folder: workRootPath,
         relativePath: relativePath,
         overwrite: conflictPolicy == AsmrDownloadConflictPolicy.overwrite,
       );
+      return copied ? _CommitOutcome.committed : _CommitOutcome.failed;
     }
     final targetFile = localDownloadFile(targetPath);
     await targetFile.parent.create(recursive: true);
-    await commitLocalDownloadedFile(staging: staging, target: targetFile);
-    return true;
+    final committed = await commitLocalDownloadedFile(
+      staging: staging,
+      target: targetFile,
+      conflictPolicy: conflictPolicy,
+    );
+    return committed ? _CommitOutcome.committed : _CommitOutcome.skipped;
+  }
+
+  static Future<void> _rejectAudioErrorPage(File file) async {
+    final handle = await file.open();
+    try {
+      final bytes = await handle.read(64);
+      if (bytes.isEmpty) return;
+      final prefix = utf8
+          .decode(bytes, allowMalformed: true)
+          .trimLeft()
+          .toLowerCase();
+      if (prefix.startsWith('<!doctype html') ||
+          prefix.startsWith('<html') ||
+          prefix.startsWith('<?xml') ||
+          prefix.startsWith('<head') ||
+          prefix.startsWith('<body') ||
+          prefix.startsWith('{"error"') ||
+          prefix.startsWith('{"message"')) {
+        throw const FormatException(
+          'Downloaded audio response appears to be an error document.',
+        );
+      }
+    } finally {
+      await handle.close();
+    }
   }
 
   Future<void> _cleanupTempResult(
@@ -177,7 +211,9 @@ class AsmrDownloadTransferService {
     final relativePath = _planner.hlsOutputPath(item.relativePath);
     final targetPath = _planner.joinFolderPath(task.workRootPath, relativePath);
     final current = _store[workId]!;
-    if (current.actualOutputPaths[item.relativePath] != relativePath) {
+    final hadActualOutputBefore =
+        current.actualOutputPaths[item.relativePath] == relativePath;
+    if (!hadActualOutputBefore) {
       _store[workId] = current.copyWith(
         actualOutputPaths: {
           ...current.actualOutputPaths,
@@ -185,13 +221,6 @@ class AsmrDownloadTransferService {
         },
       );
       _store.notifyTaskChanged(changedWorkIds: {workId});
-    }
-    if (!_store.isFileOutputPathDurable(
-      workId,
-      item.relativePath,
-      relativePath,
-    )) {
-      await _store.flushPersistence();
     }
     throwIfCancelled(workId);
     final exists = await _outputs.outputPathExists(targetPath);
@@ -217,6 +246,7 @@ class AsmrDownloadTransferService {
     final logicalStagingPath = stripWindowsExtendedLocalPath(staging.path);
     final lease = AppCacheService.protectPaths([logicalStagingPath]);
     _outputs.createdOutputPaths[workId]?.add(logicalStagingPath);
+    var committedHls = false;
     try {
       for (var attempt = 0; ; attempt++) {
         throwIfCancelled(workId);
@@ -289,16 +319,30 @@ class AsmrDownloadTransferService {
         }
       }
       throwIfCancelled(workId);
+      if (!_store.isFileOutputPathDurable(
+        workId,
+        item.relativePath,
+        relativePath,
+      )) {
+        await _store.flushPersistence();
+      }
+      throwIfCancelled(workId);
       final length = await staging.length();
-      if (!await _commitStagedOutput(
+      final outcome = await _commitStagedOutput(
         staging: staging,
         workRootPath: task.workRootPath,
         relativePath: relativePath,
         targetPath: targetPath,
         conflictPolicy: conflictPolicy,
-      )) {
+      );
+      if (outcome == _CommitOutcome.skipped) {
+        committedHls = true;
+        return DownloadWriteResult.skipped(bytesDownloaded: length);
+      }
+      if (outcome != _CommitOutcome.committed) {
         return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
+      committedHls = true;
       if (!exists) _outputs.createdOutputPaths[workId]?.add(targetPath);
       final finished = _store[workId]!;
       final previousSize =
@@ -312,6 +356,19 @@ class AsmrDownloadTransferService {
       // Failed/paused HLS output is discarded and cannot contribute saved bytes.
       if (_store[workId]?.fileTotalBytes[item.relativePath] == 0) {
         _store.reconcileLiveFileProgress(workId, item.relativePath, 0);
+      }
+      if (!committedHls &&
+          !hadActualOutputBefore &&
+          item.mediaReference?.downloadUrl != null) {
+        final latest = _store[workId];
+        if (latest != null &&
+            latest.actualOutputPaths.containsKey(item.relativePath)) {
+          _store[workId] = latest.copyWith(
+            actualOutputPaths: {...latest.actualOutputPaths}
+              ..remove(item.relativePath),
+          );
+          _store.notifyTaskChanged(changedWorkIds: {workId});
+        }
       }
       final latest = _store[workId];
       if (latest != null &&
@@ -427,6 +484,27 @@ class AsmrDownloadTransferService {
 
     try {
       throwIfCancelled(workId);
+      final extension = path.extension(item.relativePath).toLowerCase();
+      if (!item.isCover &&
+          item.mediaReference?.isHls != true &&
+          remoteMediaAudioExtensions.contains(extension)) {
+        final mime = tempResult.mimeType?.toLowerCase();
+        if (mime != null &&
+            (mime.startsWith('text/html') ||
+                mime.startsWith('application/xhtml+xml') ||
+                mime.startsWith('application/json'))) {
+          return DownloadWriteResult.failure(
+            bytesDownloaded: tempResult.bytesDownloaded,
+          );
+        }
+        try {
+          await _rejectAudioErrorPage(tempResult.file);
+        } on FormatException {
+          return DownloadWriteResult.failure(
+            bytesDownloaded: tempResult.bytesDownloaded,
+          );
+        }
+      }
       if (jsonLocation != null) {
         final parentRelative = path.posix.dirname(normalizedRelativePath);
         if (parentRelative != '.' &&
@@ -476,13 +554,19 @@ class AsmrDownloadTransferService {
       if (targetExisted && conflictPolicy == AsmrDownloadConflictPolicy.skip) {
         return DownloadWriteResult.skipped(bytesDownloaded: item.size);
       }
-      if (!await _commitStagedOutput(
+      final outcome = await _commitStagedOutput(
         staging: tempResult.file,
         workRootPath: workRootPath,
         relativePath: normalizedRelativePath,
         targetPath: targetPath,
         conflictPolicy: conflictPolicy,
-      )) {
+      );
+      if (outcome == _CommitOutcome.skipped) {
+        return DownloadWriteResult.skipped(
+          bytesDownloaded: tempResult.bytesDownloaded,
+        );
+      }
+      if (outcome != _CommitOutcome.committed) {
         return DownloadWriteResult.failure(
           bytesDownloaded: tempResult.bytesDownloaded,
         );
@@ -564,13 +648,17 @@ class AsmrDownloadTransferService {
         return const DownloadWriteResult.skipped(bytesDownloaded: 0);
       }
 
-      if (!await _commitStagedOutput(
+      final outcome = await _commitStagedOutput(
         staging: tempResult.file,
         workRootPath: task.workRootPath,
         relativePath: relativePath,
         targetPath: targetPath,
         conflictPolicy: conflictPolicy,
-      )) {
+      );
+      if (outcome == _CommitOutcome.skipped) {
+        return const DownloadWriteResult.skipped(bytesDownloaded: 0);
+      }
+      if (outcome != _CommitOutcome.committed) {
         return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
 

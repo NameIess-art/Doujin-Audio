@@ -16,8 +16,42 @@ String _onlineKey(String url, MusicTrack? track) {
   return 'online:${_digest([track?.remoteMetadataKind, track?.remoteSourceId, work, stable ? item : url, ref.startMs, ref.endMs])}';
 }
 
+bool _validOnlineSubtitleId(String id) =>
+    RegExp(
+      r'^(?:(?:edited|transcription|script|translation)-)?[a-f0-9]{64}\.[a-z]+$',
+    ).hasMatch(id) &&
+    supportedSubtitleExtensions.contains(path.extension(id));
+
+Stream<OnlineSubtitleFile> savedOnlineSubtitles(
+  MusicTrack track,
+  OnlineSubtitleStore store,
+) async* {
+  final key = _onlineKey(track.path, track);
+  final state = await store.read(key);
+  if (state == null) return;
+  final selected = state.file;
+  if (selected != null && _validOnlineSubtitleId(selected.id)) yield selected;
+  for (final version in await store.versions(key)) {
+    if (version.id == selected?.id || !_validOnlineSubtitleId(version.id)) {
+      continue;
+    }
+    final file = await store.file(key, version.id);
+    if (file != null) yield file;
+  }
+}
+
 extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
-  bool managesOnline(String url) => _onlineStore != null && _isRemote(url);
+  // The player may report a cached file while the queue owns the chapter URL.
+  String? _onlineSource(String input, MusicTrack? track) {
+    if (PathMatcher.isRemoteUri(input)) return input;
+    if (track != null && track.isRemoteMedia && PathMatcher.isRemoteUri(track.path)) {
+      return track.path;
+    }
+    return null;
+  }
+
+  bool managesOnline(String input) =>
+      _onlineStore != null && _trackKey(input).startsWith('online:');
 
   Future<SubtitleDraft?> _withSubtitleAudio(
     String url,
@@ -166,10 +200,7 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
 
   // IDs come from a restorable database. Never interpret a stored name as a path.
   String _versionPath(Directory dir, String id) {
-    if (!RegExp(
-          r'^(?:(?:edited|transcription|script|translation)-)?[a-f0-9]{64}\.[a-z]+$',
-        ).hasMatch(id) ||
-        !supportedSubtitleExtensions.contains(path.extension(id))) {
+    if (!_validOnlineSubtitleId(id)) {
       throw const FormatException('Invalid subtitle version');
     }
     return path.join(dir.path, id);
@@ -201,7 +232,9 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
     final store = _onlineStore!;
     var state = await store.read(key);
     if (!current()) return;
-    final legacy = PathMatcher.equivalenceKey(url);
+    final legacy = PathMatcher.equivalenceKey(
+      _onlineSource(url, _trackResolver(url)) ?? url,
+    );
     final oldPath = _customPaths[legacy];
     final offset = _offsets[legacy];
     if (state == null && (oldPath != null || offset != null)) {
@@ -246,6 +279,12 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
     if (file != null) {
       try {
         local = await _materialize(key, file);
+      } on FormatException catch (error, stack) {
+        AppLogService.warning(
+          'online_subtitle_restore_invalid_id',
+          error: error,
+          stackTrace: stack,
+        );
       } on FileSystemException catch (error, stack) {
         AppLogService.warning(
           'online_subtitle_restore_failed',
@@ -275,12 +314,22 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
   ) async {
     final key = _trackKey(url);
     final dir = await _onlineDirectory(key);
-    return [
+    final choices = <({String sourcePath, String name})>[
       for (final choice in _originals(_trackResolver(url)).entries)
         (sourcePath: choice.key, name: choice.value.name),
-      for (final file in await _onlineStore!.versions(key))
-        (sourcePath: _versionPath(dir, file.id), name: file.name),
     ];
+    for (final file in await _onlineStore!.versions(key)) {
+      try {
+        choices.add((sourcePath: _versionPath(dir, file.id), name: file.name));
+      } on FormatException catch (error, stack) {
+        AppLogService.warning(
+          'online_subtitle_choice_invalid_id id=${file.id}',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    return choices;
   }
 
   Future<SubtitleTrack> _selectOnline(String url, String source) async {
@@ -303,7 +352,6 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
         id = source == 'original' ? null : source;
         loaded = await _loadAsmrTrack(
           id == null ? track : _selectedRemoteTrack(track, key, selected: id),
-          source: _subtitleSource(url),
           isCurrent: current,
         );
       } else {
@@ -374,10 +422,21 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
         if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
         await _onlineStore!.select(key, id, file: file);
       } catch (_) {
-        if (update) {
-          await _materialize(key, existing);
-        } else {
-          await File(target).delete();
+        try {
+          if (update) {
+            await _materialize(key, existing);
+          } else {
+            final targetFile = File(target);
+            if (await targetFile.exists()) {
+              await targetFile.delete();
+            }
+          }
+        } catch (rollbackError, rollbackStack) {
+          AppLogService.warning(
+            'online_subtitle_save_rollback_failed',
+            error: rollbackError,
+            stackTrace: rollbackStack,
+          );
         }
         rethrow;
       }

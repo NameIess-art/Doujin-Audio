@@ -251,47 +251,58 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
           child: Center(child: icon),
         );
 
-    final controls = Row(
-      children: [
-        controlSlot(
-          slotSize: secondaryButtonExtent,
-          icon: Icon(
-            Icons.skip_previous_rounded,
-            size: 22,
-            color: placeholderColor,
-          ),
+    Widget buildControls(double maxWidth) {
+      final narrow = maxWidth < 260;
+      final primarySize = narrow ? 44.0 : primaryButtonExtent;
+      final secondarySize = narrow
+          ? ((maxWidth - primarySize) / 4).clamp(28.0, 36.0)
+          : secondaryButtonExtent;
+      final prev = controlSlot(
+        slotSize: secondarySize,
+        icon: Icon(
+          Icons.skip_previous_rounded,
+          size: 22,
+          color: placeholderColor,
         ),
-        controlSlot(
-          slotSize: primaryButtonExtent,
-          icon: Icon(
-            Icons.play_circle_fill_rounded,
-            size: 32,
-            color: placeholderColor,
-          ),
+      );
+      final play = controlSlot(
+        slotSize: primarySize,
+        icon: Icon(
+          Icons.play_circle_fill_rounded,
+          size: narrow ? 28 : 32,
+          color: placeholderColor,
         ),
-        controlSlot(
-          slotSize: secondaryButtonExtent,
-          icon: Icon(
-            Icons.skip_next_rounded,
-            size: 22,
-            color: placeholderColor,
-          ),
+      );
+      final next = controlSlot(
+        slotSize: secondarySize,
+        icon: Icon(Icons.skip_next_rounded, size: 22, color: placeholderColor),
+      );
+      final add = controlSlot(
+        slotSize: secondarySize,
+        icon: PlaylistIcon.add(size: 22, color: placeholderColor),
+      );
+      final collect = controlSlot(
+        slotSize: secondarySize,
+        icon: Icon(
+          Icons.star_border_rounded,
+          size: 22,
+          color: placeholderColor,
         ),
-        const Spacer(),
-        controlSlot(
-          slotSize: secondaryButtonExtent,
-          icon: PlaylistIcon.add(size: 22, color: placeholderColor),
-        ),
-        controlSlot(
-          slotSize: secondaryButtonExtent,
-          icon: Icon(
-            Icons.star_border_rounded,
-            size: 22,
-            color: placeholderColor,
-          ),
-        ),
-      ],
-    );
+      );
+      if (narrow) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [prev, play, next, add, collect],
+        );
+      }
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [prev, play, next]),
+          Row(mainAxisSize: MainAxisSize.min, children: [add, collect]),
+        ],
+      );
+    }
 
     return ExcludeSemantics(
       child: LayoutBuilder(
@@ -302,6 +313,10 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
             box.maxWidth * (compact ? .36 : .34),
           );
           final coverHeight = coverWidth / kStandardCoverAspectRatio;
+          final controlsWidth = compact
+              ? box.maxWidth
+              : math.max(0.0, box.maxWidth - coverWidth - 12);
+          final controls = buildControls(controlsWidth);
           final skeletonContent = Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -630,80 +645,103 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
       }
     }
 
-    Widget button(
-      String label,
-      IconData icon,
-      VoidCallback? action, {
-      bool primary = false,
-    }) => IconButton(
-      style: appCompactIconButtonStyle(
-        size: primary ? 52 : 40,
-        iconSize: primary ? 32 : 22,
-        tapTargetSize: Theme.of(context).platform == TargetPlatform.windows
-            ? MaterialTapTargetSize.shrinkWrap
-            : MaterialTapTargetSize.padded,
-      ),
-      tooltip: i18n.tr(label),
-      onPressed: action,
-      icon: icon == Icons.playlist_add_rounded
-          ? const PlaylistIcon.add(size: 22)
-          : Icon(
-              icon,
-              size: primary ? 32 : 22,
-              color: (primary || icon == Icons.star_rounded) && action != null
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
-            ),
-    );
-    final controls = Row(
-      children: [
-        button(
-          'previous_track',
-          Icons.skip_previous_rounded,
-          index > 0 && !_busy ? () => move(index - 1) : null,
+    Widget buildControls(double maxWidth) {
+      final narrow = maxWidth < 260;
+      final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+      final primarySize = narrow ? 44.0 : 52.0;
+      final secondarySize = narrow
+          ? ((maxWidth - primarySize) / 4).clamp(28.0, 36.0)
+          : 40.0;
+      final tapTargetSize = (isWindows || narrow)
+          ? MaterialTapTargetSize.shrinkWrap
+          : MaterialTapTargetSize.padded;
+      Widget button(
+        String label,
+        IconData icon,
+        VoidCallback? action, {
+        bool primary = false,
+      }) => IconButton(
+        style: appCompactIconButtonStyle(
+          size: primary ? primarySize : secondarySize,
+          iconSize: primary ? (narrow ? 28 : 32) : 22,
+          tapTargetSize: tapTargetSize,
         ),
-        button(
-          playing ? 'pause' : 'play',
-          playing
-              ? Icons.pause_circle_filled_rounded
-              : Icons.play_circle_fill_rounded,
-          track == null || _busy
-              ? null
-              : () => _run(
-                  () => session == null
-                      ? launch(index)
-                      : playback.toggleSessionPlayPause(session.id),
-                ),
-          primary: true,
-        ),
-        button(
-          'next_track',
-          Icons.skip_next_rounded,
-          index + 1 < _tracks.length && !_busy ? () => move(index + 1) : null,
-        ),
-        const Spacer(),
-        button(
-          'collection_add_playlist',
-          Icons.playlist_add_rounded,
-          _busy
-              ? null
-              : () => _run(
-                  () => addCollectionWorksToPlaylist(context, ref, [work]),
-                ),
-        ),
-        button(
-          collected ? 'collection_collected' : 'collection_collect',
-          collected ? Icons.star_rounded : Icons.star_border_rounded,
-          canCollectWorks(ref, watch: true)
-              ? () => chooseWorkGroups(context, ref, [work])
-              : null,
-        ),
-      ],
-    );
+        tooltip: i18n.tr(label),
+        onPressed: action,
+        icon: icon == Icons.playlist_add_rounded
+            ? const PlaylistIcon.add(size: 22)
+            : Icon(
+                icon,
+                size: primary ? (narrow ? 28 : 32) : 22,
+                color:
+                    (primary || icon == Icons.star_rounded) && action != null
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
+              ),
+      );
+      final prev = button(
+        'previous_track',
+        Icons.skip_previous_rounded,
+        index > 0 && !_busy ? () => move(index - 1) : null,
+      );
+      final play = button(
+        playing ? 'pause' : 'play',
+        playing
+            ? Icons.pause_circle_filled_rounded
+            : Icons.play_circle_fill_rounded,
+        track == null || _busy
+            ? null
+            : () => _run(
+                () => session == null
+                    ? launch(index)
+                    : playback.toggleSessionPlayPause(session.id),
+              ),
+        primary: true,
+      );
+      final next = button(
+        'next_track',
+        Icons.skip_next_rounded,
+        index + 1 < _tracks.length && !_busy ? () => move(index + 1) : null,
+      );
+      final add = button(
+        'collection_add_playlist',
+        Icons.playlist_add_rounded,
+        _busy
+            ? null
+            : () => _run(
+                () => addCollectionWorksToPlaylist(context, ref, [work]),
+              ),
+      );
+      final collect = button(
+        collected ? 'collection_collected' : 'collection_collect',
+        collected ? Icons.star_rounded : Icons.star_border_rounded,
+        canCollectWorks(ref, watch: true)
+            ? () => chooseWorkGroups(context, ref, [work])
+            : null,
+      );
+      if (narrow) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [prev, play, next, add, collect],
+        );
+      }
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [prev, play, next]),
+          Row(mainAxisSize: MainAxisSize.min, children: [add, collect]),
+        ],
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
         final compact = box.maxWidth < 440;
         final cover = math.min(220.0, box.maxWidth * (compact ? .36 : .34));
+        final controlsWidth = compact
+            ? box.maxWidth
+            : math.max(0.0, box.maxWidth - cover - 12);
+        final controls = buildControls(controlsWidth);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [

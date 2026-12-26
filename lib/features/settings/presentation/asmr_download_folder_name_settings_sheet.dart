@@ -3,7 +3,9 @@ import 'dart:async';
 import '../../../app/presentation/app_presentation_providers.dart';
 import 'settings_providers.dart';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -11,6 +13,7 @@ import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_bottom_sheet.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../asmr/domain/asmr_download.dart';
@@ -94,6 +97,29 @@ class _AsmrDownloadFolderNameSettingsSheetState
     });
   }
 
+  void _moveField(int fromIndex, int toIndex) {
+    if (_saving || toIndex < 0 || toIndex >= _selected.length) return;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+    setState(() {
+      final field = _selected.removeAt(fromIndex);
+      _selected.insert(toIndex, field);
+    });
+  }
+
+  void _resetToDefault() {
+    if (_saving) return;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(kDefaultAsmrDownloadFolderNameFields);
+    });
+  }
+
   String _previewFolderName(AppLanguageProvider i18n) => _selected
       .map(
         (field) => field == AsmrDownloadFolderNameField.rjCode
@@ -116,11 +142,18 @@ class _AsmrDownloadFolderNameSettingsSheetState
         .where((field) => !_selected.contains(field))
         .toList(growable: false);
     final preview = _previewFolderName(i18n);
+    final canReorder = _selected.length > 1;
+    final hasCustomOrder = !listEquals(
+      _selected,
+      kDefaultAsmrDownloadFolderNameFields,
+    );
+    final widgetsL10n = WidgetsLocalizations.of(context);
 
     Widget fieldTile(AsmrDownloadFolderNameField field, {int? index}) {
       final selected = index != null;
       final label = asmrDownloadFolderNameFieldLabel(i18n, field);
-      return CheckboxListTile(
+      final showDragHandle = selected && canReorder;
+      final tile = CheckboxListTile(
         key: selected
             ? ValueKey(('selected', field))
             : ValueKey(('unselected', field)),
@@ -130,17 +163,17 @@ class _AsmrDownloadFolderNameSettingsSheetState
             ? null
             : (_) => selected ? _remove(field) : _add(field),
         title: Text(label, softWrap: true, overflow: TextOverflow.visible),
-        secondary: index == null
+        secondary: !showDragHandle
             ? null
             : ReorderableDragStartListener(
                 index: index,
-                enabled: !_saving,
+                enabled: !_saving && canReorder,
                 child: Semantics(
                   button: true,
                   label: label,
                   hint: i18n.tr('asmr_download_folder_name_hint'),
                   child: MouseRegion(
-                    cursor: _saving
+                    cursor: _saving || !canReorder
                         ? SystemMouseCursors.basic
                         : SystemMouseCursors.grab,
                     child: SizedBox.square(
@@ -160,6 +193,21 @@ class _AsmrDownloadFolderNameSettingsSheetState
         visualDensity: const VisualDensity(vertical: -1),
         activeColor: cs.primary,
         contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      );
+      if (!showDragHandle || _saving) return tile;
+      final actions = <CustomSemanticsAction, VoidCallback>{
+        if (index > 0)
+          CustomSemanticsAction(label: widgetsL10n.reorderItemUp): () =>
+              _moveField(index, index - 1),
+        if (index < _selected.length - 1)
+          CustomSemanticsAction(label: widgetsL10n.reorderItemDown): () =>
+              _moveField(index, index + 1),
+      };
+      if (actions.isEmpty) return tile;
+      return Semantics(
+        key: ValueKey(('selected_semantics', field)),
+        customSemanticsActions: actions,
+        child: tile,
       );
     }
 
@@ -181,6 +229,15 @@ class _AsmrDownloadFolderNameSettingsSheetState
                     'asmr_download_folder_name_header_icon',
                   ),
                   title: i18n.tr('asmr_download_folder_name_setting'),
+                  trailing: AppLabelledButton(
+                    TextButton.icon,
+                    key: const ValueKey('asmr_download_folder_name_reset'),
+                    onPressed: !_saving && hasCustomOrder
+                        ? _resetToDefault
+                        : null,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                    label: Text(i18n.tr('subtitle_reset')),
+                  ),
                 ),
               ),
               Flexible(

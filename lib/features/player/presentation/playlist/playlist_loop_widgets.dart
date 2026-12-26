@@ -343,13 +343,21 @@ class SessionLoopModeButton extends ConsumerWidget {
       mode.isCrossFolder ? Icons.folder_copy_rounded : Icons.folder_rounded;
 
   Widget _buildIcon(BuildContext context, SessionLoopMode mode) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final mainForeground = sessionDetailForeground(
+      cs,
+      SessionDetailForegroundLevel.muted,
+    );
+    final badgeBackground = theme.brightness == Brightness.dark
+        ? cs.surfaceBright
+        : cs.surfaceContainerHigh;
     if (mode == SessionLoopMode.single) {
       return Icon(
         Icons.repeat_one_rounded,
         key: const ValueKey<String>('single_main'),
         size: 20,
-        color: sessionDetailForeground(cs, SessionDetailForegroundLevel.muted),
+        color: mainForeground,
       );
     }
     return SizedBox(
@@ -365,10 +373,7 @@ class SessionLoopModeButton extends ConsumerWidget {
             child: Icon(
               _orderIcon(mode),
               size: 19,
-              color: sessionDetailForeground(
-                cs,
-                SessionDetailForegroundLevel.strong,
-              ),
+              color: mainForeground,
             ),
           ),
           Positioned(
@@ -377,7 +382,7 @@ class SessionLoopModeButton extends ConsumerWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: cs.surface,
+                color: badgeBackground,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(1),

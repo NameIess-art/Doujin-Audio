@@ -152,25 +152,7 @@ class _UnifiedDropdownButtonState<T> extends State<UnifiedDropdownButton<T>> {
       enabled: onChanged != null,
       paintSurface: true,
       blurBackground: widget.blurBackground,
-      child: Theme.of(context).platform == TargetPlatform.windows
-          ? ListenableBuilder(
-              listenable: _focusNode,
-              child: dropdown,
-              builder: (context, child) => DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  borderRadius: AppRadius.borderMedium,
-                  border: _focusNode.hasFocus
-                      ? Border.all(
-                          color: Theme.of(context).colorScheme.primary,
-                          width: 2,
-                        )
-                      : null,
-                ),
-                child: child,
-              ),
-            )
-          : dropdown,
+      child: dropdown,
     );
     // Keep the fitted trigger anchored inside its slot so the popup shares
     // both its width and its selected label's position.
@@ -315,19 +297,6 @@ InputDecoration _hoverFormDecoration(
       : Colors.transparent;
   final highlighted = feedback.hovered || feedback.pressed;
   return decoration.copyWith(
-    focusedBorder: theme.platform == TargetPlatform.windows
-        ? (resolved.focusedBorder ??
-                  resolved.border ??
-                  const OutlineInputBorder(
-                    borderRadius: AppRadius.borderMedium,
-                  ))
-              .copyWith(
-                borderSide: BorderSide(
-                  color: theme.colorScheme.primary,
-                  width: 2,
-                ),
-              )
-        : resolved.focusedBorder,
     hoverColor: Colors.transparent,
     filled: highlighted ? true : resolved.filled,
     fillColor: highlighted

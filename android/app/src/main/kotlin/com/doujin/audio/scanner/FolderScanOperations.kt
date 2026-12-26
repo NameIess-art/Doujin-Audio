@@ -98,30 +98,48 @@ internal fun scanDocumentChildren(
     query: (CancellationSignal?) -> Cursor?,
     observer: FolderScanObserver,
     onDocument: (ScannedDocument) -> Unit
-): Int = scanFolderQuery(query, observer) {
-    val idIndex = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-    val nameIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-    val mimeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-    val sizeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-    val modifiedIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-    while (!observer.isCancelled() && it.moveToNext()) {
-        observer.onEntryProcessed()
-        val id = requireNotNull(it.getString(idIndex))
-        val name = if (nameIndex >= 0) it.getString(nameIndex) else null
-        val mime = if (mimeIndex >= 0) it.getString(mimeIndex) else null
-        if (name == null || mime == null) continue
-        val size = if (sizeIndex >= 0) it.getLong(sizeIndex) else 0L
-        val modifiedAt = if (modifiedIndex >= 0) it.getLong(modifiedIndex) else 0L
-        onDocument(
-            ScannedDocument(
-                id = id,
-                name = name,
-                mime = mime,
-                size = size.takeIf { value -> value > 0L },
-                modifiedAt = modifiedAt.takeIf { value -> value > 0L }
+): Int {
+    var incomplete = false
+    val queryFailures = scanFolderQuery(query, observer) {
+        val extras = runCatching { it.extras }.getOrNull()
+        if (extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) == true ||
+            !extras?.getString(DocumentsContract.EXTRA_ERROR).isNullOrBlank()
+        ) {
+            incomplete = true
+        }
+        val idIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        if (idIndex < 0 || nameIndex < 0 || mimeIndex < 0) {
+            incomplete = true
+            return@scanFolderQuery
+        }
+        val sizeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+        val modifiedIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        while (!observer.isCancelled() && it.moveToNext()) {
+            observer.onEntryProcessed()
+            val id = it.getString(idIndex)
+            val name = it.getString(nameIndex)
+            val mime = it.getString(mimeIndex)
+            if (id.isNullOrBlank() || name == null || mime == null) {
+                incomplete = true
+                continue
+            }
+            val size = if (sizeIndex >= 0) it.getLong(sizeIndex) else 0L
+            val modifiedAt = if (modifiedIndex >= 0) it.getLong(modifiedIndex) else 0L
+            onDocument(
+                ScannedDocument(
+                    id = id,
+                    name = name,
+                    mime = mime,
+                    size = size.takeIf { value -> value > 0L },
+                    modifiedAt = modifiedAt.takeIf { value -> value > 0L }
+                )
             )
-        )
+        }
     }
+    if (observer.isCancelled()) return 0
+    return if (queryFailures != 0 || incomplete) 1 else 0
 }
 
 internal fun scanFolderQuery(
@@ -191,11 +209,15 @@ internal class FolderScanOperations(
         if (rootFailures != 0) return rootFailures
         val title = rootName ?: return 1
         val pending = ArrayDeque<DocumentNode>()
+        val visitedDirectories = HashSet<Pair<String?, String>>()
+        runCatching { DocumentsContract.getDocumentId(root.uri) }.getOrNull()?.let { rootDocId ->
+            visitedDirectories.add(root.uri.authority to rootDocId)
+        }
         pending.add(DocumentNode(root.uri, "", "", title))
         var failures = 0
         while (pending.isNotEmpty() && !observer.isCancelled()) {
             val current = pending.removeFirst()
-            failures += scanDocumentChildren(
+            val childFailures = scanDocumentChildren(
                 query = { signal ->
                     val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
                         current.directory,
@@ -219,6 +241,10 @@ internal class FolderScanOperations(
                 val name = normalized(child.name).ifBlank { "media_file" }
                 val childUri = DocumentsContract.buildDocumentUriUsingTree(rootUri, child.id)
                 if (child.mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    if (!visitedDirectories.add(rootUri.authority to child.id)) {
+                        failures++
+                        return@scanDocumentChildren
+                    }
                     val rawRelative = joinRelative(current.rawRelative, rawName.ifBlank { name })
                     val displayRelative = joinRelative(current.displayRelative, name)
                     pending.add(DocumentNode(childUri, rawRelative, displayRelative, name))
@@ -250,6 +276,7 @@ internal class FolderScanOperations(
                     observer
                 )
             }
+            failures += childFailures
         }
         return failures
     }
@@ -276,6 +303,8 @@ internal class FolderScanOperations(
         if (!root.exists() || !root.isDirectory) return 1
         val rootName = normalized(root.name).ifBlank { "Folder" }
         val pending = ArrayDeque<File>()
+        val visitedDirectories = HashSet<String>()
+        runCatching { root.canonicalPath }.getOrNull()?.let(visitedDirectories::add)
         pending.add(root)
         var failures = 0
         while (pending.isNotEmpty() && !observer.isCancelled()) {
@@ -296,6 +325,11 @@ internal class FolderScanOperations(
                 if (observer.isCancelled()) break
                 observer.onEntryProcessed()
                 if (child.isDirectory) {
+                    val canonicalDir = runCatching { child.canonicalPath }.getOrNull()
+                    if (canonicalDir == null || !visitedDirectories.add(canonicalDir)) {
+                        failures++
+                        continue
+                    }
                     pending.add(child)
                     continue
                 }

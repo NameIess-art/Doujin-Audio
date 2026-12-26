@@ -379,6 +379,8 @@ void main() {
         ),
       ]);
       await _showEditor(tester, service);
+      expect(find.text('Translation\nsecond translated line'), findsOneWidget);
+      expect(find.text('Source\nsecond source line'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNWidgets(2));
@@ -622,7 +624,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TopPageHeader), findsOneWidget);
-    expect(find.byType(HeaderFloatingButton), findsNWidgets(2));
+    expect(find.byType(HeaderFloatingButton), findsNWidgets(4));
 
     await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
     await tester.pumpAndSettle();
@@ -921,16 +923,26 @@ void main() {
         tester.widget<TextField>(timeFields.last).controller?.text,
         '00:00:10.000',
       );
-      // Invalid format reports subtitle_invalid_format.
+      // Invalid format reports subtitle_invalid_format on the invalid field
+      // and clears immediately when edited.
       await tester.enterText(timeFields.first, 'not-a-time');
       await _tapInputSave(tester);
       await tester.pump();
       expect(
-        tester.widget<TextField>(timeFields.last).decoration?.errorText,
+        tester.widget<TextField>(timeFields.first).decoration?.errorText,
         language.tr('subtitle_invalid_format'),
       );
-      // Flexible MM:SS format succeeds.
+      expect(
+        tester.widget<TextField>(timeFields.last).decoration?.errorText,
+        isNull,
+      );
+      // Flexible MM:SS format clears start error and succeeds.
       await tester.enterText(timeFields.first, '00:09');
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(timeFields.first).decoration?.errorText,
+        isNull,
+      );
       await tester.enterText(timeFields.last, '00:11.500');
       await _tapInputSave(tester);
       await tester.pumpAndSettle();
@@ -1039,4 +1051,37 @@ void main() {
       expect(saveButton().onTap, isNull);
     },
   );
+
+  testWidgets('time quick nudges and header undo/redo stack work cleanly', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final service = _RecordingSubtitleService(const [
+      SubtitleCue(
+        start: Duration(seconds: 1),
+        end: Duration(seconds: 3),
+        text: 'Initial',
+      ),
+    ]);
+    await _showEditor(tester, service);
+
+    // Quick-nudge +0.5s on end time updates the cue.
+    await tester.tap(find.byKey(const ValueKey('subtitle_time_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('subtitle_time_end_+0.5s')));
+    await tester.pump();
+    await _tapInputSave(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('00:00:03.500'), findsOneWidget);
+
+    // Header undo restores 00:00:03.000, redo restores 00:00:03.500.
+    await tester.tap(find.byKey(const ValueKey('subtitle_undo_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('00:00:03.000'), findsOneWidget);
+    expect(find.text('00:00:03.500'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('subtitle_redo_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('00:00:03.500'), findsOneWidget);
+  });
 }

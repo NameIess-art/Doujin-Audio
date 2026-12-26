@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
+import '../../../app/presentation/work_page_translation_host.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -27,6 +28,7 @@ import '../../../core/widgets/library_like_cards.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
+import '../../../core/widgets/page_translation_scope.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/search_highlight.dart';
 import '../../../core/widgets/sort_options_bottom_sheet.dart';
@@ -822,28 +824,30 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) resolvedExit?.call();
         },
-        child: Scaffold(
-          body: SafeArea(
-            top: false,
-            bottom: false,
-            child: ScrollActivityGate(
-              onMetricsChanged: ref
-                  .read(libraryCoverUiControllerProvider)
-                  .viewportChanged,
-              child: PageHeaderInset(
-                topInset: topInset,
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: AppPageContentTransition(child: body),
-                    ),
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: AppHeaderTransition(child: resolvedHeader),
-                    ),
-                  ],
+        child: WorkPageTranslationHost(
+          child: Scaffold(
+            body: SafeArea(
+              top: false,
+              bottom: false,
+              child: ScrollActivityGate(
+                onMetricsChanged: ref
+                    .read(libraryCoverUiControllerProvider)
+                    .viewportChanged,
+                child: PageHeaderInset(
+                  topInset: topInset,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: AppPageContentTransition(child: body),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: AppHeaderTransition(child: resolvedHeader),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -964,9 +968,13 @@ List<ItemCommand> _memberActions(
   required VoidCallback remove,
   VoidCallback? exit,
 }) {
-  if (works.isEmpty || works.any((w) => w.remoteOffline)) return const [];
+  if (works.isEmpty) return const [];
   final first = works.first;
   final selecting = exit != null;
+  final playableWorks = [
+    for (final work in works)
+      if (!work.remoteOffline && work.available) work,
+  ];
   Future<void> chooseGroups() async {
     final changed = await chooseWorkGroups(context, ref, works);
     if (context.mounted && changed) exit?.call();
@@ -975,20 +983,24 @@ List<ItemCommand> _memberActions(
   return resolveItemActions(
     ref.read(appLanguageProviderInstanceProvider),
     {
-      if (works.any((work) => work.available)) ...{
+      if (playableWorks.isNotEmpty) ...{
         ItemAction.play: () =>
-            playCollection(context, ref, works, name: group.name),
-        ItemAction.playlist: () =>
-            addCollectionWorksToPlaylist(context, ref, works, onAdded: exit),
+            playCollection(context, ref, playableWorks, name: group.name),
+        ItemAction.playlist: () => addCollectionWorksToPlaylist(
+          context,
+          ref,
+          playableWorks,
+          onAdded: exit,
+        ),
         ItemAction.queue: () => addWorksToQueue(
           context,
           ref,
-          works,
+          playableWorks,
           queueName: group.name,
           onAdded: exit,
         ),
       },
-      if (!first.available && first.isLocal) ...{
+      if (!first.remoteOffline && !first.available && first.isLocal) ...{
         ItemAction.link: bind,
         if (first.code.startsWith('RJ')) ItemAction.lookup: lookup,
       },

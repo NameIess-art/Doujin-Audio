@@ -3673,19 +3673,17 @@ void main() {
       );
       expect(find.text('RJ009999'), findsOneWidget);
       expect(find.text('Remote Circle'), findsOneWidget);
-      expect(
-        find.text(fixture.languageProvider.tr('asmr_has_subtitle')),
-        findsOneWidget,
-      );
-      final subtitleStatus = find.text(
-        fixture.languageProvider.tr('asmr_has_subtitle'),
-      );
       final statusIndicator = find.byKey(
         const ValueKey<String>('work_detail_subtitle_status'),
       );
+      expect(statusIndicator, findsOneWidget);
+      expect(
+        tester.widget<Tooltip>(statusIndicator).message,
+        fixture.languageProvider.tr('asmr_has_subtitle'),
+      );
       expect(
         find.ancestor(
-          of: subtitleStatus,
+          of: statusIndicator,
           matching: find.byType(HeaderFloatingSurface),
         ),
         findsNothing,
@@ -3753,11 +3751,14 @@ void main() {
         ).style.fontSize,
         13,
       );
-      final highlightedStyle = tester.widget<Text>(subtitleStatus).style!;
+      final subtitleIcon = find.descendant(
+        of: statusIndicator,
+        matching: find.byIcon(Icons.subtitles_rounded),
+      );
       expect(
-        highlightedStyle.color,
+        tester.widget<Icon>(subtitleIcon).color,
         isNot(
-          Theme.of(tester.element(subtitleStatus)).colorScheme.onSurfaceVariant,
+          Theme.of(tester.element(subtitleIcon)).colorScheme.onSurfaceVariant,
         ),
       );
       expect(
@@ -3813,6 +3814,82 @@ void main() {
         findsOneWidget,
       );
     });
+
+    _detailTestWidgets(
+      'narrow header keeps subtitle text when left metadata leaves room and compacts only when crowded',
+      (tester) async {
+        await tester.binding.setSurfaceSize(null);
+        setTestViewport(tester, const Size(380, 700));
+        SharedPreferences.setMockInitialValues(const <String, Object>{});
+        final fixture = _detailFixture();
+
+        AsmrWork makeWork(String circleName) => AsmrWork(
+          id: 1772841,
+          title: 'Subtitle Badge Space Test',
+          circleName: circleName,
+          sourceId: 'RJ01772841',
+          sourceType: 'asmr',
+          sourceUrl: '',
+          coverUrl: '',
+          thumbnailUrl: '',
+          mainCoverUrl: '',
+          releaseDate: null,
+          createDate: null,
+          duration: Duration.zero,
+          dlCount: 0,
+          reviewCount: 0,
+          rating: 0,
+          voiceActors: const <String>[],
+          tags: const <String>[],
+        );
+
+        await tester.pumpWidget(
+          fixture.build(buildAsmrWorkDetailPage(work: makeWork('ろまあぽ'))),
+        );
+        await tester.pump();
+        await _settleDetail(tester);
+
+        final status = find.byKey(
+          const ValueKey<String>('work_detail_subtitle_status'),
+        );
+        final noSubtitleLabel = fixture.languageProvider.tr('asmr_no_subtitle');
+        expect(
+          find.descendant(of: status, matching: find.text(noSubtitleLabel)),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(status).left,
+          greaterThan(
+            tester
+                .getRect(find.byKey(const ValueKey('work_detail_circle_copy')))
+                .right,
+          ),
+        );
+
+        await tester.pumpWidget(
+          fixture.build(
+            buildAsmrWorkDetailPage(
+              work: makeWork('超長いサークル名称テスト制作委員会'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await _settleDetail(tester);
+
+        expect(
+          find.descendant(of: status, matching: find.text(noSubtitleLabel)),
+          findsNothing,
+        );
+        expect(tester.widget<Tooltip>(status).message, noSubtitleLabel);
+        expect(
+          find.descendant(
+            of: status,
+            matching: find.byIcon(Icons.subtitles_off_rounded),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
 
     _detailTestWidgets('back button navigates back', (tester) async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
@@ -4510,23 +4587,32 @@ void main() {
               await tester.sendKeyEvent(key);
               await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
               await tester.pump();
+              await tester.pump(kAppMotionFast);
             }
 
             await zoom(LogicalKeyboardKey.equal);
-            expect(transform.value.getMaxScaleOnAxis(), 1.25);
+            expect(transform.value.getMaxScaleOnAxis(), closeTo(1.25, 0.01));
             expect(find.text('125%'), findsOneWidget);
             await zoom(LogicalKeyboardKey.minus);
             expect(transform.value, Matrix4.identity());
+            expect(
+              find.byKey(const ValueKey('work_image_zoom_reset')),
+              findsNothing,
+            );
             await zoom(LogicalKeyboardKey.numpadAdd);
             await tester.tap(
               find.byKey(const ValueKey('work_image_zoom_reset')),
             );
             await tester.pump();
+            await tester.pump(kAppMotionFast);
             expect(transform.value, Matrix4.identity());
+            expect(
+              find.byKey(const ValueKey('work_image_zoom_reset')),
+              findsNothing,
+            );
             await zoom(LogicalKeyboardKey.numpadAdd);
             await zoom(LogicalKeyboardKey.digit0);
             expect(transform.value, Matrix4.identity());
-            await tester.pump(const Duration(seconds: 2));
             expect(
               find.byKey(const ValueKey('work_image_zoom_reset')),
               findsNothing,
@@ -4545,21 +4631,11 @@ void main() {
           await finishFullscreenFade();
           expect(viewerRect(), const Rect.fromLTWH(0, 0, 1280, 800));
           final header = find.byKey(const ValueKey<String>('work_image_header'));
-          final headerRect = tester.getRect(header);
-          final fadeMaskRect = tester.getRect(
-            find.descendant(of: header, matching: find.byType(AppEdgeFadeMask)),
-          );
-          expect(fadeMaskRect.top, 0);
-          expect(fadeMaskRect.left, 0);
-          expect(fadeMaskRect.right, 1280);
-          expect(fadeMaskRect.bottom, headerRect.bottom);
           expect(
-            tester.getTopLeft(viewport).dy,
-            closeTo(
-              headerRect.bottom + AppPageHeaderMetrics.firstContentSpacing,
-              0.01,
-            ),
+            find.descendant(of: header, matching: find.byType(AppEdgeFadeMask)),
+            findsNothing,
           );
+          expect(tester.getRect(viewport), const Rect.fromLTWH(0, 0, 1280, 800));
           if (platform == TargetPlatform.windows) {
             expect(
               tester.getTopLeft(find.byType(AppHeaderBackButton)).dy,
@@ -5107,7 +5183,6 @@ void main() {
             0.01,
           ),
         );
-
         expect(
           tester
               .getBottomRight(
@@ -5748,7 +5823,7 @@ void main() {
             duration: Duration(minutes: 3, seconds: 48),
             info: '大小未知 · 3 min 48 s · m4a',
           ),
-          (size: -1, duration: Duration.zero, info: '大小未知 · 0 s · m4a'),
+          (size: -1, duration: Duration.zero, info: '大小未知 · m4a'),
           (
             size: 2048,
             duration: Duration(seconds: 48),
@@ -5785,10 +5860,15 @@ void main() {
             ),
           ),
         );
+        final expectedCounts = <String, int>{};
         for (final sample in samples) {
-          expect(find.text(sample.info), findsOneWidget);
+          expectedCounts[sample.info] = (expectedCounts[sample.info] ?? 0) + 1;
+        }
+        for (final entry in expectedCounts.entries) {
+          expect(find.text(entry.key), findsNWidgets(entry.value));
         }
         expect(find.textContaining('0 B'), findsNothing);
+        expect(find.textContaining('0 s'), findsNothing);
         expect(tester.takeException(), isNull);
       },
       variant: kBothPlatforms,

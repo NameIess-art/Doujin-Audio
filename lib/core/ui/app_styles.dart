@@ -184,6 +184,10 @@ abstract final class AppControlMetrics {
   static const double modalTileMinVerticalPadding = 6;
   static double modalTileMinHeight(TargetPlatform platform) =>
       platform == TargetPlatform.windows ? 46 : 48;
+  static MaterialTapTargetSize compactTapTargetSize(TargetPlatform platform) =>
+      platform == TargetPlatform.windows
+          ? MaterialTapTargetSize.shrinkWrap
+          : MaterialTapTargetSize.padded;
   static const EdgeInsets cardInsetPadding = EdgeInsets.all(6);
 
   static const double expandedButtonHeight = 44;

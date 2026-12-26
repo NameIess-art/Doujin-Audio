@@ -843,6 +843,19 @@ void main() {
     expect(selected?['name'], 'DoujinAudio-android-universal-v0.13.0.apk');
   });
 
+  test('Android asset selection matches release tag when older APK is listed first', () {
+    final selected = AppUpdateService.selectApkAssetForTesting(
+      <Map<String, dynamic>>[
+        githubAsset('DoujinAudio-android-arm64-v1.0.0.apk'),
+        githubAsset('DoujinAudio-android-arm64-v1.1.0.apk'),
+      ],
+      androidAssetVariant: 'arm64',
+      tagName: 'v1.1.0',
+    );
+
+    expect(selected?['name'], 'DoujinAudio-android-arm64-v1.1.0.apk');
+  });
+
   test('expanded release HTML produces typed, de-duplicated assets', () {
     final assets = AppUpdateService.parseExpandedReleaseAssetsForTesting('''
       <a href="/example/releases/download/v0.13.0/DoujinAudio-android-universal-v0.13.0.apk?download=1&amp;source=expanded">apk</a>

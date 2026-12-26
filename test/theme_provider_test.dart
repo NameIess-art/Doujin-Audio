@@ -14,6 +14,7 @@ import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
+import 'package:doujin_audio/core/widgets/subtitle_window_visual.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -186,7 +187,7 @@ void main() {
                 .fontFamilyFallback,
             expectedFallback,
           );
-          expect(theme.labelSmall!.fontSize, isWindows ? 12 : 10);
+          expect(theme.labelSmall!.fontSize, isWindows ? 12 : 11);
           expect(
             theme.displayLarge!.fontFeatures,
             contains(const FontFeature.tabularFigures()),
@@ -1488,14 +1489,19 @@ void main() {
   );
 
   test(
-    'partial multi-key write failure keeps succeeded keys synced and rolls back failed keys',
+    'partial theme writes restore the previous preset and accent settings',
     () async {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       await AppPreferences.init();
+      final persisted = <String, Object>{'appThemeColor': 'rose'};
       var failKey = '';
       final provider = ThemeProvider(
         loadPersistedState: false,
-        preferenceWriter: (key, _) async => key != failKey,
+        preferenceWriter: (key, value) async {
+          if (key == failKey) return false;
+          persisted[key] = value;
+          return true;
+        },
       );
       addTearDown(provider.dispose);
 
@@ -1505,23 +1511,17 @@ void main() {
 
       failKey = 'customThemeColor';
       expect(await provider.setAppThemeColor(ThemeAccentPreset.teal), isFalse);
-      // appThemeColor and useSystemAccentColor succeeded; only customThemeColor rolled back.
-      expect(provider.appThemeColor, ThemeAccentPreset.teal);
-      expect(provider.useSystemAccentColor, isFalse);
+      expect(provider.appThemeColor, ThemeAccentPreset.rose);
+      expect(provider.useSystemAccentColor, isTrue);
       expect(provider.customThemeColor, customColor);
+      expect(persisted['appThemeColor'], 'rose');
+      expect(persisted['useSystemAccentColor'], isTrue);
 
-      // A later failure on appThemeColor must roll back to teal (the last persisted value), not rose.
-      failKey = 'appThemeColor';
-      expect(await provider.setAppThemeColor(ThemeAccentPreset.blue), isFalse);
-      expect(provider.appThemeColor, ThemeAccentPreset.teal);
-
-      // Verify setCustomThemeColor per-key partial outcome as well.
-      failKey = '';
-      expect(await provider.setUseSystemAccentColor(true), isTrue);
       failKey = 'useSystemAccentColor';
       const nextCustom = Color(0xFF1E88E5);
       expect(await provider.setCustomThemeColor(nextCustom), isFalse);
-      expect(provider.customThemeColor, nextCustom);
+      expect(provider.customThemeColor, customColor);
+      expect(persisted['customThemeColor'], customColor.toARGB32());
       expect(provider.useSystemAccentColor, isTrue);
     },
   );
@@ -1674,6 +1674,94 @@ void main() {
     verifyControlBorders(
       provider.themeFor(Brightness.dark, highContrast: false),
       label: 'pure-black dark',
+    );
+  });
+
+  test('appReadableAccentColor honors targetContrast above minContrast', () {
+    const surface = Color(0xFFFFFFFF);
+    // ~3.5:1 contrast against white: satisfies default minContrast 3.0 but not 4.5.
+    const mediumAccent = Color(0xFF8C7A00);
+    final initialRatio = appColorContrastRatio(mediumAccent, surface);
+    expect(initialRatio, greaterThanOrEqualTo(3.0));
+    expect(initialRatio, lessThan(4.5));
+
+    final adjusted = appReadableAccentColor(
+      mediumAccent,
+      surface,
+      targetContrast: 4.5,
+    );
+    expect(adjusted, isNot(mediumAccent));
+    expect(appColorContrastRatio(adjusted, surface), greaterThanOrEqualTo(4.5));
+  });
+
+  test('AppDesignTokens radiusMicro participates in copyWith, lerp, and equality', () {
+    const base = AppDesignTokens.light;
+    expect(base.radiusMicro, AppDesignTokens.defaultRadiusMicro);
+    final custom = base.copyWith(radiusMicro: 6.0);
+    expect(custom.radiusMicro, 6.0);
+    expect(custom, isNot(equals(base)));
+    expect(custom.copyWith(radiusMicro: AppDesignTokens.defaultRadiusMicro), equals(base));
+    expect(
+      custom.copyWith(radiusMicro: AppDesignTokens.defaultRadiusMicro).hashCode,
+      base.hashCode,
+    );
+    expect(base.lerp(custom, 0.5).radiusMicro, 5.0);
+  });
+
+  test('mobileText defines height on all styles and primaryTextTheme merges full scale', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final provider = ThemeProvider(loadPersistedState: false);
+    addTearDown(provider.dispose);
+
+    final androidTheme = provider.lightTheme;
+    final text = androidTheme.textTheme;
+    for (final style in [
+      text.displayLarge,
+      text.displayMedium,
+      text.displaySmall,
+      text.headlineLarge,
+      text.headlineMedium,
+      text.headlineSmall,
+      text.titleLarge,
+      text.titleMedium,
+      text.titleSmall,
+      text.bodyLarge,
+      text.bodyMedium,
+      text.bodySmall,
+      text.labelLarge,
+      text.labelMedium,
+      text.labelSmall,
+    ]) {
+      expect(style?.height, isNotNull);
+    }
+    expect(androidTheme.primaryTextTheme.titleLarge?.fontSize, 18);
+    expect(androidTheme.primaryTextTheme.bodyMedium?.fontSize, 14);
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final windowsTheme = provider.lightTheme;
+    expect(windowsTheme, isNot(same(androidTheme)));
+    expect(windowsTheme.textTheme.labelSmall?.fontSize, 12);
+  });
+
+  test('resolveSubtitleFontFamily falls back to Yu Gothic UI for kana on Windows English', () {
+    expect(
+      resolveSubtitleFontFamily(
+        'sans-serif',
+        platform: TargetPlatform.windows,
+        languageCode: 'en',
+        text: 'こんにちは',
+      ),
+      'Yu Gothic UI',
+    );
+    expect(
+      resolveSubtitleFontFamily(
+        'sans-serif',
+        platform: TargetPlatform.windows,
+        languageCode: 'en',
+        text: 'Hello world',
+      ),
+      'Segoe UI',
     );
   });
 }

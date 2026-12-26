@@ -652,12 +652,12 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       debugMeasuredCueCount++;
       return true;
     }());
+    final (:primary, :original) = cue.displayLines;
     painter
-      ..text = TextSpan(text: cue.text, style: textStyle)
+      ..text = TextSpan(text: primary, style: textStyle)
       ..layout(maxWidth: textWidth);
     var height = painter.height;
     var width = painter.maxIntrinsicWidth;
-    final original = _secondaryText(cue);
     if (original != null) {
       painter
         ..text = TextSpan(text: original, style: _secondaryStyle(textStyle))
@@ -808,7 +808,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       height: 1.3,
     );
     final unfocusedColor = cs.onSurface.withValues(
-      alpha: highContrast ? 0.78 : (isDark ? 0.56 : 0.54),
+      alpha: highContrast ? 0.78 : (isDark ? 0.68 : 0.66),
     );
     final unfocusedTextStyle = focusedTextStyle.copyWith(
       color: unfocusedColor,
@@ -1119,12 +1119,12 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                 },
                                 itemBuilder: (context, localIndex) {
                                   final index = _windowStart + localIndex;
-                                  final cue = widget.cues[index];
+                                  final lines = widget.cues[index].displayLines;
                                   return _TimelineSubtitleRow(
                                     key: ValueKey<int>(index),
                                     index: index,
-                                    text: cue.text,
-                                    original: _secondaryText(cue),
+                                    text: lines.primary,
+                                    original: lines.original,
                                     focusedIndexNotifier: _focusedIndexNotifier,
                                     isBrowsing: _isBrowsing,
                                     isLandscape: widget.isLandscape,
@@ -1164,13 +1164,6 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       },
     );
   }
-}
-
-String? _secondaryText(SubtitleCue cue) {
-  final value = cue.originalText?.trim();
-  return value == null || value.isEmpty || value == cue.text.trim()
-      ? null
-      : value;
 }
 
 TextStyle _secondaryStyle(TextStyle style) => style.copyWith(
@@ -1472,17 +1465,7 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                 alignment: widget.isLandscape
                     ? Alignment.centerLeft
                     : Alignment.center,
-                child: AnimatedScale(
-                  alignment: widget.isLandscape
-                      ? Alignment.centerLeft
-                      : Alignment.center,
-                  scale: 1,
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  curve: kAppSpringCurve,
-                  child: textColumn,
-                ),
+                child: textColumn,
               ),
             ),
           ),

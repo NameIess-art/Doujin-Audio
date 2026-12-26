@@ -221,7 +221,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
   String? _lastTrackKeyValue;
 
   String _trackKey(String trackPath) {
-    final track = managesOnline(trackPath) ? _trackResolver(trackPath) : null;
+    final track = _onlineStore == null ? null : _trackResolver(trackPath);
     if (trackPath == _lastTrackKeyInput &&
         identical(_lastKeyTrack, track) &&
         _lastTrackKeyValue != null) {
@@ -229,10 +229,11 @@ class PlaybackSubtitleService extends ChangeNotifier {
     }
     _lastKeyTrack = track;
     final String key;
-    if (track != null && track.path == trackPath) {
-      key = _onlineKeys[track] ??= _onlineKey(trackPath, track);
-    } else if (managesOnline(trackPath)) {
-      key = _onlineKey(trackPath, track);
+    final source = _onlineStore == null ? null : _onlineSource(trackPath, track);
+    if (source != null && track != null && track.path == source) {
+      key = _onlineKeys[track] ??= _onlineKey(source, track);
+    } else if (source != null) {
+      key = _onlineKey(source, track);
     } else {
       key = PathMatcher.equivalenceKey(trackPath);
     }
@@ -499,7 +500,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
         await _loadFromFile(customPath) != null) {
       return true;
     }
-    if (_isRemote(trackPath)) {
+    if (_isRemote(trackPath) || key.startsWith('online:')) {
       return _customPaths.containsKey(key) || trackSync(trackPath) != null;
     }
     if (trackPath.startsWith('content://')) {
@@ -523,7 +524,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
         final customPath = _customPaths[key];
         if (customPath != null && await _loadFromFile(customPath) != null) {
           found.add(trackPath);
-        } else if (_isRemote(trackPath)) {
+        } else if (_isRemote(trackPath) || key.startsWith('online:')) {
           if (customPath != null || trackSync(trackPath) != null) {
             found.add(trackPath);
           }
@@ -827,7 +828,6 @@ class PlaybackSubtitleService extends ChangeNotifier {
         final generation = _generation;
         final original = await _loadAsmrTrack(
           track!,
-          source: source,
           isCurrent: () =>
               generation == _generation && source == _subtitleSource(trackPath),
         );
@@ -962,12 +962,12 @@ class PlaybackSubtitleService extends ChangeNotifier {
     String? fileName,
     bool overwrite = false,
   }) async {
-    await _settingsReady;
-    final bytes = await _readSubtitleInput(filePath);
-    if (bytes == null) return null;
     final key = _trackKey(trackPath);
     if (!_importingTracks.add(key)) return null;
     try {
+      await _settingsReady;
+      final bytes = await _readSubtitleInput(filePath);
+      if (bytes == null) return null;
       final extension = path.extension(fileName ?? filePath).toLowerCase();
       final parsed = await _parseSubtitleBytes(
         sourcePath: filePath,
@@ -975,6 +975,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
         extension: extension,
       );
       if (parsed == null || parsed.cues.isEmpty) return null;
+      if (_disposed || key != _trackKey(trackPath)) {
+        throw const SubtitleSourceChanged();
+      }
       if (managesOnline(trackPath)) {
         return await _saveOnline(
           trackPath,
@@ -1468,16 +1471,49 @@ class PlaybackSubtitleService extends ChangeNotifier {
   ) async {
     final tempFile = File('${destFile.path}.tmp');
     final backupFile = File('${destFile.path}.bak');
-    await tempFile.writeAsString(content, flush: true);
-
-    if (await backupFile.exists()) await backupFile.delete();
-    if (await destFile.exists()) await destFile.rename(backupFile.path);
+    var committed = false;
+    var backedUp = false;
     try {
-      await tempFile.rename(destFile.path);
+      await tempFile.writeAsString(content, flush: true);
       if (await backupFile.exists()) await backupFile.delete();
+      if (await destFile.exists()) {
+        await destFile.rename(backupFile.path);
+        backedUp = true;
+      }
+      await tempFile.rename(destFile.path);
+      committed = true;
+      if (backedUp && await backupFile.exists()) {
+        try {
+          await backupFile.delete();
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            'subtitle_backup_cleanup_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
     } catch (_) {
-      if (await backupFile.exists()) await backupFile.rename(destFile.path);
+      if (!committed && backedUp && await backupFile.exists()) {
+        try {
+          await backupFile.rename(destFile.path);
+        } catch (rollbackError, rollbackStack) {
+          AppLogService.warning(
+            'subtitle_write_rollback_failed',
+            error: rollbackError,
+            stackTrace: rollbackStack,
+          );
+        }
+      }
       rethrow;
+    } finally {
+      if (!committed && await tempFile.exists()) {
+        try {
+          await tempFile.delete();
+        } catch (_) {
+          // Best-effort cleanup of temp file after failed write.
+        }
+      }
     }
   }
 
@@ -1737,7 +1773,6 @@ class PlaybackSubtitleService extends ChangeNotifier {
                 _loadTrack(
                   trackPath,
                   track,
-                  source: source,
                   isCurrent: () =>
                       !_disposed &&
                       requestGeneration == _generation &&
@@ -1821,6 +1856,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
   MusicTrack? _lastSourceTrack;
   Map<String, dynamic>? _lastSourceRemoteMetadata;
   String? _lastSourceCustomPath;
+  String? _lastSelectedOriginal;
   _SubtitleSource? _lastSourceValue;
 
   _SubtitleSource _refreshSubtitleSource(String trackPath, {String? key}) {
@@ -1833,16 +1869,12 @@ class PlaybackSubtitleService extends ChangeNotifier {
         _lastSourceKey == trackKey &&
         identical(_lastSourceTrack, resolvedTrack) &&
         identical(_lastSourceRemoteMetadata, metadata) &&
-        _lastSourceCustomPath == customPath) {
+        _lastSourceCustomPath == customPath &&
+        _lastSelectedOriginal == _selectedOriginals[trackKey]) {
       source = _lastSourceValue!;
     } else {
-      source = (
-        metadata?['subtitleUrl']?.toString(),
-        metadata?['subtitleExtension']?.toString(),
-        metadata?['subtitleSourcePath']?.toString(),
-        metadata?['subtitleTitle']?.toString(),
-        customPath,
-      );
+      source = _sourceForTrack(resolvedTrack, trackKey);
+      _lastSelectedOriginal = _selectedOriginals[trackKey];
       _lastSourceKey = trackKey;
       _lastSourceTrack = resolvedTrack;
       _lastSourceRemoteMetadata = metadata;
@@ -1864,14 +1896,19 @@ class PlaybackSubtitleService extends ChangeNotifier {
     return source;
   }
 
-  _SubtitleSource _subtitleSource(String trackPath, {String? key}) {
-    final metadata = _trackResolver(trackPath)?.remoteMetadata;
+  _SubtitleSource _subtitleSource(String trackPath) =>
+      _sourceForTrack(_trackResolver(trackPath), _trackKey(trackPath));
+
+  _SubtitleSource _sourceForTrack(MusicTrack? track, String key) {
+    final metadata = track == null
+        ? null
+        : _selectedRemoteTrack(track, key).remoteMetadata;
     return (
       metadata?['subtitleUrl']?.toString(),
       metadata?['subtitleExtension']?.toString(),
       metadata?['subtitleSourcePath']?.toString(),
       metadata?['subtitleTitle']?.toString(),
-      _customPaths[key ?? _trackKey(trackPath)],
+      _customPaths[key],
     );
   }
 
@@ -2017,7 +2054,6 @@ class PlaybackSubtitleService extends ChangeNotifier {
   Future<SubtitleTrack?> _loadTrack(
     String trackPath,
     MusicTrack? track, {
-    required _SubtitleSource source,
     required bool Function() isCurrent,
     required void Function() onMissingCustomPath,
   }) async {
@@ -2042,7 +2078,6 @@ class PlaybackSubtitleService extends ChangeNotifier {
       } else if (track?.isRemoteMedia == true && track != null) {
         loaded = await _loadAsmrTrack(
           _selectedRemoteTrack(track, key),
-          source: source,
           isCurrent: isCurrent,
         );
       } else {
@@ -2216,7 +2251,6 @@ class PlaybackSubtitleService extends ChangeNotifier {
 
   Future<SubtitleTrack?> _loadAsmrTrack(
     MusicTrack track, {
-    required _SubtitleSource source,
     required bool Function() isCurrent,
   }) async {
     final metadata = track.remoteMetadata;
@@ -2237,9 +2271,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
               json.encode([
                 track.path,
                 subtitleUrl,
-                source.$2,
-                source.$3,
-                source.$4,
+                metadata['subtitleExtension']?.toString(),
+                metadata['subtitleSourcePath']?.toString(),
+                metadata['subtitleTitle']?.toString(),
               ]),
             ),
           )

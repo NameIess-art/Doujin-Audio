@@ -248,7 +248,7 @@ void main() {
     expect(canTranslateText('RJ123 title'), isTrue);
   });
 
-  test('batches cap item count and UTF-16 length without splitting text', () {
+  test('batches respect item and UTF-16 limits without splitting pairs', () {
     final items = List.generate(51, (index) => 'title $index');
     expect(textTranslationBatches(items).map((batch) => batch.length), [50, 1]);
     final surrogateText = '\u{1F600}' * 1999;
@@ -262,7 +262,17 @@ void main() {
       [2, 1],
     );
     expect(textTranslationBatches([]), isEmpty);
-    expect(() => textTranslationBatches(['x' * 4001]), throwsArgumentError);
+    for (final limit in [1800, 4000]) {
+      final prefix = 'x' * (limit - 1);
+      final batches = textTranslationBatches(
+        ['$prefix😀end'],
+        maxCharacters: limit,
+      );
+      expect(batches, [
+        [prefix],
+        ['😀end'],
+      ]);
+    }
     expect(canTranslateText('x' * 4001), isFalse);
   });
 
@@ -1074,6 +1084,17 @@ void main() {
               )
               as Map<String, dynamic>;
       expect(userPayload['context'], ['ねえ、こっちに来て。']);
+
+      final prefix = '音' * 1799;
+      final longText = '$prefix😀声';
+      final result = await service.translateInScene(
+        [longText],
+        target: 'zh-CN',
+        scene: TextTranslationScene.script,
+        request: service.newRequest(),
+      );
+      expect(result.translations, {longText: 'llm:${prefix}llm:😀声'});
+      expect(capturedPayloads, hasLength(3));
 
       // Cache entries stay isolated between Google and Custom LLM backends.
       expect(

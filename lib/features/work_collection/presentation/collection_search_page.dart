@@ -20,11 +20,19 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
   final _resultsScrollController = WindowsSmoothScrollController(
     keepScrollOffset: false,
   );
+  late final _resultsScrollPhysics = _CollectionSearchResultsPhysics(() {
+    final shift = _pendingHeaderShift;
+    _pendingHeaderShift = 0;
+    return shift;
+  });
   final _suggestionsScrollController = WindowsSmoothScrollController(
     keepScrollOffset: false,
   );
 
+  int _queryRevision = 0;
   bool _isSelectionMode = false;
+  ({int queryRevision, bool selecting})? _resultsHeader;
+  double _pendingHeaderShift = 0;
   final _selectedWorkIds = <String>{};
 
   PlaybackSubtitleService? _observedSubtitleService;
@@ -122,7 +130,10 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
   void _onSubmitted(String value, {bool recordHistory = true}) {
     final query = _draft.commitSubmit(value);
     if (query == null) return;
-    setState(_clearSelection);
+    setState(() {
+      _queryRevision++;
+      _clearSelection();
+    });
     if (_resultsScrollController.hasClients) {
       _resultsScrollController.jumpTo(0);
     }
@@ -284,11 +295,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
             );
             if (!isCurrent() || results == null) return;
             if (_selectedWorkIds.isNotEmpty) {
-              _selectedWorkIds.retainAll(
-                results
-                    .where((work) => !work.remoteOffline)
-                    .map((work) => work.id),
-              );
+              _selectedWorkIds.retainAll(results.map((work) => work.id));
             }
             setState(() {
               _filtered = results;
@@ -311,6 +318,30 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     );
   }
 
+  void _updateResultsHeader(bool selecting) {
+    final previous = _resultsHeader;
+    final current = _draft.submittedQuery == null
+        ? null
+        : (queryRevision: _queryRevision, selecting: selecting);
+    _resultsHeader = current;
+    if (previous == null ||
+        current == null ||
+        previous.queryRevision != current.queryRevision) {
+      _pendingHeaderShift = 0;
+      return;
+    }
+    if (previous.selecting == current.selecting ||
+        !_resultsScrollController.hasClients) {
+      return;
+    }
+    final position = _resultsScrollController.position;
+    if (!position.hasContentDimensions) return;
+    _pendingHeaderShift += current.selecting
+        ? AppPageHeaderMetrics.secondRowOffset
+        : -AppPageHeaderMetrics.secondRowOffset;
+    position.correctBy(0);
+  }
+
   Widget _searchError() => AppOperationFeedback(
     message: _i18n.tr('operation_failed_retry'),
     actionLabel: _i18n.tr('retry'),
@@ -331,7 +362,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
         lookup: () => _lookup(work),
         remove: () => _remove(group, [work]),
       ),
-      enabled: !selecting && !work.remoteOffline,
+      enabled: !selecting,
       shape: LibraryLikeCardMetrics.cardShape,
       skipTraversal: true,
       child: CollectionWorkTile(
@@ -340,26 +371,25 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
         selected: selected,
         selectionMode: selecting,
         showPlaybackActions: true,
-        onTap: work.remoteOffline
+        onTap: selecting
+            ? () => _toggleSelection(work)
+            : work.remoteOffline
             ? null
             : () {
-                if (selecting) {
-                  _toggleSelection(work);
-                } else if (!work.available) {
+                if (!work.available) {
                   unawaited(_bind(work));
                 } else {
                   unawaited(openCollectionWork(context, ref, work));
                 }
               },
-        onLongPress: work.remoteOffline ? null : () => _toggleSelection(work),
+        onLongPress: () => _toggleSelection(work),
       ),
     );
   }
 
   Widget _buildSelectionHeader(WorkGroup group, List<CollectionWork> results) {
-    final selectable = results.where((work) => !work.remoteOffline);
     final chosen = [
-      for (final work in selectable)
+      for (final work in results)
         if (_selectedWorkIds.contains(work.id)) work,
     ];
     final actions = _memberActions(
@@ -378,10 +408,10 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
       _i18n,
       'collection_search',
       chosen.length,
-      selectable.length,
+      results.length,
       _exitSelectionMode,
       () => setState(() {
-        _selectedWorkIds.addAll(selectable.map((work) => work.id));
+        _selectedWorkIds.addAll(results.map((work) => work.id));
         _isSelectionMode = _selectedWorkIds.isNotEmpty;
       }),
       actions,
@@ -397,6 +427,9 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     );
     final (:voices, :tags) =
         _suggestions ?? (voices: const <String>[], tags: const <String>[]);
+    final suggestionsFailed = _failed && _draft.submittedQuery == null;
+    final suggestionsLoading =
+        !_suggestionsReady && !suggestionsFailed && _index != null;
     return AppSearchSuggestionsView(
       scrollViewKey: const ValueKey('collection_search_suggestions'),
       scrollController: _suggestionsScrollController,
@@ -415,9 +448,9 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
           buildSearchHistoryMenu(context, item, online: false),
       onMatchAllChanged: (value) => setState(() => _draft.setMatchAll(value)),
       onFiltersChanged: (value) => setState(() => _draft.filters = value),
-      errorSliver: _failed && _draft.submittedQuery == null
-          ? SliverToBoxAdapter(child: _searchError())
-          : null,
+      isLoading: suggestionsLoading,
+      failed: suggestionsFailed,
+      onRetry: () => setState(() => _request = null),
     );
   }
 
@@ -432,7 +465,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
       return AppSearchEmptyResults(
         keyPrefix: 'collection_search',
         topInset: topInset,
-        bottomInset: AppSearchPageScaffold.contentBottomInset(context),
+        bottomInset: AppSearchPageScaffold.resultsBottomInset(context),
         title: i18n.tr('no_search_results'),
         message: i18n.tr('search_try_another_term'),
         hasActiveFilters: _draft.hasActiveFilters,
@@ -465,6 +498,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
               child: CustomScrollView(
                 key: const ValueKey<String>('collection_search_results'),
                 controller: _resultsScrollController,
+                physics: _resultsScrollPhysics,
                 cacheExtent: 480,
                 slivers: [
                   SliverPadding(
@@ -524,6 +558,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     final filtered = _filtered;
     final effectiveSelectionMode =
         _isSelectionMode && group != null && filtered != null;
+    _updateResultsHeader(effectiveSelectionMode);
     final resultsTopInset = effectiveSelectionMode
         ? topInset + AppPageHeaderMetrics.secondRowOffset
         : topInset;
@@ -598,4 +633,39 @@ final class _CollectionHiddenIds {
 
   @override
   int get hashCode => Object.hashAllUnordered(ids);
+}
+
+class _CollectionSearchResultsPhysics extends ClampingScrollPhysics {
+  const _CollectionSearchResultsPhysics(this.takeHeaderShift, {super.parent});
+
+  final double Function() takeHeaderShift;
+
+  @override
+  _CollectionSearchResultsPhysics applyTo(ScrollPhysics? ancestor) =>
+      _CollectionSearchResultsPhysics(
+        takeHeaderShift,
+        parent: buildParent(ancestor),
+      );
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final shift = takeHeaderShift();
+    if (shift != 0) {
+      return (newPosition.pixels + shift).clamp(
+        newPosition.minScrollExtent,
+        newPosition.maxScrollExtent,
+      );
+    }
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+  }
 }

@@ -78,6 +78,7 @@ class TimeSegmentPanel extends StatefulWidget {
 class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
   final _pageIndex = ValueNotifier<int>(2);
   int _trackRevision = 0;
+  TimeSegmentLabel? _retainedSelectedSegment;
 
   @override
   void didUpdateWidget(covariant TimeSegmentPanel oldWidget) {
@@ -88,6 +89,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
         oldSession.currentTrackPath != session.currentTrackPath ||
         oldSession.currentQueueIndex != session.currentQueueIndex) {
       _trackRevision++;
+      _retainedSelectedSegment = null;
     }
   }
 
@@ -289,6 +291,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
       MediaQuery.textScalerOf(context).scale(labelSize) + 24,
     );
 
+    if (selected != null) {
+      _retainedSelectedSegment = selected;
+    }
     return ListView(
       padding: consoleContentPadding.copyWith(top: topInset + 2),
       children: [
@@ -412,7 +417,8 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
               AnimatedSectionReveal(
                 visible: selected != null,
                 builder: (context) {
-                  final activeSegment = selected!;
+                  final activeSegment = selected ?? _retainedSelectedSegment;
+                  if (activeSegment == null) return const SizedBox.shrink();
                   return Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Row(
@@ -425,7 +431,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                                   ? cs.primary
                                   : cs.onSurfaceVariant,
                             ),
-                            onPressed: () => widget.onToggleLoop(activeSegment),
+                            onPressed: selected == null
+                                ? null
+                                : () => widget.onToggleLoop(activeSegment),
                             child: Text(
                               i18n.tr(
                                 loopActive
@@ -443,7 +451,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                               context,
                               accent: cs.error,
                             ),
-                            onPressed: () => widget.onDelete(activeSegment),
+                            onPressed: selected == null
+                                ? null
+                                : () => widget.onDelete(activeSegment),
                             child: Text(
                               i18n.tr('remove'),
                               textAlign: TextAlign.center,

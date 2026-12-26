@@ -1,10 +1,25 @@
 import 'package:flutter/material.dart';
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/media/media_file_support.dart' show formatMediaFileSize;
 import '../../library/presentation/work_image_entry_thumbnail.dart';
 import '../domain/asmr_models.dart';
 
 export '../../../core/media/media_file_support.dart' show formatMediaFileSize;
+
+String formatAsmrSelectionSize(
+  AppLanguageProvider i18n, {
+  required int totalSizeBytes,
+  required bool hasUnknownSize,
+}) {
+  if (!hasUnknownSize) return formatMediaFileSize(totalSizeBytes);
+  if (totalSizeBytes > 0) {
+    return i18n.tr('asmr_download_size_partial', {
+      'size': formatMediaFileSize(totalSizeBytes),
+    });
+  }
+  return i18n.tr('asmr_download_size_unknown');
+}
 
 String formatAsmrDownloadTotalSize({
   required int total,

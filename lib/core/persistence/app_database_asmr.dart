@@ -4,11 +4,15 @@ const _asmrAccountHistoryPrefix = 'asmr_account_history:';
 const _asmrAccountHistoryLimit = 60;
 
 List<int> _decodeAsmrAccountHistory(String? value) {
-  if (value == null) return const [];
-  final decoded = jsonDecode(value);
-  return decoded is List
-      ? decoded.whereType<int>().take(_asmrAccountHistoryLimit).toList()
-      : const [];
+  if (value == null || value.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(value);
+    return decoded is List
+        ? decoded.whereType<int>().take(_asmrAccountHistoryLimit).toList()
+        : const [];
+  } on FormatException {
+    return const [];
+  }
 }
 
 extension AppDatabaseAsmr on AppDatabase {
@@ -537,8 +541,16 @@ extension AppDatabaseAsmr on AppDatabase {
           final nextOrder = await _nextAsmrSyncOperationOrder(txn, accountKey);
           batch.delete(
             'asmr_sync_operations',
-            where: 'account_key = ? AND work_id = ?',
-            whereArgs: [accountKey, operation.workId],
+            where:
+                'account_key = ? AND work_id = ? AND type IN (?, ?, ?, ?)',
+            whereArgs: [
+              accountKey,
+              operation.workId,
+              'favoriteAdd',
+              'favoriteRemove',
+              'reviewUpsert',
+              'reviewDelete',
+            ],
           );
           _writeAsmrSyncOperationToBatch(
             batch,

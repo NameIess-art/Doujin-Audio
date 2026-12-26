@@ -167,6 +167,54 @@ class _AsmrDownloadDetailsPageState
     super.dispose();
   }
 
+  double _estimateHeaderHeight(
+    BuildContext context, {
+    required String title,
+    required double maxWidth,
+    required ({double left, double right}) insets,
+  }) {
+    final theme = Theme.of(context);
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final titleMaxWidth = math.max(
+      1.0,
+      maxWidth - insets.left - insets.right - 32.0,
+    );
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: title,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      maxLines: 3,
+      ellipsis: '…',
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout(maxWidth: titleMaxWidth);
+    final titleHeight = titlePainter.height;
+    titlePainter.dispose();
+
+    final totalsPainter = TextPainter(
+      text: TextSpan(
+        text: '0 B / 0 B',
+        style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      maxLines: 1,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout();
+    final totalsHeight = math.max(16.0, totalsPainter.height);
+    totalsPainter.dispose();
+
+    // 6px top spacing + 32px card vertical padding + 8px gap + 2px border.
+    final summaryHeight = 6.0 + 32.0 + titleHeight + 8.0 + totalsHeight + 2.0;
+    return AppPageHeaderMetrics.headerHeight(
+      context,
+      additionalHeight: summaryHeight,
+    );
+  }
+
   void _scheduleHeaderMeasurement(Object layoutKey) {
     if (_headerHeight > 0 && _lastHeaderLayoutKey == layoutKey) return;
     _lastHeaderLayoutKey = layoutKey;
@@ -287,7 +335,12 @@ class _AsmrDownloadDetailsPageState
       ));
     }
 
-    final defaultHeaderHeight = mediaTopPadding + 140.0;
+    final defaultHeaderHeight = _estimateHeaderHeight(
+      context,
+      title: structure.title,
+      maxWidth: mediaSize.width,
+      insets: horizontalInsetsFor(mediaSize.width),
+    );
     final effectiveHeaderHeight = _headerHeight > 0
         ? _headerHeight
         : defaultHeaderHeight;
@@ -513,7 +566,9 @@ Future<void> promptAndRemoveAsmrDownloadTask({
     context,
     title: i18n.tr('asmr_download_remove_task'),
     removeEntryLabel: i18n.tr('asmr_download_remove_entry'),
+    removeEntrySubtitle: i18n.tr('asmr_download_remove_only_subtitle'),
     deleteDownloadedLabel: i18n.tr('asmr_download_remove_and_delete'),
+    deleteDownloadedSubtitle: i18n.tr('asmr_download_remove_delete_subtitle'),
   );
   if (!context.mounted || action == null) return;
   final currentTask = manager.getTask(workId);
@@ -571,7 +626,9 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
   BuildContext context, {
   required String title,
   required String removeEntryLabel,
+  String? removeEntrySubtitle,
   required String deleteDownloadedLabel,
+  String? deleteDownloadedSubtitle,
 }) {
   return AppBottomSheet.show<AsmrDownloadTaskRemovalAction>(
     context: context,
@@ -580,6 +637,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
       Widget option(
         Key key,
         String label,
+        String? subtitle,
         AsmrDownloadTaskRemovalAction action,
       ) {
         final delete = action == AsmrDownloadTaskRemovalAction.deleteDownloaded;
@@ -592,6 +650,14 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
             color: delete ? cs.error : cs.primary,
           ),
           title: Text(label, style: delete ? TextStyle(color: cs.error) : null),
+          subtitle: subtitle == null
+              ? null
+              : Text(
+                  subtitle,
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
           onTap: () {
             unawaited(
               AppInteractionFeedback.trigger(
@@ -630,6 +696,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
                           'asmr_download_remove_entry_option',
                         ),
                         removeEntryLabel,
+                        removeEntrySubtitle,
                         AsmrDownloadTaskRemovalAction.removeEntry,
                       ),
                       option(
@@ -637,6 +704,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
                           'asmr_download_delete_downloaded_option',
                         ),
                         deleteDownloadedLabel,
+                        deleteDownloadedSubtitle,
                         AsmrDownloadTaskRemovalAction.deleteDownloaded,
                       ),
                     ],
@@ -758,6 +826,7 @@ class _AsmrDownloadDetailsTotals extends ConsumerWidget {
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: cs.onSurfaceVariant,
               fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
@@ -791,10 +860,17 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       asmrDownloadTaskProvider(workId).select((task) {
         final total = task?.fileTotalBytes[node.relativePath] ?? node.size;
         final downloaded = task?.fileDownloadedBytes[node.relativePath] ?? 0;
+        final failed =
+            task?.failedFilePaths.contains(node.relativePath) ?? false;
+        final retrying =
+            task?.manuallyRetryingFilePaths.contains(node.relativePath) ??
+            false;
         final completed =
-            task?.status == AsmrDownloadTaskStatus.completed ||
-            (task?.completedFilePaths.contains(node.relativePath) ?? false) ||
-            (total > 0 && downloaded >= total);
+            !failed &&
+            !retrying &&
+            (task?.status == AsmrDownloadTaskStatus.completed ||
+                (task?.completedFilePaths.contains(node.relativePath) ??
+                    false));
         return (
           outputName:
               task?.actualOutputPaths[node.relativePath]
@@ -814,10 +890,8 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
               ? task?.fileRetryAttempts[node.relativePath]
               : null,
           retryMaximum: task?.automaticFileRetryCount ?? 0,
-          failed: task?.failedFilePaths.contains(node.relativePath) ?? false,
-          retrying:
-              task?.manuallyRetryingFilePaths.contains(node.relativePath) ??
-              false,
+          failed: failed,
+          retrying: retrying,
           paused: task?.status == AsmrDownloadTaskStatus.paused,
           downloading: task?.status == AsmrDownloadTaskStatus.downloading,
           canRetry:
@@ -852,6 +926,8 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
                   ? null
                   : 0.0));
 
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final retryButtonSize = isWindows ? 36.0 : tokens.minimumTapTarget;
     final rowHeight = FileTreeRow.layoutHeight(
       context,
       minHeight: 52,
@@ -862,6 +938,43 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
       6.0,
       (rowHeight - WorkImageEntryThumbnail.size) / 2,
     );
+    final trailingReserve = (isFileFailed || isManualRetrying)
+        ? retryButtonSize + 8.0
+        : (progress == null ? 26.0 : 0.0);
+    final estimatedSubtitleWidth =
+        availableWidth -
+        depth * FileTreeRow.indentWidth -
+        WorkImageEntryThumbnail.size -
+        22.0 -
+        trailingReserve;
+    final stackProgress = progress != null && estimatedSubtitleWidth < 200.0;
+    final progressText = Text(
+      retryAttempt == null
+          ? '${formatMediaFileSize(downloaded)} / ${formatAsmrDownloadTotalSize(total: total, unknown: total <= 0, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: state.estimate)}'
+          : i18n.tr('asmr_download_status_retrying', {
+              'attempt': retryAttempt,
+              'max': state.retryMaximum,
+            }),
+      key: retryAttempt == null
+          ? null
+          : ValueKey<String>('asmr_download_retry_${node.relativePath}'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: progressColor,
+        fontWeight: FontWeight.w600,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final progressBar = progress == null
+        ? null
+        : LinearProgressIndicator(
+            borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+            value: progress,
+            minHeight: 4,
+            color: progressColor,
+            backgroundColor: progressColor.withValues(alpha: 0.2),
+          );
     return FileTreeRow(
       title: state.outputName,
       titleColor: isFileFailed && !isManualRetrying ? cs.error : null,
@@ -874,47 +987,30 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
         width: WorkImageEntryThumbnail.size,
         child: Center(child: asmrDownloadFileLeading(context, node)),
       ),
-      subtitleWidget: Row(
-        children: [
-          if (progress != null) ...[
-            Flexible(
-              child: SizedBox(
-                width: math.min(availableWidth * 0.2, 104.0),
-                child: LinearProgressIndicator(
-                  borderRadius: BorderRadius.circular(tokens.radiusCapsule),
-                  value: progress,
-                  minHeight: 4,
-                  color: progressColor,
-                  backgroundColor: progressColor.withValues(alpha: 0.2),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            flex: 2,
-            child: Text(
-              retryAttempt == null
-                  ? '${formatMediaFileSize(downloaded)} / ${formatAsmrDownloadTotalSize(total: total, unknown: total <= 0, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: state.estimate)}'
-                  : i18n.tr('asmr_download_status_retrying', {
-                      'attempt': retryAttempt,
-                      'max': state.retryMaximum,
-                    }),
-              key: retryAttempt == null
-                  ? null
-                  : ValueKey<String>(
-                      'asmr_download_retry_${node.relativePath}',
+      subtitleWidget: stackProgress
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                progressBar!,
+                const SizedBox(height: 4),
+                progressText,
+              ],
+            )
+          : Row(
+              children: [
+                if (progressBar != null) ...[
+                  Flexible(
+                    child: SizedBox(
+                      width: math.min(availableWidth * 0.2, 104.0),
+                      child: progressBar,
                     ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: progressColor,
-                fontWeight: FontWeight.w600,
-              ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(flex: 2, child: progressText),
+              ],
             ),
-          ),
-        ],
-      ),
       trailing: progress == null && !isManualRetrying
           ? SizedBox.square(
               dimension: 18,
@@ -928,7 +1024,7 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
               key: ValueKey<String>(
                 'asmr_download_manual_retrying_${node.relativePath}',
               ),
-              dimension: 44,
+              dimension: retryButtonSize,
               child: Center(
                 child: SizedBox.square(
                   dimension: 18,
@@ -941,15 +1037,16 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
             )
           : isFileFailed
           ? SizedBox.square(
-              dimension: 44,
+              dimension: retryButtonSize,
               child: IconButton(
                 key: ValueKey<String>(
                   'asmr_download_manual_retry_${node.relativePath}',
                 ),
                 style: appIconButtonStyle(
                   IconButton.styleFrom(
-                    minimumSize: const Size.square(44),
-                    maximumSize: const Size.square(44),
+                    fixedSize: Size.square(retryButtonSize),
+                    minimumSize: Size.square(retryButtonSize),
+                    maximumSize: Size.square(retryButtonSize),
                     padding: EdgeInsets.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),

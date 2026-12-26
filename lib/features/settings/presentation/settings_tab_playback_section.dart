@@ -1,12 +1,13 @@
 part of 'settings_tab.dart';
 
 List<_SettingsSectionCard> _buildSettingsPlaybackSection({
+  required TargetPlatform platform,
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
   required SettingsCommandController settingsController,
   required ColorScheme cs,
 }) {
-  final isNotWindows = defaultTargetPlatform != TargetPlatform.windows;
+  final isNotWindows = platform != TargetPlatform.windows;
   return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_playback_behavior'),

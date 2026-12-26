@@ -178,13 +178,12 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
         sliderTheme.inactiveTrackColor ?? color.withValues(alpha: 0.22);
     final playedStop = (played / rect.width).clamp(0.0, 1.0);
     final bufferedStop = (buffered / rect.width).clamp(playedStop, 1.0);
-    // Quantize stops to half-pixel increments so sub-pixel progress ticks reuse
-    // the cached linear gradient shader without reallocating lists/shaders.
-    final quantizedPlayed =
-        (playedStop * rect.width * 2).round() / (rect.width * 2);
+    // Quantize stops to whole logical pixel increments so sub-pixel progress
+    // ticks reuse the cached linear gradient shader without reallocating.
+    final quantizedPlayed = (playedStop * rect.width).round() / rect.width;
     final quantizedBuffered = max(
       quantizedPlayed,
-      (bufferedStop * rect.width * 2).round() / (rect.width * 2),
+      (bufferedStop * rect.width).round() / rect.width,
     );
     if (quantizedPlayed >= 1.0) {
       _paint

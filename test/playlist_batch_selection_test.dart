@@ -889,14 +889,11 @@ void main() {
         final rects = [
           for (final key in buttonKeys) tester.getRect(find.byKey(key)),
         ];
-        expect(rects.first.width, 38);
-        final step = rects[1].center.dx - rects[0].center.dx;
-        for (var i = 1; i < rects.length; i++) {
-          expect(rects[i].width, closeTo(rects[0].width, 0.01));
-          expect(
-            rects[i].center.dx - rects[i - 1].center.dx,
-            closeTo(step, 0.01),
-          );
+        for (var i = 0; i < rects.length; i++) {
+          expect(rects[i].width, greaterThanOrEqualTo(38));
+          if (i > 0) {
+            expect(rects[i].left, closeTo(rects[i - 1].right, 0.5));
+          }
         }
         final pillSurface = tester.getRect(
           find.descendant(

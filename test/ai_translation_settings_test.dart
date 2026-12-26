@@ -410,7 +410,12 @@ void main() {
           findsOneWidget,
         );
         Future<void> closeTranslationSettings() async {
-          Navigator.of(tester.element(promptField)).pop();
+          final navigator = Navigator.of(tester.element(promptField));
+          if (navigator.canPop()) {
+            navigator.pop();
+          } else {
+            await tester.tap(find.text(i18n.tr('section_common')));
+          }
           await pumpAndSettleWithAsync(tester);
           expect(promptField, findsNothing);
         }

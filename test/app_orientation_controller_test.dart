@@ -307,6 +307,61 @@ void main() {
       await second.release();
     },
   );
+
+  test(
+    'tablets and unfolded foldables allow default rotation while respecting bedtime locks',
+    () async {
+      final orientations = <List<DeviceOrientation>>[];
+      var shortestSide = 680.0;
+      final controller = AppOrientationController(
+        readShortestSide: () => shortestSide,
+        setPreferredOrientations: (value) async =>
+            orientations.add(List<DeviceOrientation>.of(value)),
+        setSystemUiMode: (_) async {},
+      );
+
+      await controller.updateTopRoute(playbackDetailVisible: false);
+      expect(
+        orientations.last,
+        AppOrientationPolicy.rotatable.allowedOrientations,
+      );
+      expect(controller.isImmersiveMode, isFalse);
+
+      // Folding back to phone width restores portrait lock.
+      shortestSide = 380.0;
+      await controller.updateShortestSide(380.0);
+      expect(
+        orientations.last,
+        AppOrientationPolicy.portrait.allowedOrientations,
+      );
+
+      // Unfolding restores rotatable policy.
+      shortestSide = 680.0;
+      await controller.updateShortestSide(680.0);
+      expect(
+        orientations.last,
+        AppOrientationPolicy.rotatable.allowedOrientations,
+      );
+
+      // Explicit bedtime canvas lock overrides large-screen rotatable.
+      await controller.updateTopRoute(
+        playbackDetailVisible: false,
+        bedtimeCanvasOrientation: Orientation.portrait,
+      );
+      expect(
+        orientations.last,
+        AppOrientationPolicy.portrait.allowedOrientations,
+      );
+      expect(controller.isImmersiveMode, isTrue);
+
+      await controller.updateTopRoute(playbackDetailVisible: false);
+      expect(
+        orientations.last,
+        AppOrientationPolicy.rotatable.allowedOrientations,
+      );
+      expect(controller.isImmersiveMode, isFalse);
+    },
+  );
 }
 
 final class _RecordingVideoDisplayGateway

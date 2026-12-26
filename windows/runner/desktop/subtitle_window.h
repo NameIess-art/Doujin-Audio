@@ -26,7 +26,7 @@ class SubtitleWindow {
   int VerticalPadding(double scale) const;
   int SourceHorizontalInset(double scale) const;
   LONG BaselineHeight(UINT dpi) const;
-  void LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) const;
+  void LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height);
   void FitText();
   void SyncAnchorFromBounds(const RECT& bounds);
   void PresentNow();
@@ -123,7 +123,7 @@ class SubtitleWindow {
   std::vector<uint8_t> shadow_blur_b_;
   std::vector<uint32_t> shadow_col_sums_;
   bool background_dirty_ = true, content_dirty_ = true, fitting_text_ = false;
-  bool dpi_changing_ = false, sized_during_dpi_change_ = false, resizing_ = false;
+  bool dpi_changing_ = false, resizing_ = false;
   bool in_size_move_ = false;
   bool hovered_ = false, surface_uploaded_ = false, placement_dirty_ = false;
   bool resize_paint_timer_ = false, resize_paint_pending_ = false;

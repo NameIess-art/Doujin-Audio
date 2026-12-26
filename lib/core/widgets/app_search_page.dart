@@ -70,7 +70,10 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
     this.onRemoveElement,
     this.translate,
     this.onScrollMetricsChanged,
-  });
+  }) : assert(
+         committedElements == null ||
+             (translate != null && onRemoveElement != null),
+       );
 
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -105,12 +108,18 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
   static double controlsTopInset(
     BuildContext context, {
     bool hasSecondRow = true,
-  }) => AppPageHeaderMetrics.contentTopInset(
-    context,
-    contentHeight: hasSecondRow
-        ? AppPageHeaderMetrics.expandedContentHeight
-        : AppPageHeaderMetrics.contentHeight,
-  );
+  }) {
+    final firstRowHeight = AppSearchCapsule.heightFor(context);
+    final contentHeight = hasSecondRow
+        ? firstRowHeight +
+              AppPageHeaderMetrics.rowSpacing +
+              AppPageHeaderMetrics.contentHeight
+        : firstRowHeight;
+    return AppPageHeaderMetrics.contentTopInset(
+      context,
+      contentHeight: contentHeight,
+    );
+  }
 
   @override
   State<AppSearchPageScaffold<T>> createState() =>
@@ -298,7 +307,13 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
         ? cs.onPrimary
         : cs.onSurface.withValues(alpha: 0.38);
     final mobile = theme.platform == TargetPlatform.android;
-    final inset = mobile ? 5.0 : 0.0;
+    final buttonVerticalInset = mobile ? 5.0 : 0.0;
+    final capsuleHeight = AppSearchCapsule.heightFor(context);
+    final buttonTouchHeight =
+        AppPageHeaderMetrics.buttonSize + buttonVerticalInset * 2;
+    final inset = mobile
+        ? math.max(0.0, (buttonTouchHeight - capsuleHeight) / 2)
+        : 0.0;
     const gap = AppPageHeaderMetrics.buttonSpacing;
     final horizontalInset = mobile ? gap / 2 : 0.0;
     Widget action({
@@ -314,7 +329,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
           HeaderFloatingButton.highlightInset + horizontalInset;
       return SizedBox(
         width: size + horizontalInset * 2,
-        height: size + inset * 2,
+        height: size + buttonVerticalInset * 2,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -775,6 +790,14 @@ class AppSearchCapsule extends StatelessWidget {
   final Color? accentColor;
   final Widget? content, suffixIcon;
 
+  static double heightFor(BuildContext context) {
+    final scaled = MediaQuery.textScalerOf(context).scale(14) * 1.45 + 16;
+    return math.max(
+      AppPageHeaderMetrics.contentHeight,
+      scaled.ceilToDouble(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -782,7 +805,7 @@ class AppSearchCapsule extends StatelessWidget {
     final accent = accentColor ?? cs.primary;
     return SizedBox(
       key: const ValueKey<String>('app_search_field_shell'),
-      height: AppPageHeaderMetrics.contentHeight,
+      height: heightFor(context),
       child: ListenableBuilder(
         listenable: focusNode,
         builder: (context, child) => DecoratedBox(

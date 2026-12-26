@@ -212,7 +212,7 @@ class NativePlaybackStatePersistenceCoordinatorTest {
     }
 
     @Test
-    fun `progress only writes wait until a structural write has landed`() {
+    fun `second persistNow supersedes queued structure without degrading to progress only`() {
         val environment = FakeStatePersistenceEnvironment()
         var snapshots = listOf(storedSession(positionMs = 1_000L))
         val coordinator = coordinator(environment, storedSessions = { snapshots })
@@ -401,7 +401,89 @@ class NativePlaybackStatePersistenceCoordinatorTest {
     }
 
     @Test
-    fun `removeSession and persistSession bump generation to supersede queued persistNow`() {
+    fun `persistSession replaces only its row in a queued batch and preserves other progress`() {
+        val environment = FakeStatePersistenceEnvironment(filterRevisions = true)
+        val a = storedSession(100L).copy(sessionId = "batch-save-A")
+        val b = storedSession(200L).copy(sessionId = "batch-save-B")
+        val retired = b.copy(positionMs = 900L, speed = 1.5f)
+        var snapshots = listOf(a, b)
+        val coordinator = coordinator(environment, storedSessions = { snapshots })
+
+        coordinator.persistNow()
+        coordinator.persistSession(retired, NativePlaybackStateStore.sessionRevision(b.sessionId))
+        environment.runBackgroundTasks()
+
+        assertEquals(listOf(listOf(a), listOf(retired)), environment.savedSessions)
+        assertEquals(listOf(a, retired), environment.storedDefinitions)
+
+        snapshots = listOf(a.copy(positionMs = 300L), b)
+        coordinator.persistNow()
+        environment.runBackgroundTasks()
+        assertEquals(a.sessionId, environment.savedProgress.single().single().sessionId)
+        assertEquals(snapshots, environment.storedDefinitions)
+    }
+
+    @Test
+    fun `removeSession withdraws only its row from a queued batch`() {
+        val environment = FakeStatePersistenceEnvironment()
+        val a = storedSession(100L).copy(sessionId = "batch-remove-A")
+        val b = storedSession(200L).copy(sessionId = "batch-remove-B")
+        environment.storedDefinitions = listOf(b)
+        val coordinator = coordinator(environment, storedSessions = { listOf(a, b) })
+
+        coordinator.persistNow()
+        coordinator.removeSession(b.sessionId)
+        environment.runBackgroundTasks()
+
+        assertEquals(listOf(listOf(a)), environment.savedSessions)
+        assertEquals(listOf(a), environment.storedDefinitions)
+    }
+
+    @Test
+    fun `clear cancels queued batch and retired write before a new snapshot`() {
+        val environment = FakeStatePersistenceEnvironment()
+        val a = storedSession(100L).copy(sessionId = "batch-clear-A")
+        val b = storedSession(200L).copy(sessionId = "batch-clear-B")
+        val coordinator = coordinator(environment, storedSessions = { listOf(a, b) })
+
+        coordinator.persistNow()
+        coordinator.persistSession(b, NativePlaybackStateStore.sessionRevision(b.sessionId))
+        coordinator.clearSessions()
+        environment.runBackgroundTasks()
+
+        assertEquals(1, environment.clearCount)
+        assertTrue(environment.savedSessions.isEmpty())
+        assertTrue(environment.storedDefinitions.isEmpty())
+
+        coordinator.persistNow()
+        environment.runBackgroundTasks()
+        assertEquals(listOf(listOf(a, b)), environment.savedSessions)
+    }
+
+    @Test
+    fun `full snapshot restores the original queue after a queued single session replacement`() {
+        val environment = FakeStatePersistenceEnvironment()
+        val a = storedSession(100L).copy(sessionId = "batch-restore-A")
+        val replacement = a.copy(queue = listOf(
+            com.doujin.audio.player.session.StoredNativePlaybackQueueItem(
+                path = "/other.mp3", uri = "file:///other.mp3", title = "Other",
+                subtitle = null, artUri = null
+            )
+        ))
+        val coordinator = coordinator(environment, storedSessions = { listOf(a) })
+        coordinator.persistNow()
+        environment.runBackgroundTasks()
+
+        coordinator.persistSession(replacement, NativePlaybackStateStore.sessionRevision(a.sessionId))
+        coordinator.persistNow()
+        environment.runBackgroundTasks()
+
+        assertEquals(listOf(a, replacement, a), environment.savedSessions.flatten())
+        assertEquals(listOf(a), environment.storedDefinitions)
+    }
+
+    @Test
+    fun `single session operations supersede the same session in queued persistNow`() {
         val environment = FakeStatePersistenceEnvironment()
         val a = storedSession(1_000L).copy(sessionId = "gen-A")
         val coordinator = coordinator(environment, storedSessions = { listOf(a) })

@@ -44,11 +44,13 @@ class _AsmrAccountStatusLine extends StatelessWidget {
     required this.icon,
     required this.text,
     this.color,
+    this.tabularFigures = false,
   });
 
   final IconData icon;
   final Color? color;
   final String text;
+  final bool tabularFigures;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +80,9 @@ class _AsmrAccountStatusLine extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: color ?? cs.onSurface,
+                fontFeatures: tabularFigures
+                    ? const [FontFeature.tabularFigures()]
+                    : null,
               ),
             ),
           ),
@@ -88,7 +93,9 @@ class _AsmrAccountStatusLine extends StatelessWidget {
 }
 
 class _AsmrAccountPanel extends ConsumerStatefulWidget {
-  const _AsmrAccountPanel();
+  const _AsmrAccountPanel({this.preferRelogin = false});
+
+  final bool preferRelogin;
 
   @override
   ConsumerState<_AsmrAccountPanel> createState() => _AsmrAccountPanelState();
@@ -99,6 +106,19 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
   final TextEditingController _passwordController = TextEditingController();
   bool _submitting = false;
   bool _obscurePassword = true;
+  bool _reloginMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preferRelogin) {
+      final authState = ref.read(asmrAuthStateProvider).value;
+      if (authState?.isLoggedIn == true) {
+        _accountController.text = authState!.userName;
+        _reloginMode = true;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -121,8 +141,12 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       final controller = ref.read(asmrLibraryControllerProvider);
       if (controller == null) return;
       await controller.loginAsmrAccount(account, password);
+      TextInput.finishAutofillContext();
       if (!mounted) {
         return;
+      }
+      if (_reloginMode) {
+        setState(() => _reloginMode = false);
       }
       showAppSnackBar(
         context,
@@ -317,7 +341,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       );
     }
 
-    if (!authState.isLoggedIn) {
+    if (!authState.isLoggedIn || _reloginMode) {
       final canLogin =
           _accountController.text.trim().isNotEmpty &&
           _passwordController.text.isNotEmpty &&
@@ -330,66 +354,73 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
         ),
         onCancel: _submitting ? null : () => Navigator.of(context).pop(),
         onSubmit: canLogin ? _login : null,
-        fields: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              contextMenuBuilder: buildAppEditableTextMenu,
-              controller: _accountController,
-              enabled: !_submitting,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
-                labelText: i18n.tr('asmr_login_account'),
-                prefixIcon: Icon(
-                  Icons.person_outline_rounded,
-                  size: AppDesignTokens.opticalIconSize(
+        fields: AutofillGroup(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                contextMenuBuilder: buildAppEditableTextMenu,
+                controller: _accountController,
+                enabled: !_submitting,
+                autofillHints: const [AutofillHints.username],
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: i18n.tr('asmr_login_account'),
+                  prefixIcon: Icon(
                     Icons.person_outline_rounded,
-                    24,
+                    size: AppDesignTokens.opticalIconSize(
+                      Icons.person_outline_rounded,
+                      24,
+                    ),
                   ),
                 ),
+                onChanged: (_) => setState(() {}),
               ),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              contextMenuBuilder: buildAppEditableTextMenu,
-              controller: _passwordController,
-              enabled: !_submitting,
-              obscureText: _obscurePassword,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) {
-                if (canLogin) {
-                  unawaited(_login());
-                }
-              },
-              decoration: InputDecoration(
-                labelText: i18n.tr('asmr_login_password'),
-                prefixIcon: const Icon(Icons.lock_outline_rounded),
-                suffixIcon: IconButton(
-                  style: appIconButtonStyle(),
-                  onPressed: _submitting
-                      ? null
-                      : () => setState(
-                          () => _obscurePassword = !_obscurePassword,
-                        ),
-                  tooltip: i18n.tr(
-                    _obscurePassword ? 'show_password' : 'hide_password',
-                  ),
-                  icon: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_rounded
-                        : Icons.visibility_off_rounded,
+              const SizedBox(height: 12),
+              TextField(
+                contextMenuBuilder: buildAppEditableTextMenu,
+                controller: _passwordController,
+                enabled: !_submitting,
+                autofillHints: const [AutofillHints.password],
+                obscureText: _obscurePassword,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) {
+                  if (canLogin) {
+                    unawaited(_login());
+                  }
+                },
+                decoration: InputDecoration(
+                  labelText: i18n.tr('asmr_login_password'),
+                  prefixIcon: const Icon(Icons.lock_outline_rounded),
+                  suffixIcon: IconButton(
+                    style: appIconButtonStyle(),
+                    onPressed: _submitting
+                        ? null
+                        : () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                    tooltip: i18n.tr(
+                      _obscurePassword ? 'show_password' : 'hide_password',
+                    ),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                    ),
                   ),
                 ),
+                onChanged: (_) => setState(() {}),
               ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
 
     final lastSyncAt = syncState.lastSyncAt;
+    final authExpired =
+        syncState.phase == AsmrSyncPhase.failed &&
+        _isAuthExpired(syncState.lastError);
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
     final syncColor = switch (syncState.phase) {
@@ -413,13 +444,26 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
           isDestructive: true,
           onPressed: busy ? null : _logout,
         ),
-        AppPrimaryButton(
-          label: syncing
-              ? i18n.tr('asmr_account_syncing')
-              : i18n.tr('asmr_account_sync_now'),
-          isLoading: syncing,
-          onPressed: busy ? null : _sync,
-        ),
+        if (authExpired)
+          AppPrimaryButton(
+            key: const ValueKey<String>('asmr_account_relogin_button'),
+            label: i18n.tr('asmr_relogin'),
+            onPressed: busy
+                ? null
+                : () {
+                    _accountController.text = authState.userName;
+                    _passwordController.clear();
+                    setState(() => _reloginMode = true);
+                  },
+          )
+        else
+          AppPrimaryButton(
+            label: syncing
+                ? i18n.tr('asmr_account_syncing')
+                : i18n.tr('asmr_account_sync_now'),
+            isLoading: syncing,
+            onPressed: busy ? null : _sync,
+          ),
       ],
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -439,6 +483,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
             divider,
             _AsmrAccountStatusLine(
               icon: Icons.schedule_rounded,
+              tabularFigures: true,
               text: lastSyncAt == null
                   ? i18n.tr('asmr_account_not_synced')
                   : i18n.tr('asmr_account_last_sync', {
@@ -448,6 +493,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
             divider,
             _AsmrAccountStatusLine(
               color: syncColor,
+              tabularFigures: syncState.pendingCount > 0,
               icon: syncState.phase == AsmrSyncPhase.failed
                   ? Icons.sync_problem_rounded
                   : Icons.sync_rounded,

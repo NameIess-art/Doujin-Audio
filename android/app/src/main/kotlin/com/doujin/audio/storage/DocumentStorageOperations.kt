@@ -230,12 +230,25 @@ internal class DocumentStorageOperations(
         val containedNewPath = resolveContainedFilePath(parentFile.path, newName) ?: return null
         val newFile = java.io.File(containedNewPath)
         if (newFile.parentFile?.canonicalFile != parentFile.canonicalFile) return null
+        if (newFile.exists() && newFile.canonicalFile != oldFile.canonicalFile) return null
+
+        val canonicalRootPath = java.io.File(volumeRoot).canonicalPath
+            .trimEnd(java.io.File.separatorChar)
+        val rootPrefix = canonicalRootPath + java.io.File.separatorChar
+        val canonicalParentPath = parentFile.canonicalPath.trimEnd(java.io.File.separatorChar)
+        if (canonicalParentPath != canonicalRootPath && !canonicalParentPath.startsWith(rootPrefix)) {
+            return null
+        }
         if (!oldFile.renameTo(newFile)) return null
 
         // Build the new tree URI with the updated document ID.
-        val canonicalRootPath = java.io.File(volumeRoot).canonicalPath
-        val newRelativePath = newFile.canonicalPath
-            .removePrefix(canonicalRootPath)
+        val canonicalNewPath = newFile.canonicalPath
+        if (!canonicalNewPath.startsWith(rootPrefix)) {
+            runCatching { newFile.renameTo(oldFile) }
+            return null
+        }
+        val newRelativePath = canonicalNewPath
+            .substring(rootPrefix.length)
             .replace(java.io.File.separatorChar, '/')
             .trimStart('/')
         val newDocumentId = "$volumeName:$newRelativePath"
@@ -300,11 +313,12 @@ internal class DocumentStorageOperations(
         val trimmed = targetPath.trim()
         if (!trimmed.startsWith("content://")) return false
         if (trimmed.contains("::")) {
-            val syntheticIndex = trimmed.indexOf("::")
-            val base = trimmed.substring(0, syntheticIndex)
-            val relative = trimmed.substring(syntheticIndex + 2).replace("::", "/").trim('/')
-            val uri = paths.resolveRelativeDocumentUri(Uri.parse(base), relative, ignoreCase = true)
-                ?: return false
+            val (baseUri, segments) = parseStrictSyntheticChildPathOrNull(trimmed) ?: return false
+            val uri = paths.resolveRelativeDocumentUri(
+                baseUri,
+                segments.joinToString("/"),
+                ignoreCase = true
+            ) ?: return false
             return DocumentFile.fromSingleUri(context, uri)?.exists() == true
         }
         val uri = Uri.parse(trimmed)
@@ -449,10 +463,8 @@ internal class DocumentStorageOperations(
         val trimmed = targetPath.trim()
         if (!trimmed.startsWith("content://")) return false
         if (trimmed.contains("::")) {
-            val syntheticIndex = trimmed.indexOf("::")
-            val base = trimmed.substring(0, syntheticIndex)
-            val relative = trimmed.substring(syntheticIndex + 2).replace("::", "/").trim('/')
-            val uri = paths.resolveRelativeDocumentUri(Uri.parse(base), relative, ignoreCase = true)
+            val (baseUri, segments) = parseStrictSyntheticChildPath(trimmed)
+            val uri = paths.resolveStrictChildDocumentUri(baseUri, segments)
                 ?: return false
             return DocumentFile.fromSingleUri(context, uri)?.delete() == true
         }

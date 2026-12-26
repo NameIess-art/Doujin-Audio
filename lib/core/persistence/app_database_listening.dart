@@ -599,10 +599,7 @@ ListeningHistoryRowRecord _listeningHistoryRecordFromRow(
 );
 
 MusicTrack _listeningHistoryTrackFromRow(Map<String, Object?> row) {
-  final rawExtras = row['extras_json'] as String?;
-  final extras = rawExtras != null && rawExtras.isNotEmpty
-      ? Map<String, dynamic>.from(jsonDecode(rawExtras) as Map)
-      : null;
+  final extras = _decodeJsonMap(row['extras_json']);
   final rawRemoteMetadata = extras?['remoteMetadata'];
   return MusicTrack(
     path: row['track_path'] as String? ?? '',

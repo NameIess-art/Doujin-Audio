@@ -139,8 +139,13 @@ Duration sessionVideoSkipTarget({
 }
 
 class SessionVideoBlurredBackdrop extends StatelessWidget {
-  const SessionVideoBlurredBackdrop({super.key, required this.child});
+  const SessionVideoBlurredBackdrop({
+    super.key,
+    this.sourceKey,
+    required this.child,
+  });
 
+  final Object? sourceKey;
   final Widget child;
 
   @override
@@ -153,7 +158,8 @@ class SessionVideoBlurredBackdrop extends StatelessWidget {
           SessionDetailBlurredCoverSurface(
             sigma: 20,
             scale: 1.08,
-            child: Transform.scale(scale: 1.08, child: child),
+            sourceKey: sourceKey,
+            child: child,
           ),
           ColoredBox(color: Colors.black.withValues(alpha: 0.26)),
         ],

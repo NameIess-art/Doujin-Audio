@@ -432,117 +432,140 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
               final items = _visibleItems(view);
               final (loading, complete, error) = _catalogStatus ??=
                   _readCatalogStatus(controller);
-              return CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(child: SizedBox(height: headerTopInset)),
-                  if (!complete)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: error == null
-                                ? tokens.warningContainer
-                                : cs.errorContainer,
-                            borderRadius: BorderRadius.circular(
-                              tokens.radiusSmall,
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final horizontalInset = math.max(
+                    16.0,
+                    (constraints.maxWidth - tokens.readableContentMaxWidth) / 2,
+                  );
+                  return CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: headerTopInset),
+                      ),
+                      if (!complete)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalInset,
+                              8,
+                              horizontalInset,
+                              12,
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                error == null
-                                    ? Icons.warning_amber_rounded
-                                    : Icons.error_outline_rounded,
-                                color: error == null
-                                    ? tokens.onWarningContainer
-                                    : cs.onErrorContainer,
-                                size: 20,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  i18n.tr(
-                                    '${widget.type.catalogKey}_${error == null ? 'incomplete' : 'error'}',
-                                  ),
-                                  style: theme.textTheme.bodyMedium?.copyWith(
+                              decoration: BoxDecoration(
+                                color: error == null
+                                    ? tokens.warningContainer
+                                    : cs.errorContainer,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSmall,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    error == null
+                                        ? Icons.warning_amber_rounded
+                                        : Icons.error_outline_rounded,
                                     color: error == null
                                         ? tokens.onWarningContainer
                                         : cs.onErrorContainer,
+                                    size: 20,
                                   ),
-                                ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      i18n.tr(
+                                        '${widget.type.catalogKey}_${error == null ? 'incomplete' : 'error'}',
+                                      ),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: error == null
+                                                ? tokens.onWarningContainer
+                                                : cs.onErrorContainer,
+                                          ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    style: appCompactTextButtonStyle(
+                                      foregroundColor: error == null
+                                          ? tokens.onWarningContainer
+                                          : cs.onErrorContainer,
+                                    ),
+                                    onPressed: loading
+                                        ? null
+                                        : () => _loadCatalog(controller),
+                                    child: Text(i18n.tr('my_retry')),
+                                  ),
+                                ],
                               ),
-                              TextButton(
-                                style: appCompactTextButtonStyle(
-                                  foregroundColor: error == null
-                                      ? tokens.onWarningContainer
-                                      : cs.onErrorContainer,
-                                ),
-                                onPressed: loading
-                                    ? null
-                                    : () => _loadCatalog(controller),
-                                child: Text(i18n.tr('my_retry')),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  if (items.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: AppEmptyState(
-                          icon: _search.text.trim().isNotEmpty
-                              ? Icons.search_off_rounded
-                              : Icons.label_off_rounded,
-                          title: i18n.tr(
-                            _search.text.trim().isNotEmpty
-                                ? 'no_results_found'
-                                : widget.type.emptyKey,
+                      if (items.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: AppEmptyState(
+                              icon: _search.text.trim().isNotEmpty
+                                  ? Icons.search_off_rounded
+                                  : Icons.label_off_rounded,
+                              title: i18n.tr(
+                                _search.text.trim().isNotEmpty
+                                    ? 'no_results_found'
+                                    : widget.type.emptyKey,
+                              ),
+                              message: _search.text.trim().isNotEmpty
+                                  ? i18n.tr('search_no_match')
+                                  : i18n.tr(widget.type.titleKey),
+                            ),
                           ),
-                          message: _search.text.trim().isNotEmpty
-                              ? i18n.tr('search_no_match')
-                              : i18n.tr(widget.type.titleKey),
+                        )
+                      else
+                        SliverPadding(
+                          // Fixed-extent chip rows include 8px bottom gap.
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalInset,
+                            0,
+                            horizontalInset,
+                            safeBottom + 80,
+                          ),
+                          sliver: ListenableBuilder(
+                            listenable: _draftRevision,
+                            builder: (context, _) => AppElementChipSliver(
+                              items: items,
+                              labels: view.labels,
+                              resolveRowCount: true,
+                              isSelected: (key) =>
+                                  (view.automatic[key] ?? 0) > 0 ||
+                                  (_changes[key] ?? view.selected.contains(key)),
+                              isEnabled: (key) =>
+                                  (view.automatic[key] ?? 0) <= 0,
+                              isMuted: view.automatic.containsKey,
+                              mutedHint: i18n.tr(widget.type.listenedKey),
+                              readOnly: _saving,
+                              onToggle: (key) {
+                                final value =
+                                    !(_changes[key] ??
+                                        view.selected.contains(key));
+                                if (value == view.selected.contains(key)) {
+                                  _changes.remove(key);
+                                } else {
+                                  _changes[key] = value;
+                                }
+                                _draftRevision.value++;
+                              },
+                            ),
+                          ),
                         ),
-                      ),
-                    )
-                  else
-                    SliverPadding(
-                      // Fixed-extent chip rows include 8px bottom gap.
-                      padding: EdgeInsets.fromLTRB(16, 0, 16, safeBottom + 80),
-                      sliver: ListenableBuilder(
-                        listenable: _draftRevision,
-                        builder: (context, _) => AppElementChipSliver(
-                          items: items,
-                          labels: view.labels,
-                          resolveRowCount: true,
-                          isSelected: (key) =>
-                              (view.automatic[key] ?? 0) > 0 ||
-                              (_changes[key] ?? view.selected.contains(key)),
-                          isEnabled: (key) => (view.automatic[key] ?? 0) <= 0,
-                          isMuted: view.automatic.containsKey,
-                          mutedHint: i18n.tr(widget.type.listenedKey),
-                          readOnly: _saving,
-                          onToggle: (key) {
-                            final value =
-                                !(_changes[key] ?? view.selected.contains(key));
-                            if (value == view.selected.contains(key)) {
-                              _changes.remove(key);
-                            } else {
-                              _changes[key] = value;
-                            }
-                            _draftRevision.value++;
-                          },
-                        ),
-                      ),
-                    ),
-                ],
-              ).withWindowsSmoothScroll();
+                    ],
+                  ).withWindowsSmoothScroll();
+                },
+              );
             },
           );
     return ListenableBuilder(
@@ -568,27 +591,40 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                 children: [
                   Positioned.fill(
                     child: AppDeferredContent(
-                      placeholder: Padding(
-                        padding: EdgeInsets.fromLTRB(16, headerTopInset, 16, 0),
-                        child: Align(
-                          alignment: AlignmentDirectional.topStart,
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final width in const [
-                                72.0,
-                                92.0,
-                                64.0,
-                                76.0,
-                                88.0,
-                              ])
-                                ShimmerContainer(
-                                  width: width,
-                                  height: 28,
-                                  borderRadius: 8,
-                                ),
-                            ],
+                      placeholder: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: tokens.readableContentMaxWidth + 32,
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              headerTopInset,
+                              16,
+                              0,
+                            ),
+                            child: Align(
+                              alignment: AlignmentDirectional.topStart,
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final width in const [
+                                    72.0,
+                                    92.0,
+                                    64.0,
+                                    76.0,
+                                    88.0,
+                                  ])
+                                    ShimmerContainer(
+                                      width: width,
+                                      height: 28,
+                                      borderRadius: 8,
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),

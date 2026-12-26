@@ -167,6 +167,21 @@ class SettingsRepository {
 
   void _applyPlaybackSettings(Map<String, dynamic>? playback) {
     if (playback == null) return;
+    bool readBool(String key, bool fallback) {
+      final value = playback[key];
+      return value is bool ? value : fallback;
+    }
+
+    String? readString(String key) {
+      final value = playback[key];
+      return value is String ? value : null;
+    }
+
+    int? readInt(String key) {
+      final value = playback[key];
+      return value is num && value.isFinite ? value.toInt() : null;
+    }
+
     T readEnum<T extends Enum>(String key, List<T> values, T fallback) =>
         values.firstWhere(
           (value) => value.name == playback[key],
@@ -186,10 +201,11 @@ class SettingsRepository {
       playback['translationSettings'],
     );
     selectedAsrModelId = SubtitleModelStore.resolveAsrModel(
-      playback['selectedAsrModelId'] as String?,
+      readString('selectedAsrModelId'),
     ).id;
-    if (asmrApiDomains.contains(playback['asmrApiDomain'])) {
-      asmrApiDomain = playback['asmrApiDomain'] as String;
+    final storedDomain = readString('asmrApiDomain');
+    if (storedDomain != null && asmrApiDomains.contains(storedDomain)) {
+      asmrApiDomain = storedDomain;
     }
     startupPage = readEnum('startupPage', StartupPage.values, startupPage);
     // Older builds used "my" for the combined tab and stored its active page.
@@ -197,20 +213,18 @@ class SettingsRepository {
         playback['mySettingsPageMode'] == 'settings') {
       startupPage = StartupPage.settings;
     }
-    autoCheckUpdates = playback['autoCheckUpdates'] as bool? ?? false;
-    privatePlayback = playback['privatePlayback'] as bool? ?? false;
-    headphonesOnly = playback['headphonesOnly'] as bool? ?? false;
-    recordPlaybackProgress =
-        playback['recordPlaybackProgress'] as bool? ?? true;
-    allowVideoPlayback = playback['allowVideoPlayback'] as bool? ?? true;
-    asmrPlaybackCacheEnabled =
-        playback['asmrPlaybackCacheEnabled'] as bool? ?? true;
-    hapticFeedbackEnabled = playback['hapticFeedbackEnabled'] as bool? ?? true;
+    autoCheckUpdates = readBool('autoCheckUpdates', false);
+    privatePlayback = readBool('privatePlayback', false);
+    headphonesOnly = readBool('headphonesOnly', false);
+    recordPlaybackProgress = readBool('recordPlaybackProgress', true);
+    allowVideoPlayback = readBool('allowVideoPlayback', true);
+    asmrPlaybackCacheEnabled = readBool('asmrPlaybackCacheEnabled', true);
+    hapticFeedbackEnabled = readBool('hapticFeedbackEnabled', true);
     AppInteractionFeedbackSettings.hapticFeedbackEnabled =
         hapticFeedbackEnabled;
-    showLocalLibrary = playback['showLocalLibrary'] as bool? ?? true;
-    showAsmrOne = playback['showAsmrOne'] as bool? ?? true;
-    showMyPage = playback['showMyPage'] as bool? ?? true;
+    showLocalLibrary = readBool('showLocalLibrary', true);
+    showAsmrOne = readBool('showAsmrOne', true);
+    showMyPage = readBool('showMyPage', true);
     if (!showMyPage && startupPage == StartupPage.my) {
       startupPage = StartupPage.playlist;
     }
@@ -237,12 +251,12 @@ class SettingsRepository {
       CoverImageResolution.values,
       coverImageResolution,
     );
-    audioWaveformEnabled = playback['audioWaveformEnabled'] as bool? ?? false;
+    audioWaveformEnabled = readBool('audioWaveformEnabled', false);
     // Older builds stored this preference under the audio-only key.
-    preferEmbeddedCover =
-        playback['preferEmbeddedCover'] as bool? ??
-        playback['preferEmbeddedAudioCover'] as bool? ??
-        false;
+    preferEmbeddedCover = readBool(
+      'preferEmbeddedCover',
+      readBool('preferEmbeddedAudioCover', false),
+    );
     asmrDownloadDestinationRoot = _optionalString(
       playback['asmrDownloadDestinationRoot'],
     );
@@ -251,16 +265,13 @@ class SettingsRepository {
       AsmrDownloadConflictPolicy.values,
       asmrDownloadConflictPolicy,
     );
-    asmrDownloadSaveMetadata =
-        playback['asmrDownloadSaveMetadata'] as bool? ?? true;
-    asmrDownloadSaveCover = playback['asmrDownloadSaveCover'] as bool? ?? true;
+    asmrDownloadSaveMetadata = readBool('asmrDownloadSaveMetadata', true);
+    asmrDownloadSaveCover = readBool('asmrDownloadSaveCover', true);
     asmrDownloadRetryCount = normalizeAsmrDownloadRetryCount(
-      (playback['asmrDownloadRetryCount'] as num?)?.toInt() ??
-          kDefaultAsmrDownloadRetryCount,
+      readInt('asmrDownloadRetryCount') ?? kDefaultAsmrDownloadRetryCount,
     );
     asmrDownloadThreadCount = normalizeAsmrDownloadThreadCount(
-      (playback['asmrDownloadThreadCount'] as num?)?.toInt() ??
-          kDefaultAsmrDownloadThreadCount,
+      readInt('asmrDownloadThreadCount') ?? kDefaultAsmrDownloadThreadCount,
     );
     asmrDownloadFolderNameFields = decodeAsmrDownloadFolderNameFields(
       playback['asmrDownloadFolderNameFields'],
@@ -290,7 +301,7 @@ class SettingsRepository {
       SleepModeAutoTrigger.values,
       sleepModeAutoTrigger,
     );
-    reduceAnimations = playback['reduceAnimations'] as bool? ?? false;
+    reduceAnimations = readBool('reduceAnimations', false);
     dlsiteMetadataLanguage = ContentLanguagePreference.fromName(
       playback['dlsiteMetadataLanguage'],
     );
@@ -299,16 +310,15 @@ class SettingsRepository {
       LibrarySortCriterion.values,
       librarySortCriterion,
     );
-    librarySortAscending = playback['librarySortAscending'] as bool? ?? true;
-    libraryGroupByLibrary = playback['libraryGroupByLibrary'] as bool? ?? false;
+    librarySortAscending = readBool('librarySortAscending', true);
+    libraryGroupByLibrary = readBool('libraryGroupByLibrary', false);
     playlistSortCriterion = readEnum(
       'playlistSortCriterion',
       PlaylistSortCriterion.values,
       playlistSortCriterion,
     );
-    playlistSortAscending = playback['playlistSortAscending'] as bool? ?? true;
-    playlistGroupByLibrary =
-        playback['playlistGroupByLibrary'] as bool? ?? false;
+    playlistSortAscending = readBool('playlistSortAscending', true);
+    playlistGroupByLibrary = readBool('playlistGroupByLibrary', false);
     pinnedLibraryPaths = readStrings('pinnedLibraryPaths');
     pinnedPlaylistSessionIds = readStrings('pinnedPlaylistSessionIds');
     customEqPresets = _decodeEqPresets(playback['customEqPresets']);
@@ -321,8 +331,7 @@ class SettingsRepository {
       legacy: playback['searchHistoryFormat'] != 2,
     );
     maxCacheBytes =
-        (playback['maxCacheBytes'] as num?)?.toInt() ??
-        AppCacheService.defaultMaxCacheBytes;
+        readInt('maxCacheBytes') ?? AppCacheService.defaultMaxCacheBytes;
   }
 
   Future<void> resetPersistedState() => _enqueue(_resetPersistedState);
@@ -443,30 +452,36 @@ class SettingsRepository {
   }
 
   Future<void> _setSecretBackedSettings({
-    required bool shouldReadPrevious,
+    required ({
+      bool shouldReadPrevious,
+      String? newSecret,
+      bool clearSecret,
+      bool hadConfiguredSecret,
+      void Function(String? previousSecret) validateAndAssign,
+    })
+    Function()
+    prepare,
     required Future<String?> Function() readSecret,
     required Future<void> Function(String?) writeSecret,
-    required String? newSecret,
-    required bool clearSecret,
-    required bool hadConfiguredSecret,
-    required void Function(String? previousSecret) validateAndAssign,
     required String rollbackLogKey,
     required Future<void> Function(String? committedSecret) afterSave,
   }) {
     String? previousSecret;
     String? committedSecret;
     var secretChanged = false;
-    final hasNewSecret = newSecret != null && newSecret.isNotEmpty;
     return _change(
       () async {
-        previousSecret = shouldReadPrevious ? await readSecret() : null;
-        validateAndAssign(previousSecret);
+        final plan = prepare();
+        final hasNewSecret =
+            plan.newSecret != null && plan.newSecret!.isNotEmpty;
+        previousSecret = plan.shouldReadPrevious ? await readSecret() : null;
+        plan.validateAndAssign(previousSecret);
         if (hasNewSecret) {
-          await writeSecret(newSecret);
+          await writeSecret(plan.newSecret);
           secretChanged = true;
-          committedSecret = newSecret;
-        } else if (clearSecret &&
-            (previousSecret != null || hadConfiguredSecret)) {
+          committedSecret = plan.newSecret;
+        } else if (plan.clearSecret &&
+            (previousSecret != null || plan.hadConfiguredSecret)) {
           await writeSecret(null);
           secretChanged = true;
           committedSecret = null;
@@ -491,6 +506,12 @@ class SettingsRepository {
     );
   }
 
+  static String _normalizedTranslationEndpoint(String rawUrl) =>
+      TranslationServiceSettings.resolveChatCompletionsUri(
+        rawUrl,
+      )?.toString() ??
+      rawUrl.trim();
+
   Future<void> setTranslationSettings(
     TranslationServiceSettings value, {
     String? apiKey,
@@ -499,28 +520,42 @@ class SettingsRepository {
     final trimmedKey = apiKey?.trim();
     final hasNewKey = trimmedKey != null && trimmedKey.isNotEmpty;
     return _setSecretBackedSettings(
-      shouldReadPrevious:
-          value.apiKeyConfigured ||
-          translationSettings.apiKeyConfigured ||
-          hasNewKey ||
-          clearApiKey,
+      prepare: () {
+        // Compute endpoint identity inside the serialized write queue against
+        // the latest committed state so queued updates cannot carry a key
+        // across endpoints.
+        final endpointChanged =
+            _normalizedTranslationEndpoint(value.apiBaseUrl) !=
+            _normalizedTranslationEndpoint(translationSettings.apiBaseUrl);
+        final effectiveClearApiKey =
+            clearApiKey || (endpointChanged && !hasNewKey);
+        return (
+          shouldReadPrevious:
+              value.apiKeyConfigured ||
+              translationSettings.apiKeyConfigured ||
+              hasNewKey ||
+              clearApiKey,
+          newSecret: trimmedKey,
+          clearSecret: effectiveClearApiKey,
+          hadConfiguredSecret: translationSettings.apiKeyConfigured,
+          validateAndAssign: (previousKey) {
+            final committed = value.copyWith(
+              apiBaseUrl: value.apiBaseUrl.trim(),
+              model: value.model.trim(),
+              customPrompt: normalizeCustomTranslationPrompt(
+                value.customPrompt,
+              ),
+              apiKeyConfigured:
+                  !effectiveClearApiKey &&
+                  (hasNewKey || previousKey?.trim().isNotEmpty == true),
+            );
+            committed.validate();
+            translationSettings = committed;
+          },
+        );
+      },
       readSecret: _readTranslationApiKey,
       writeSecret: _writeTranslationApiKey,
-      newSecret: trimmedKey,
-      clearSecret: clearApiKey,
-      hadConfiguredSecret: translationSettings.apiKeyConfigured,
-      validateAndAssign: (previousKey) {
-        final committed = value.copyWith(
-          apiBaseUrl: value.apiBaseUrl.trim(),
-          model: value.model.trim(),
-          customPrompt: normalizeCustomTranslationPrompt(value.customPrompt),
-          apiKeyConfigured:
-              !clearApiKey &&
-              (hasNewKey || previousKey?.trim().isNotEmpty == true),
-        );
-        committed.validate();
-        translationSettings = committed;
-      },
       rollbackLogKey: 'settings_rollback_translation_api_key_failed',
       afterSave: (secret) => _applyTranslationSettings(
         resolvedSecret: secret,
@@ -538,43 +573,60 @@ class SettingsRepository {
     NetworkRouteSettings value, {
     String? password,
   }) {
+    final normalizedHost =
+        NetworkRouteSettings.normalizeHost(value.proxyHost) ??
+        value.proxyHost.trim();
+    final normalizedUsername = value.proxyUsername.trim();
     final hasNewPassword = password != null && password.isNotEmpty;
-    final clearStoredPassword =
-        !value.proxyAuthenticationEnabled && !hasNewPassword;
     return _setSecretBackedSettings(
-      shouldReadPrevious:
-          value.proxyPasswordConfigured ||
-          networkRouteSettings.proxyPasswordConfigured ||
-          hasNewPassword,
+      prepare: () {
+        // Compute proxy identity inside the serialized write queue against the
+        // latest committed route so queued updates cannot carry a password
+        // across proxy targets or accounts.
+        final proxyIdentityChanged =
+            value.proxyMode != networkRouteSettings.proxyMode ||
+            normalizedHost != networkRouteSettings.proxyHost ||
+            value.proxyPort != networkRouteSettings.proxyPort ||
+            normalizedUsername != networkRouteSettings.proxyUsername;
+        final clearStoredPassword =
+            (!value.proxyAuthenticationEnabled && !hasNewPassword) ||
+            (proxyIdentityChanged && !hasNewPassword);
+        return (
+          shouldReadPrevious:
+              value.proxyPasswordConfigured ||
+              networkRouteSettings.proxyPasswordConfigured ||
+              hasNewPassword,
+          newSecret: password,
+          clearSecret: clearStoredPassword,
+          hadConfiguredSecret: networkRouteSettings.proxyPasswordConfigured,
+          validateAndAssign: (previousPassword) {
+            final committed = value.copyWith(
+              proxyHost: normalizedHost,
+              proxyUsername: normalizedUsername,
+              customDnsServer:
+                  NetworkRouteSettings.normalizeDns(value.customDnsServer) ??
+                  value.customDnsServer.trim(),
+              proxyPasswordConfigured:
+                  !clearStoredPassword &&
+                  (hasNewPassword || previousPassword?.isNotEmpty == true),
+            );
+            committed.validate();
+            if (committed.proxyMode == AppProxyMode.socks5 &&
+                committed.proxyAuthenticationEnabled &&
+                utf8
+                        .encode(hasNewPassword ? password : previousPassword!)
+                        .length >
+                    255) {
+              throw const FormatException(
+                'SOCKS5 password exceeds 255 UTF-8 bytes',
+              );
+            }
+            networkRouteSettings = committed;
+          },
+        );
+      },
       readSecret: _readProxyPassword,
       writeSecret: _writeProxyPassword,
-      newSecret: password,
-      clearSecret: clearStoredPassword,
-      hadConfiguredSecret: networkRouteSettings.proxyPasswordConfigured,
-      validateAndAssign: (previousPassword) {
-        final committed = value.copyWith(
-          proxyHost:
-              NetworkRouteSettings.normalizeHost(value.proxyHost) ??
-              value.proxyHost.trim(),
-          proxyUsername: value.proxyUsername.trim(),
-          customDnsServer:
-              NetworkRouteSettings.normalizeDns(value.customDnsServer) ??
-              value.customDnsServer.trim(),
-          proxyPasswordConfigured:
-              !clearStoredPassword &&
-              (hasNewPassword || previousPassword?.isNotEmpty == true),
-        );
-        committed.validate();
-        if (committed.proxyMode == AppProxyMode.socks5 &&
-            committed.proxyAuthenticationEnabled &&
-            utf8.encode(hasNewPassword ? password : previousPassword!).length >
-                255) {
-          throw const FormatException(
-            'SOCKS5 password exceeds 255 UTF-8 bytes',
-          );
-        }
-        networkRouteSettings = committed;
-      },
       rollbackLogKey: 'settings_rollback_proxy_password_failed',
       afterSave: (secret) =>
           _applyNetworkRoute(resolvedSecret: secret, hasResolvedSecret: true),

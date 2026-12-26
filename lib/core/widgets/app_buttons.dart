@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -21,7 +20,8 @@ ButtonStyle appCompactIconButtonStyle({
   OutlinedBorder shape = const CircleBorder(),
   Color? foregroundColor,
   Color? backgroundColor,
-  MaterialTapTargetSize tapTargetSize = MaterialTapTargetSize.shrinkWrap,
+  MaterialTapTargetSize? tapTargetSize,
+  TargetPlatform? platform,
   bool allowThemeHighlight = true,
 }) => appIconButtonStyle(
   IconButton.styleFrom(
@@ -31,7 +31,11 @@ ButtonStyle appCompactIconButtonStyle({
     padding: EdgeInsets.zero,
     iconSize: iconSize,
     visualDensity: VisualDensity.standard,
-    tapTargetSize: tapTargetSize,
+    tapTargetSize:
+        tapTargetSize ??
+        (platform != null
+            ? AppControlMetrics.compactTapTargetSize(platform)
+            : MaterialTapTargetSize.shrinkWrap),
     shape: shape,
     foregroundColor: foregroundColor,
     backgroundColor: backgroundColor,
@@ -46,7 +50,8 @@ ButtonStyle appCompactTextButtonStyle({
   EdgeInsetsGeometry padding = AppControlMetrics.compactTextButtonPadding,
   Color? foregroundColor,
   TextStyle? textStyle,
-  MaterialTapTargetSize tapTargetSize = MaterialTapTargetSize.shrinkWrap,
+  MaterialTapTargetSize? tapTargetSize,
+  TargetPlatform? platform,
   bool showPointerFeedback = true,
   bool scaleOnPress = false,
 }) => appTextButtonStyle(
@@ -55,7 +60,11 @@ ButtonStyle appCompactTextButtonStyle({
     minimumSize: Size(minWidth, minHeight),
     padding: padding,
     shape: const StadiumBorder(),
-    tapTargetSize: tapTargetSize,
+    tapTargetSize:
+        tapTargetSize ??
+        (platform != null
+            ? AppControlMetrics.compactTapTargetSize(platform)
+            : MaterialTapTargetSize.shrinkWrap),
     textStyle: textStyle,
   ),
   showPointerFeedback: showPointerFeedback,
@@ -184,11 +193,7 @@ ButtonStyle _iconButtonStyle(
 bool _hasReadableContrast(Color foreground, Color? background) {
   if (foreground.a == 0) return false;
   if (background == null || background.a <= 0.2) return true;
-  final foregroundLuminance = foreground.computeLuminance();
-  final backgroundLuminance = background.computeLuminance();
-  return (math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
-          (math.min(foregroundLuminance, backgroundLuminance) + 0.05) >=
-      2.2;
+  return appColorContrastRatio(foreground, background) >= 3.0;
 }
 
 /// Computes the hover/press accent shift when a button's resting foreground is
@@ -684,9 +689,29 @@ class _AnimatedForegroundFeedback extends StatelessWidget {
           )
         : child;
 
-    final content = (animateTint || opacity >= 1.0)
-        ? tintedChild
-        : Opacity(opacity: opacity, child: tintedChild);
+    final Widget content;
+    if (animateTint || opacity >= 1.0) {
+      content = tintedChild;
+    } else {
+      final resolvedBase = baseColor ?? IconTheme.of(context).color;
+      final mergedColor =
+          effectiveColor ??
+          resolvedBase?.withValues(alpha: resolvedBase.a * opacity);
+      if (mergedColor != null) {
+        final iconWrapped = IconTheme.merge(
+          data: IconThemeData(color: mergedColor),
+          child: tintedChild,
+        );
+        content = tintText
+            ? DefaultTextStyle.merge(
+                style: TextStyle(color: mergedColor),
+                child: iconWrapped,
+              )
+            : iconWrapped;
+      } else {
+        content = Opacity(opacity: opacity, child: tintedChild);
+      }
+    }
     final targetScale = scale;
     if (!effects.animateDecorativeScale || targetScale == null) return content;
 

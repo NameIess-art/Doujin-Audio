@@ -45,6 +45,7 @@ class AsmrDownloadTaskSnapshot {
     Map<String, String> fileEntityTags = const {},
     Map<String, String> actualOutputPaths = const {},
     Set<String> completedFilePaths = const {},
+    Set<String> skippedFilePaths = const {},
     Set<String> failedFilePaths = const {},
     Set<String> manuallyRetryingFilePaths = const {},
     List<AsmrTrackFile> selectedRoots = const [],
@@ -76,6 +77,7 @@ class AsmrDownloadTaskSnapshot {
     fileEntityTags: fileEntityTags,
     actualOutputPaths: actualOutputPaths,
     completedFilePaths: completedFilePaths,
+    skippedFilePaths: skippedFilePaths,
     failedFilePaths: failedFilePaths,
     manuallyRetryingFilePaths: manuallyRetryingFilePaths,
     selectedRoots: selectedRoots,
@@ -109,6 +111,7 @@ class AsmrDownloadTaskSnapshot {
     Map<String, String> fileEntityTags = const {},
     Map<String, String> actualOutputPaths = const {},
     Set<String> completedFilePaths = const {},
+    Set<String> skippedFilePaths = const {},
     Set<String> failedFilePaths = const {},
     Set<String> manuallyRetryingFilePaths = const {},
     List<AsmrTrackFile> selectedRoots = const [],
@@ -121,6 +124,7 @@ class AsmrDownloadTaskSnapshot {
        fileEntityTags = immutableMap(fileEntityTags),
        actualOutputPaths = immutableMap(actualOutputPaths),
        completedFilePaths = immutableSet(completedFilePaths),
+       skippedFilePaths = immutableSet(skippedFilePaths),
        failedFilePaths = immutableSet(failedFilePaths),
        manuallyRetryingFilePaths = immutableSet(manuallyRetryingFilePaths),
        selectedRoots = immutableList(selectedRoots),
@@ -187,6 +191,7 @@ class AsmrDownloadTaskSnapshot {
   final Map<String, String> actualOutputPaths;
   String get workKey => work.workKey;
   final Set<String> completedFilePaths;
+  final Set<String> skippedFilePaths;
   final Set<String> failedFilePaths;
   final Set<String> manuallyRetryingFilePaths;
   final List<AsmrTrackFile> selectedRoots;
@@ -277,6 +282,7 @@ class AsmrDownloadTaskSnapshot {
     Map<String, String>? fileEntityTags,
     Map<String, String>? actualOutputPaths,
     Set<String>? completedFilePaths,
+    Set<String>? skippedFilePaths,
     Set<String>? failedFilePaths,
     Set<String>? manuallyRetryingFilePaths,
     List<AsmrTrackFile>? selectedRoots,
@@ -310,6 +316,7 @@ class AsmrDownloadTaskSnapshot {
       fileEntityTags: fileEntityTags ?? this.fileEntityTags,
       actualOutputPaths: actualOutputPaths ?? this.actualOutputPaths,
       completedFilePaths: completedFilePaths ?? this.completedFilePaths,
+      skippedFilePaths: skippedFilePaths ?? this.skippedFilePaths,
       failedFilePaths: failedFilePaths ?? this.failedFilePaths,
       manuallyRetryingFilePaths:
           manuallyRetryingFilePaths ?? this.manuallyRetryingFilePaths,

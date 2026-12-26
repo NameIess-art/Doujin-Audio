@@ -739,6 +739,44 @@ void main() {
     expect(files.where((file) => file.path.endsWith('.part')), isEmpty);
     expect(files.where((file) => !file.path.endsWith('.part')), isEmpty);
   });
+
+  test(
+    'findCachedTrackPath rejects truncated or non-audio cached files',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('asmr_corrupt_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.add(_mp3Header);
+        await request.response.close();
+      });
+      final service = _service(directory);
+      addTearDown(() async {
+        await service.dispose();
+        await server.close(force: true);
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+
+      final url = _url(server, '/corrupt.mp3');
+      final track = _track(
+        url,
+        fileSizeBytes: 1024,
+        remoteMetadata: <String, Object?>{
+          'playbackUrls': <String>[url],
+          'fullQualityPlaybackUrls': <String>[url],
+        },
+      );
+      final validTrack = _track(url);
+      final cachedPath = await service.cacheTrack(validTrack);
+      expect(cachedPath, isNotNull);
+
+      // Truncated relative to expected full-quality size -> miss.
+      expect(await service.findCachedTrackPath(track), isNull);
+
+      // Corrupt HTML payload replacing cached audio -> miss even without size.
+      await File(cachedPath!).writeAsString('<html>error</html>');
+      expect(await service.findCachedTrackPath(validTrack), isNull);
+    },
+  );
 }
 
 AsmrPlaybackCacheService _service(

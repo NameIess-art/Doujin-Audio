@@ -29,8 +29,9 @@ Color appReadableAccentColor(
   double minContrast = 3.0,
   double? targetContrast,
 }) {
-  if (appColorContrastRatio(accent, surface) >= minContrast) return accent;
   final goal = targetContrast ?? minContrast;
+  final threshold = math.max(minContrast, goal);
+  if (appColorContrastRatio(accent, surface) >= threshold) return accent;
   final isDarkSurface =
       ThemeData.estimateBrightnessForColor(surface) == Brightness.dark;
   final hsl = HSLColor.fromColor(accent);
@@ -39,7 +40,7 @@ Color appReadableAccentColor(
         ? (hsl.lightness + step * 0.045).clamp(0.0, 0.88)
         : (hsl.lightness - step * 0.045).clamp(0.16, 1.0);
     final candidate = hsl.withLightness(targetLightness).toColor();
-    if (appColorContrastRatio(candidate, surface) >= goal) {
+    if (appColorContrastRatio(candidate, surface) >= threshold) {
       return candidate;
     }
   }

@@ -53,6 +53,7 @@ class _AsmrCategoryList extends ConsumerStatefulWidget {
     required this.onRefresh,
     this.onClearFilters,
     this.onEditSearch,
+    this.onOpenAccount,
     required this.selectionListenable,
     required this.onToggleSelection,
   });
@@ -70,6 +71,7 @@ class _AsmrCategoryList extends ConsumerStatefulWidget {
   final Future<void> Function() onRefresh;
   final VoidCallback? onClearFilters;
   final VoidCallback? onEditSearch;
+  final VoidCallback? onOpenAccount;
   final ValueListenable<({bool active, Set<String> ids})> selectionListenable;
   final ValueChanged<AsmrWork> onToggleSelection;
 
@@ -475,25 +477,26 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         controller?.hasLoadedCategory(widget.category) == true) {
       _lastPresentedState = controller!.categoryViewState(widget.category);
     }
-    final state = _applyFilters(
-      _lastPresentedState ??
-          AsmrCategoryViewState(
-            category: widget.category,
-            works: const <AsmrWork>[],
-            isLoading: false,
-            isLoadingMore: false,
-            isRefreshing: false,
-            isStale: false,
-            hasAttemptedLoad: false,
-            hasMore: false,
-            needsLoadMoreRetry: false,
-            totalCount: 0,
-            activeQuery: widget.searchQuery,
-            lastError: null,
-            operationError: null,
-            revision: 0,
-          ),
-    );
+    final rawState =
+        _lastPresentedState ??
+        AsmrCategoryViewState(
+          category: widget.category,
+          works: const <AsmrWork>[],
+          isLoading: false,
+          isLoadingMore: false,
+          isRefreshing: false,
+          isStale: false,
+          hasAttemptedLoad: false,
+          hasMore: false,
+          needsLoadMoreRetry: false,
+          totalCount: 0,
+          activeQuery: widget.searchQuery,
+          lastError: null,
+          operationError: null,
+          revision: 0,
+        );
+    final loadedUnfilteredCount = rawState.works.length;
+    final state = _applyFilters(rawState);
     final queryMismatch =
         widget.category != AsmrCategoryType.history &&
         canonicalElementQuery(state.activeQuery) != normalizedSearchQuery;
@@ -605,6 +608,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         clearAsmrUnavailableNotice(controller);
         _lastNotifiedErrorKey = null;
       } else if (activeError != null &&
+          visibleWorks.isNotEmpty &&
           shouldShowAsmrUnavailableFeedback(activeError)) {
         final errorKey = (
           widget.category,
@@ -781,67 +785,143 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                       : (visibleWorks.length / columnCount).ceil();
                   final hasLoadMore = state.isLoadingMore || state.hasMore;
                   Widget buildRetry() {
-                    if (defaultTargetPlatform == TargetPlatform.windows) {
-                      return TextButton(
-                        style: appTextButtonStyle(),
-                        key: const ValueKey<String>('asmr_load_more_retry'),
-                        onPressed: state.isLoadingMore
-                            ? null
-                            : () => _loadMore(
-                                expectedPaginationToken: state.paginationToken,
-                              ),
-                        child: Text(i18n.tr('retry')),
-                      );
-                    }
+                    final isWindows =
+                        defaultTargetPlatform == TargetPlatform.windows;
                     return TextButton(
-                      key: const ValueKey<String>('asmr_load_more_retry_hint'),
+                      key: ValueKey<String>(
+                        isWindows
+                            ? 'asmr_load_more_retry'
+                            : 'asmr_load_more_retry_hint',
+                      ),
                       onPressed: state.isLoadingMore
                           ? null
                           : () => _loadMore(
                               expectedPaginationToken: state.paginationToken,
                             ),
                       style: appTextButtonStyle(
-                        style: TextButton.styleFrom(
-                          foregroundColor: theme.colorScheme.onSurfaceVariant,
-                        ),
+                        style: isWindows
+                            ? null
+                            : TextButton.styleFrom(
+                                foregroundColor:
+                                    theme.colorScheme.onSurfaceVariant,
+                              ),
                       ),
                       child: Text(
-                        i18n.tr('asmr_load_more_hint'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        i18n.tr('asmr_load_more_failed'),
+                        style: isWindows
+                            ? null
+                            : theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
                       ),
                     );
                   }
 
+                  IconData emptyCategoryIcon() {
+                    if (widget.searchSession ||
+                        widget.filters != emptySearchFilters) {
+                      return Icons.search_off_rounded;
+                    }
+                    return switch (widget.category) {
+                      AsmrCategoryType.favorites =>
+                        Icons.favorite_border_rounded,
+                      AsmrCategoryType.history => Icons.history_rounded,
+                      _ => Icons.cloud_outlined,
+                    };
+                  }
+
                   Widget buildFooter(BuildContext context) {
+                    final isAuthError =
+                        activeError != null &&
+                        AsmrApiException.isAuthenticationError(activeError);
+                    final hasFilters = widget.filters != emptySearchFilters;
                     return AnimatedSwitcher(
                       key: const ValueKey<String>('asmr_load_more_footer'),
                       duration: reduceMotion ? Duration.zero : kAppFadeDuration,
                       switchInCurve: kAppFadeCurve,
                       switchOutCurve: kAppFadeCurve,
-                      child:
-                          visibleWorks.isEmpty &&
-                              hasLoadMore &&
-                              widget.filters != emptySearchFilters &&
-                              state.lastError == null
+                      child: visibleWorks.isEmpty && activeError != null
+                          ? Padding(
+                              key: ValueKey(('asmr_error', activeError)),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AppEmptyState(
+                                    key: const ValueKey<String>(
+                                      'asmr_category_error_state',
+                                    ),
+                                    icon: isAuthError
+                                        ? Icons.account_circle_outlined
+                                        : Icons.cloud_off_rounded,
+                                    title: localizedAsmrCatalogErrorText(
+                                      i18n,
+                                      activeError,
+                                    ),
+                                    actionLabel:
+                                        isAuthError &&
+                                            widget.onOpenAccount != null
+                                        ? i18n.tr('asmr_relogin')
+                                        : i18n.tr('retry'),
+                                    actionIcon:
+                                        isAuthError &&
+                                            widget.onOpenAccount != null
+                                        ? Icons.login_rounded
+                                        : Icons.refresh_rounded,
+                                    onAction:
+                                        isAuthError &&
+                                            widget.onOpenAccount != null
+                                        ? widget.onOpenAccount
+                                        : () => unawaited(_handleRefresh()),
+                                  ),
+                                  if (isAuthError &&
+                                      widget.onOpenAccount != null)
+                                    TextButton.icon(
+                                      key: const ValueKey<String>(
+                                        'asmr_category_error_retry',
+                                      ),
+                                      style: appTextButtonStyle(),
+                                      onPressed: () =>
+                                          unawaited(_handleRefresh()),
+                                      icon: const Icon(
+                                        Icons.refresh_rounded,
+                                        size: 18,
+                                      ),
+                                      label: Text(i18n.tr('retry')),
+                                    ),
+                                ],
+                              ),
+                            )
+                          : visibleWorks.isEmpty &&
+                                hasLoadMore &&
+                                hasFilters &&
+                                state.lastError == null
                           ? Padding(
                               key: const ValueKey('asmr_filtered_load_more'),
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  if (loadedUnfilteredCount > 0) ...[
+                                    Text(
+                                      i18n.tr('asmr_filter_loaded_empty', {
+                                        'count': loadedUnfilteredCount
+                                            .toString(),
+                                      }),
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
                                   if (state.needsLoadMoreRetry &&
                                       !state.isLoadingMore)
-                                    TextButton(
-                                      style: appTextButtonStyle(),
-                                      onPressed: () => _loadMore(
-                                        expectedPaginationToken:
-                                            state.paginationToken,
-                                      ),
-                                      child: Text(i18n.tr('my_load_more')),
-                                    )
+                                    buildRetry()
                                   else
                                     AppLoadingTitle(
                                       loading: true,
@@ -875,42 +955,43 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   AppEmptyState(
-                                    icon: Icons.search_off_rounded,
+                                    icon: emptyCategoryIcon(),
                                     title: i18n.tr(
-                                      widget.searchSession &&
-                                              state.lastError == null
+                                      widget.searchSession
                                           ? 'no_search_results'
                                           : 'asmr_empty_category',
                                     ),
                                     message:
-                                        widget.searchSession &&
-                                            state.lastError == null
+                                        hasFilters && loadedUnfilteredCount > 0
+                                        ? i18n.tr('asmr_filter_loaded_empty', {
+                                            'count': loadedUnfilteredCount
+                                                .toString(),
+                                          })
+                                        : widget.searchSession
                                         ? i18n.tr('search_try_another_term')
                                         : null,
                                     actionLabel:
-                                        widget.filters != emptySearchFilters &&
+                                        hasFilters &&
                                             widget.onClearFilters != null
                                         ? i18n.tr('clear_filters')
                                         : widget.searchSession &&
-                                              state.lastError == null &&
                                               widget.onEditSearch != null
                                         ? i18n.tr('edit_search')
                                         : null,
                                     actionIcon:
-                                        widget.filters != emptySearchFilters &&
+                                        hasFilters &&
                                             widget.onClearFilters != null
                                         ? Icons.filter_alt_off_rounded
                                         : Icons.edit_rounded,
                                     onAction:
-                                        widget.filters != emptySearchFilters &&
+                                        hasFilters &&
                                             widget.onClearFilters != null
                                         ? widget.onClearFilters
-                                        : widget.searchSession &&
-                                              state.lastError == null
+                                        : widget.searchSession
                                         ? widget.onEditSearch
                                         : null,
                                   ),
-                                  if (hasLoadMore && state.lastError == null)
+                                  if (hasLoadMore)
                                     TextButton(
                                       style: appTextButtonStyle(),
                                       key: const ValueKey(
@@ -1134,6 +1215,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
           children: [
             page,
             if (activeError != null &&
+                visibleWorks.isNotEmpty &&
                 !shouldShowAsmrUnavailableFeedback(activeError))
               AppOperationFeedback(
                 message: localizedAsmrCatalogErrorText(i18n, activeError),

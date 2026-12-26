@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/presentation/app_settings_group_card.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
+import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_settings_action_tile.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
@@ -242,6 +243,25 @@ void main() {
       );
 
       expect(statusLabel('permission_enabled'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('permission_sleep_standby_inline_warning')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(language.tr('permission_sleep_standby_inline_warning')),
+        findsOneWidget,
+      );
+      final warningBadge = find.descendant(
+        of: backgroundRunTile,
+        matching: find.byKey(const ValueKey('permission_status_badge_content')),
+      );
+      final warningDecoration =
+          tester.widget<DecoratedBox>(warningBadge).decoration
+              as ShapeDecoration;
+      expect(
+        warningDecoration.color,
+        AppDesignTokens.of(tester.element(warningBadge)).warningContainer,
+      );
 
       Future<void> resumeApp() async {
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -347,7 +367,7 @@ void main() {
         of: badges,
         matching: find.descendant(
           of: find.byType(PlaceholderContentTransition),
-          matching: find.byType(FadeTransition),
+          matching: find.bySubtype<FadeTransition>(),
         ),
       );
       Iterable<double> opacities() => tester

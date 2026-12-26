@@ -469,7 +469,7 @@ void main() {
         final colors = Theme.of(iconContext).colorScheme;
         expect(
           IconTheme.of(iconContext).color,
-          label == 'Remove' ? colors.error : colors.onSurface,
+          label == 'Remove' ? colors.error : colors.primary,
         );
         expect(IconTheme.of(iconContext).size, inInclusiveRange(16, 19));
         await tester.tap(find.text(label));
@@ -1209,6 +1209,51 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'SwipeRevealActionPane handles short cards (<96dp) and long labels without overflow',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 240,
+                height: 68,
+                child: SwipeRevealActionPane(
+                  actions: [
+                    SwipeRevealAction(
+                      icon: Icons.edit_rounded,
+                      tooltip: 'Edit',
+                      onPressed: () {},
+                    ),
+                    SwipeRevealAction(
+                      icon: Icons.delete_rounded,
+                      tooltip: 'Delete',
+                      destructive: true,
+                      onPressed: () {},
+                    ),
+                  ],
+                  fromStart: false,
+                  vertical: true,
+                  width: 72,
+                  progress: 1.0,
+                  shape: const RoundedRectangleBorder(),
+                  label: 'A very long swipe hint label that must ellipsize cleanly',
+                  tooltip: 'Tooltip text',
+                  onAction: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.delete_rounded), findsOneWidget);
     },
   );
 }

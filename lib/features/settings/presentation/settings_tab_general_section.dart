@@ -30,12 +30,7 @@ List<_SettingsSectionCard> _buildSettingsLanguageSection({
           select: (s) =>
               s?.dlsiteMetadataLanguage ?? ContentLanguagePreference.followPage,
           values: ContentLanguagePreference.values,
-          labelFor: (preference) {
-            final language = preference.explicitLanguage;
-            return language == null
-                ? i18n.tr('follow_interface_language')
-                : i18n.languageName(language);
-          },
+          labelFor: (preference) => i18n.tr(asmrLanguageLabelKey(preference)),
           onSave: settings.setDlsiteMetadataLanguage,
         ),
         Consumer(
@@ -130,7 +125,7 @@ List<_SettingsSectionCard> _buildSettingsGeneralSection({
           select: (s) => s?.reduceAnimations ?? false,
           onSave: settings.setReduceAnimations,
         ),
-        if (defaultTargetPlatform != TargetPlatform.windows)
+        if (Theme.of(context).platform != TargetPlatform.windows)
           Consumer(
             builder: (context, ref, _) {
               final enabled = ref.watch(

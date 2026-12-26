@@ -869,14 +869,12 @@ void main() {
 
       expect(focusNode.hasFocus, isTrue);
       expect(find.byKey(const ValueKey<String>('app_search_field')), findsOne);
+      final fieldShell = find.byKey(const ValueKey<String>('app_search_field_shell'));
       expect(
-        tester
-            .getSize(
-              find.byKey(const ValueKey<String>('app_search_field_shell')),
-            )
-            .height,
-        38,
+        tester.getSize(fieldShell).height,
+        AppSearchCapsule.heightFor(tester.element(fieldShell)),
       );
+      expect(tester.getSize(fieldShell).height, greaterThan(38));
       final category = find.byKey(const ValueKey('app_search_category_0'));
       final categoryHeight = tester.getSize(category).height;
       expect(categoryHeight, greaterThanOrEqualTo(32));
@@ -906,7 +904,10 @@ void main() {
       );
       final fadeMask = tester.widget<AppEdgeFadeMask>(fadeMaskFinder);
       expect(fadeMask.direction, AppEdgeFadeDirection.towardTop);
-      expect(tester.getSize(fadeMaskFinder).height, 132);
+      expect(
+        tester.getSize(fadeMaskFinder).height,
+        AppSearchPageScaffold.controlsTopInset(tester.element(fieldShell)) + 12,
+      );
       final fadeDecoration = tester.widget<DecoratedBox>(
         find.descendant(
           of: fadeMaskFinder,

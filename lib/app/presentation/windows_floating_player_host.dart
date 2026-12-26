@@ -46,6 +46,8 @@ class WindowsFloatingPlayerHost extends StatefulWidget {
 
 class _WindowsFloatingPlayerHostState extends State<WindowsFloatingPlayerHost> {
   Size? _desktopSize;
+  MediaQueryData? _desktopMediaQuery;
+
   @override
   Widget build(BuildContext context) {
     final desktop = windowsFloatingPlayerControls;
@@ -57,12 +59,17 @@ class _WindowsFloatingPlayerHostState extends State<WindowsFloatingPlayerHost> {
           final incoming = constraints.biggest;
           final isDesktopSized =
               incoming.width >= 600 && incoming.height >= 400;
+          final mediaQuery = MediaQuery.of(context);
           if (!floating && isDesktopSized) {
             _desktopSize = incoming;
+            _desktopMediaQuery = mediaQuery.copyWith(size: incoming);
           }
-          // Hold the last full desktop size if Win32 delivers the restored
-          // WM_SIZE one frame after floatingPlayer flips back to false.
-          final size = (floating || !isDesktopSized) ? _desktopSize : null;
+          // Hold the last full desktop size and MediaQuery if Win32 delivers
+          // the restored WM_SIZE one frame after floatingPlayer flips back.
+          final freezeDesktop = floating || !isDesktopSized;
+          final size = freezeDesktop ? _desktopSize : null;
+          final effectiveMediaQuery =
+              (freezeDesktop ? _desktopMediaQuery : null) ?? mediaQuery;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -80,24 +87,34 @@ class _WindowsFloatingPlayerHostState extends State<WindowsFloatingPlayerHost> {
                       maxWidth: size?.width,
                       minHeight: size?.height,
                       maxHeight: size?.height,
-                      child: mainWindow,
+                      child: MediaQuery(
+                        data: effectiveMediaQuery,
+                        child: mainWindow!,
+                      ),
                     ),
                   ),
                 ),
               ),
               if (floating)
-                FloatingPlaybackPanel(
-                  dragArea: (child) =>
-                      WindowsWindowDragArea(allowMaximize: false, child: child),
-                  restore: () => _runFloatingWindowAction(
-                    () => desktop.setFloatingPlayer(false),
-                  ),
-                  close: () => _runFloatingWindowAction(
-                    () => desktop.runWindowCommand(WindowsWindowCommand.close),
-                  ),
-                  dragging: desktop.floatingPlayerDragging,
-                  resize: (height) => _runFloatingWindowAction(
-                    () => desktop.setFloatingPlayerHeight(height),
+                Focus(
+                  autofocus: true,
+                  skipTraversal: true,
+                  child: FloatingPlaybackPanel(
+                    dragArea: (child) => WindowsWindowDragArea(
+                      allowMaximize: false,
+                      child: child,
+                    ),
+                    restore: () => _runFloatingWindowAction(
+                      () => desktop.setFloatingPlayer(false),
+                    ),
+                    close: () => _runFloatingWindowAction(
+                      () =>
+                          desktop.runWindowCommand(WindowsWindowCommand.close),
+                    ),
+                    dragging: desktop.floatingPlayerDragging,
+                    resize: (height) => _runFloatingWindowAction(
+                      () => desktop.setFloatingPlayerHeight(height),
+                    ),
                   ),
                 ),
             ],

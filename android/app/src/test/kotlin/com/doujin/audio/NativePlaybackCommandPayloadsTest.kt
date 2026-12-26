@@ -133,9 +133,30 @@ class NativePlaybackCommandPayloadsTest {
         assertTrue(parsePlaybackCommand(MethodCall(NativePlaybackMethods.PLAY,
             mapOf("sessionId" to "main", "transportCommandId" to 1L, "exclusive" to false))).canStartService)
     }
+
+    private fun validQueueUpdate() = mapOf(
+        "sessionId" to "main",
+        "queue" to emptyList<Any>(),
+        "queueRevision" to 0L,
+        "repeatOne" to false,
+        "repeatAll" to true,
+        "shuffle" to true
+    )
+
     @Test
-    fun `independent queue update accepts explicit empty queue and defaults modes`() {
-        val args = NativePlaybackCommandPayloads.parseUpdateQueue(mapOf("sessionId" to "main", "queue" to emptyList<Any>()))
+    fun `queue update requires revision and each playback mode`() {
+        for (key in listOf("queueRevision", "repeatOne", "repeatAll", "shuffle")) {
+            assertThrows(key, IllegalArgumentException::class.java) {
+                NativePlaybackCommandPayloads.parseUpdateQueue(validQueueUpdate() - key)
+            }
+        }
+    }
+
+    @Test
+    fun `independent queue update accepts explicit empty queue and defaults start index`() {
+        val args = NativePlaybackCommandPayloads.parseUpdateQueue(validQueueUpdate())
+        assertTrue(args.repeatAll)
+        assertTrue(args.shuffle)
         assertEquals(0L, args.queueRevision)
         assertEquals(0, args.queueStartIndex)
         assertFalse(args.repeatOne)
@@ -145,12 +166,12 @@ class NativePlaybackCommandPayloadsTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun `queue update rejects missing queue instead of silently clearing playback`() {
-        NativePlaybackCommandPayloads.parseUpdateQueue(mapOf("sessionId" to "main"))
+        NativePlaybackCommandPayloads.parseUpdateQueue(validQueueUpdate() - "queue")
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun `queue update rejects negative revisions`() {
-        NativePlaybackCommandPayloads.parseUpdateQueue(mapOf("sessionId" to "main", "queue" to emptyList<Any>(), "queueRevision" to -1))
+        NativePlaybackCommandPayloads.parseUpdateQueue(validQueueUpdate() + ("queueRevision" to -1))
     }
     @Test
     fun `temporary session marker is explicit and normal sessions retain persistence`() {

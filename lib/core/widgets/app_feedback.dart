@@ -1025,7 +1025,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   late final Animation<double> _scale;
   Timer? _expiryTimer;
   Timer? _countdownTimer;
-  late int _remainingSeconds;
+  int? _remainingSeconds;
   int _totalSeconds = 1;
   Duration? _remainingDuration;
   final Stopwatch _activeDurationStopwatch = Stopwatch();
@@ -1094,7 +1094,10 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
       ..stop()
       ..reset();
     _remainingDuration = duration;
-    if (duration == null) return;
+    if (duration == null) {
+      _remainingSeconds = null;
+      return;
+    }
     final totalSeconds = (duration.inMilliseconds / 1000).ceil();
     _totalSeconds = totalSeconds > 0 ? totalSeconds : 1;
     _remainingSeconds = _totalSeconds;
@@ -1112,9 +1115,10 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     if (showCountdown && _totalSeconds > 1) {
       _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
-        if (_remainingSeconds > 1) {
+        final current = _remainingSeconds;
+        if (current != null && current > 1) {
           setState(() {
-            _remainingSeconds--;
+            _remainingSeconds = current - 1;
           });
         }
       });
@@ -1187,11 +1191,13 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     final appearance = MediaQuery.disableAnimationsOf(context)
         ? null
         : _opacity;
-    final countdownFraction = _currentShowCountdown && _totalSeconds > 0
-        ? (_remainingSeconds / _totalSeconds).clamp(0.0, 1.0)
+    final remainingSeconds = _remainingSeconds;
+    final countdownFraction =
+        _currentShowCountdown && _totalSeconds > 0 && remainingSeconds != null
+        ? (remainingSeconds / _totalSeconds).clamp(0.0, 1.0)
         : null;
     final content = widget.builder(
-      _currentShowCountdown ? _remainingSeconds : null,
+      _currentShowCountdown ? remainingSeconds : null,
       countdownFraction,
       appearance,
       _handlePauseChanged,

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
 import '../../../core/media/playback_media_reference.dart';
 import '../../../core/logging/app_log_service.dart';
+import '../domain/asmr_download.dart';
 import 'asmr_api_service.dart';
 
 const String _asmrMediaAcceptLanguage = 'zh-CN,zh;q=0.9,en;q=0.8';
@@ -97,23 +99,90 @@ bool isValidDownloadContentRange(
 typedef LocalFileRename =
     Future<File> Function(File source, String destination);
 
+final Map<String, Future<void>> _localCommitLocks = <String, Future<void>>{};
+
+String _localCommitLockKey(String targetPath) {
+  final normalized = path.normalize(
+    path.absolute(stripWindowsExtendedLocalPath(targetPath)),
+  );
+  return Platform.isWindows ? normalized.toLowerCase() : normalized;
+}
+
+Future<T> _withLocalCommitLock<T>(
+  String targetPath,
+  Future<T> Function() action,
+) async {
+  final key = _localCommitLockKey(targetPath);
+  final previous = _localCommitLocks[key] ?? Future<void>.value();
+  final gate = Completer<void>();
+  final tail = previous.then((_) => gate.future);
+  _localCommitLocks[key] = tail;
+  try {
+    await previous;
+    return await action();
+  } finally {
+    gate.complete();
+    if (identical(_localCommitLocks[key], tail)) {
+      unawaited(_localCommitLocks.remove(key));
+    }
+  }
+}
+
 Future<bool> commitLocalDownloadedFile({
   required File staging,
   required File target,
+  AsmrDownloadConflictPolicy conflictPolicy =
+      AsmrDownloadConflictPolicy.overwrite,
   LocalFileRename? rename,
-}) async {
+}) => _withLocalCommitLock(target.path, () async {
   final useExtended = rename == null;
   final stagingFile = useExtended ? localDownloadFile(staging.path) : staging;
   final targetFile = useExtended ? localDownloadFile(target.path) : target;
   final renameFile =
       rename ?? (source, destination) => source.rename(destination);
   final backup = useExtended
-      ? localDownloadFile('${stripWindowsExtendedLocalPath(target.path)}.doujin.bak')
+      ? localDownloadFile(
+          '${stripWindowsExtendedLocalPath(target.path)}.doujin.bak',
+        )
       : File('${target.path}.doujin.bak');
 
+  // Recover an orphaned backup before evaluating skip/overwrite so skip only
+  // reports skipped when a real target file exists on disk.
   if (!await targetFile.exists() && await backup.exists()) {
     await renameFile(backup, targetFile.path);
   }
+
+  if (conflictPolicy == AsmrDownloadConflictPolicy.skip) {
+    if (await targetFile.exists()) return false;
+    var reserved = false;
+    try {
+      await targetFile.create(exclusive: true);
+      reserved = true;
+    } on FileSystemException {
+      if (await targetFile.exists()) return false;
+      rethrow;
+    }
+    try {
+      await renameFile(stagingFile, targetFile.path);
+      return true;
+    } catch (error, stackTrace) {
+      if (reserved) {
+        try {
+          if (await targetFile.exists() && await targetFile.length() == 0) {
+            await targetFile.delete();
+          }
+        } catch (cleanupError, cleanupStack) {
+          AppLogService.warning(
+            'commitLocalDownloadedFile skip reservation cleanup failed',
+            error: cleanupError,
+            stackTrace: cleanupStack,
+          );
+        }
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
   if (await targetFile.exists()) {
     if (await backup.exists()) {
       throw FileSystemException(
@@ -152,4 +221,4 @@ Future<bool> commitLocalDownloadedFile({
     );
   }
   return true;
-}
+});

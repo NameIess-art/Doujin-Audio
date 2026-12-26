@@ -501,4 +501,34 @@ void main() {
     expect(manualPrev?.path, 'a2');
     expect(manualPrev?.queueIndex, 1);
   });
+
+  test('non-playback custom queue preserves duplicate track index across resolve and reposition', () {
+    final tracks = <MusicTrack>[a1, a2, a1, b1];
+    final scope = resolver.resolveScope(
+      currentPath: a1.path,
+      currentTrack: a1,
+      loopMode: SessionLoopMode.crossSequential,
+      sortedLibraryTrackPaths: const <String>[],
+      tracksByGroup: tracksByGroup,
+      customQueueTracks: tracks,
+      currentQueueIndex: 2,
+    );
+    expect(scope.currentIndex, 2);
+
+    final next = resolver.resolveAdvance(
+      scope: scope,
+      forward: true,
+      loopMode: SessionLoopMode.crossSequential,
+      nextInt: (_) => 0,
+    );
+    expect(next?.path, b1.path);
+    expect(next?.queueIndex, 3);
+
+    final repositioned = resolver.repositionScope(
+      scope,
+      currentPath: a1.path,
+      currentQueueIndex: 2,
+    );
+    expect(repositioned.currentIndex, 2);
+  });
 }

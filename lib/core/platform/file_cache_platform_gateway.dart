@@ -1091,18 +1091,68 @@ class FileCachePlatformGateway {
         return target.path;
       }
     } finally {
-      if (!committed && reserved != null) await reserved.delete();
-      if (await backup.exists()) {
-        if (committed) {
-          await backup.delete();
-        } else if (primary != null) {
-          // Leave the backup available if another writer now owns the name.
-          await primary.create(exclusive: true);
-          await backup.rename(primary.path);
+      if (!committed && reserved != null) {
+        try {
+          if (await reserved.exists()) await reserved.delete();
+        } on Object catch (error, stackTrace) {
+          AppLogService.warning(
+            'transcribed_subtitle_reserved_cleanup_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
         }
       }
-      if (await temporary.exists()) await temporary.delete();
-      await staging.delete();
+      if (await backup.exists()) {
+        if (committed) {
+          try {
+            await backup.delete();
+          } on Object catch (error, stackTrace) {
+            AppLogService.warning(
+              'transcribed_subtitle_backup_cleanup_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+        } else if (primary != null) {
+          // Reserve primary.path exclusively before restoring so we never
+          // overwrite a file created concurrently by another writer.
+          var reservedRestore = false;
+          try {
+            await primary.create(exclusive: true);
+            reservedRestore = true;
+            await backup.rename(primary.path);
+          } on Object catch (error, stackTrace) {
+            if (reservedRestore) {
+              try {
+                if (await primary.exists()) await primary.delete();
+              } on Object catch (_) {}
+            }
+            AppLogService.warning(
+              'transcribed_subtitle_backup_restore_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+        }
+      }
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } on Object catch (error, stackTrace) {
+        AppLogService.warning(
+          'transcribed_subtitle_temp_cleanup_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      try {
+        if (await staging.exists()) await staging.delete();
+      } on Object catch (error, stackTrace) {
+        AppLogService.warning(
+          'transcribed_subtitle_staging_cleanup_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
   }
 
@@ -1213,13 +1263,50 @@ class FileCachePlatformGateway {
       }
       if (source != null && !sameSource) await source.delete();
     } catch (_) {
-      if (committed && await target.exists()) {
-        await target.delete();
+      if (committed) {
+        try {
+          if (await target.exists()) await target.delete();
+        } on Object catch (rollbackError, rollbackStack) {
+          AppLogService.warning(
+            'subtitle_target_rollback_failed',
+            error: rollbackError,
+            stackTrace: rollbackStack,
+          );
+        }
       }
       for (final entry in staged.entries) {
-        await entry.key.rename(entry.value);
+        final destinationFile = File(entry.value);
+        var reservedRestore = false;
+        try {
+          if (await entry.key.exists()) {
+            await destinationFile.create(exclusive: true);
+            reservedRestore = true;
+            await entry.key.rename(entry.value);
+          }
+        } on Object catch (rollbackError, rollbackStack) {
+          if (reservedRestore) {
+            try {
+              if (await destinationFile.exists()) {
+                await destinationFile.delete();
+              }
+            } on Object catch (_) {}
+          }
+          AppLogService.warning(
+            'subtitle_backup_restore_failed',
+            error: rollbackError,
+            stackTrace: rollbackStack,
+          );
+        }
       }
-      if (await temporary.exists()) await temporary.delete();
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } on Object catch (cleanupError, cleanupStack) {
+        AppLogService.warning(
+          'subtitle_temp_cleanup_failed',
+          error: cleanupError,
+          stackTrace: cleanupStack,
+        );
+      }
       rethrow;
     }
     for (final backup in staged.keys) {

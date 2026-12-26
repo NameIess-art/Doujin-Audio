@@ -17,12 +17,43 @@ import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
 
 void main() {
-  test('responsiveLibraryGridColumnCount adapts from mobile to desktop', () {
+  test('responsiveLibraryGridColumnCount and cardColumnCount adapt with ultrawide caps', () {
     expect(responsiveLibraryGridColumnCount(320), 2);
     expect(responsiveLibraryGridColumnCount(400), 2);
     expect(responsiveLibraryGridColumnCount(600), 3);
     expect(responsiveLibraryGridColumnCount(960), 5);
     expect(responsiveLibraryGridColumnCount(1280), greaterThanOrEqualTo(6));
+    expect(responsiveLibraryGridColumnCount(4000), kMaxResponsiveLibraryGridColumns);
+    expect(responsiveLibraryCardColumnCount(4000), kMaxResponsiveLibraryCardColumns);
+  });
+
+  testWidgets('grid card displays all tags completely without truncation', (
+    tester,
+  ) async {
+    final tags = List<String>.generate(12, (i) => 'Tag$i');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 200,
+            child: LibraryLikeSingleAudioGridCardContent(
+              title: 'Many tags work',
+              metadata: LibraryLikeInfoMetadata(tags: tags),
+              voiceActorLabel: 'VA',
+              circleLabel: 'Circle',
+              tagsLabel: 'Tags',
+              releaseDateLabel: 'Date',
+              ratingLabel: 'Rating',
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final tag in tags) {
+      expect(find.text('#$tag'), findsOneWidget);
+    }
+    expect(find.text('+4'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('grid card metadata paints after the text cache evicts entries', (
@@ -244,7 +275,7 @@ void main() {
         Theme.of(tester.element(find.byType(LibraryLikeCardActions))).platform ==
                 TargetPlatform.windows
             ? 19
-            : 22,
+            : 26,
       );
       final playIconRect = tester.getRect(find.byIcon(Icons.play_arrow_rounded));
       expect(playIconRect.right, closeTo(actionsRect.right, 0.1));

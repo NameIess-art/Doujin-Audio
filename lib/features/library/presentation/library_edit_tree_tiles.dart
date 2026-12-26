@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/presentation/item_actions.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -10,8 +12,10 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/widgets/file_tree_expansion_motion.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/shimmer_loading.dart';
+import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import 'library_providers.dart';
+import 'work_detail_actions.dart';
 
 import 'library_edit_tree_projection.dart';
 
@@ -351,7 +355,7 @@ class _LibraryEditTreeListState extends ConsumerState<LibraryEditTreeList>
               ? _LibraryEditFolderTreeTile(
                   libraryPath: widget.libraryPath,
                   folder: node,
-                  includedCount: counts[node.folderPath]!,
+                  includedCount: counts[node.folderPath] ?? 0,
                   expanded: _isFolderExpanded(node.pathValue),
                   onToggle: () => _toggleFolder(node),
                   onRememberFolder: widget.onRememberFolder,
@@ -408,63 +412,86 @@ class _LibraryEditFolderTreeTile extends ConsumerWidget {
       folderPath,
     );
     final muted = libraryService.isLibraryPathExcluded(libraryPath, folderPath);
+    void toggleExclude() {
+      if (inheritedExcluded) return;
+      if (folder.children.isNotEmpty) {
+        onRememberFolder(folderPath, folder);
+      }
+      libraryService.setLibraryFolderExcluded(
+        libraryPath,
+        folderPath,
+        !explicitExcluded,
+      );
+    }
+
     return Semantics(
       expanded: expanded,
-      child: FileTreeRow(
-        title: folder.name,
-        subtitle: i18n.tr('audio_count', {'count': includedCount}),
-        depth: folder.depth,
-        minHeight: isRoot ? _libraryEditRowMinHeight : 48,
-        titleMaxLines: isRoot ? 2 : 1,
-        reserveSubtitleSpace: true,
-        verticalPadding: isRoot ? 4 : 2,
-        isFolder: true,
-        titleColor: muted
-            ? cs.onSurfaceVariant
-            : (expanded ? cs.primary : cs.onSurface),
-        surfaceKey: ValueKey('library-edit-folder-surface:$folderPath'),
-        onTap: onToggle,
-        leading: Icon(
-          muted
-              ? Icons.folder_off_rounded
-              : (expanded
-                    ? AppDesignTokens.openFolderIcon
-                    : AppDesignTokens.folderIcon),
-          size: AppDesignTokens.fileEntryIconSize,
-          color: muted
-              ? cs.onSurfaceVariant
-              : AppDesignTokens.of(context).folderColor,
+      child: UnifiedContextMenuRegion(
+        enabled: defaultTargetPlatform == TargetPlatform.windows,
+        shape: const RoundedRectangleBorder(
+          borderRadius: FileTreeRow.borderRadius,
         ),
-        trailingSpacing: AppSpacing.xxs,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: _LibraryEditExclusionButton(
-                excluded: explicitExcluded,
-                inheritedExcluded: inheritedExcluded,
-                onPressed: inheritedExcluded
-                    ? null
-                    : () {
-                        if (folder.children.isNotEmpty) {
-                          onRememberFolder(folderPath, folder);
-                        }
-                        libraryService.setLibraryFolderExcluded(
-                          libraryPath,
-                          folderPath,
-                          !explicitExcluded,
-                        );
-                      },
+        buildEntries: () => [
+          if (defaultTargetPlatform == TargetPlatform.windows)
+            ...resolveItemActions(i18n, {
+              ItemAction.folder: () =>
+                  openLocalContainingFolder(context, ref, folderPath),
+            }),
+          if (!inheritedExcluded)
+            UnifiedMenuEntry<VoidCallback>.action(
+              value: toggleExclude,
+              icon: explicitExcluded
+                  ? Icons.restore_rounded
+                  : Icons.block_rounded,
+              label: i18n.tr(explicitExcluded ? 'restore' : 'exclude'),
+              destructive: !explicitExcluded,
+            ),
+        ],
+        child: FileTreeRow(
+          title: folder.name,
+          subtitle: i18n.tr('audio_count', {'count': includedCount}),
+          depth: folder.depth,
+          minHeight: isRoot ? _libraryEditRowMinHeight : 48,
+          titleMaxLines: isRoot ? 2 : 1,
+          reserveSubtitleSpace: true,
+          verticalPadding: isRoot ? 4 : 2,
+          isFolder: true,
+          titleColor: muted
+              ? cs.onSurfaceVariant
+              : (expanded ? cs.primary : cs.onSurface),
+          surfaceKey: ValueKey('library-edit-folder-surface:$folderPath'),
+          onTap: onToggle,
+          leading: Icon(
+            muted
+                ? Icons.folder_off_rounded
+                : (expanded
+                      ? AppDesignTokens.openFolderIcon
+                      : AppDesignTokens.folderIcon),
+            size: AppDesignTokens.fileEntryIconSize,
+            color: muted
+                ? cs.onSurfaceVariant
+                : AppDesignTokens.of(context).folderColor,
+          ),
+          trailingSpacing: AppSpacing.xxs,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: _LibraryEditExclusionButton(
+                  excluded: explicitExcluded,
+                  inheritedExcluded: inheritedExcluded,
+                  onPressed: inheritedExcluded ? null : toggleExclude,
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            FileTreeExpansionArrow(
-              expanded: expanded,
-              color: muted
-                  ? cs.onSurfaceVariant
-                  : (expanded ? cs.primary : cs.onSurfaceVariant),
-            ),
-          ],
+              const SizedBox(width: 2),
+              FileTreeExpansionArrow(
+                expanded: expanded,
+                color: muted
+                    ? cs.onSurfaceVariant
+                    : (expanded ? cs.primary : cs.onSurfaceVariant),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -493,32 +520,65 @@ class _LibraryEditTrackTile extends ConsumerWidget {
     final libraryFacade = ref.read(libraryFacadeProvider);
     final cs = Theme.of(context).colorScheme;
 
-    return FileTreeRow(
-      title: viewState.title,
-      depth: depth,
-      minHeight: 48,
-      titleMaxLines: 2,
-      verticalPadding: 2,
-      titleColor: viewState.muted ? cs.onSurfaceVariant : cs.onSurface,
-      surfaceKey: ValueKey('library-edit-track-surface:$trackPath'),
-      leading: Icon(
-        viewState.muted
-            ? Icons.music_off_rounded
-            : AppDesignTokens.audioFileIcon,
-        color: viewState.muted ? cs.onSurfaceVariant : cs.primary,
-        size: AppDesignTokens.fileEntryIconSize,
+    void toggleExclude() {
+      if (viewState.inheritedExcluded) return;
+      libraryFacade.setLibraryTrackExcluded(
+        libraryPath,
+        trackPath,
+        !viewState.explicitExcluded,
+      );
+    }
+
+    return UnifiedContextMenuRegion(
+      enabled: defaultTargetPlatform == TargetPlatform.windows,
+      shape: const RoundedRectangleBorder(
+        borderRadius: FileTreeRow.borderRadius,
       ),
-      trailingSpacing: AppSpacing.xxs,
-      trailing: _LibraryEditExclusionButton(
-        excluded: viewState.explicitExcluded,
-        inheritedExcluded: viewState.inheritedExcluded,
-        onPressed: viewState.inheritedExcluded
-            ? null
-            : () => libraryFacade.setLibraryTrackExcluded(
-                libraryPath,
-                trackPath,
-                !viewState.explicitExcluded,
+      buildEntries: () {
+        final i18n = ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(appLanguageProviderInstanceProvider);
+        return [
+          if (defaultTargetPlatform == TargetPlatform.windows)
+            ...resolveItemActions(i18n, {
+              ItemAction.folder: () =>
+                  openLocalContainingFolder(context, ref, trackPath),
+            }),
+          if (!viewState.inheritedExcluded)
+            UnifiedMenuEntry<VoidCallback>.action(
+              value: toggleExclude,
+              icon: viewState.explicitExcluded
+                  ? Icons.restore_rounded
+                  : Icons.block_rounded,
+              label: i18n.tr(
+                viewState.explicitExcluded ? 'restore' : 'exclude',
               ),
+              destructive: !viewState.explicitExcluded,
+            ),
+        ];
+      },
+      child: FileTreeRow(
+        title: viewState.title,
+        depth: depth,
+        minHeight: 48,
+        titleMaxLines: 2,
+        verticalPadding: 2,
+        titleColor: viewState.muted ? cs.onSurfaceVariant : cs.onSurface,
+        surfaceKey: ValueKey('library-edit-track-surface:$trackPath'),
+        leading: Icon(
+          viewState.muted
+              ? Icons.music_off_rounded
+              : AppDesignTokens.audioFileIcon,
+          color: viewState.muted ? cs.onSurfaceVariant : cs.primary,
+          size: AppDesignTokens.fileEntryIconSize,
+        ),
+        trailingSpacing: AppSpacing.xxs,
+        trailing: _LibraryEditExclusionButton(
+          excluded: viewState.explicitExcluded,
+          inheritedExcluded: viewState.inheritedExcluded,
+          onPressed: viewState.inheritedExcluded ? null : toggleExclude,
+        ),
       ),
     );
   }

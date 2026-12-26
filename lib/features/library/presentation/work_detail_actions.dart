@@ -320,10 +320,35 @@ class WorkDetailActionBar extends StatelessWidget {
   }
 }
 
-class _WorkDetailOverflowMenuButton extends StatelessWidget {
+class _WorkDetailOverflowMenuButton extends StatefulWidget {
   const _WorkDetailOverflowMenuButton({required this.items});
 
   final List<WorkDetailBarAction> items;
+
+  @override
+  State<_WorkDetailOverflowMenuButton> createState() =>
+      _WorkDetailOverflowMenuButtonState();
+}
+
+class _WorkDetailOverflowMenuButtonState
+    extends State<_WorkDetailOverflowMenuButton> {
+  bool _loading = false;
+
+  Future<void> _runSelected(
+    BuildContext anchorContext,
+    WorkDetailBarAction item,
+  ) async {
+    final callback = item.onOverflowSelected;
+    if (callback == null || _loading) return;
+    final result = callback(anchorContext);
+    if (result is! Future<void>) return;
+    setState(() => _loading = true);
+    try {
+      await result;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -331,9 +356,10 @@ class _WorkDetailOverflowMenuButton extends StatelessWidget {
     return Builder(
       builder: (anchorContext) => UnifiedPopupMenuButton<WorkDetailBarAction>(
         tooltip: moreTooltip,
+        enabled: !_loading,
         openBelow: true,
         entries: [
-          for (final item in items)
+          for (final item in widget.items)
             UnifiedMenuEntry<WorkDetailBarAction>.action(
               value: item,
               icon: item.icon,
@@ -343,15 +369,15 @@ class _WorkDetailOverflowMenuButton extends StatelessWidget {
         ],
         onSelected: (item) {
           if (!anchorContext.mounted) return;
-          final callback = item.onOverflowSelected;
-          if (callback != null) unawaited(Future.value(callback(anchorContext)));
+          unawaited(_runSelected(anchorContext, item));
         },
         triggerBuilder: (context, onPressed) => WorkDetailActionButton(
           key: const ValueKey('work_detail_more_actions'),
           label: moreTooltip,
           icon: Icons.more_horiz_rounded,
           showLabel: false,
-          onPressed: onPressed,
+          loading: _loading,
+          onPressed: _loading ? null : onPressed,
         ),
       ),
     );
@@ -367,6 +393,7 @@ class WorkDetailActionButton extends StatelessWidget {
     this.dropdown = false,
     this.emphasized = false,
     this.showLabel = true,
+    this.loading = false,
   });
 
   final String label;
@@ -375,6 +402,7 @@ class WorkDetailActionButton extends StatelessWidget {
   final bool dropdown;
   final bool emphasized;
   final bool showLabel;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -458,12 +486,21 @@ class WorkDetailActionButton extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: 17,
-            color: iconColor,
-            semanticLabel: showLabel ? null : label,
-          ),
+          if (loading)
+            SizedBox.square(
+              dimension: 15,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colors.primary,
+              ),
+            )
+          else
+            Icon(
+              icon,
+              size: 17,
+              color: iconColor,
+              semanticLabel: showLabel ? null : label,
+            ),
           if (showLabel) ...[
             const SizedBox(width: 4),
             Flexible(child: labelText),

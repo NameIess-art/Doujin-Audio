@@ -11,6 +11,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
+import com.doujin.audio.scanner.FolderScanOperations
 import com.doujin.audio.storage.DocumentPathResolver
 import com.doujin.audio.storage.LanDocumentStreams
 import com.doujin.audio.storage.DocumentStorageOperations
@@ -281,6 +282,100 @@ class DocumentPathResolverTest {
         }
     }
 
+    @Test
+    fun `deleteDocumentPath rejects empty synthetic paths and traversal without deleting root`() {
+        val storage = DocumentStorageOperations(RuntimeEnvironment.getApplication())
+        provider.allowDelete = true
+
+        for (malformed in listOf("$selected::", "$selected::///", "$selected::..", "$selected::CD1/..")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                storage.deleteDocumentPath(malformed)
+            }
+        }
+        assertTrue(provider.attemptedDeletes.isEmpty())
+    }
+
+    @Test
+    fun `deleteDocumentPath uses exact case-sensitive unique resolution for synthetic children`() {
+        val storage = DocumentStorageOperations(RuntimeEnvironment.getApplication())
+        provider.allowDelete = true
+        provider.addEntry("child-cd", "case-upper", "Track.mp3", "audio/mpeg")
+        provider.addEntry("child-cd", "case-lower", "track.mp3", "audio/mpeg")
+        provider.addEntry("child-cd", "dup-1", "dup.mp3", "audio/mpeg")
+        provider.addEntry("child-cd", "dup-2", "dup.mp3", "audio/mpeg")
+
+        // Exact case match deletes only lowercase track.mp3, never Track.mp3.
+        assertTrue(storage.deleteDocumentPath("$selected::CD1::track.mp3"))
+        assertEquals(listOf(documentUri("case-lower")), provider.attemptedDeletes)
+
+        // Deleting lowercase again does NOT match Track.mp3 via ignoreCase fallback.
+        provider.attemptedDeletes.clear()
+        assertFalse(storage.deleteDocumentPath("$selected::CD1::track.mp3"))
+        assertTrue(provider.attemptedDeletes.isEmpty())
+
+        // Ambiguous duplicate display names are refused rather than deleting an arbitrary row.
+        assertFalse(storage.deleteDocumentPath("$selected::CD1::dup.mp3"))
+        assertTrue(provider.attemptedDeletes.isEmpty())
+    }
+
+    @Test
+    fun `SAF subtitle move rejects deleting the audio track itself`() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = DocumentStorageOperations(context)
+        val subtitles = SubtitleOperations(context, storage)
+        provider.allowDelete = true
+        val audioUri = documentUri("child-audio").toString()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            subtitles.write(
+                trackPath = audioUri,
+                groupKey = "$selected::CD1",
+                extension = ".srt",
+                bytes = "1\n00:00:00,000 --> 00:00:01,000\nhi\n".toByteArray(),
+                sourcePath = audioUri,
+                overwrite = true
+            )
+        }
+        assertTrue(provider.attemptedDeletes.isEmpty())
+
+        // Fail-closed: unknown/unqueryable or incomplete-metadata SAF source is also rejected.
+        val missingSourceUri = documentUri("nonexistent-source").toString()
+        assertThrows(IllegalArgumentException::class.java) {
+            subtitles.write(
+                trackPath = audioUri,
+                groupKey = "$selected::CD1",
+                extension = ".srt",
+                bytes = "1\n00:00:00,000 --> 00:00:01,000\nhi\n".toByteArray(),
+                sourcePath = missingSourceUri,
+                overwrite = true
+            )
+        }
+        provider.addEntry("child-cd", "blank-meta", "", "application/octet-stream")
+        assertThrows(IllegalArgumentException::class.java) {
+            subtitles.write(
+                trackPath = audioUri,
+                groupKey = "$selected::CD1",
+                extension = ".srt",
+                bytes = "1\n00:00:00,000 --> 00:00:01,000\nhi\n".toByteArray(),
+                sourcePath = documentUri("blank-meta").toString(),
+                overwrite = true
+            )
+        }
+        assertTrue(provider.attemptedDeletes.isEmpty())
+    }
+
+    @Test
+    fun `cyclic SAF directory enumeration terminates and marks scan incomplete`() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = DocumentStorageOperations(context)
+        val scanner = FolderScanOperations(context, storage)
+        provider.addEntry("authorized-root", "authorized-root", "root", DocumentsContract.Document.MIME_TYPE_DIR)
+        provider.addEntry("root-cd", "authorized-root", "loop-back", DocumentsContract.Document.MIME_TYPE_DIR)
+
+        val result = scanner.scanFolder(grant.toString())
+        assertFalse(result.complete)
+    }
+
     private fun documentUri(id: String) = DocumentsContract.buildDocumentUriUsingTree(grant, id)
 
     private fun revisionOf(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
@@ -319,6 +414,10 @@ class DocumentPathResolverTest {
             rows.removeAll { it[0] == id }
             rows.add(listOf(id, name, "application/octet-stream"))
             fileForDocument(id).writeText(content)
+        }
+
+        fun addEntry(parentId: String, id: String, name: String, mime: String) {
+            folders.getOrPut(parentId) { mutableListOf() }.add(listOf(id, name, mime))
         }
 
         private fun fileForDocument(id: String) = documentFiles.getOrPut(id) {

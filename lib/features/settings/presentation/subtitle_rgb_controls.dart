@@ -1,9 +1,26 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
+
+const List<Color> _subtitleColorPresets = <Color>[
+  Color(0xFFFFFFFF),
+  Color(0xFF000000),
+  Color(0xFFFFE57F),
+  Color(0xFF80DEEA),
+  Color(0xFFF8BBD0),
+  Color(0xFFA5D6A7),
+];
+
+String _rgbHexLabel(int r, int g, int b) =>
+    '#${r.toRadixString(16).padLeft(2, '0')}'
+            '${g.toRadixString(16).padLeft(2, '0')}'
+            '${b.toRadixString(16).padLeft(2, '0')}'
+        .toUpperCase();
 
 class SubtitleRgbControls extends StatelessWidget {
   const SubtitleRgbControls({
@@ -31,11 +48,15 @@ class SubtitleRgbControls extends StatelessWidget {
   final TextStyle? labelStyle;
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppDesignTokens.of(context);
     final color = currentColor ?? defaultColor;
     final r = (color.r * 255).round();
     final g = (color.g * 255).round();
     final b = (color.b * 255).round();
     final a = (color.a * 255).round();
+    final resolvedColor = Color.fromARGB(a, r, g, b);
+    final hexLabel = _rgbHexLabel(r, g, b);
 
     Widget channel(String name, int value, Color Function(int) update) =>
         _RgbSliderRow(
@@ -56,6 +77,14 @@ class SubtitleRgbControls extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(label, style: labelStyle)),
+              Text(
+                hexLabel,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 6),
               if (currentColor != null) ...[
                 IconButton(
                   style: appCompactIconButtonStyle(
@@ -71,24 +100,109 @@ class SubtitleRgbControls extends StatelessWidget {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                  color: Color.fromARGB(a, r, g, b),
+                  color: resolvedColor,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: appOverlayBorderColor(
-                      cs,
-                      AppDesignTokens.of(context),
-                    ),
+                    color: appOverlayBorderColor(cs, tokens),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final preset in _subtitleColorPresets)
+              _SubtitleColorPresetDot(
+                color: preset,
+                selected:
+                    (preset.toARGB32() & 0xFFFFFF) ==
+                    (resolvedColor.toARGB32() & 0xFFFFFF),
+                cs: cs,
+                tokens: tokens,
+                onTap: () {
+                  onChangeStart();
+                  onChanged(
+                    Color.fromARGB(
+                      a,
+                      (preset.r * 255).round(),
+                      (preset.g * 255).round(),
+                      (preset.b * 255).round(),
+                    ),
+                  );
+                  onChangeEnd();
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
         channel('R', r, (v) => Color.fromARGB(a, v, g, b)),
         channel('G', g, (v) => Color.fromARGB(a, r, v, b)),
         channel('B', b, (v) => Color.fromARGB(a, r, g, v)),
       ],
+    );
+  }
+}
+
+class _SubtitleColorPresetDot extends StatelessWidget {
+  const _SubtitleColorPresetDot({
+    required this.color,
+    required this.selected,
+    required this.cs,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  final Color color;
+  final bool selected;
+  final ColorScheme cs;
+  final AppDesignTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hex = _rgbHexLabel(
+      (color.r * 255).round(),
+      (color.g * 255).round(),
+      (color.b * 255).round(),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: hex,
+      child: Tooltip(
+        message: hex,
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: AnimatedContainer(
+                duration: tokens.motionFast,
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected
+                        ? cs.primary
+                        : appOverlayBorderColor(cs, tokens),
+                    width: selected ? 2.5 : 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -234,7 +348,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
           ),
         ),
         SizedBox(
-          width: 54,
+          width: math.max(58.0, 54.0 * MediaQuery.textScalerOf(context).scale(1)),
           child: MergeSemantics(
             child: Semantics(
               label: channel,

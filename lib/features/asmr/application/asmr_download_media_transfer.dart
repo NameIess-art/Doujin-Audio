@@ -412,7 +412,7 @@ class AsmrHlsAudioTransfer {
       var timeMs = 0;
       var bytes = -1;
       final output = process.stdout
-          .transform(utf8.decoder)
+          .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .forEach((line) {
             if (line.startsWith('out_time_us=')) {

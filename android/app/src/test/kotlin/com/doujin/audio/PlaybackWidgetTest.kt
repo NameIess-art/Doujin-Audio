@@ -1,12 +1,15 @@
 package com.doujin.audio
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.PorterDuffColorFilter
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -106,43 +109,58 @@ class PlaybackWidgetTest {
             "darkPrimary" to 0xffff9eb5.toInt(), "darkOnPrimary" to 0xff481225.toInt()
         )
         val paused = PlaybackWidgetState("s", "Rain", "Evening", null, false, true, false)
+        val coverArt = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         for (provider in listOf(StandardPlaybackWidget(), CompactPlaybackWidget(), SquarePlaybackWidget())) {
             PlaybackWidgetTheme.sync(context, "system", palette)
             val root = provider.render(context, paused, 140).apply(context, FrameLayout(context))
-            fun checkColors(prefix: String) {
-                assertEquals(Color.WHITE, root.findViewById<TextView>(R.id.widget_title).currentTextColor)
-                assertEquals(0xE6FFFFFF.toInt(), root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
-                fun tint(id: Int) = shadowOf(
-                    root.findViewById<ImageView>(id).colorFilter as PorterDuffColorFilter
-                ).color
+            fun tint(id: Int) = shadowOf(
+                root.findViewById<ImageView>(id).colorFilter as PorterDuffColorFilter
+            ).color
+            fun checkNoCoverColors(prefix: String) {
+                assertEquals(View.GONE, root.findViewById<View>(R.id.widget_scrim).visibility)
+                assertEquals(palette[prefix + "Title"], root.findViewById<TextView>(R.id.widget_title).currentTextColor)
+                assertEquals(palette[prefix + "Subtitle"], root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
                 assertEquals(palette[prefix + "Surface"], tint(R.id.widget_background))
                 val borderView = root.findViewById<ImageView>(R.id.widget_border)
                 val expectedBorder = palette[prefix + "Border"]!!
                 if (Build.VERSION.SDK_INT >= 31) {
                     assertEquals(expectedBorder, borderView.imageTintList?.defaultColor)
+                    assertEquals(palette[prefix + "Title"], root.findViewById<ImageView>(R.id.widget_previous).imageTintList?.defaultColor)
+                    assertEquals(palette[prefix + "Title"], root.findViewById<ImageView>(R.id.widget_next).imageTintList?.defaultColor)
                 } else {
                     assertEquals(expectedBorder or 0xFF000000.toInt(), tint(R.id.widget_border))
                     assertEquals(Color.alpha(expectedBorder), borderView.imageAlpha)
+                    assertEquals(palette[prefix + "Title"], tint(R.id.widget_previous))
+                    assertEquals(palette[prefix + "Title"], tint(R.id.widget_next))
                 }
                 assertEquals(palette[prefix + "Soft"], tint(R.id.widget_art_placeholder))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_art_placeholder_icon))
                 assertEquals(palette[prefix + "Primary"], tint(R.id.widget_toggle_background))
-                assertEquals(Color.WHITE, root.findViewById<ImageView>(R.id.widget_previous).imageTintList?.defaultColor)
-                assertEquals(Color.WHITE, root.findViewById<ImageView>(R.id.widget_next).imageTintList?.defaultColor)
                 assertEquals(palette[prefix + "OnPrimary"], tint(R.id.widget_toggle))
             }
-            checkColors("dark")
+            checkNoCoverColors("dark")
             val artwork = palette + ("darkPrimary" to 0xff85e1ff.toInt())
             provider.render(context, paused.copy(coverColors = artwork), 140).reapply(context, root)
-            assertEquals(artwork["darkPrimary"], shadowOf(root.findViewById<ImageView>(R.id.widget_toggle_background).colorFilter as PorterDuffColorFilter).color)
+            assertEquals(artwork["darkPrimary"], tint(R.id.widget_toggle_background))
+            provider.render(context, paused.copy(artwork = coverArt), 140).reapply(context, root)
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_scrim).visibility)
+            assertEquals(Color.WHITE, root.findViewById<TextView>(R.id.widget_title).currentTextColor)
+            assertEquals(0xE6FFFFFF.toInt(), root.findViewById<TextView>(R.id.widget_subtitle).currentTextColor)
+            if (Build.VERSION.SDK_INT >= 31) {
+                assertEquals(Color.WHITE, root.findViewById<ImageView>(R.id.widget_previous).imageTintList?.defaultColor)
+                assertEquals(Color.WHITE, root.findViewById<ImageView>(R.id.widget_next).imageTintList?.defaultColor)
+            } else {
+                assertEquals(Color.WHITE, tint(R.id.widget_previous))
+                assertEquals(Color.WHITE, tint(R.id.widget_next))
+            }
             provider.render(context, paused, 140).reapply(context, root)
-            checkColors("dark")
+            checkNoCoverColors("dark")
             PlaybackWidgetTheme.sync(context, "light", palette)
             provider.render(context, paused.copy(playing = true), 140).reapply(context, root)
-            checkColors("light")
+            checkNoCoverColors("light")
             PlaybackWidgetTheme.sync(context, "dark", palette)
             provider.render(context, null, 140).reapply(context, root)
-            checkColors("dark")
+            checkNoCoverColors("dark")
         }
     }
 
@@ -270,6 +288,8 @@ class PlaybackWidgetTest {
             val scrim = root.findViewById<ImageView>(R.id.widget_scrim)
             if (Build.VERSION.SDK_INT >= 31) {
                 assertTrue(root.clipToOutline)
+                val rootBg = root.background as GradientDrawable
+                assertEquals(Color.TRANSPARENT, rootBg.color?.defaultColor)
             } else {
                 val bitmap = (image.drawable as BitmapDrawable).bitmap
                 assertEquals(Color.TRANSPARENT, bitmap.getPixel(0, 0))
@@ -288,7 +308,7 @@ class PlaybackWidgetTest {
             when (provider) {
                 is SquarePlaybackWidget -> {
                     assertEquals(height - 8, controls.bottom)
-                    assertEquals(40, controls.height)
+                    assertEquals(36, controls.height)
                 }
                 is CompactPlaybackWidget -> {
                     assertEquals(width - 6, controls.right)
@@ -314,8 +334,8 @@ class PlaybackWidgetTest {
             )
             root.layout(0, 0, width, height)
             assertEquals(original, listOf(title, controls).map(::bounds))
-            assertEquals(View.VISIBLE, scrim.visibility)
-            assertEquals(Color.WHITE, title.currentTextColor)
+            assertEquals(View.GONE, scrim.visibility)
+            assertEquals(context.getColor(R.color.widget_title), title.currentTextColor)
             val fallback = root.findViewById<View>(R.id.widget_art_placeholder)
             assertEquals(View.VISIBLE, fallback.visibility)
             assertEquals(listOf(0, 0, width, height), bounds(fallback))
@@ -324,5 +344,68 @@ class PlaybackWidgetTest {
             assertEquals(View.GONE, fallback.visibility)
             assertEquals(View.INVISIBLE, root.findViewById<View>(R.id.widget_art_placeholder_icon).visibility)
         }
+    }
+
+    @Test
+    fun `square keeps readable transport icons and avoids vertical clipping at large fonts`() {
+        val state = PlaybackWidgetState("s", "Track", "Cue", null, true, true, true)
+        val provider = SquarePlaybackWidget()
+        val normalRoot = provider.render(context, state, 110, 110).apply(context, FrameLayout(context))
+        normalRoot.measure(
+            View.MeasureSpec.makeMeasureSpec(110, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(110, View.MeasureSpec.EXACTLY)
+        )
+        normalRoot.layout(0, 0, 110, 110)
+        for (id in listOf(R.id.widget_previous, R.id.widget_next)) {
+            val button = normalRoot.findViewById<View>(id)
+            assertTrue(button.width >= 30)
+            assertTrue(button.width - button.paddingLeft - button.paddingRight >= 18)
+        }
+
+        val large13 = context.createConfigurationContext(Configuration().apply { fontScale = 1.3f })
+        val root13 = provider.render(large13, state, 110, 110).apply(large13, FrameLayout(large13))
+        val slot = root13.findViewById<View>(R.id.widget_subtitle_slot)
+        assertEquals(View.GONE, slot.visibility)
+        RemoteViews(large13.packageName, R.layout.widget_square).apply {
+            setTextViewText(R.id.widget_subtitle, "Updated cue")
+            setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+        }.reapply(large13, root13)
+        assertEquals(View.GONE, slot.visibility)
+        provider.render(large13, state, 160, 110).reapply(large13, root13)
+        assertEquals(View.VISIBLE, slot.visibility)
+
+        val large20 = context.createConfigurationContext(Configuration().apply { fontScale = 2.0f })
+        val root20 = provider.render(large20, state, 110, 110).apply(large20, FrameLayout(large20))
+        assertEquals(View.GONE, root20.findViewById<View>(R.id.widget_subtitle_slot).visibility)
+        assertEquals(View.GONE, root20.findViewById<View>(R.id.widget_art_placeholder_icon).visibility)
+    }
+
+    @Test
+    fun `resolveWidgetSize uses orientation-appropriate min and max options`() {
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 180)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
+        }
+        val portrait = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT
+            }
+        )
+        val landscape = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply {
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+            }
+        )
+        assertEquals(110 to 160, PlaybackWidget.resolveWidgetSize(portrait, options))
+        assertEquals(180 to 90, PlaybackWidget.resolveWidgetSize(landscape, options))
+
+        val minOnly = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 120)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+        }
+        assertEquals(120 to 110, PlaybackWidget.resolveWidgetSize(portrait, minOnly))
+        assertEquals(120 to 110, PlaybackWidget.resolveWidgetSize(landscape, minOnly))
     }
 }

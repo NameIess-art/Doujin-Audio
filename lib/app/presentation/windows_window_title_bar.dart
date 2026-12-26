@@ -170,7 +170,7 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
   }
 }
 
-class WindowsWindowTitleBar extends StatefulWidget {
+class WindowsWindowTitleBar extends ConsumerStatefulWidget {
   const WindowsWindowTitleBar({super.key, this.language});
 
   static const double height = 32.0;
@@ -178,43 +178,57 @@ class WindowsWindowTitleBar extends StatefulWidget {
   final AppLanguageProvider? language;
 
   @override
-  State<WindowsWindowTitleBar> createState() => _WindowsWindowTitleBarState();
+  ConsumerState<WindowsWindowTitleBar> createState() =>
+      _WindowsWindowTitleBarState();
 }
 
-class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
-  static int _mountedCount = 0;
+class _WindowsWindowTitleBarState extends ConsumerState<WindowsWindowTitleBar> {
+  static final Set<_WindowsWindowTitleBarState> _activeInstances = {};
   Future<void> Function(bool visible)? _setCaptionVisible;
-  bool _registered = false;
+  bool _routeCurrent = false;
+  bool _captionSyncScheduled = false;
 
-  void _syncCaptionRegistration(
-    BuildContext context,
-    Future<void> Function(bool visible) setCaptionVisible,
-  ) {
-    _setCaptionVisible = setCaptionVisible;
-    final active = ModalRoute.isCurrentOf(context) != false;
-    if (active == _registered) return;
-    _registered = active;
-    if (active) {
-      _mountedCount++;
-      if (_mountedCount == 1) {
+  void _scheduleCaptionSync() {
+    if (_captionSyncScheduled) return;
+    _captionSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _captionSyncScheduled = false;
+      _applyCaptionRegistration();
+    });
+  }
+
+  void _applyCaptionRegistration() {
+    if (!mounted) return;
+    final setCaptionVisible = _setCaptionVisible;
+    if (setCaptionVisible == null) return;
+    final wasEmpty = _activeInstances.isEmpty;
+    if (_routeCurrent) {
+      _activeInstances.add(this);
+      if (wasEmpty) {
         unawaited(_syncCaptionVisible(setCaptionVisible, true));
       }
-    } else {
-      _mountedCount = _mountedCount > 0 ? _mountedCount - 1 : 0;
-      if (_mountedCount == 0) {
-        unawaited(_syncCaptionVisible(setCaptionVisible, false));
-      }
+    } else if (_activeInstances.remove(this) && _activeInstances.isEmpty) {
+      unawaited(_syncCaptionVisible(setCaptionVisible, false));
     }
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeCurrent = ModalRoute.isCurrentOf(context) != false;
+    _setCaptionVisible = ref
+        .read(windowsWindowControlsProvider)
+        .setCaptionVisible;
+    _scheduleCaptionSync();
+  }
+
+  @override
   void dispose() {
-    if (_registered) {
-      _registered = false;
-      _mountedCount = _mountedCount > 0 ? _mountedCount - 1 : 0;
-      if (_mountedCount == 0 && _setCaptionVisible != null) {
-        unawaited(_syncCaptionVisible(_setCaptionVisible!, false));
-      }
+    final setCaptionVisible = _setCaptionVisible;
+    if (_activeInstances.remove(this) &&
+        _activeInstances.isEmpty &&
+        setCaptionVisible != null) {
+      unawaited(_syncCaptionVisible(setCaptionVisible, false));
     }
     super.dispose();
   }
@@ -222,34 +236,33 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.language;
-    return Consumer(
-      builder: (context, ref, _) {
-        final controls = ref.watch(windowsWindowControlsProvider);
-        _syncCaptionRegistration(context, controls.setCaptionVisible);
-        if (lang != null) {
-          ref.watch(appLanguageStateProvider);
-          return _buildBar(
-            context,
-            translate: lang.tr,
-            runCommand: controls.runCommand,
-            maximized: controls.maximized,
-            maximizeButtonState: controls.maximizeButtonState,
-          );
-        }
-        final languageCode = Localizations.maybeLocaleOf(context)?.languageCode;
-        final strings = switch (languageCode) {
-          'zh' => appLanguageZh,
-          'ja' => appLanguageJa,
-          _ => appLanguageEn,
-        };
-        return _buildBar(
-          context,
-          translate: (key) => strings[key] ?? appLanguageEn[key] ?? key,
-          runCommand: controls.runCommand,
-          maximized: controls.maximized,
-          maximizeButtonState: controls.maximizeButtonState,
-        );
-      },
+    final controls = ref.watch(windowsWindowControlsProvider);
+    ref.listen(windowsWindowControlsProvider, (_, next) {
+      _setCaptionVisible = next.setCaptionVisible;
+      _scheduleCaptionSync();
+    });
+    if (lang != null) {
+      ref.watch(appLanguageStateProvider);
+      return _buildBar(
+        context,
+        translate: lang.tr,
+        runCommand: controls.runCommand,
+        maximized: controls.maximized,
+        maximizeButtonState: controls.maximizeButtonState,
+      );
+    }
+    final languageCode = Localizations.maybeLocaleOf(context)?.languageCode;
+    final strings = switch (languageCode) {
+      'zh' => appLanguageZh,
+      'ja' => appLanguageJa,
+      _ => appLanguageEn,
+    };
+    return _buildBar(
+      context,
+      translate: (key) => strings[key] ?? appLanguageEn[key] ?? key,
+      runCommand: controls.runCommand,
+      maximized: controls.maximized,
+      maximizeButtonState: controls.maximizeButtonState,
     );
   }
 
@@ -390,12 +403,15 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar> {
                         const AppBrandIcon(size: WindowsWindowTitleBar.height),
                         const SizedBox(width: 6),
                         Flexible(
-                          child: Text(
-                            translate('app_title'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurface,
+                          child: MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 1.25,
+                            child: Text(
+                              translate('app_title'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurface,
+                              ),
                             ),
                           ),
                         ),

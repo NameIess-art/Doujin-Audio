@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Orientation;
+import 'package:flutter/widgets.dart' show Orientation, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/logging/app_log_service.dart';
@@ -42,12 +42,21 @@ class AppOrientationPolicy {
   final List<DeviceOrientation> allowedOrientations;
 }
 
+double? _readPlatformShortestSide() {
+  final view = WidgetsBinding.instance.platformDispatcher.implicitView;
+  if (view == null || view.devicePixelRatio <= 0) return null;
+  final logical = view.physicalSize / view.devicePixelRatio;
+  if (logical.width <= 0 || logical.height <= 0) return null;
+  return logical.shortestSide;
+}
+
 final appOrientationControllerProvider = Provider<AppOrientationController>((
   ref,
 ) {
   final appLifecycle = ref.watch(appLifecyclePlatformServiceProvider);
   return AppOrientationController(
     videoDisplay: ref.watch(videoDisplayPlatformGatewayProvider),
+    readShortestSide: _readPlatformShortestSide,
     setSystemUiMode: defaultTargetPlatform == TargetPlatform.android
         ? (mode) => appLifecycle.setImmersiveMode(
             mode == SystemUiMode.immersiveSticky,
@@ -57,18 +66,23 @@ final appOrientationControllerProvider = Provider<AppOrientationController>((
 });
 
 class AppOrientationController {
+  static const double tabletShortestSideBreakpoint = 600.0;
+
   AppOrientationController({
     PreferredOrientationsSetter? setPreferredOrientations,
     SystemUiModeSetter? setSystemUiMode,
     VideoDisplayPlatformGateway? videoDisplay,
+    double? Function()? readShortestSide,
   }) : _setPreferredOrientations =
            setPreferredOrientations ?? _defaultSetPreferredOrientations,
        _setSystemUiMode = setSystemUiMode ?? _defaultSetSystemUiMode,
-       _videoDisplay = videoDisplay;
+       _videoDisplay = videoDisplay,
+       _readShortestSide = readShortestSide;
 
   final PreferredOrientationsSetter _setPreferredOrientations;
   final SystemUiModeSetter _setSystemUiMode;
   final VideoDisplayPlatformGateway? _videoDisplay;
+  final double? Function()? _readShortestSide;
   final Set<int> _fullscreenLeaseIds = <int>{};
   PlatformBrightnessLease? _brightnessLease;
   Future<void>? _brightnessUpdates;
@@ -76,11 +90,28 @@ class AppOrientationController {
 
   bool _playbackDetailVisible = false;
   Orientation? _bedtimeCanvasOrientation;
+  double? _reportedShortestSide;
   int _nextLeaseId = 0;
   AppOrientationPolicy? _appliedOrientation;
   SystemUiMode _appliedSystemUiMode = SystemUiMode.edgeToEdge;
 
   bool get isVideoFullscreen => _fullscreenLeaseIds.isNotEmpty;
+  bool get isImmersiveMode =>
+      _appliedSystemUiMode == SystemUiMode.immersiveSticky;
+
+  bool get _isLargeScreen {
+    final shortestSide = _reportedShortestSide ?? _readShortestSide?.call();
+    return shortestSide != null && shortestSide >= tabletShortestSideBreakpoint;
+  }
+
+  Future<void> updateShortestSide(double shortestSide) async {
+    if (defaultTargetPlatform == TargetPlatform.windows || shortestSide <= 0) {
+      return;
+    }
+    _reportedShortestSide = shortestSide;
+    if (isVideoFullscreen || _appliedOrientation == null) return;
+    await _applyPreferredOrientation();
+  }
 
   Future<void> updateTopRoute({
     required bool playbackDetailVisible,
@@ -224,7 +255,7 @@ class AppOrientationController {
       Orientation.landscape => AppOrientationPolicy.landscape,
       Orientation.portrait => AppOrientationPolicy.portrait,
       null =>
-        isVideoFullscreen || _playbackDetailVisible
+        isVideoFullscreen || _playbackDetailVisible || _isLargeScreen
             ? AppOrientationPolicy.rotatable
             : AppOrientationPolicy.portrait,
     };

@@ -24,14 +24,14 @@ void main() {
     expect(effects.sessionDetailPopDuration, const Duration(milliseconds: 320));
     expect(effects.menuBeginScale, 0.88);
     expect(effects.selectionMenuBeginScale, 0.92);
-    expect(effects.iconPressScale(transport: false), 0.84);
+    expect(effects.iconPressScale(transport: false), 0.90);
     expect(effects.iconPressScale(transport: true), 0.92);
     expect(effects.textPressScale(scaleOnPress: true), 0.94);
     expect(effects.textPressScale(scaleOnPress: false), isNull);
     expect(effects.surfacePressScale, 0.98);
     expect(
       effects.buttonDuration(AppButtonFeedbackKind.icon, pressed: true),
-      Duration.zero,
+      const Duration(milliseconds: 60),
     );
     expect(
       effects.buttonDuration(
@@ -39,17 +39,26 @@ void main() {
         pressed: true,
         transport: true,
       ),
-      const Duration(milliseconds: 105),
+      const Duration(milliseconds: 70),
     );
     for (final kind in AppButtonFeedbackKind.values) {
       expect(
         effects.buttonDuration(kind, pressed: false),
         Duration(
-          milliseconds: kind == AppButtonFeedbackKind.surface ? 180 : 160,
+          milliseconds: switch (kind) {
+            AppButtonFeedbackKind.icon => 165,
+            AppButtonFeedbackKind.text => 160,
+            AppButtonFeedbackKind.surface => 180,
+          },
         ),
       );
       if (kind != AppButtonFeedbackKind.icon) {
-        expect(effects.buttonDuration(kind, pressed: true), Duration.zero);
+        expect(
+          effects.buttonDuration(kind, pressed: true),
+          Duration(
+            milliseconds: kind == AppButtonFeedbackKind.surface ? 65 : 60,
+          ),
+        );
       }
     }
     for (final t in [0.0, 0.2, 0.5, 0.8, 1.0]) {
@@ -107,7 +116,7 @@ void main() {
       same(android),
     );
     expect(android.menuEnterDuration, const Duration(milliseconds: 200));
-    expect(android.iconPressScale(transport: false), 0.84);
+    expect(android.iconPressScale(transport: false), 0.90);
     expect(android.animateDecorativeScale, isTrue);
   });
 

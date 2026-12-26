@@ -815,6 +815,93 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+
+  testWidgets(
+    'Windows arrow volume shortcuts follow perceptual boost curve above 100%',
+    (tester) async {
+      playback.sessionById('primary')!
+        ..loadedPath = '/primary.mp3'
+        ..volume = 1.0;
+      await tester.pumpWidget(
+        app(const SizedBox(), focusedCardSessionId: 'primary'),
+      );
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 200));
+      // Display 1.0 -> 1.05 maps linearly across boost range (1.0..1.5 -> 1.0..3.0) to gain 1.20.
+      expect(native.volumes.last.$1, 'primary');
+      expect(native.volumes.last.$2, closeTo(1.20, 0.0001));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(native.volumes.last.$2, closeTo(1.0, 0.0001));
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Windows playbackOnly mode allows playback controls while blocking F1 and Escape navigation',
+    (tester) async {
+      final playbackOnly = ValueNotifier(true);
+      addTearDown(playbackOnly.dispose);
+      final navigator = GlobalKey<NavigatorState>();
+      playback.sessionById('primary')!
+        ..duration = const Duration(seconds: 30)
+        ..loadedPath = '/primary.mp3'
+        ..volume = 0.5;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playbackFacadeProvider.overrideWithValue(playback),
+            notificationFacadeProvider.overrideWithValue(notifications),
+            activeVisibleSessionCardIdProvider.overrideWith(
+              () => _TestCardIdNotifier('primary'),
+            ),
+            activeSessionDetailIdsProvider.overrideWith(
+              () => _TestDetailIdsNotifier(const []),
+            ),
+          ],
+          child: MaterialApp(
+            navigatorKey: navigator,
+            builder: (context, child) => GlobalShortcuts(
+              navigatorKey: navigator,
+              playbackOnly: playbackOnly,
+              child: child!,
+            ),
+            home: const Scaffold(body: Text('home')),
+          ),
+        ),
+      );
+      unawaited(
+        navigator.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('pushed')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // F1 and Escape do not open help or pop routes in floating playbackOnly mode.
+      await tester.sendKeyEvent(LogicalKeyboardKey.f1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppDialog), findsNothing);
+      expect(find.text('pushed'), findsOneWidget);
+
+      // Playback shortcuts still work.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(resumed, ['primary']);
+      expect(native.seeks, [('primary', const Duration(seconds: 5))]);
+      expect(native.volumes.last.$2, closeTo(0.55, 0.0001));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kWindowsPlatform,
+  );
 }
 
 class _TestCardIdNotifier extends ActiveVisibleSessionCardIdNotifier {

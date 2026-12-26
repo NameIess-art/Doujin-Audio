@@ -13,6 +13,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/library/presentation/library_tab_ui_helpers.dart';
 import 'package:doujin_audio/features/work_collection/application/collection_controller.dart';
+import 'package:doujin_audio/features/work_collection/domain/collection_store.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_actions.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_page.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
@@ -53,6 +54,27 @@ void main() {
       'sourceType': 'DLsite',
     }),
   );
+
+  test('reload skips corrupt groups and items without losing valid rows', () async {
+    final store = TestCollectionStore();
+    addTearDown(store.dispose);
+    final item = {...first.toItem(), 'group': 'g', 'created': '2'};
+    await store.write([
+      const CollectionRow(kind: 'group', id: 'g', data: {'name': 'OK', 'created': '1'}),
+      const CollectionRow(kind: 'group', id: 'a', data: {'created': '1'}),
+      const CollectionRow(kind: 'group', id: 'b', data: {'name': 'Bad', 'created': 'x'}),
+      for (final key in ['group', 'work', 'created', 'title'])
+        CollectionRow(kind: 'item', id: key, data: {...item}..remove(key)),
+      CollectionRow(kind: 'item', id: 'bad', data: {...item, 'created': 'x'}),
+      CollectionRow(kind: 'item', id: 'good', data: item),
+    ], []);
+    final controller = CollectionController(store, catalog: () => [first]);
+    addTearDown(controller.dispose);
+    await controller.settled;
+    expect(controller.error, isNull);
+    expect(controller.groups.single.items.single.id, 'good');
+    expect(controller.groups.single.updated, 2);
+  });
 
   test(
     'a unique local RJ copy takes priority even when the LAN peer is connected',
@@ -272,7 +294,7 @@ void main() {
       );
       expect(missing, findsOneWidget);
       expect(tester.widget<CollectionWorkTile>(missing).onTap, isNull);
-      expect(tester.widget<CollectionWorkTile>(missing).onLongPress, isNull);
+      expect(tester.widget<CollectionWorkTile>(missing).onLongPress, isNotNull);
       expect(
         find.textContaining(
           fixture.languageProvider.tr('collection_remote_offline'),

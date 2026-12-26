@@ -1,6 +1,7 @@
 part of 'settings_tab.dart';
 
 List<_SettingsSectionCard> _buildSettingsUpdateSection({
+  required TargetPlatform platform,
   required AppLanguageProvider i18n,
   required SettingsRepository settings,
   required ColorScheme cs,
@@ -9,7 +10,7 @@ List<_SettingsSectionCard> _buildSettingsUpdateSection({
   required VoidCallback onCheckForUpdates,
 }) {
   return [
-    if (defaultTargetPlatform != TargetPlatform.windows)
+    if (platform != TargetPlatform.windows)
       _SettingsSectionCard(
         title: i18n.tr('settings_group_permissions'),
         childrenUseOwnCards: true,

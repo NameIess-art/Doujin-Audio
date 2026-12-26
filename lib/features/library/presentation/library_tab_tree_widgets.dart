@@ -44,6 +44,9 @@ const double kLibraryChildFolderTileHeight = 44;
 const double kLibraryTrackTileHeight = 38;
 
 bool libraryTileExtentsAreFixed(BuildContext context) {
+  if (MediaQuery.textScalerOf(context).scale(14) > 14.5) {
+    return false;
+  }
   final theme = Theme.of(context);
   final padding =
       ListTileTheme.of(context).minVerticalPadding ??
@@ -429,6 +432,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       final showSearchExpandToggle =
           widget.onFolderExpansionChanged != null &&
           !widget.isSelectionMode &&
+          widget.displayMode != WorkLibraryDisplayMode.grid &&
           folder.children.isNotEmpty;
       final Widget trailingActions = showSearchExpandToggle
           ? Row(
@@ -520,8 +524,10 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           collapsedShape: RoundedRectangleBorder(borderRadius: folderRadius),
           tilePadding: const EdgeInsets.fromLTRB(6, 0, 4, 0),
           childrenPadding: const EdgeInsets.fromLTRB(4, 0, 0, 0),
-          title: SizedBox(
-            height: _childFolderTileHeight,
+          title: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: _childFolderTileHeight,
+            ),
             child: Row(
               children: [
                 Icon(
@@ -531,8 +537,10 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: SizedBox(
-                    height: _childFolderTitleBlockHeight,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: _childFolderTitleBlockHeight,
+                    ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -545,6 +553,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                                 terms: widget.searchQuery.trim().isEmpty
                                     ? null
                                     : extractSearchTerms(widget.searchQuery),
+                                maxLines: 1,
                                 style:
                                     Theme.of(
                                       context,
@@ -566,10 +575,13 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
               ],
             ),
           ),
-          trailing: SizedBox(
-            width: 30,
-            height: _childFolderTileHeight,
+          trailing: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: 30,
+              minHeight: _childFolderTileHeight,
+            ),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 if (_isLoadingChildren && _loadedFolder == null)
@@ -672,20 +684,23 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       ),
     );
 
-    final card = SwipeRevealCard(
-      buildMenu: () => isRootFolder
-          ? libraryItemActions(
-              context,
-              ref,
-              [LibraryBatchSelection.fromNode(folder)],
-              pinned: (_) => isPinned,
-              select: widget.onLongPress,
-            )
-          : resolveItemActions(i18n, {
+    List<ItemCommand> folderActions() => isRootFolder
+        ? libraryItemActions(
+            context,
+            ref,
+            [LibraryBatchSelection.fromNode(folder)],
+            pinned: (_) => isPinned,
+            select: widget.onLongPress,
+          )
+        : resolveItemActions(i18n, {
+            if (defaultTargetPlatform == TargetPlatform.windows)
               ItemAction.folder: () =>
                   openLocalContainingFolder(context, ref, folder.path),
-              ItemAction.remove: () => _removeFolder(context),
-            }),
+            ItemAction.remove: () => _removeFolder(context),
+          });
+
+    final swipeCard = SwipeRevealCard(
+      buildMenu: folderActions,
       shape: folderShape,
       swipeEnabled: false,
       enabled: !widget.isSelectionMode,
@@ -698,6 +713,18 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           : () => _expansionController?.collapse(),
       child: cardContent,
     );
+
+    final Widget card =
+        !isRootFolder &&
+            defaultTargetPlatform != TargetPlatform.windows &&
+            !widget.isSelectionMode
+        ? UnifiedContextMenuRegion(
+            openOnAndroidLongPress: true,
+            shape: folderShape,
+            buildEntries: folderActions,
+            child: swipeCard,
+          )
+        : swipeCard;
 
     final transition = UndoableRemovalTransition(hidden: isHidden, child: card);
     if (!_expanded || !widget.renderChildrenInline || !_hasLoadError) {
@@ -972,8 +999,10 @@ class _TrackNodeWidget extends ConsumerWidget {
             onTap: isSelectionMode
                 ? onToggleSelect
                 : () => unawaited(playSingleTrack()),
-            child: SizedBox(
-              height: kLibraryTrackTileHeight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: kLibraryTrackTileHeight,
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
                 child: Row(

@@ -349,6 +349,69 @@ void main() {
       );
     },
   );
+
+  test(
+    'file groups support flac, m4a, subtitle counts and select-all controls',
+    () {
+      final model = AsmrDownloadSelectionModel([
+        folder(
+          'Disc',
+          'Disc',
+          children: [
+            file('01.flac', 'Disc/01.flac'),
+            file('02.flac', 'Disc/02.flac'),
+            file('03.m4a', 'Disc/03.m4a'),
+            file('01.lrc', 'Disc/01.lrc', size: 128),
+            file('02.vtt', 'Disc/02.vtt', size: 128),
+            file('03.srt', 'Disc/03.srt', size: 128),
+          ],
+        ),
+      ]);
+
+      expect(model.groupStats(AsmrDownloadFileGroup.flac), (
+        selectedCount: 0,
+        totalCount: 2,
+      ));
+      expect(model.groupStats(AsmrDownloadFileGroup.m4a), (
+        selectedCount: 0,
+        totalCount: 1,
+      ));
+      expect(model.groupStats(AsmrDownloadFileGroup.subtitle), (
+        selectedCount: 0,
+        totalCount: 3,
+      ));
+      expect(model.allSelectionState, isFalse);
+
+      model.togglePath('Disc/01.flac', true);
+      expect(model.groupStats(AsmrDownloadFileGroup.flac), (
+        selectedCount: 1,
+        totalCount: 2,
+      ));
+      expect(model.groupSelection(AsmrDownloadFileGroup.flac), isFalse);
+      expect(model.allSelectionState, isNull);
+
+      model.toggleGroup(AsmrDownloadFileGroup.flac);
+      expect(model.groupStats(AsmrDownloadFileGroup.flac), (
+        selectedCount: 2,
+        totalCount: 2,
+      ));
+      expect(model.groupSelection(AsmrDownloadFileGroup.flac), isTrue);
+
+      model.toggleGroup(AsmrDownloadFileGroup.subtitle);
+      expect(model.groupStats(AsmrDownloadFileGroup.subtitle), (
+        selectedCount: 3,
+        totalCount: 3,
+      ));
+
+      model.toggleAll(true);
+      expect(model.allSelectionState, isTrue);
+      expect(model.selectedLeafCount(), 6);
+
+      model.toggleAll(false);
+      expect(model.allSelectionState, isFalse);
+      expect(model.selectedLeafCount(), 0);
+    },
+  );
 }
 
 class _CountingTrackFile extends AsmrTrackFile {

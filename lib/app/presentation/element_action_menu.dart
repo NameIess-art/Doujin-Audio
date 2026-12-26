@@ -219,9 +219,9 @@ Future<void> _applyInterestPreferenceWithUndo({
     if (!feedbackContext.mounted) return;
     showAppSnackBar(
       feedbackContext,
-      labels[messageKey]!.replaceAll('{value}', value),
+      _labelFor(labels, messageKey).replaceAll('{value}', value),
       icon: icon,
-      actionLabel: labels['undo']!,
+      actionLabel: _labelFor(labels, 'undo'),
       isUndoAction: true,
       replacementGroup: _elementInterestFeedbackGroup,
       onAction: () {
@@ -242,7 +242,7 @@ Future<void> _applyInterestPreferenceWithUndo({
             if (feedbackContext.mounted) {
               showAppSnackBar(
                 feedbackContext,
-                labels['operation_failed']!,
+                _labelFor(labels, 'operation_failed'),
                 tone: AppFeedbackTone.destructive,
                 icon: Icons.error_outline_rounded,
               );
@@ -260,7 +260,7 @@ Future<void> _applyInterestPreferenceWithUndo({
     if (feedbackContext.mounted) {
       showAppSnackBar(
         feedbackContext,
-        labels['operation_failed']!,
+        _labelFor(labels, 'operation_failed'),
         tone: AppFeedbackTone.destructive,
         icon: Icons.error_outline_rounded,
       );
@@ -280,10 +280,12 @@ List<UnifiedMenuEntry<VoidCallback>> _elementEntries(
       UnifiedMenuEntry.action(
         value: () {
           if (context.mounted) {
-            unawaited(run(context, action, labels['copied_to_clipboard']!));
+            unawaited(
+              run(context, action, _labelFor(labels, 'copied_to_clipboard')),
+            );
           }
         },
-        label: labels[action.labelKey]!,
+        label: _labelFor(labels, action.labelKey),
         icon: action.icon,
       ),
   ];
@@ -322,9 +324,12 @@ List<UnifiedMenuEntry<VoidCallback>> _elementEntries(
               );
             }
           },
-          label: labels[nextInterested
-              ? 'element_add_interest'
-              : 'element_remove_interest']!,
+          label: _labelFor(
+            labels,
+            nextInterested
+                ? 'element_add_interest'
+                : 'element_remove_interest',
+          ),
           icon: interestIcon,
         ),
       );
@@ -350,15 +355,21 @@ List<UnifiedMenuEntry<VoidCallback>> _elementEntries(
             );
           }
         },
-        label: labels[nextExcluded
-            ? 'element_add_disinterest'
-            : 'element_remove_disinterest']!,
+        label: _labelFor(
+          labels,
+          nextExcluded
+              ? 'element_add_disinterest'
+              : 'element_remove_disinterest',
+        ),
         icon: disinterestIcon,
       ),
     );
   }
   return entries;
 }
+
+String _labelFor(Map<String, String> labels, String key) =>
+    labels[key] ?? appLanguageEn[key] ?? key;
 
 Map<String, String> _elementActionLabelsFor(BuildContext context) =>
     switch (Localizations.localeOf(context).languageCode) {
@@ -574,16 +585,20 @@ class _RenderWorkCardElementAction extends RenderProxyBox
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (!attached || !_context.mounted) return;
     if (event is PointerDownEvent) {
-      if (_isWindows && event.buttons == kSecondaryMouseButton) {
+      if (event.buttons == kSecondaryMouseButton) {
         final tap = _tapRecognizer ??= TapGestureRecognizer()
           ..onSecondaryTapUp = _handleSecondaryTapUp;
         tap.addPointer(event);
         return;
       }
-      // On Windows, primary clicks open the parent work card rather than the
-      // element context menu; do not flash an unused press highlight on chips.
-      if (_isWindows || event.buttons != kPrimaryButton) return;
-      if (event.kind != PointerDeviceKind.touch) return;
+      // Primary mouse clicks open the parent work card rather than the element
+      // context menu; only touch/stylus long-press opens the element menu.
+      if (event.buttons != kPrimaryButton) return;
+      if (event.kind != PointerDeviceKind.touch &&
+          event.kind != PointerDeviceKind.stylus &&
+          event.kind != PointerDeviceKind.invertedStylus) {
+        return;
+      }
       final longPress = _longPressRecognizer ??= LongPressGestureRecognizer()
         ..onLongPressStart = _handleLongPressStart;
       longPress.addPointer(event);

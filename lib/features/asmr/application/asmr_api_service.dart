@@ -752,10 +752,16 @@ ComputeCallback<TransferableTypedData, Object?> _reviewDecoder(
   return (data) {
     final response = _decodeJsonPayload(data);
     if (response is! Map<String, dynamic>) return response;
-    return (response['works'] as List<dynamic>? ?? const <dynamic>[])
-        .whereType<Map<String, dynamic>>()
-        .map((json) => AsmrReviewRecord.fromJson(json, language: language))
-        .toList(growable: false);
+    final rawWorks = response['works'];
+    if (rawWorks is! List<dynamic>) return response;
+    final records = <AsmrReviewRecord>[];
+    for (final item in rawWorks) {
+      if (item is! Map<String, dynamic>) return response;
+      final record = AsmrReviewRecord.fromJson(item, language: language);
+      if (record.work.id <= 0) return response;
+      records.add(record);
+    }
+    return records;
   };
 }
 

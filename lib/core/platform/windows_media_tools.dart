@@ -62,19 +62,31 @@ class WindowsMediaTools {
     List<String> arguments,
   ) async {
     final process = await start(tool, arguments);
-    final output = process.stdout.transform(utf8.decoder).join();
+    final output = process.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .join();
     final error = process.stderr
         .transform(const Utf8Decoder(allowMalformed: true))
         .join();
     try {
-      final exitCode = await process.exitCode.timeout(
-        const Duration(seconds: 30),
-      );
-      return (exitCode: exitCode, output: await output, error: await error);
+      final (exitCode, stdoutText, stderrText) = await (
+        process.exitCode,
+        output,
+        error,
+      ).wait.timeout(const Duration(seconds: 30));
+      return (exitCode: exitCode, output: stdoutText, error: stderrText);
     } on TimeoutException {
       process.kill();
-      await process.exitCode;
-      await Future.wait([output, error]);
+      await process.exitCode.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => -1,
+      );
+      await Future.wait([output, error])
+          .timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => const <String>[],
+          )
+          .catchError((_) => const <String>[]);
       rethrow;
     }
   }

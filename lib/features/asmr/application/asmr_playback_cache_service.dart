@@ -71,8 +71,19 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
         : null;
     if (candidateName == null) return null;
     final file = File(path.join(root.path, candidateName));
-    if (await file.exists() && await file.length() > 0) {
-      return file.path;
+    final expectedBytes = _expectedBytes(track, source);
+    try {
+      if (await file.exists()) {
+        final length = await file.length();
+        if (length > 0 && (expectedBytes == null || length == expectedBytes)) {
+          await validateAsmrAudioFile(file);
+          return file.path;
+        }
+      }
+    } on FormatException {
+      // Treat truncated or corrupt cache entries as a cache miss.
+    } on FileSystemException {
+      // Treat concurrent eviction or unreadable files as a cache miss.
     }
     known.remove(candidateName);
     return null;
@@ -231,7 +242,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
       final legacyV1 = File(
         path.join(root.path, path.basename(target.path).substring(3)),
       );
-      if (await legacyV1.exists()) await legacyV1.delete();
+      await _deleteBestEffort(legacyV1);
       if (await target.exists()) {
         final length = await target.length();
         if (length > 0 && (expectedBytes == null || length == expectedBytes)) {
@@ -257,12 +268,12 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
             _knownCachedFiles?.add(path.basename(target.path));
             return target.path;
           } on FormatException {
-            await legacyV2Target.delete();
+            await _deleteBestEffort(legacyV2Target);
           } on FileSystemException {
             // Fall through to fresh download if rename races.
           }
         } else {
-          await legacyV2Target.delete();
+          await _deleteBestEffort(legacyV2Target);
         }
       }
 
@@ -300,10 +311,18 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
       if (!transfer.cancelled) _logFailure(error, stackTrace);
       return null;
     } finally {
+      await _deleteBestEffort(temp);
       lease.release();
-      if (await temp.exists()) {
-        await temp.delete();
+    }
+  }
+
+  static Future<void> _deleteBestEffort(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
       }
+    } on FileSystemException {
+      // Locked or already-removed cache temp files are cleaned on next sweep.
     }
   }
 

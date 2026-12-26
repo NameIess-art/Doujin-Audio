@@ -86,13 +86,16 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
             ),
           ),
           child: HeaderFloatingSurface(
-            child: TextSelectionTheme(
-              data: TextSelectionThemeData(
-                cursorColor: cs.primary,
-                selectionColor: cs.primary.withValues(alpha: 0.24),
-                selectionHandleColor: cs.primary,
-              ),
-              child: TextField(
+            clipContent: true,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.5,
+              child: TextSelectionTheme(
+                data: TextSelectionThemeData(
+                  cursorColor: cs.primary,
+                  selectionColor: cs.primary.withValues(alpha: 0.24),
+                  selectionHandleColor: cs.primary,
+                ),
+                child: TextField(
                 contextMenuBuilder: buildAppEditableTextMenu,
                 controller: widget.controller,
                 focusNode: _focusNode,
@@ -147,6 +150,7 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                   widget.onChanged(value.trim());
                 },
               ),
+            ),
             ),
           ),
         );

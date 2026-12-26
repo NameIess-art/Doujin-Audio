@@ -2,7 +2,6 @@ package com.doujin.audio.player.session
 
 import android.content.Context
 import android.os.Handler
-import java.util.concurrent.atomic.AtomicLong
 
 internal interface NativePlaybackStatePersistenceEnvironment {
     fun postDelayed(runnable: Runnable, delayMs: Long)
@@ -136,7 +135,7 @@ internal class NativePlaybackStatePersistenceCoordinator(
     private val hasSessions: () -> Boolean,
     private val hasActivePlayback: () -> Boolean,
     private val storedSessions: () -> List<StoredNativePlaybackSession>,
-    private val sessionRevisions: () -> Map<String, Long> = { emptyMap() },
+    private val sessionRevisions: (() -> Map<String, Long>)? = null,
     private val screenOffIntervalMs: Long = intervalMs,
     private val isScreenInteractive: () -> Boolean = { true }
 ) {
@@ -163,14 +162,17 @@ internal class NativePlaybackStatePersistenceCoordinator(
         isScreenInteractive = isScreenInteractive
     )
 
-    private val generation = AtomicLong(0L)
     private var tickerScheduled = false
     private var pendingDebounce = false
-    private var lastSubmittedSnapshots: List<StoredNativePlaybackSession>? = null
 
-    // Both caches are accessed only on the storage executor. Queue equality and
-    // serialization must not run on the player's application Looper.
-    private val persistedStructure = mutableMapOf<String, StoredNativePlaybackSession>()
+    // The executor claims a batch under this lock. Until then a newer batch can
+    // replace it, or a single-session operation can withdraw just its own row.
+    private val pendingLock = Any()
+    private var pendingBatch: MutableMap<String, StoredNativePlaybackSession>? = null
+
+    // Executor-only. One baseline covers both deduplication and structural diffs.
+    private data class Persisted(val revision: Long, val snapshot: StoredNativePlaybackSession)
+    private val persisted = mutableMapOf<String, Persisted>()
 
     private fun currentTickerIntervalMs(): Long =
         if (isScreenInteractive()) intervalMs else screenOffIntervalMs
@@ -234,82 +236,99 @@ internal class NativePlaybackStatePersistenceCoordinator(
     fun persistNow() {
         cancelScheduledPersist()
         val snapshots = if (hasSessions()) storedSessions() else emptyList()
-        val revisions = sessionRevisions()
+        val revisions = sessionRevisions?.invoke() ?: snapshots.associate {
+            it.sessionId to NativePlaybackStateStore.sessionRevision(it.sessionId)
+        }
         if (snapshots.isNotEmpty()) {
             environment.stageSessions(snapshots, revisions)
         }
-        val saveGeneration = generation.incrementAndGet()
+        val batch = snapshots.associateByTo(linkedMapOf()) { it.sessionId }
+        synchronized(pendingLock) { pendingBatch = batch }
         environment.execute {
-            if (saveGeneration != generation.get() || snapshots == lastSubmittedSnapshots) {
-                return@execute
+            synchronized(pendingLock) {
+                if (pendingBatch !== batch) return@execute
+                pendingBatch = null
             }
-            val previous = lastSubmittedSnapshots.orEmpty().associateBy { it.sessionId }
-            val changed = snapshots.filter { previous[it.sessionId] != it }
-            val progress = mutableListOf<StoredNativePlaybackSession>()
-            val metadata = mutableListOf<StoredNativePlaybackSession>()
-            val structure = mutableListOf<StoredNativePlaybackSession>()
-            for (stored in changed) {
-                val persisted = persistedStructure[stored.sessionId]
-                when {
-                    persisted != null &&
-                        nativePlaybackSnapshotsDifferOnlyByProgress(listOf(persisted), listOf(stored)) ->
-                        progress += stored
-                    persisted != null &&
-                        nativePlaybackSnapshotsDifferOnlyByMetadata(persisted, stored) ->
-                        metadata += stored
-                    else ->
-                        structure += stored
+            saveChanged(batch.values, revisions, skipUnchanged = true)
+        }
+    }
+
+    private fun saveChanged(
+        snapshots: Collection<StoredNativePlaybackSession>,
+        revisions: Map<String, Long>,
+        skipUnchanged: Boolean
+    ) {
+        val progress = mutableListOf<StoredNativePlaybackSession>()
+        val metadata = mutableListOf<StoredNativePlaybackSession>()
+        val structure = mutableListOf<StoredNativePlaybackSession>()
+        for (stored in snapshots) {
+            val id = stored.sessionId
+            val revision = revisions[id] ?: continue
+            if (revision != NativePlaybackStateStore.sessionRevision(id)) continue
+            val previous = persisted[id]?.takeIf { it.revision == revision }?.snapshot
+            when {
+                skipUnchanged && previous == stored -> continue
+                previous == null -> structure += stored
+                nativePlaybackSnapshotsDifferOnlyByProgress(listOf(previous), listOf(stored)) ->
+                    progress += stored
+                nativePlaybackSnapshotsDifferOnlyByMetadata(previous, stored) -> metadata += stored
+                else -> structure += stored
+            }
+        }
+        fun recordSaved(rows: List<StoredNativePlaybackSession>) {
+            for (row in rows) {
+                val id = row.sessionId
+                val revision = revisions.getValue(id)
+                if (revision == NativePlaybackStateStore.sessionRevision(id)) {
+                    persisted[id] = Persisted(revision, row)
                 }
             }
-            if (structure.isNotEmpty()) environment.saveSessions(structure, revisions)
-            if (metadata.isNotEmpty()) environment.saveSessionMetadata(metadata, revisions)
-            if (progress.isNotEmpty()) environment.saveSessionProgress(
-                progress.map(StoredNativePlaybackSession::toStoredProgress), revisions
-            )
-            structure.forEach { persistedStructure[it.sessionId] = it }
-            metadata.forEach { persistedStructure[it.sessionId] = it }
-            lastSubmittedSnapshots = snapshots
+        }
+        if (structure.isNotEmpty()) {
+            environment.saveSessions(structure, revisions)
+            recordSaved(structure)
+        }
+        if (metadata.isNotEmpty()) {
+            environment.saveSessionMetadata(metadata, revisions)
+            recordSaved(metadata)
+        }
+        if (progress.isNotEmpty()) {
+            environment.saveSessionProgress(progress.map(StoredNativePlaybackSession::toStoredProgress), revisions)
+            recordSaved(progress)
         }
     }
 
     fun persistSession(session: StoredNativePlaybackSession, revision: Long) {
-        generation.incrementAndGet()
-        val revisions = mapOf(session.sessionId to revision)
-        environment.stageSessions(listOf(session), revisions)
+        val id = session.sessionId
+        if (revision != NativePlaybackStateStore.sessionRevision(id)) return
+        synchronized(pendingLock) { pendingBatch?.remove(id) }
+        val revisions = mapOf(id to revision)
+        val snapshots = listOf(session)
+        environment.stageSessions(snapshots, revisions)
         environment.execute {
-            val persisted = persistedStructure[session.sessionId]
-            when {
-                persisted != null &&
-                    nativePlaybackSnapshotsDifferOnlyByProgress(listOf(persisted), listOf(session)) ->
-                    environment.saveSessionProgress(listOf(session.toStoredProgress()), revisions)
-                persisted != null &&
-                    nativePlaybackSnapshotsDifferOnlyByMetadata(persisted, session) ->
-                    environment.saveSessionMetadata(listOf(session), revisions)
-                else ->
-                    environment.saveSessions(listOf(session), revisions)
-            }
-            persistedStructure.remove(session.sessionId)
-            lastSubmittedSnapshots = lastSubmittedSnapshots?.filterNot { it.sessionId == session.sessionId }
+            saveChanged(snapshots, revisions, skipUnchanged = false)
+            // Retired sessions must not keep their queues alive in the service.
+            persisted.remove(id)
         }
     }
 
     fun removeSession(sessionId: String) {
-        generation.incrementAndGet()
+        synchronized(pendingLock) { pendingBatch?.remove(sessionId) }
         val revision = NativePlaybackStateStore.invalidateSession(sessionId)
         environment.execute {
-            environment.removeSession(sessionId, revision)
-            persistedStructure.remove(sessionId)
-            lastSubmittedSnapshots = lastSubmittedSnapshots?.filterNot { it.sessionId == sessionId }
+            if (revision == NativePlaybackStateStore.sessionRevision(sessionId)) {
+                environment.removeSession(sessionId, revision)
+            }
+            persisted.remove(sessionId)
         }
     }
 
     fun clearSessions() {
-        generation.incrementAndGet()
+        synchronized(pendingLock) { pendingBatch = null }
         val revision = NativePlaybackStateStore.invalidateAllSessions()
         environment.execute {
             environment.clearSessions(revision)
-            persistedStructure.clear()
-            lastSubmittedSnapshots = null
+            persisted.clear()
         }
     }
 

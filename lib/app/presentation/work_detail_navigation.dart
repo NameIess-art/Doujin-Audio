@@ -46,6 +46,89 @@ class WorkDetailNavigation extends ChangeNotifier {
   ValueListenable<bool> get isOpenListenable => _isOpenNotifier;
   bool get isContentOpen =>
       _contentRoutes.length > 1 || _contentClosing.isNotEmpty;
+  bool get hasPopupRoute =>
+      _routes.any((route) => route is PopupRoute<dynamic>) ||
+      _contentRoutes.any((route) => route is PopupRoute<dynamic>);
+  Route<dynamic>? get topGuardedContentRoute {
+    if (_contentRoutes.length <= 1) return null;
+    final top = _contentRoutes.last;
+    return top.popDisposition == RoutePopDisposition.doNotPop ? top : null;
+  }
+
+  static Route<dynamic>? _topRouteOf(NavigatorState? navigator) {
+    if (navigator == null || !navigator.mounted) return null;
+    Route<dynamic>? top;
+    navigator.popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top;
+  }
+
+  /// Attempts to pop a guarded top content route (such as a form with unsaved
+  /// edits using `PopScope(canPop: false)`) before clearing the content stack.
+  ///
+  /// Returns `true` once the guarded route is dismissed (or if none is active),
+  /// and `false` if the route remained active (e.g., user cancelled discard).
+  Future<bool> resolveGuardedContentBeforeReset() async {
+    final navigator = contentNavigatorKey.currentState;
+    if (navigator == null || !navigator.mounted) return true;
+    final guardedRoute = topGuardedContentRoute;
+    if (guardedRoute == null) return true;
+
+    menuDismiss.value?.call();
+    final rootNav = rootNavigatorKey.currentState;
+    final outerRootNav = rootNav == null || !rootNav.mounted
+        ? null
+        : Navigator.maybeOf(rootNav.context, rootNavigator: true);
+    final outerRootTopBefore = identical(outerRootNav, rootNav)
+        ? null
+        : _topRouteOf(outerRootNav);
+    final rootTopBefore = _topRouteOf(rootNav);
+    final contentTopBefore = _topRouteOf(navigator);
+    await navigator.maybePop();
+    if (_disposed) return false;
+    if (!_contentRoutes.contains(guardedRoute) || !guardedRoute.isActive) {
+      return true;
+    }
+
+    // `PopScope(canPop: false)` invokes its callback inside `maybePop` and
+    // pushes any confirmation dialog synchronously or in a microtask.
+    for (var i = 0; i < 4; i++) {
+      await Future<void>.microtask(() {});
+    }
+    if (_disposed) return false;
+    if (!_contentRoutes.contains(guardedRoute) || !guardedRoute.isActive) {
+      return true;
+    }
+
+    final outerRootTopAfter = identical(outerRootNav, rootNav)
+        ? null
+        : _topRouteOf(outerRootNav);
+    final rootTopAfter = _topRouteOf(rootNav);
+    final contentTopAfter = _topRouteOf(navigator);
+    final dialogRoute =
+        (outerRootTopAfter != null &&
+            !identical(outerRootTopAfter, outerRootTopBefore))
+        ? outerRootTopAfter
+        : (rootTopAfter != null && !identical(rootTopAfter, rootTopBefore))
+        ? rootTopAfter
+        : (contentTopAfter != null &&
+              !identical(contentTopAfter, contentTopBefore))
+        ? contentTopAfter
+        : null;
+    if (dialogRoute == null) {
+      return false;
+    }
+
+    await Future.any<Object?>([guardedRoute.popped, dialogRoute.popped]);
+    // Allow the confirmation caller to resume and invoke `Navigator.pop()`.
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.microtask(() {});
+    }
+    if (_disposed) return false;
+    return !_contentRoutes.contains(guardedRoute) || !guardedRoute.isActive;
+  }
 
   NavigatorState? preferredBackNavigator([BuildContext? focusContext]) {
     final detailNav = navigatorKey.currentState;

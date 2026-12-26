@@ -191,10 +191,7 @@ class _DlsiteMetadataBatchResultsPageState
     );
 
     final mediaPadding = MediaQuery.paddingOf(context);
-    final gutter =
-        (MediaQuery.sizeOf(context).width -
-            AppDesignTokens.of(context).readableContentMaxWidth) /
-        2;
+    final maxWidth = AppDesignTokens.of(context).readableContentMaxWidth;
     final bottomSafeInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
@@ -231,295 +228,294 @@ class _DlsiteMetadataBatchResultsPageState
         backgroundColor: Theme.of(context).colorScheme.surface,
         body: PageHeaderInset(
           topInset: topInset,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: AppPageContentTransition(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final maxWidth = AppDesignTokens.of(
-                        context,
-                      ).readableContentMaxWidth;
-                      final centeredPadding =
-                          (constraints.maxWidth - maxWidth) / 2;
-                      final leftPadding = math.max(
-                        mediaPadding.left + 16.0,
-                        centeredPadding,
-                      );
-                      final rightPadding = math.max(
-                        mediaPadding.right + 16.0,
-                        centeredPadding,
-                      );
-                      if ((visibleIndices?.length ?? total) == 0) {
-                        return Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            leftPadding,
-                            topInset,
-                            rightPadding,
-                            78 + bottomSafeInset,
-                          ),
-                          child: AppEmptyState(
-                            icon: Icons.filter_list_off_rounded,
-                            title: i18n.tr('no_results_found'),
-                          ),
-                        );
-                      }
-                      return ListView.builder(
-                        key: const ValueKey<String>(
-                          'batch_metadata_results_list',
-                        ),
-                        addAutomaticKeepAlives: false,
-                        padding: EdgeInsets.fromLTRB(
-                          leftPadding,
-                          topInset,
-                          rightPadding,
-                          78 + bottomSafeInset,
-                        ),
-                        itemCount: visibleIndices?.length ?? total,
-                        itemBuilder: (context, listIndex) {
-                          final index = visibleIndices?[listIndex] ?? listIndex;
-                          final item = session.itemAt(index);
-                          final entry = item.entry;
-                          final targetKey =
-                              AudioLibraryCategorySnapshot.targetKey(
-                                entry.target,
-                              );
-                          final title = display.resolve(
-                            workTitle: entry.detail.workTitle.trim().isEmpty
-                                ? entry.title
-                                : entry.detail.workTitle,
-                            folderName: PathDisplay.fileName(
-                              entry.target.targetPath,
-                              withoutExtension:
-                                  !entry.target.isLibraryRootFolder,
-                            ),
-                          );
-                          final isExcluded = item.isExcluded;
-                          final isApplied =
-                              item.status ==
-                              DlsiteMetadataBatchLookupStatus.applied;
-                          final cs = Theme.of(context).colorScheme;
-                          final isWindows =
-                              Theme.of(context).platform ==
-                              TargetPlatform.windows;
-                          void toggleExcluded() {
-                            if (!_savingAll && !isApplied) {
-                              widget.session.toggleExcluded(index);
-                            }
-                          }
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final gutter = (constraints.maxWidth - maxWidth) / 2;
+              final leftPadding = math.max(mediaPadding.left + 16.0, gutter);
+              final rightPadding = math.max(mediaPadding.right + 16.0, gutter);
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: AppPageContentTransition(
+                      child: (visibleIndices?.length ?? total) == 0
+                          ? Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                leftPadding,
+                                topInset,
+                                rightPadding,
+                                78 + bottomSafeInset,
+                              ),
+                              child: AppEmptyState(
+                                icon: Icons.filter_list_off_rounded,
+                                title: i18n.tr('no_results_found'),
+                              ),
+                            )
+                          : ListView.builder(
+                              key: const ValueKey<String>(
+                                'batch_metadata_results_list',
+                              ),
+                              addAutomaticKeepAlives: false,
+                              padding: EdgeInsets.fromLTRB(
+                                leftPadding,
+                                topInset,
+                                rightPadding,
+                                78 + bottomSafeInset,
+                              ),
+                              itemCount: visibleIndices?.length ?? total,
+                              itemBuilder: (context, listIndex) {
+                                final index =
+                                    visibleIndices?[listIndex] ?? listIndex;
+                                final item = session.itemAt(index);
+                                final entry = item.entry;
+                                final targetKey =
+                                    AudioLibraryCategorySnapshot.targetKey(
+                                      entry.target,
+                                    );
+                                final title = display.resolve(
+                                  workTitle:
+                                      entry.detail.workTitle.trim().isEmpty
+                                      ? entry.title
+                                      : entry.detail.workTitle,
+                                  folderName: PathDisplay.fileName(
+                                    entry.target.targetPath,
+                                    withoutExtension:
+                                        !entry.target.isLibraryRootFolder,
+                                  ),
+                                );
+                                final isExcluded = item.isExcluded;
+                                final isApplied =
+                                    item.status ==
+                                    DlsiteMetadataBatchLookupStatus.applied;
+                                final cs = Theme.of(context).colorScheme;
+                                final isWindows =
+                                    Theme.of(context).platform ==
+                                    TargetPlatform.windows;
+                                void toggleExcluded() {
+                                  if (!_savingAll && !isApplied) {
+                                    widget.session.toggleExcluded(index);
+                                  }
+                                }
 
-                          final rjCode = entry.detail.rjCode;
-                          Widget row = FileTreeRow(
-                            key: ValueKey<String>(
-                              'batch_metadata_result_$index',
+                                final rjCode = entry.detail.rjCode;
+                                Widget row = FileTreeRow(
+                                  key: ValueKey<String>(
+                                    'batch_metadata_result_$index',
+                                  ),
+                                  minHeight: 48,
+                                  titleMaxLines: 2,
+                                  reserveSubtitleSpace: true,
+                                  title: title,
+                                  titleColor: isExcluded
+                                      ? cs.onSurface.withValues(alpha: 0.38)
+                                      : null,
+                                  subtitle: rjCode.isEmpty || isExcluded
+                                      ? null
+                                      : rjCode,
+                                  subtitleWidget: rjCode.isEmpty || !isExcluded
+                                      ? null
+                                      : Text(
+                                          rjCode,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style:
+                                              (Theme.of(
+                                                        context,
+                                                      ).textTheme.labelSmall ??
+                                                      const TextStyle())
+                                                  .copyWith(
+                                                    color: cs.onSurfaceVariant
+                                                        .withValues(
+                                                          alpha: 0.38,
+                                                        ),
+                                                    fontWeight: isWindows
+                                                        ? FontWeight.w400
+                                                        : FontWeight.w600,
+                                                  ),
+                                        ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Opacity(
+                                        opacity: isExcluded ? 0.38 : 1.0,
+                                        child: _BatchMetadataStatusIcon(
+                                          key: ValueKey<String>(
+                                            'batch_metadata_status_$index',
+                                          ),
+                                          status: item.status,
+                                          isExcluded: isExcluded,
+                                        ),
+                                      ),
+                                      if (isWindows && !isApplied) ...[
+                                        const SizedBox(width: AppSpacing.xxs),
+                                        IconButton(
+                                          key: ValueKey<String>(
+                                            'batch_metadata_exclude_$index',
+                                          ),
+                                          tooltip: i18n.tr(
+                                            isExcluded
+                                                ? 'batch_metadata_action_restore'
+                                                : 'batch_metadata_action_exclude',
+                                          ),
+                                          onPressed: _savingAll
+                                              ? null
+                                              : toggleExcluded,
+                                          style: appCompactIconButtonStyle(
+                                            foregroundColor: isExcluded
+                                                ? null
+                                                : colorScheme.error,
+                                          ),
+                                          icon: Icon(
+                                            isExcluded
+                                                ? Icons.restore_rounded
+                                                : Icons.block_rounded,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  onTap: isExcluded || isApplied
+                                      ? null
+                                      : () => _handleItemTap(index),
+                                );
+                                if (isApplied) {
+                                  return row;
+                                }
+                                if (isWindows) {
+                                  return UnifiedContextMenuRegion(
+                                    key: ValueKey<String>(
+                                      'batch_metadata_context_$targetKey',
+                                    ),
+                                    enabled: !_savingAll,
+                                    shape: const RoundedRectangleBorder(
+                                      borderRadius: FileTreeRow.borderRadius,
+                                    ),
+                                    buildEntries: () => resolveItemActions(
+                                      i18n,
+                                      {
+                                        if (!isExcluded &&
+                                            item.status !=
+                                                DlsiteMetadataBatchLookupStatus
+                                                    .searching)
+                                          (item.isReviewable
+                                              ? ItemAction.reviewMetadata
+                                              : ItemAction.retry): () =>
+                                              _handleItemTap(index),
+                                        (isExcluded
+                                                ? ItemAction.restoreMetadata
+                                                : ItemAction.excludeMetadata):
+                                            toggleExcluded,
+                                      },
+                                    ),
+                                    child: row,
+                                  );
+                                }
+                                final actionLabel = i18n.tr(
+                                  isExcluded
+                                      ? 'batch_metadata_action_restore'
+                                      : 'batch_metadata_action_exclude',
+                                );
+                                return SwipeRevealCard(
+                                  key: ValueKey<String>(
+                                    'batch_metadata_swipe_$targetKey',
+                                  ),
+                                  enabled: !_savingAll,
+                                  shape: const RoundedRectangleBorder(
+                                    borderRadius: FileTreeRow.borderRadius,
+                                  ),
+                                  closedColor: cs.surface,
+                                  destructive: !isExcluded,
+                                  primaryActionIcon: isExcluded
+                                      ? Icons.restore_rounded
+                                      : Icons.block_rounded,
+                                  actionLabel: actionLabel,
+                                  removeTooltip: actionLabel,
+                                  onRemove: toggleExcluded,
+                                  child: row,
+                                );
+                              },
+                            ).withWindowsSmoothScroll(),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: math.max(mediaPadding.left, gutter - 16),
+                    right: math.max(mediaPadding.right, gutter - 16),
+                    child: TopPageHeader(
+                      key: const ValueKey<String>(
+                        'batch_metadata_results_header',
+                      ),
+                      topCapsuleChild: Row(
+                        spacing: AppPageHeaderMetrics.buttonSpacing,
+                        children: [
+                          HeaderFloatingButton(
+                            child: AppHeaderBackButton(
+                              enabled: !_savingAll,
+                              onPressed: _requestClose,
                             ),
-                            minHeight: 48,
-                            titleMaxLines: 2,
-                            reserveSubtitleSpace: true,
-                            title: title,
-                            titleColor: isExcluded
-                                ? cs.onSurface.withValues(alpha: 0.38)
-                                : null,
-                            subtitle: rjCode.isEmpty || isExcluded
-                                ? null
-                                : rjCode,
-                            subtitleWidget: rjCode.isEmpty || !isExcluded
-                                ? null
-                                : Text(
-                                    rjCode,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style:
-                                        (Theme.of(
-                                                  context,
-                                                ).textTheme.labelSmall ??
-                                                const TextStyle())
-                                            .copyWith(
-                                              color: cs.onSurfaceVariant
-                                                  .withValues(alpha: 0.38),
-                                              fontWeight: isWindows
-                                                  ? FontWeight.w400
-                                                  : FontWeight.w600,
-                                            ),
-                                  ),
-                            trailing: Row(
+                          ),
+                          Expanded(
+                            child: HeaderTopCapsule(
+                              title: i18n.tr('batch_metadata'),
+                              leading: Icon(
+                                Icons.cloud_download_rounded,
+                                color: colorScheme.primary,
+                                size: AppPageHeaderMetrics.titleIconSize,
+                              ),
+                              data: i18n.tr('batch_results_progress', {
+                                'done': '$done',
+                                'total': '$total',
+                                'confirmed': '$confirmed',
+                              }),
+                              compactData: '$done / $total · $confirmed',
+                            ),
+                          ),
+                        ],
+                      ),
+                      titleWidget:
+                          HeaderSegmentedCategoryBar<DlsiteMetadataBatchFilter>(
+                            items: DlsiteMetadataBatchFilter.values,
+                            selected: _filter,
+                            onSelected: (filter) =>
+                                setState(() => _filter = filter),
+                            labelBuilder: (filter) =>
+                                i18n.tr('batch_filter_${filter.name}'),
+                            accentColor: colorScheme.primary,
+                          ),
+                      trailing:
+                          Theme.of(context).platform == TargetPlatform.windows
+                          ? HeaderActionPill(children: actions)
+                          : Row(
                               mainAxisSize: MainAxisSize.min,
+                              spacing: AppPageHeaderMetrics.buttonSpacing,
                               children: [
-                                Opacity(
-                                  opacity: isExcluded ? 0.38 : 1.0,
-                                  child: _BatchMetadataStatusIcon(
-                                    key: ValueKey<String>(
-                                      'batch_metadata_status_$index',
-                                    ),
-                                    status: item.status,
-                                    isExcluded: isExcluded,
-                                  ),
-                                ),
-                                if (isWindows && !isApplied) ...[
-                                  const SizedBox(width: AppSpacing.xxs),
-                                  IconButton(
-                                    key: ValueKey<String>(
-                                      'batch_metadata_exclude_$index',
-                                    ),
-                                    tooltip: i18n.tr(
-                                      isExcluded
-                                          ? 'batch_metadata_action_restore'
-                                          : 'batch_metadata_action_exclude',
-                                    ),
-                                    onPressed: _savingAll
-                                        ? null
-                                        : toggleExcluded,
-                                    style: appCompactIconButtonStyle(
-                                      foregroundColor: isExcluded
-                                          ? null
-                                          : colorScheme.error,
-                                    ),
-                                    icon: Icon(
-                                      isExcluded
-                                          ? Icons.restore_rounded
-                                          : Icons.block_rounded,
-                                    ),
-                                  ),
-                                ],
+                                for (final action in actions)
+                                  HeaderFloatingButton(child: action),
                               ],
                             ),
-                            onTap: isExcluded || isApplied
-                                ? null
-                                : () => _handleItemTap(index),
-                          );
-                          if (isApplied) {
-                            return row;
-                          }
-                          if (isWindows) {
-                            return UnifiedContextMenuRegion(
-                              key: ValueKey<String>(
-                                'batch_metadata_context_$targetKey',
-                              ),
-                              enabled: !_savingAll,
-                              shape: const RoundedRectangleBorder(
-                                borderRadius: FileTreeRow.borderRadius,
-                              ),
-                              buildEntries: () => resolveItemActions(i18n, {
-                                if (!isExcluded &&
-                                    item.status !=
-                                        DlsiteMetadataBatchLookupStatus
-                                            .searching)
-                                  (item.isReviewable
-                                      ? ItemAction.reviewMetadata
-                                      : ItemAction.retry): () =>
-                                      _handleItemTap(index),
-                                (isExcluded
-                                        ? ItemAction.restoreMetadata
-                                        : ItemAction.excludeMetadata):
-                                    toggleExcluded,
-                              }),
-                              child: row,
-                            );
-                          }
-                          final actionLabel = i18n.tr(
-                            isExcluded
-                                ? 'batch_metadata_action_restore'
-                                : 'batch_metadata_action_exclude',
-                          );
-                          return SwipeRevealCard(
-                            key: ValueKey<String>(
-                              'batch_metadata_swipe_$targetKey',
-                            ),
-                            enabled: !_savingAll,
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: FileTreeRow.borderRadius,
-                            ),
-                            closedColor: cs.surface,
-                            destructive: !isExcluded,
-                            primaryActionIcon: isExcluded
-                                ? Icons.restore_rounded
-                                : Icons.block_rounded,
-                            actionLabel: actionLabel,
-                            removeTooltip: actionLabel,
-                            onRemove: toggleExcluded,
-                            child: row,
-                          );
-                        },
-                      ).withWindowsSmoothScroll();
-                    },
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 0,
-                left: math.max(mediaPadding.left, gutter - 16),
-                right: math.max(mediaPadding.right, gutter - 16),
-                child: TopPageHeader(
-                  key: const ValueKey<String>('batch_metadata_results_header'),
-                  topCapsuleChild: Row(
-                    spacing: AppPageHeaderMetrics.buttonSpacing,
-                    children: [
-                      HeaderFloatingButton(
-                        child: AppHeaderBackButton(
-                          enabled: !_savingAll,
-                          onPressed: _requestClose,
-                        ),
-                      ),
-                      Expanded(
-                        child: HeaderTopCapsule(
-                          title: i18n.tr('batch_metadata'),
-                          leading: Icon(
-                            Icons.cloud_download_rounded,
-                            color: colorScheme.primary,
-                            size: AppPageHeaderMetrics.titleIconSize,
-                          ),
-                          data: i18n.tr('batch_results_progress', {
-                            'done': '$done',
-                            'total': '$total',
-                            'confirmed': '$confirmed',
-                          }),
-                          compactData: '$done / $total · $confirmed',
-                        ),
-                      ),
-                    ],
-                  ),
-                  titleWidget:
-                      HeaderSegmentedCategoryBar<DlsiteMetadataBatchFilter>(
-                        items: DlsiteMetadataBatchFilter.values,
-                        selected: _filter,
-                        onSelected: (filter) =>
-                            setState(() => _filter = filter),
-                        labelBuilder: (filter) =>
-                            i18n.tr('batch_filter_${filter.name}'),
-                        accentColor: colorScheme.primary,
-                      ),
-                  trailing: Theme.of(context).platform == TargetPlatform.windows
-                      ? HeaderActionPill(children: actions)
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: AppPageHeaderMetrics.buttonSpacing,
-                          children: [
-                            for (final action in actions)
-                              HeaderFloatingButton(child: action),
-                          ],
-                        ),
-                ),
-              ),
-              Positioned(
-                right: math.max(mediaPadding.right + 16, gutter),
-                bottom: 16 + bottomSafeInset,
-                child: AppPageContentTransition(
-                  child: HeaderFloatingActionPill(
-                    pillKey: const ValueKey<String>(
-                      'batch_metadata_results_done',
                     ),
-                    icon: Icons.check_rounded,
-                    label: i18n.tr('batch_results_save_count', {
-                      'count': widget.session.confirmedCount.toString(),
-                    }),
-                    loading: _savingAll,
-                    onTap: _savingAll || widget.session.hasPendingLookups
-                        ? null
-                        : _saveAll,
                   ),
-                ),
-              ),
-            ],
+                  Positioned(
+                    right: math.max(mediaPadding.right + 16, gutter),
+                    bottom: 16 + bottomSafeInset,
+                    child: AppPageContentTransition(
+                      child: HeaderFloatingActionPill(
+                        pillKey: const ValueKey<String>(
+                          'batch_metadata_results_done',
+                        ),
+                        icon: Icons.check_rounded,
+                        label: i18n.tr('batch_results_save_count', {
+                          'count': widget.session.confirmedCount.toString(),
+                        }),
+                        loading: _savingAll,
+                        onTap: _savingAll || widget.session.hasPendingLookups
+                            ? null
+                            : _saveAll,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),

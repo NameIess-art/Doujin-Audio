@@ -390,6 +390,12 @@ class _PrimaryPlaybackControlsState
                 : tight
                 ? 36.0
                 : 42.0;
+          } else if (constraints.maxWidth < 280) {
+            final scale = (constraints.maxWidth / 280.0).clamp(0.65, 1.0);
+            skipIconSize = 27.0 * scale;
+            sideButtonSize = 46.0 * scale;
+            playIconSize = 46.0 * scale;
+            playButtonSize = 68.0 * scale;
           } else {
             skipIconSize = compact ? 27.0 : 30.0;
             sideButtonSize = compact ? 46.0 : 50.0;
@@ -959,9 +965,11 @@ class _PlaybackSecondaryControlsState
         left: 4,
         right: 4,
       ),
-      child: SizedBox(
+      child: ConstrainedBox(
         key: const ValueKey('playback_secondary_controls'),
-        width: playbackSecondaryControlsWidth,
+        constraints: const BoxConstraints(
+          maxWidth: playbackSecondaryControlsWidth,
+        ),
         child: capsule,
       ),
     );
@@ -1305,12 +1313,51 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
           padding: isVertical
               ? const EdgeInsets.symmetric(vertical: 3)
               : const EdgeInsets.symmetric(horizontal: 3),
-          child: Flex(
-            direction: widget.axis,
-            children: isVertical
-                ? [percentButton, slider, muteSlot, ?backSlot]
-                : [?backSlot, muteSlot, slider, percentButton],
-          ),
+          child: isVertical
+              ? LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tight =
+                        constraints.maxHeight.isFinite &&
+                        constraints.maxHeight < 180;
+                    final ultraTight =
+                        constraints.maxHeight.isFinite &&
+                        constraints.maxHeight < 130;
+                    final compactPercent = tight
+                        ? AppEntryInkWell(
+                            key: const ValueKey('session_volume_percent_text'),
+                            borderRadius: BorderRadius.circular(
+                              AppDesignTokens.of(context).radiusSmall,
+                            ),
+                            onTap: _showVolumeInput,
+                            child: SizedBox(
+                              width: playbackSecondaryControlButtonHeight,
+                              height: 26,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                  ),
+                                  child: percentLabel,
+                                ),
+                              ),
+                            ),
+                          )
+                        : percentButton;
+                    return Flex(
+                      direction: Axis.vertical,
+                      children: [
+                        if (!ultraTight) compactPercent,
+                        slider,
+                        if (!tight || backSlot == null) muteSlot,
+                        ?backSlot,
+                      ],
+                    );
+                  },
+                )
+              : Flex(
+                  direction: Axis.horizontal,
+                  children: [?backSlot, muteSlot, slider, percentButton],
+                ),
         );
       },
     );

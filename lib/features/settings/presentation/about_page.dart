@@ -23,9 +23,16 @@ import '../application/app_update_service.dart';
 import 'settings_tile_theme.dart';
 
 class AboutPage extends ConsumerWidget {
-  const AboutPage({super.key, required this.versionFuture});
+  const AboutPage({
+    super.key,
+    required this.versionFuture,
+    this.embedded = false,
+    this.maxContentWidth,
+  });
 
   final Future<AppVersionInfo> versionFuture;
+  final bool embedded;
+  final double? maxContentWidth;
 
   static const _repositoryUrl = AppUpdateService.repositoryPage;
   static const _feedbackPageUrl = '$_repositoryUrl/issues';
@@ -42,7 +49,7 @@ class AboutPage extends ConsumerWidget {
     if (!context.mounted || opened) return;
     showAppSnackBar(
       context,
-      i18n.tr('about_wiki_open_failed'),
+      i18n.tr('about_github_open_failed'),
       tone: AppFeedbackTone.warning,
       icon: Icons.open_in_new_rounded,
     );
@@ -107,6 +114,105 @@ class AboutPage extends ConsumerWidget {
     final bottomInset = mediaPadding.bottom + MobileOverlayInset.of(context);
 
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
+    final effectiveMaxWidth =
+        maxContentWidth ?? tokens.compactContentMaxWidth;
+
+    final listContent = ListView(
+      padding: EdgeInsets.fromLTRB(
+        tokens.pageHorizontalPadding + (embedded ? 0 : mediaPadding.left),
+        contentTopInset,
+        tokens.pageHorizontalPadding + mediaPadding.right,
+        bottomInset + AppSpacing.xl,
+      ),
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: effectiveMaxWidth),
+            child: SettingsTileTheme(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const AppSettingsCard(
+                    child: Padding(
+                      padding: AppControlMetrics.cardInsetPadding,
+                      child: _AboutIdentity(),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppSettingsGroupCard(
+                    children: [
+                      _AboutVersionTile(versionFuture: versionFuture),
+                      _AboutLinkTile(
+                        icon: Icons.code_rounded,
+                        title: i18n.tr('about_source_code'),
+                        onTap: () => unawaited(_openRepository(context, ref)),
+                      ),
+                      _AboutLinkTile(
+                        icon: Icons.menu_book_rounded,
+                        title: i18n.tr('about_wiki'),
+                        onTap: () => unawaited(_openWiki(context, ref)),
+                      ),
+                      _AboutLinkTile(
+                        icon: Icons.mail_outline_rounded,
+                        title: i18n.tr('about_feedback'),
+                        onTap: () => unawaited(_openFeedback(context, ref)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppSettingsCard(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: const _AboutIconContainer(
+                            icon: Icons.person_outline_rounded,
+                          ),
+                          title: Text(i18n.tr('about_author')),
+                          trailing: Text(
+                            'NameIess-art',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: SettingsTileTheme.titleFontSize,
+                              color: cs.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: AppLabelledButton(
+                              OutlinedButton.icon,
+                              onPressed: () =>
+                                  unawaited(_openSponsor(context, ref)),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(
+                                  AppControlMetrics.expandedButtonHeight,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.favorite_border_rounded,
+                                size: AppControlMetrics.buttonIconSize,
+                              ),
+                              label: Text(i18n.tr('about_reward')),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    ).withWindowsSmoothScroll();
+
+    if (embedded) {
+      return ScrollActivityGate(child: listContent);
+    }
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -116,105 +222,7 @@ class AboutPage extends ConsumerWidget {
           children: [
             Positioned.fill(
               child: AppPageContentTransition(
-                child: ScrollActivityGate(
-                  child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.pageHorizontalPadding + mediaPadding.left,
-                    contentTopInset,
-                    tokens.pageHorizontalPadding + mediaPadding.right,
-                    bottomInset + AppSpacing.xl,
-                  ),
-                  children: [
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: tokens.compactContentMaxWidth,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _AboutCard(
-                              children: [
-                                const _AboutIdentity(),
-                                const SizedBox(height: AppSpacing.lg),
-                                _AboutVersionTile(versionFuture: versionFuture),
-                                const SizedBox(height: AppSpacing.xs),
-                                _AboutLinkTile(
-                                  icon: Icons.code_rounded,
-                                  title: i18n.tr('about_source_code'),
-                                  onTap: () =>
-                                      unawaited(_openRepository(context, ref)),
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                                _AboutLinkTile(
-                                  icon: Icons.menu_book_rounded,
-                                  title: i18n.tr('about_wiki'),
-                                  onTap: () =>
-                                      unawaited(_openWiki(context, ref)),
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                                _AboutLinkTile(
-                                  icon: Icons.mail_outline_rounded,
-                                  title: i18n.tr('about_feedback'),
-                                  onTap: () =>
-                                      unawaited(_openFeedback(context, ref)),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
-                            _AboutCard(
-                              children: [
-                                ListTile(
-                                  leading: const _AboutIconContainer(
-                                    icon: Icons.person_outline_rounded,
-                                  ),
-                                  title: Text(i18n.tr('about_author')),
-                                  trailing: Text(
-                                    'NameIess-art',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontSize: SettingsTileTheme.titleFontSize,
-                                      color: cs.onSurfaceVariant,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    4,
-                                    16,
-                                    8,
-                                  ),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    child: AppLabelledButton(
-                                      OutlinedButton.icon,
-                                      onPressed: () => unawaited(
-                                        _openSponsor(context, ref),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        minimumSize: const Size.fromHeight(
-                                          AppControlMetrics.expandedButtonHeight,
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.favorite_border_rounded,
-                                        size: AppControlMetrics.buttonIconSize,
-                                      ),
-                                      label: Text(i18n.tr('about_reward')),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ).withWindowsSmoothScroll(),
-                ),
+                child: ScrollActivityGate(child: listContent),
               ),
             ),
             Positioned(
@@ -229,22 +237,6 @@ class AboutPage extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _AboutCard extends StatelessWidget {
-  const _AboutCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppSettingsCard(
-      child: Padding(
-        padding: AppControlMetrics.cardInsetPadding,
-        child: SettingsTileTheme(child: Column(children: children)),
       ),
     );
   }
@@ -301,20 +293,16 @@ class _AboutLinkTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    const shape = RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
+    const shape = RoundedRectangleBorder(borderRadius: AppRadius.borderCard);
 
-    return Material(
-      color: Colors.transparent,
-      shape: shape,
-      child: AppEntryInkWell(
-        customBorder: shape,
-        onTap: onTap,
-        child: ListTile(
-          shape: shape,
-          leading: _AboutIconContainer(icon: icon),
-          title: Text(title, style: TextStyle(color: cs.onSurface)),
-          trailing: Icon(Icons.open_in_new_rounded, color: cs.onSurfaceVariant),
-        ),
+    return AppEntryInkWell(
+      borderRadius: AppRadius.borderCard,
+      onTap: onTap,
+      child: ListTile(
+        shape: shape,
+        leading: _AboutIconContainer(icon: icon),
+        title: Text(title, style: TextStyle(color: cs.onSurface)),
+        trailing: Icon(Icons.open_in_new_rounded, color: cs.onSurfaceVariant),
       ),
     );
   }

@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../ui/color_contrast.dart';
+
+final RegExp _kanaPattern = RegExp(r'[\u3040-\u30FF\u31F0-\u31FF\uFF66-\uFF9F]');
+
 /// Maps persisted subtitle font family tokens to the concrete typeface used by
 /// each platform's floating subtitle window so live preview matches native rendering.
 String? resolveSubtitleFontFamily(
   String family, {
   required TargetPlatform platform,
   String? languageCode,
+  String? text,
 }) {
   if (platform == TargetPlatform.windows) {
     final normalizedLanguage = languageCode?.toLowerCase() ?? '';
@@ -13,7 +18,9 @@ String? resolveSubtitleFontFamily(
       '' || 'sans-serif' => switch (normalizedLanguage) {
         'ja' => 'Yu Gothic UI',
         'zh' => 'Microsoft YaHei UI',
-        _ => 'Segoe UI',
+        _ => (text != null && _kanaPattern.hasMatch(text))
+            ? 'Yu Gothic UI'
+            : 'Segoe UI',
       },
       'serif' => 'Times New Roman',
       'monospace' => 'Consolas',
@@ -80,7 +87,10 @@ class SubtitleWindowVisual extends StatelessWidget {
           (settings.fontSize * 0.9).clamp(0.0, 24.0),
         ),
         border: borderWidth > 0
-            ? Border.all(color: const Color(0x40FFFFFF), width: borderWidth)
+            ? Border.all(
+                color: appReadableOnColor(backgroundColor).withAlpha(0x40),
+                width: borderWidth,
+              )
             : null,
       ),
       child: ConstrainedBox(
@@ -98,6 +108,7 @@ class SubtitleWindowVisual extends StatelessWidget {
               settings.fontFamily,
               platform: Theme.of(context).platform,
               languageCode: Localizations.maybeLocaleOf(context)?.languageCode,
+              text: text,
             ),
             fontFamilyFallback: Theme.of(
               context,

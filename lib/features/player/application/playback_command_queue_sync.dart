@@ -246,11 +246,17 @@ extension PlaybackCommandQueueSync on PlaybackCommandCoordinator {
           if (result.valueOrNull != null) {
             _handleNativePlaybackSnapshot(result.valueOrNull!);
           }
+        } else {
+          session.clearNativePlaybackQueueCache();
+          AppLogService.warning(
+            'playback_queue_sync_failed',
+            error: result.errorOrNull,
+          );
         }
         _syncNotificationState();
         _playbackFacade.scheduleSessionStatePersistence(sessionId: session.id);
         _notifyPlaybackChanged(session.id);
-        return true;
+        return result.isOk;
       } else {
         await prepareAndPlay(
           session,

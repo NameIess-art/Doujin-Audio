@@ -102,7 +102,7 @@ void main() {
           );
           final rows = find.byType(FileTreeRow);
           final height = tester.getSize(rows.first).height;
-          expect(height, textScale == 1 ? 64 : greaterThan(64));
+          expect(height, textScale == 1 ? greaterThanOrEqualTo(64) : greaterThan(80));
           for (var index = 0; index < 4; index++) {
             expect(tester.getSize(rows.at(index)).height, height);
             if (index > 0) {

@@ -158,17 +158,26 @@ class AppNetwork extends HttpOverrides {
 
   Future<void> _handleWorkerSystemProxyLookup(int id, String rawUri) async {
     final sendPort = _workerSendPort;
+    final generation = _lifecycleGeneration;
     if (sendPort == null) return;
-    final uri = Uri.parse(rawUri);
     try {
+      final uri = Uri.parse(rawUri);
       final policy = await _resolveSystemProxy(uri);
+      if (generation != _lifecycleGeneration ||
+          !identical(_workerSendPort, sendPort)) {
+        return;
+      }
       final routes = _parsePolicy(policy);
       if (routes.isNotEmpty) {
         _cacheSystemProxyRoute(uri, routes);
       }
-      _workerSendPort?.send(<Object?>['proxyReply', id, policy, null]);
+      sendPort.send(<Object?>['proxyReply', id, policy, null]);
     } catch (error) {
-      _workerSendPort?.send(<Object?>['proxyReply', id, null, error.toString()]);
+      if (generation != _lifecycleGeneration ||
+          !identical(_workerSendPort, sendPort)) {
+        return;
+      }
+      sendPort.send(<Object?>['proxyReply', id, null, error.toString()]);
     }
   }
 

@@ -41,14 +41,18 @@ class PlaybackQueueColorPanel extends StatefulWidget {
 
 class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
   static const String _throttleKey = 'playback_queue_color_panel';
+  static final RegExp _hexPattern = RegExp(r'^#?([0-9a-fA-F]{6})$');
   int? _draggingColorValue;
   bool _isDragging = false;
+  bool _hslMode = false;
+  double? _preservedHue;
 
   @override
   void didUpdateWidget(covariant PlaybackQueueColorPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_isDragging && oldWidget.colorValue != widget.colorValue) {
       _draggingColorValue = null;
+      _preservedHue = null;
     }
   }
 
@@ -63,6 +67,60 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
     final g = channel == 'G' ? next : (baseColor.g * 255).round();
     final b = channel == 'B' ? next : (baseColor.b * 255).round();
     return Color.fromARGB(255, r, g, b).toARGB32();
+  }
+
+  int _colorWithHslChannel(Color baseColor, String channel, int next) {
+    final hsl = HSLColor.fromColor(baseColor);
+    final hue = channel == 'H'
+        ? next.clamp(0, 360).toDouble()
+        : (_preservedHue ?? hsl.hue);
+    final saturation = channel == 'S'
+        ? (next.clamp(0, 100) / 100.0)
+        : hsl.saturation;
+    final lightness = channel == 'L'
+        ? (next.clamp(0, 100) / 100.0)
+        : hsl.lightness;
+    _preservedHue = hue;
+    return HSLColor.fromAHSL(1.0, hue % 360.0, saturation, lightness)
+        .toColor()
+        .toARGB32();
+  }
+
+  Future<void> _editHexColor(
+    BuildContext context,
+    Color currentColor,
+    Color accentColor,
+  ) async {
+    final i18n = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(appLanguageProviderInstanceProvider);
+    final initialHex =
+        '#${(currentColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    final parsed = await showAppTextInputPanel<int>(
+      context: context,
+      header: AppEditPanelHeader(
+        icon: Icons.palette_outlined,
+        title: i18n.tr('edit_queue_color'),
+        accentColor: accentColor,
+      ),
+      surfaceKey: const ValueKey('playback_queue_color_hex_surface'),
+      inputKey: const ValueKey('playback_queue_color_hex_input'),
+      initialValue: initialHex,
+      decoration: const InputDecoration(hintText: '#RRGGBB'),
+      cancelLabel: i18n.tr('cancel'),
+      submitLabel: i18n.tr('confirm'),
+      parse: (text) {
+        final match = _hexPattern.firstMatch(text.trim());
+        if (match == null) return null;
+        final rgb = int.tryParse(match.group(1)!, radix: 16);
+        if (rgb == null) return null;
+        return 0xFF000000 | rgb;
+      },
+    );
+    if (!mounted || parsed == null) return;
+    _preservedHue = null;
+    _commitImmediateColor(parsed);
   }
 
   void _commitImmediateColor(int? nextColorValue) {
@@ -144,8 +202,48 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                   children: [
                     const SizedBox(height: AppSpacing.md),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        Material(
+                          color: cs.surfaceContainerHighest,
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: appOverlayBorderColor(
+                                cs,
+                                AppDesignTokens.of(context),
+                              ),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: AppEntryInkWell(
+                            key: const ValueKey(
+                              'playback_queue_color_mode_toggle',
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () {
+                              setState(() {
+                                _hslMode = !_hslMode;
+                                _preservedHue = _hslMode
+                                    ? HSLColor.fromColor(color).hue
+                                    : null;
+                              });
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                _hslMode ? 'HSL' : 'RGB',
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
                         Container(
                           width: 24,
                           height: 24,
@@ -160,13 +258,33 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          hexCode,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        const SizedBox(width: 6),
+                        AppEntryInkWell(
+                          key: const ValueKey('playback_queue_color_hex_button'),
+                          borderRadius: BorderRadius.circular(
+                            AppDesignTokens.of(context).radiusSmall,
+                          ),
+                          onTap: () =>
+                              _editHexColor(context, color, readableColor),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            child: Text(
+                              hexCode,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: cs.onSurfaceVariant
+                                        .withValues(alpha: 0.35),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                            ),
                           ),
                         ),
                       ],
@@ -189,42 +307,100 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    for (final channel in <(String, int)>[
-                      ('R', (color.r * 255).round()),
-                      ('G', (color.g * 255).round()),
-                      ('B', (color.b * 255).round()),
-                    ]) ...[
-                      _QueueColorSlider(
-                        label: channel.$1,
-                        value: channel.$2,
-                        color: readableColor,
-                        onChangeStart: (_) => _isDragging = true,
-                        onChanged: (next) {
-                          final nextColorValue = _colorWithChannel(
-                            color,
-                            channel.$1,
-                            next,
-                          );
-                          setState(() {
-                            _draggingColorValue = nextColorValue;
-                          });
-                          UiInteractionCoordinator.instance
-                              .scheduleThrottledCommit(
-                                key: _throttleKey,
-                                commit: () =>
-                                    widget.onColorChanged(nextColorValue),
-                              );
-                        },
-                        onChangeEnd: (next) {
-                          final nextColorValue = _colorWithChannel(
-                            color,
-                            channel.$1,
-                            next,
-                          );
-                          _commitImmediateColor(nextColorValue);
-                        },
-                      ),
-                      if (channel.$1 != 'B') const SizedBox(height: 16),
+                    if (_hslMode) ...[
+                      for (final channel in <(String, int, int, String)>[
+                        (
+                          'H',
+                          (_preservedHue ?? HSLColor.fromColor(color).hue)
+                              .round(),
+                          360,
+                          '°',
+                        ),
+                        (
+                          'S',
+                          (HSLColor.fromColor(color).saturation * 100).round(),
+                          100,
+                          '%',
+                        ),
+                        (
+                          'L',
+                          (HSLColor.fromColor(color).lightness * 100).round(),
+                          100,
+                          '%',
+                        ),
+                      ]) ...[
+                        _QueueColorSlider(
+                          label: channel.$1,
+                          value: channel.$2,
+                          max: channel.$3,
+                          suffix: channel.$4,
+                          color: readableColor,
+                          onChangeStart: (_) => _isDragging = true,
+                          onChanged: (next) {
+                            final nextColorValue = _colorWithHslChannel(
+                              color,
+                              channel.$1,
+                              next,
+                            );
+                            setState(() {
+                              _draggingColorValue = nextColorValue;
+                            });
+                            UiInteractionCoordinator.instance
+                                .scheduleThrottledCommit(
+                                  key: _throttleKey,
+                                  commit: () =>
+                                      widget.onColorChanged(nextColorValue),
+                                );
+                          },
+                          onChangeEnd: (next) {
+                            final nextColorValue = _colorWithHslChannel(
+                              color,
+                              channel.$1,
+                              next,
+                            );
+                            _commitImmediateColor(nextColorValue);
+                          },
+                        ),
+                        if (channel.$1 != 'L') const SizedBox(height: 16),
+                      ],
+                    ] else ...[
+                      for (final channel in <(String, int)>[
+                        ('R', (color.r * 255).round()),
+                        ('G', (color.g * 255).round()),
+                        ('B', (color.b * 255).round()),
+                      ]) ...[
+                        _QueueColorSlider(
+                          label: channel.$1,
+                          value: channel.$2,
+                          color: readableColor,
+                          onChangeStart: (_) => _isDragging = true,
+                          onChanged: (next) {
+                            final nextColorValue = _colorWithChannel(
+                              color,
+                              channel.$1,
+                              next,
+                            );
+                            setState(() {
+                              _draggingColorValue = nextColorValue;
+                            });
+                            UiInteractionCoordinator.instance
+                                .scheduleThrottledCommit(
+                                  key: _throttleKey,
+                                  commit: () =>
+                                      widget.onColorChanged(nextColorValue),
+                                );
+                          },
+                          onChangeEnd: (next) {
+                            final nextColorValue = _colorWithChannel(
+                              color,
+                              channel.$1,
+                              next,
+                            );
+                            _commitImmediateColor(nextColorValue);
+                          },
+                        ),
+                        if (channel.$1 != 'B') const SizedBox(height: 16),
+                      ],
                     ],
                   ],
                 ),
@@ -326,7 +502,10 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: AppEntryInkWell(
-                    onTap: () => _commitImmediateColor(presetColor.toARGB32()),
+                    onTap: () {
+                      _preservedHue = null;
+                      _commitImmediateColor(presetColor.toARGB32());
+                    },
                     customBorder: const CircleBorder(),
                   ),
                 ),
@@ -344,6 +523,8 @@ class _QueueColorSlider extends StatelessWidget {
     required this.label,
     required this.value,
     required this.color,
+    this.max = 255,
+    this.suffix = '',
     this.onChangeStart,
     required this.onChanged,
     this.onChangeEnd,
@@ -352,6 +533,8 @@ class _QueueColorSlider extends StatelessWidget {
   final String label;
   final int value;
   final Color color;
+  final int max;
+  final String suffix;
   final ValueChanged<int>? onChangeStart;
   final ValueChanged<int> onChanged;
   final ValueChanged<int>? onChangeEnd;
@@ -380,8 +563,8 @@ class _QueueColorSlider extends StatelessWidget {
                 context,
               ).copyWith(activeTrackColor: color, thumbColor: color),
               child: Slider(
-                max: 255,
-                value: value.toDouble(),
+                max: max.toDouble(),
+                value: value.clamp(0, max).toDouble(),
                 onChangeStart: onChangeStart == null
                     ? null
                     : (next) => onChangeStart!(next.round()),
@@ -393,9 +576,9 @@ class _QueueColorSlider extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 32,
+            width: 38,
             child: Text(
-              value.toString(),
+              '$value$suffix',
               textAlign: TextAlign.end,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,

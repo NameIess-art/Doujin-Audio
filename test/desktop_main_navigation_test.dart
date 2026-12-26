@@ -919,4 +919,63 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+
+  testWidgets(
+    'Windows expanded disabled floating player button explains no active session via Tooltip',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPreferences.init();
+      final i18n = AppLanguageProvider();
+      final activePage = ValueNotifier(0);
+      final iconKeys = List.generate(
+        MainDestinationType.values.length,
+        (_) => GlobalKey(),
+      );
+      final destinations = resolveMainDestinations(
+        showLocalLibrary: true,
+        showAsmrOne: true,
+      );
+      addTearDown(() {
+        i18n.dispose();
+        activePage.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.windows),
+          home: Scaffold(
+            body: DesktopMainNavigation(
+              i18n: i18n,
+              overlaySessions: const [],
+              destinations: destinations,
+              isMenuCollapsed: false,
+              activePageIndex: activePage,
+              menuIconKeys: iconKeys,
+              menuIconLinks: List.generate(
+                MainDestinationType.values.length,
+                (_) => LayerLink(),
+              ),
+              collapseOffset: (_, _) => Offset.zero,
+              onSwitchPage: (index) => activePage.value = index,
+              onToggleMenu: () {},
+              playbackGeometryKey: GlobalKey(),
+              onReportPlaybackRect:
+                  ({
+                    required dockCollapsed,
+                    required dockAreaWidth,
+                    required expandedDockWidth,
+                  }) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byTooltip(i18n.tr('floating_player_no_session')),
+        findsOneWidget,
+      );
+    },
+    variant: kWindowsPlatform,
+  );
 }

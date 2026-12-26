@@ -562,11 +562,25 @@ class AppUpdateService {
       previous?.lease.release();
       return file;
     } catch (error) {
-      if (ownsOutput && await partialFile.exists()) {
-        await partialFile.delete();
-      }
-      if (ownsOutput && await file.exists()) {
-        await file.delete();
+      if (ownsOutput) {
+        try {
+          if (await partialFile.exists()) await partialFile.delete();
+        } catch (cleanupError, cleanupStack) {
+          AppLogService.warning(
+            'update_partial_cleanup_failed',
+            error: cleanupError,
+            stackTrace: cleanupStack,
+          );
+        }
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (cleanupError, cleanupStack) {
+          AppLogService.warning(
+            'update_file_cleanup_failed',
+            error: cleanupError,
+            stackTrace: cleanupStack,
+          );
+        }
       }
       rethrow;
     } finally {
@@ -592,6 +606,10 @@ class AppUpdateService {
         .timeout(_requestTimeout);
     request.headers.set(HttpHeaders.userAgentHeader, 'Doujin Audio updater');
     final response = await request.close().timeout(_requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      await response.listen(null).cancel();
+      throw const HttpException('Update checksum download failed.');
+    }
     if (response.contentLength > _maxChecksumBytes) {
       await response.listen(null).cancel();
       throw const FormatException('Update checksum file is too large.');
@@ -604,9 +622,6 @@ class AppUpdateService {
       chunks.add(chunk);
     }
     final body = utf8.decode(chunks.takeBytes());
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw const HttpException('Update checksum download failed.');
-    }
     return parseExpectedChecksum(body, assetName);
   }
 
@@ -746,18 +761,23 @@ class AppUpdateService {
     return _selectApkAsset(
       assets,
       androidAssetVariant: version.androidAssetVariant,
+      tagName: tagName,
     );
   }
 
   static _GitHubAsset? _selectApkAsset(
     List<_GitHubAsset> assets, {
     String? androidAssetVariant,
+    String? tagName,
   }) {
     final assetPrefix = releaseChannel.androidAssetPrefixFor(
       androidAssetVariant,
     );
+    final exactName =
+        tagName != null && tagName.isNotEmpty ? '$assetPrefix$tagName.apk' : null;
     return assets.cast<_GitHubAsset?>().firstWhere((asset) {
       final name = asset?.name ?? '';
+      if (exactName != null) return name == exactName;
       return name.startsWith(assetPrefix) &&
           name.toLowerCase().endsWith('.apk');
     }, orElse: () => null);
@@ -767,12 +787,14 @@ class AppUpdateService {
   static Map<String, dynamic>? selectApkAssetForTesting(
     List<Map<String, dynamic>> assets, {
     String? androidAssetVariant,
+    String? tagName,
   }) => _selectApkAsset(
     assets
         .map(_GitHubAsset.fromJson)
         .whereType<_GitHubAsset>()
         .toList(growable: false),
     androidAssetVariant: androidAssetVariant,
+    tagName: tagName,
   )?.toJson();
 
   static List<_GitHubAsset> _parseExpandedReleaseAssets(String html) {

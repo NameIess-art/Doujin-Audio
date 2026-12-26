@@ -215,6 +215,11 @@ class AppSearchFiltersPanel extends StatelessWidget {
       titleWidth('search_minimum_user_rating'),
     );
 
+    final textScaler = MediaQuery.textScalerOf(context);
+    final wheelScale = (textScaler.scale(16) / 16).clamp(1.0, 1.5);
+    final wheelItemExtent = (30.0 * wheelScale).roundToDouble();
+    final wheelHeight = (84.0 * wheelScale).roundToDouble();
+
     Widget wheel({
       required String key,
       required int selected,
@@ -227,13 +232,13 @@ class AppSearchFiltersPanel extends StatelessWidget {
         label: translate(key),
         child: SizedBox(
           key: ValueKey(key),
-          height: 84,
+          height: wheelHeight,
           child: AppFixedExtentWheel(
             value: selected,
             itemCount: itemCount,
             labelAt: labelAt,
             onChanged: onSelected,
-            itemExtent: 30,
+            itemExtent: wheelItemExtent,
             fontSize: 16,
           ),
         ),
@@ -310,6 +315,7 @@ class AppSearchFiltersPanel extends StatelessWidget {
               style: appCompactIconButtonStyle(
                 size: 32,
                 iconSize: AppControlMetrics.buttonIconSize,
+                platform: theme.platform,
               ),
             ),
         ],

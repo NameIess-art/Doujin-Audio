@@ -21,6 +21,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.AlignmentSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
@@ -28,6 +29,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
@@ -50,6 +52,7 @@ class SubtitleOverlayService : Service() {
     private val binder = LocalBinder()
     private var appliedStyle: OverlayStyle? = null
     private var appliedContent: List<SubtitleOverlayEntry>? = null
+    private var currentCornerRadiusPx: Float = 0f
     private var snapAnimator: ValueAnimator? = null
     private var dragLayoutUpdatePending = false
     private val applyPendingDragLayout = Runnable {
@@ -95,30 +98,101 @@ class SubtitleOverlayService : Service() {
         createOverlay()
     }
 
+    private data class DisplaySafeArea(
+        val width: Int,
+        val height: Int,
+        val insetLeft: Int,
+        val insetTop: Int,
+        val insetRight: Int,
+        val insetBottom: Int
+    )
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val view = subtitleTextView ?: return
         view.maxWidth = maxOverlayWidthPx()
-        clampParamsToDisplayBounds(view)
+        appliedContent?.let { renderContent(view, it) }
+        val (measuredW, measuredH) = measureOverlaySize(view)
+        clampParamsToDisplayBounds(view, measuredW, measuredH)
         updateOverlayLayout(view)
-        val content = appliedContent ?: return
-        renderContent(view, content)
+    }
+
+    private fun systemBarDimensionPx(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    private fun displaySafeArea(): DisplaySafeArea {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = windowManager.currentWindowMetrics
+            val bounds = metrics.bounds
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                return DisplaySafeArea(
+                    width = bounds.width(),
+                    height = bounds.height(),
+                    insetLeft = insets.left,
+                    insetTop = insets.top,
+                    insetRight = insets.right,
+                    insetBottom = insets.bottom
+                )
+            }
+        }
+        val dm = resources.displayMetrics
+        val statusBarHeight = systemBarDimensionPx("status_bar_height")
+        val navBarHeight = systemBarDimensionPx("navigation_bar_height")
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val insetSide = if (isLandscape) navBarHeight else 0
+        return DisplaySafeArea(
+            width = dm.widthPixels,
+            height = dm.heightPixels,
+            insetLeft = insetSide,
+            insetTop = statusBarHeight,
+            insetRight = insetSide,
+            insetBottom = if (isLandscape) 0 else navBarHeight
+        )
     }
 
     private fun maxOverlayWidthPx(): Int {
-        val displayWidth = resources.displayMetrics.widthPixels
-        return (displayWidth - dpInt(32f)).coerceAtLeast(dpInt(160f))
+        val area = displaySafeArea()
+        val usableWidth = (area.width - area.insetLeft - area.insetRight).coerceAtLeast(0)
+        return (usableWidth - dpInt(32f)).coerceAtLeast(dpInt(160f))
     }
 
-    private fun clampParamsToDisplayBounds(view: View) {
-        val dm = resources.displayMetrics
-        val viewW = view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
-        val viewH = view.height.takeIf { it > 0 } ?: dpInt(48f)
+    private fun measureOverlaySize(view: TextView): Pair<Int, Int> {
+        val area = displaySafeArea()
+        val maxW = maxOverlayWidthPx()
+        val widthSpec = if (params.width > 0) {
+            View.MeasureSpec.makeMeasureSpec(minOf(params.width, maxW), View.MeasureSpec.EXACTLY)
+        } else {
+            View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST)
+        }
+        val heightSpec = if (params.height > 0) {
+            View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY)
+        } else {
+            View.MeasureSpec.makeMeasureSpec(area.height.coerceAtLeast(1), View.MeasureSpec.AT_MOST)
+        }
+        view.measure(widthSpec, heightSpec)
+        return view.measuredWidth to view.measuredHeight
+    }
+
+    private fun clampParamsToDisplayBounds(view: View, measuredW: Int = 0, measuredH: Int = 0) {
+        val area = displaySafeArea()
+        val viewW = measuredW.takeIf { it > 0 } ?: view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
+        val viewH = measuredH.takeIf { it > 0 } ?: view.height.takeIf { it > 0 } ?: dpInt(48f)
         val marginX = dpInt(12f)
-        val maxAbsX = ((dm.widthPixels - viewW) / 2 - marginX).coerceAtLeast(0)
-        val minY = dpInt(24f)
-        val maxY = (dm.heightPixels - viewH - dpInt(56f)).coerceAtLeast(minY)
-        params.x = params.x.coerceIn(-maxAbsX, maxAbsX)
+        val minX = area.insetLeft + marginX - (area.width - viewW) / 2
+        val maxX = (area.width - viewW) / 2 - area.insetRight - marginX
+        params.x = if (minX <= maxX) {
+            params.x.coerceIn(minX, maxX)
+        } else {
+            (minX + maxX) / 2
+        }
+        val minY = maxOf(dpInt(24f), area.insetBottom + dpInt(12f))
+        val topClearance = maxOf(dpInt(24f), area.insetTop + dpInt(12f))
+        val maxY = (area.height - viewH - topClearance).coerceAtLeast(minY)
         params.y = params.y.coerceIn(minY, maxY)
     }
 
@@ -160,11 +234,16 @@ class SubtitleOverlayService : Service() {
         )
 
         val posPrefs = getSharedPreferences(OVERLAY_POS_PREFS, MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         params.alpha = 0f
         params.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         params.y = posPrefs.getInt(KEY_OVERLAY_Y, dpInt(100f))
         params.x = posPrefs.getInt(KEY_OVERLAY_X, 0)
 
+        currentCornerRadiusPx = dp(16f * 0.9f)
         val textView = TextView(this).apply {
             minLines = 1
             maxWidth = maxOverlayWidthPx()
@@ -180,12 +259,13 @@ class SubtitleOverlayService : Service() {
             
             // Initial style (matches default borderDepth = 0.5 -> 2dp stroke)
             val shape = GradientDrawable().apply {
-                cornerRadius = dp(16f * 0.9f)
+                cornerRadius = currentCornerRadiusPx
                 setColor(Color.parseColor("#33000000"))
                 setStroke(dpInt(2f), Color.parseColor("#40FFFFFF"))
             }
             background = shape
         }
+        clampParamsToDisplayBounds(textView)
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         val snapThresholdPx = dpInt(24f)
@@ -293,6 +373,8 @@ class SubtitleOverlayService : Service() {
             )
             val previousWidth = params.width
             val previousHeight = params.height
+            val previousX = params.x
+            val previousY = params.y
             val previousFlags = params.flags
             val previousAlpha = params.alpha
             // Android 12+ can block touches through an overlay even with a transparent drawable.
@@ -318,10 +400,13 @@ class SubtitleOverlayService : Service() {
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
             }
-            clampParamsToDisplayBounds(view)
             renderContent(view, content)
+            val (measuredW, measuredH) = measureOverlaySize(view)
+            clampParamsToDisplayBounds(view, measuredW, measuredH)
             if (params.width != previousWidth ||
                 params.height != previousHeight ||
+                params.x != previousX ||
+                params.y != previousY ||
                 params.flags != previousFlags ||
                 params.alpha != previousAlpha
             ) {
@@ -335,6 +420,26 @@ class SubtitleOverlayService : Service() {
         val maxViewWidth = maxOverlayWidthPx()
         val width = if (params.width > 0) minOf(params.width, maxViewWidth) else maxViewWidth
         val textWidth = (width - view.paddingLeft - view.paddingRight).coerceAtLeast(0).toFloat()
+        val sourceInsetPx = if (currentCornerRadiusPx > view.paddingLeft) {
+            ((currentCornerRadiusPx - view.paddingLeft) * 0.45f).roundToInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+        val area = displaySafeArea()
+        val usableScreenWidth = (area.width - area.insetLeft - area.insetRight).coerceAtLeast(0)
+        val screenCapWidth = (usableScreenWidth * 0.70f - view.paddingLeft - view.paddingRight).coerceAtLeast(0f)
+        val maxBodyLineWidth = content.asSequence()
+            .flatMap { it.text.lineSequence() }
+            .filter { it.isNotEmpty() }
+            .maxOfOrNull { line -> view.paint.measureText(line) }
+            ?: 0f
+        val rawSourceMaxWidth = if (maxBodyLineWidth > 0f) {
+            maxOf(maxBodyLineWidth, dp(120f))
+        } else {
+            screenCapWidth
+        }
+        val sourceMaxWidth = (minOf(textWidth, screenCapWidth, rawSourceMaxWidth) - sourceInsetPx)
+            .coerceAtLeast(0f)
         val sourceColor = run {
             val baseColor = view.currentTextColor
             val alpha = (Color.alpha(baseColor) * 0.75f).toInt().coerceIn(0, 255)
@@ -344,7 +449,7 @@ class SubtitleOverlayService : Service() {
             for ((text, source) in content) {
                 val cleanedSource = source?.trimEnd(' ', '\t', ':', '\uFF1A')?.takeIf { it.isNotEmpty() }
                 val label = cleanedSource?.let {
-                    TextUtils.ellipsize(it, labelPaint, textWidth, TextUtils.TruncateAt.END)
+                    TextUtils.ellipsize(it, labelPaint, sourceMaxWidth, TextUtils.TruncateAt.END)
                 }
                 val hasLabel = !label.isNullOrEmpty()
                 if (!hasLabel && text.isEmpty()) continue
@@ -363,6 +468,14 @@ class SubtitleOverlayService : Service() {
                         Layout.Alignment.ALIGN_NORMAL
                     }
                     setSpan(AlignmentSpan.Standard(alignment), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (sourceInsetPx > 0) {
+                        setSpan(
+                            LeadingMarginSpan.Standard(sourceInsetPx),
+                            start,
+                            length,
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
                     setSpan(RelativeSizeSpan(SOURCE_SIZE_RATIO), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(ForegroundColorSpan(sourceColor), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     if (text.isNotEmpty()) append('\n')
@@ -408,48 +521,69 @@ class SubtitleOverlayService : Service() {
                 borderDepth = borderDepth
             )
             if (appliedStyle == nextStyle) return@post
-            view.textSize = fontSize
+            val parsedTextColor: Int
+            val parsedBackgroundColor: Int
+            val parsedTypeface: android.graphics.Typeface
+            try {
+                if (!fontSize.isFinite() || fontSize <= 0f) return@post
+                if (!borderDepth.isFinite() || borderDepth < 0f) return@post
+                parsedTextColor = Color.parseColor(textColor)
+                parsedBackgroundColor = Color.parseColor(backgroundColor)
+                parsedTypeface = if (fontFamily.isNotEmpty()) {
+                    android.graphics.Typeface.create(fontFamily, android.graphics.Typeface.NORMAL)
+                } else {
+                    android.graphics.Typeface.DEFAULT
+                }
+            } catch (_: Exception) {
+                // Ignore invalid style inputs without partially mutating the view.
+                return@post
+            }
+
             val borderExtraDp = if (borderDepth > 0f) borderDepth * 4f else 0f
             val hPad = dpInt(20f + borderExtraDp)
             val vPad = dpInt(10f + borderExtraDp)
-            view.setPadding(hPad, vPad, hPad, vPad)
-            try {
-                view.setTextColor(Color.parseColor(textColor))
-                
-                val shape = GradientDrawable().apply {
-                    cornerRadius = dp(minOf(fontSize * 0.9f, 24f))
-                    setColor(Color.parseColor(backgroundColor))
-                    if (borderDepth > 0) {
-                        setStroke(dpInt(borderDepth * 4).coerceAtLeast(1), Color.parseColor("#40FFFFFF"))
-                    } else {
-                        setStroke(0, Color.TRANSPARENT)
-                    }
-                }
-                view.background = shape
-
-                if (fontFamily.isNotEmpty()) {
-                    val tf = android.graphics.Typeface.create(fontFamily, android.graphics.Typeface.NORMAL)
-                    view.typeface = tf
+            val cornerRadiusPx = dp(minOf(fontSize * 0.9f, 24f))
+            val shape = GradientDrawable().apply {
+                cornerRadius = cornerRadiusPx
+                setColor(parsedBackgroundColor)
+                if (borderDepth > 0f) {
+                    setStroke(dpInt(borderDepth * 4f).coerceAtLeast(1), Color.parseColor("#40FFFFFF"))
                 } else {
-                    view.typeface = android.graphics.Typeface.DEFAULT
+                    setStroke(0, Color.TRANSPARENT)
                 }
+            }
 
-                view.setShadowLayer(dp(4f), 0f, dp(2f), Color.parseColor("#80000000"))
-                appliedStyle = nextStyle
-                appliedContent?.let { renderContent(view, it) }
-            } catch (e: Exception) {
-                // Ignore invalid colors
+            currentCornerRadiusPx = cornerRadiusPx
+            view.textSize = fontSize
+            view.setPadding(hPad, vPad, hPad, vPad)
+            view.setTextColor(parsedTextColor)
+            view.background = shape
+            view.typeface = parsedTypeface
+            view.setShadowLayer(dp(4f), 0f, dp(2f), Color.parseColor("#80000000"))
+            appliedStyle = nextStyle
+            appliedContent?.let { content ->
+                renderContent(view, content)
+                val previousX = params.x
+                val previousY = params.y
+                val (measuredW, measuredH) = measureOverlaySize(view)
+                clampParamsToDisplayBounds(view, measuredW, measuredH)
+                if (params.x != previousX || params.y != previousY) {
+                    updateOverlayLayout(view)
+                }
             }
         }
     }
 
     private fun removeOverlayView() {
+        snapAnimator?.cancel()
+        snapAnimator = null
         appliedStyle = null
         appliedContent = null
         dragLayoutUpdatePending = false
         val view = subtitleTextView
         subtitleTextView = null
         if (view != null) {
+            view.animate().cancel()
             view.removeCallbacks(applyPendingDragLayout)
             try {
                 windowManager.removeView(view)

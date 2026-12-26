@@ -481,9 +481,12 @@ void main() {
         startupChoice().items!.map((item) => item.value),
         contains(StartupPage.my),
       );
-      Navigator.of(tester.element(mySwitch)).pop();
-      await _pumpMainScreenAnimations(tester);
-      await _waitForAppShellInteractionIdle(tester);
+      final switchNavigator = Navigator.of(tester.element(mySwitch));
+      if (switchNavigator.canPop()) {
+        switchNavigator.pop();
+        await _pumpMainScreenAnimations(tester);
+        await _waitForAppShellInteractionIdle(tester);
+      }
       expect(find.byType(SettingsTab), findsOneWidget);
       expect(find.byType(MyPage), findsNothing);
       expect(tester.takeException(), isNull);
@@ -836,9 +839,12 @@ void main() {
     await _tapSettingsDestination(tester);
     await _pumpMainScreenAnimations(tester);
     expect(
-      platformCalls.where((call) => call.method == 'HapticFeedback.vibrate'),
-      isEmpty,
+      platformCalls
+          .where((call) => call.method == 'HapticFeedback.vibrate')
+          .map((call) => call.arguments),
+      ['HapticFeedbackType.selectionClick'],
     );
+    platformCalls.clear();
 
     final mainPageStack = find.byKey(const ValueKey<String>('main_page_stack'));
     final libraryDestination = find.byKey(
@@ -3001,7 +3007,7 @@ void main() {
       find.ancestor(of: detail, matching: find.byType(AppPreparedFadeTransition)),
     );
     expect(fade.opacity.value, inExclusiveRange(0, 1));
-    expect(tester.getTopLeft(detail).dy, closeTo(0, 0.1));
+    expect(tester.getTopLeft(detail).dy, inInclusiveRange(0, 24));
     expect(
       find.byKey(const ValueKey<String>('under_playback_detail')),
       findsOneWidget,

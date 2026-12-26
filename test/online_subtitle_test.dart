@@ -1,7 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:doujin_audio/app/application/asmr_download_subtitles.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
+import 'package:doujin_audio/features/asmr/application/asmr_work_content_mapping.dart';
+import 'package:doujin_audio/features/asmr/domain/asmr_download.dart';
+import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/core/cache/app_cache_service.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
@@ -105,16 +111,17 @@ void main() {
   PlaybackSubtitleService service({
     PlaybackTrackCache? cache,
     AppDatabase? database,
+    String? originalUrl,
   }) {
     final s = PlaybackSubtitleService(
       trackResolver: (url) => MusicTrack(
-        path: url,
+        path: originalUrl ?? url,
         displayName: 'track',
         groupKey: 'work',
         groupTitle: 'work',
         groupSubtitle: '',
         isSingle: false,
-        remoteMetadataKind: 'asmr.one',
+        remoteMetadataKind: originalUrl == null ? 'asmr.one' : 'jp-asmr',
         remoteMetadata: metadata,
       ),
       onlineStore: SqliteOnlineSubtitleStore(database ?? app),
@@ -128,6 +135,113 @@ void main() {
     addTearDown(s.dispose);
     return s;
   }
+
+  for (final conflict in [false, true]) {
+    test(
+      'download exports saved subtitles before completion, conflict=$conflict',
+      () async {
+        final previous = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() => HttpOverrides.global = previous);
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) {
+          request.response.contentLength = 3;
+          request.response.add([1, 2, 3]);
+          unawaited(request.response.close());
+        });
+        final work = AsmrWork.fromJson(const {'id': 42, 'title': '作品'});
+        final node = AsmrTrackFile.fromJson({
+          'type': 'audio',
+          'title': '第 1 话.mp3',
+          'size': 3,
+          if (conflict) 'hash': 'abc',
+          'mediaDownloadUrl': 'http://127.0.0.1:${server.port}/song.mp3',
+        }, parentPath: 'japaneseasmr.com/Disc 1');
+        final track = flattenAsmrPlayableTracks(work, [node]).single;
+        final store = SqliteOnlineSubtitleStore(app);
+        final playback = PlaybackSubtitleService(
+          trackResolver: (_) => track,
+          onlineStore: store,
+          subtitlesDirectoryResolver: () async =>
+              Directory(p.join(root.path, '字幕')),
+        );
+        addTearDown(playback.dispose);
+        final source = await File(
+          p.join(root.path, 'source.srt'),
+        ).writeAsString(srt);
+        await playback.importSubtitle(track.path, source.path);
+        await playback.saveDraft(track.path, draft);
+        final directory = await Directory(
+          p.join(root.path, '作品', 'Disc 1'),
+        ).create(recursive: true);
+        final primary = File(p.join(directory.path, '第 1 话.srt'));
+        if (conflict) await primary.writeAsString('local');
+        for (var i = 0; i < 2; i++) {
+          final manager = AsmrDownloadManager(
+            persistTasks: false,
+            subtitles: (task) => downloadSubtitlesForTask(task, store),
+          );
+          addTearDown(manager.shutdown);
+          final done = manager.completedTasks.first;
+          await manager.startDownload(
+            work: work,
+            selectedRoots: [node],
+            destinationRoot: root.path,
+            conflictPolicy: AsmrDownloadConflictPolicy.skip,
+            saveMetadata: false,
+            saveCover: false,
+            customWorkFolderName: '作品',
+          );
+          await done.timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              throw StateError(
+                'Download failed: ${manager.getTask(work.workKey)?.error}',
+              );
+            },
+          );
+          final files = await findSubtitleFilesForAudio(
+            p.join(directory.path, '第 1 话.mp3'),
+          );
+          expect(files, hasLength(conflict ? 3 : 2));
+          expect(files.first.path, primary.path);
+          final contents = await Future.wait(
+            files.map((file) => file.readAsString()),
+          );
+          expect(contents.first, conflict ? 'local' : contains('edited'));
+          expect(contents, contains(srt));
+          expect(contents.any((text) => text.contains('edited')), isTrue);
+          if (!conflict && i == 0) {
+            final offline = PlaybackSubtitleService(trackResolver: (_) => null);
+            addTearDown(offline.dispose);
+            final loaded = await offline.load(
+              p.join(directory.path, '第 1 话.mp3'),
+            );
+            expect(loaded?.cues.single.text, 'edited');
+          }
+        }
+      },
+    );
+  }
+
+  test('cached online chapter shares imports and offsets with its URL', () async {
+    const chapter = 'https://one.test/list.m3u8#eara-chapter=5000,9000';
+    const other = 'https://one.test/list.m3u8#eara-chapter=9000,12000';
+    final cached = p.join(root.path, 'asmr_playback_cache', 'v3-audio.m4a');
+    final s = service(originalUrl: chapter);
+    expect(s.canEditSubtitle(cached), isTrue);
+    final source = await File(p.join(root.path, 'source.srt')).writeAsString(srt);
+    final saved = (await s.importSubtitle(cached, source.path))!;
+    expect(await source.exists(), isTrue);
+    expect(s.trackSync(chapter)?.sourcePath, saved.sourcePath);
+    await s.setTrackOffset(cached, const Duration(milliseconds: 175));
+    await s.shutdown();
+    final restored = service(originalUrl: chapter);
+    expect((await restored.load(chapter))?.offset.inMilliseconds, 175);
+    expect((await restored.availableSubtitleFiles(cached)).single.sourcePath, saved.sourcePath);
+    expect(await service(originalUrl: other).load(other), isNull);
+  });
 
   test(
     'copy, edit, switch and restore on another mirror from a snapshot',
@@ -293,6 +407,45 @@ void main() {
     },
   );
 
+  test('selected online variant follows URL changes without restarting', () async {
+    HttpOverrides.global = null;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response.write(srt.replaceFirst('original', request.uri.path));
+      await request.response.close();
+    });
+    final host = 'http://127.0.0.1:${server.port}';
+    void update(String name) {
+      metadata = {
+        ...metadata,
+        'subtitleUrl': '$host/main.srt',
+        'availableSubtitles': [
+          {'url': '$host/$name.srt', 'name': 'other.srt', 'path': 'ja/other.srt'},
+        ],
+      };
+    }
+    update('first');
+    final s = service();
+    final choice = (await s.availableSubtitleFiles(audio)).last;
+    await s.selectSubtitleFile(audio, choice.sourcePath);
+    expect(s.trackSync(audio)?.cues.single.text, '/first.srt');
+    update('second');
+    expect((await s.load(audio))?.cues.single.text, '/second.srt');
+  });
+
+  test('changing a cached track during import cannot move the source beside cached audio', () async {
+    const chapter = 'https://one.test/work.m3u8#eara-chapter=5000,9000';
+    final cached = p.join(root.path, 'v3-cached.m4a');
+    final s = service(originalUrl: chapter);
+    final file = await File(p.join(root.path, 'import.srt')).writeAsString(srt);
+    final importing = s.importSubtitle(cached, file.path);
+    metadata = {...metadata, 'trackStableKey': 'hash:different'};
+    expect(await importing, isNull);
+    expect(await file.readAsString(), srt);
+    expect(await s.availableSubtitleFiles(cached), isEmpty);
+  });
+
   test('a v31 restore gains the online subtitle tables', () async {
     final file = await app.createPortableSnapshot(
       p.join(root.path, 'legacy.db'),
@@ -309,5 +462,44 @@ void main() {
       await AppDatabase.test(migrated).listOnlineSubtitles('missing'),
       isEmpty,
     );
+  });
+
+  test('updating an existing online subtitle file refreshes its name', () async {
+    await app.writeOnlineSubtitle(
+      'track-1',
+      'sub-1',
+      file: (id: 'sub-1', name: 'old.srt', content: Uint8List.fromList([1])),
+    );
+    await app.writeOnlineSubtitle(
+      'track-1',
+      'sub-1',
+      file: (id: 'sub-1', name: 'new.srt', content: Uint8List.fromList([2])),
+    );
+    final loaded = await app.readOnlineSubtitle('track-1');
+    expect(loaded?.file?.name, 'new.srt');
+    expect(loaded?.file?.content, [2]);
+  });
+
+  test('malformed stored online subtitle id is skipped when listing choices', () async {
+    final s = service();
+    final saved = await s.saveDraft(audio, draft);
+    expect(saved.cues.single.text, 'edited');
+    final tracks = await db.query('online_subtitle_tracks');
+    final trackKey = tracks.single['track_key']! as String;
+    await db.insert('online_subtitle_files', <String, Object?>{
+      'track_key': trackKey,
+      'id': '../corrupt.srt',
+      'name': 'corrupt.srt',
+      'content': Uint8List.fromList(utf8.encode(srt)),
+      'updated_at': 1,
+    });
+    final choices = await s.availableSubtitleFiles(audio);
+    expect(choices.any((c) => c.name == 'corrupt.srt'), isFalse);
+    expect(choices, isNotEmpty);
+    await app.writeOnlineSubtitle(trackKey, '../corrupt.srt');
+    final restored = service();
+    expect(await restored.load(audio), isNull);
+    final recovered = await restored.selectSubtitleFile(audio, saved.sourcePath);
+    expect(recovered.cues.single.text, 'edited');
   });
 }

@@ -91,30 +91,38 @@ class SessionHeroArtwork extends ConsumerWidget {
         final coverCacheWidth = isVideoBackdrop
             ? 200
             : coverCacheWidthForResolution(coverResolution);
+        final coverRequestKey = (
+          sessionId,
+          track?.path ?? session.currentTrackPath,
+        );
+        final coverImage = TickerMode(
+          // Do not freeze a cover image's loading fade mid-frame while the
+          // detail route is transitioning.
+          enabled: true,
+          child: AsyncLocalCoverImage(
+            deferLoadDuringInteraction: true,
+            onImageError:
+                library.coverArtworkCacheService.reportArtworkReadFailure,
+            future: coverPathFuture,
+            requestKey: coverRequestKey,
+            initialPath: initialCoverPath,
+            cacheWidth: coverCacheWidth,
+            useDefaultCacheWidth: false,
+            fit: BoxFit.cover,
+            fallbackBuilder: preview == null ? null : (_) => preview,
+            resolvedFrameBuilder: preview == null ? null : buildCoverFrame,
+          ),
+        );
         final coverPoster = Stack(
           fit: StackFit.expand,
           children: [
-            TickerMode(
-              // Do not freeze a cover image's loading fade mid-frame while the
-              // detail route is transitioning.
-              enabled: true,
-              child: AsyncLocalCoverImage(
-                deferLoadDuringInteraction: true,
-                onImageError:
-                    library.coverArtworkCacheService.reportArtworkReadFailure,
-                future: coverPathFuture,
-                requestKey: (
-                  sessionId,
-                  track?.path ?? session.currentTrackPath,
-                ),
-                initialPath: initialCoverPath,
-                cacheWidth: coverCacheWidth,
-                useDefaultCacheWidth: false,
-                fit: BoxFit.cover,
-                fallbackBuilder: preview == null ? null : (_) => preview,
-                resolvedFrameBuilder: preview == null ? null : buildCoverFrame,
-              ),
-            ),
+            if (isVideoBackdrop)
+              SessionVideoBlurredBackdrop(
+                sourceKey: coverRequestKey,
+                child: coverImage,
+              )
+            else
+              coverImage,
             Positioned.fill(
               child: IgnorePointer(
                 child: AnimatedOpacity(
@@ -172,9 +180,7 @@ class SessionHeroArtwork extends ConsumerWidget {
                   ),
                   fullscreenTooltip: i18n.tr('fullscreen'),
                   controlsLabel: i18n.tr('video_controls'),
-                  poster: isVideoBackdrop
-                      ? SessionVideoBlurredBackdrop(child: coverPoster)
-                      : coverPoster,
+                  poster: coverPoster,
                 ),
               ),
             ),

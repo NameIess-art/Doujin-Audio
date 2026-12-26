@@ -12,6 +12,7 @@ import '../../../app/theme/app_styles.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../application/asmr_download_models.dart';
+import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/mobile_overlay_inset.dart';
 import '../../../core/widgets/page_header_inset.dart';
@@ -21,6 +22,7 @@ import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../settings/presentation/settings_providers.dart';
 import 'asmr_download_details_page.dart';
+import 'asmr_error_text.dart';
 
 import 'asmr_download_task_card.dart';
 
@@ -96,27 +98,23 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                     snapshot.hasError;
                 if (recovering && failed) {
                   return AppPageContentTransition(
-                    child: Stack(
-                      children: [
-                        Padding(
-                          padding: listPadding,
-                          child: Center(
-                            child: Icon(
-                              Icons.error_outline_rounded,
-                              size: 48,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant
-                                  .withValues(alpha: 0.45),
-                            ),
+                    child: Padding(
+                      padding: listPadding,
+                      child: Center(
+                        child: AppEmptyState(
+                          key: const ValueKey<String>(
+                            'asmr_download_task_recovery_error',
                           ),
-                        ),
-                        AppOperationFeedback(
-                          message: i18n.tr('asmr_detail_load_failed'),
+                          icon: Icons.error_outline_rounded,
+                          title: localizedAsmrCatalogErrorText(
+                            i18n,
+                            snapshot.error,
+                          ),
                           actionLabel: i18n.tr('retry'),
+                          actionIcon: Icons.refresh_rounded,
                           onAction: () => setState(_initialize),
                         ),
-                      ],
+                      ),
                     ),
                   );
                 }
@@ -130,13 +128,22 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                           state ??
                           ref.read(asmrDownloadManagerProvider)?.taskIds ??
                           const <String>[];
+                      final visibleTaskIds = <String>[
+                        for (final workId in taskIds)
+                          if (!ref.watch(
+                            isUndoableRemovalHiddenProvider(
+                              UndoableRemovalKey('asmr_download', workId),
+                            ),
+                          ))
+                            workId,
+                      ];
                       if (taskIds.isEmpty &&
                           !recovering &&
                           !failed &&
                           isCurrent) {
                         _exitWhenEmpty();
                       }
-                      return taskIds.isEmpty
+                      return visibleTaskIds.isEmpty
                           ? Padding(
                               padding: listPadding,
                               child: Center(
@@ -208,12 +215,21 @@ class _AsmrDownloadQueueActions extends ConsumerWidget {
     final taskIds =
         ref.watch(asmrDownloadTaskIdsProvider).value ??
         manager.taskIds;
-    if (taskIds.isEmpty) return const SizedBox.shrink();
+    final visibleTaskIds = <String>[
+      for (final workId in taskIds)
+        if (!ref.watch(
+          isUndoableRemovalHiddenProvider(
+            UndoableRemovalKey('asmr_download', workId),
+          ),
+        ))
+          workId,
+    ];
+    if (visibleTaskIds.isEmpty) return const SizedBox.shrink();
 
     var hasActive = false;
     var hasResumable = false;
     var hasCompleted = false;
-    for (final workId in taskIds) {
+    for (final workId in visibleTaskIds) {
       final status = ref.watch(
         asmrDownloadTaskProvider(workId).select((task) => task?.status),
       );
@@ -250,7 +266,7 @@ class _AsmrDownloadQueueActions extends ConsumerWidget {
             key: const ValueKey<String>('asmr_download_resume_all'),
             onPressed: ready
                 ? () {
-                    for (final workId in List<String>.of(manager.taskIds)) {
+                    for (final workId in List<String>.of(visibleTaskIds)) {
                       final status = manager.getTask(workId)?.status;
                       if (status == AsmrDownloadTaskStatus.paused ||
                           status == AsmrDownloadTaskStatus.failed) {
@@ -270,13 +286,23 @@ class _AsmrDownloadQueueActions extends ConsumerWidget {
             key: const ValueKey<String>('asmr_download_clear_completed'),
             onPressed: ready
                 ? () {
-                    for (final workId in List<String>.of(manager.taskIds)) {
+                    var cleared = 0;
+                    for (final workId in List<String>.of(visibleTaskIds)) {
                       if (manager.getTask(workId)?.status ==
                           AsmrDownloadTaskStatus.completed) {
+                        cleared++;
                         unawaited(
                           manager.cancelTask(workId, deleteDownloaded: false),
                         );
                       }
+                    }
+                    if (cleared > 0) {
+                      showAppSnackBar(
+                        context,
+                        i18n.tr('asmr_download_completed_cleared'),
+                        tone: AppFeedbackTone.success,
+                        icon: Icons.clear_all_rounded,
+                      );
                     }
                   }
                 : null,

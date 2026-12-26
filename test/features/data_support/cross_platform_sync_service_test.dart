@@ -79,6 +79,58 @@ void main() {
     return service;
   }
 
+  test('malformed sync rows and ledger values fail the entire payload', () {
+    final invalid = throwsA(
+      isA<FormatException>().having((e) => e.message, 'message', 'invalid_sync_payload'),
+    );
+    for (final fields in <Map<String, Object?>>[
+      for (final key in ['tracks', 'history', 'timeSegments', 'workStates'])
+        {key: [null]},
+      {'deviceDayLedger': {'d': {'day': '10'}}},
+      {'deviceWorkDayLedger': {'d': {'day': {'work': false}}}},
+      {'tracks': [{'workKey': 'w', 'relativePath': 'a', 'positionMs': '1'}]},
+      {'history': [{'workKey': 'w', 'lastPlayedAtMs': false}]},
+      {'timeSegments': [{'id': 's', 'workKey': 'w', 'relativePath': 'a', 'startMs': <Object?>[]}]},
+      {'workStates': [{'workKey': 'w', 'tags': 1}]},
+    ]) {
+      expect(
+        () => CrossPlatformSyncBundle.fromPayloadJson({
+          'format': CrossPlatformSyncBundle.formatMagic,
+          'formatVersion': 1,
+          'deviceId': 'device',
+          'exportedAt': '2026-01-01',
+          ...fields,
+        }),
+        invalid,
+        reason: fields.toString(),
+      );
+    }
+    expect(() => SyncWorkStateEntry.fromJson({'workKey': 'w', 'rating': 'bad'}), invalid);
+  });
+
+  test('removing a custom color alone counts as a portable change', () async {
+    final (source, target) = await openPair('theme.db', 'target.db');
+    DataBackupService backup(AppDatabase db) => DataBackupService(
+      database: db,
+      accountStore: _MemoryAsmrTokenStore(),
+      appVersionProvider: _testSyncAppVersion,
+      supportDirectoryProvider: () async => tempDir,
+      platformName: 'windows',
+    );
+    await AppPreferences.setString('appThemeColor', 'indigo');
+    final file = await backup(source).exportBackup('${tempDir.path}/theme.dabackup');
+    await AppPreferences.setInt('customThemeColor', 123);
+    final sync = syncService(target);
+    Future<BackupMergeResult> merge() => backup(target).mergeBackup(
+      file.path,
+      syncService: sync,
+      syncAccountAndPortableSettings: true,
+    );
+    expect((await merge()).portableSettingsSynced, isTrue);
+    expect(AppPreferences.getIntSync('customThemeColor'), isNull);
+    expect((await merge()).portableSettingsSynced, isFalse);
+  });
+
   test('disposing during sync finishes active work and rejects queued work', () async {
     final db = await makeDatabase('dispose');
     final service = CrossPlatformSyncService(
@@ -1602,6 +1654,23 @@ void main() {
       expect((await andAccountStore.readCredentials())?['name'], 'bob_phone');
       expect(_daysMap(await andDb.loadListeningDays())['2026-11-25'], 1200000);
 
+      final before = await AppPreferences.snapshot();
+      await andDb.saveAsmrVisibleCategoryNames(['local']);
+      andAccountStore.failAfterWrite = true;
+      await expectLater(
+        andBackupService.mergeBackup(
+          winBackup.path,
+          syncService: andSyncService,
+          syncAccountAndPortableSettings: true,
+        ),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', 'account_write')),
+      );
+      expect(await AppPreferences.snapshot(), before);
+      expect(await andDb.loadAppSetting('asmr_content_language_v1'), isNull);
+      expect(await andDb.loadAsmrVisibleCategoryNames(), ['local']);
+      expect(await andAccountStore.readToken(), 'old-and-token');
+      expect(await andAccountStore.readCredentials(), {'name': 'bob_phone', 'password': 'old-password'});
+
       // 2) Opt-in merge (syncAccountAndPortableSettings: true) applies portable settings & account, keeping Android paths.
       final mergeWithSettings = await andBackupService.mergeBackup(
         winBackup.path,
@@ -1720,6 +1789,109 @@ void main() {
       expect(_daysMap(await winCloneDb.loadListeningDays())['2026-11-25'], 1800000);
     },
   );
+
+  test(
+    'mergeBackup rolls back only touched preferences and db settings without touching unrelated keys',
+    () async {
+      final (sourceDb, targetDb) = await openPair('merge_rb_src.db', 'merge_rb_dst.db');
+      await sourceDb.saveAppSetting('asmr_content_language_v1', 'ja');
+      await sourceDb.saveAsmrVisibleCategoryNames(const ['cat_backup']);
+      await targetDb.saveAppSetting('asmr_content_language_v1', 'zh');
+      await targetDb.saveAsmrVisibleCategoryNames(const ['cat_local']);
+
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'themeMode': 'dark',
+        'appThemeColor': 'amber',
+      });
+      await AppPreferences.init();
+      final backupFile = await DataBackupService(
+        database: sourceDb,
+        accountStore: _MemoryAsmrTokenStore(token: 'backup-token'),
+        appVersionProvider: _testSyncAppVersion,
+        supportDirectoryProvider: () async => Directory('${tempDir.path}/rb_exp')..createSync(),
+        platformName: 'windows',
+      ).exportBackup('${tempDir.path}/rb_source.dabackup');
+
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'themeMode': 'light',
+        'appThemeColor': 'blue',
+        'customThemeColor': 0xFF112233,
+        'asmr_download_tasks_v1': 'concurrent-untouched-payload',
+      });
+      await AppPreferences.init();
+
+      final failingStore = _MemoryAsmrTokenStore()..failBeforeWrite = true;
+      final sync = syncService(targetDb);
+      final targetService = DataBackupService(
+        database: targetDb,
+        accountStore: failingStore,
+        appVersionProvider: _testSyncAppVersion,
+        supportDirectoryProvider: () async => Directory('${tempDir.path}/rb_imp')..createSync(),
+        platformName: 'android',
+      );
+
+      await expectLater(
+        targetService.mergeBackup(
+          backupFile.path,
+          syncService: sync,
+          syncAccountAndPortableSettings: true,
+        ),
+        throwsStateError,
+      );
+
+      expect(await AppPreferences.getString('themeMode'), 'light');
+      expect(await AppPreferences.getString('appThemeColor'), 'blue');
+      expect(AppPreferences.getIntSync('customThemeColor'), 0xFF112233);
+      expect(
+        await AppPreferences.getString('asmr_download_tasks_v1'),
+        'concurrent-untouched-payload',
+      );
+      expect(await targetDb.loadAppSetting('asmr_content_language_v1'), 'zh');
+      expect(await targetDb.loadAsmrVisibleCategoryNames(), ['cat_local']);
+    },
+  );
+
+  test(
+    'mergeBackup without backup account ignores broken local secure storage and tracks customThemeColor removal',
+    () async {
+      final (sourceDb, targetDb) = await openPair('merge_noacc_src.db', 'merge_noacc_dst.db');
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'appThemeColor': 'blue',
+      });
+      await AppPreferences.init();
+      final backupFile = await DataBackupService(
+        database: sourceDb,
+        accountStore: _MemoryAsmrTokenStore(),
+        appVersionProvider: _testSyncAppVersion,
+        supportDirectoryProvider: () async => Directory('${tempDir.path}/noacc_exp')..createSync(),
+        platformName: 'windows',
+      ).exportBackup('${tempDir.path}/noacc_source.dabackup');
+
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'appThemeColor': 'blue',
+        'customThemeColor': 0xFF445566,
+      });
+      await AppPreferences.init();
+
+      final brokenLocalStore = _MemoryAsmrTokenStore()..failOnExport = true;
+      final sync = syncService(targetDb);
+      final result = await DataBackupService(
+        database: targetDb,
+        accountStore: brokenLocalStore,
+        appVersionProvider: _testSyncAppVersion,
+        supportDirectoryProvider: () async => Directory('${tempDir.path}/noacc_imp')..createSync(),
+        platformName: 'android',
+      ).mergeBackup(
+        backupFile.path,
+        syncService: sync,
+        syncAccountAndPortableSettings: true,
+      );
+
+      expect(result.accountSynced, isFalse);
+      expect(result.portableSettingsSynced, isTrue);
+      expect(AppPreferences.getIntSync('customThemeColor'), isNull);
+    },
+  );
 }
 
 class _RecordingWebDavUploads extends WebDavClient {
@@ -1792,6 +1964,9 @@ class _RecordingWebDavUploads extends WebDavClient {
 }
 
 class _MemoryAsmrTokenStore extends SecureAsmrTokenStore {
+  bool failAfterWrite = false;
+  bool failBeforeWrite = false;
+  bool failOnExport = false;
   _MemoryAsmrTokenStore({this.token, this.name, this.password});
 
   String? token;
@@ -1802,13 +1977,17 @@ class _MemoryAsmrTokenStore extends SecureAsmrTokenStore {
   Future<String?> readToken() async => token;
 
   @override
-  Future<AsmrAccountBackupSnapshot> exportBackupSnapshot() async =>
-      AsmrAccountBackupSnapshot(
-        token: token,
-        name: name,
-        password: password,
-        createdAt: DateTime.now().toUtc(),
-      );
+  Future<AsmrAccountBackupSnapshot> exportBackupSnapshot() async {
+    if (failOnExport) {
+      throw const FormatException('corrupt_local_secure_storage');
+    }
+    return AsmrAccountBackupSnapshot(
+      token: token,
+      name: name,
+      password: password,
+      createdAt: DateTime.now().toUtc(),
+    );
+  }
 
   @override
   Future<Map<String, String>?> readCredentials() async {
@@ -1820,9 +1999,17 @@ class _MemoryAsmrTokenStore extends SecureAsmrTokenStore {
 
   @override
   Future<void> replaceFromBackup(AsmrAccountBackupSnapshot snapshot) async {
+    if (failBeforeWrite) {
+      failBeforeWrite = false;
+      throw StateError('account_write_failed');
+    }
     token = snapshot.token;
     name = snapshot.name;
     password = snapshot.password;
+    if (failAfterWrite) {
+      failAfterWrite = false;
+      throw StateError('account_write');
+    }
   }
 }
 

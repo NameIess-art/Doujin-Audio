@@ -7,6 +7,7 @@ import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
+import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
@@ -171,22 +172,27 @@ void main() {
           );
           controller.tree.completeError(StateError('unavailable'));
           await tester.pumpAndSettle();
-          final banner = find.byType(AppFeedbackSurface);
-          expect(banner, findsOneWidget);
-          expect(tester.getSize(banner).height, lessThan(140));
+          final errorState = find.byKey(
+            const ValueKey('asmr_download_bootstrap_error'),
+          );
+          expect(errorState, findsOneWidget);
+          expect(find.byType(AppEmptyState), findsOneWidget);
+          expect(find.byType(AppFeedbackSurface), findsNothing);
+          // Persistent inline error must not vanish after 6 seconds.
+          await tester.pump(const Duration(seconds: 7));
+          expect(errorState, findsOneWidget);
           final retry = find.descendant(
-            of: banner,
-            matching: find.byType(TextButton),
+            of: errorState,
+            matching: find.text(fixture.languageProvider.tr('retry')),
           );
           expect(retry.hitTestable(), findsOneWidget);
-          expect(tester.getSize(retry).shortestSide, greaterThanOrEqualTo(36));
           controller.tree = Completer<List<AsmrTrackFile>>();
           await tester.tap(retry);
           await tester.pump();
           expect(controller.loads, 2);
           controller.tree.complete(const []);
           await tester.pumpAndSettle();
-          expect(banner, findsNothing);
+          expect(errorState, findsNothing);
           expect(find.byType(AsmrDownloadSelectionList), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -266,7 +272,7 @@ void main() {
           tester
               .widgetList<FilterChip>(find.byType(FilterChip))
               .map((chip) => (chip.label as Text).data),
-          ['图片', 'MP3', 'WAV', 'TXT'],
+          ['图片', 'MP3 1/2', 'WAV', 'TXT'],
         );
         expect(group('all'), findsNothing);
         final card = find.byKey(const ValueKey('asmr_download_summary'));
@@ -308,6 +314,7 @@ void main() {
         await tester.tap(group('mp3'));
         await tester.pumpAndSettle();
         expect(chip('mp3').selected, isTrue);
+        expect((chip('mp3').label as Text).data, 'MP3 2/2');
         expect(find.text('Second.MP3'), findsNothing);
         await tester.tap(group('wav'));
         await tester.pumpAndSettle();
@@ -315,6 +322,7 @@ void main() {
         await tester.tap(group('mp3'));
         await tester.pumpAndSettle();
         expect(chip('mp3').selected, isFalse);
+        expect((chip('mp3').label as Text).data, 'MP3');
         expect(chip('wav').selected, isTrue);
 
         await tester.tap(_downloadStartButton());
@@ -725,6 +733,51 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.loads, 1);
         expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        interaction.resetForTest();
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
+      'sticky bottom bar toggles select all, disables empty start, hides virtual root and shows partial unknown size on $platform',
+      (tester) async {
+        await _openReadyDownload(
+          tester,
+          additionalTracks: [
+            AsmrTrackFile.fromJson(const {
+              'title': 'Unknown.flac',
+              'type': 'audio',
+              'size': 0,
+            }),
+          ],
+        );
+        // Virtual work root is hidden so top-level entries start at depth 0.
+        final firstTile = tester.widget<AsmrDownloadNodeTile>(
+          find.byType(AsmrDownloadNodeTile).first,
+        );
+        expect(firstTile.depth, 0);
+        expect(firstTile.node.track.title, 'Track.mp3');
+
+        final selectAll = find.byKey(
+          const ValueKey('asmr_download_select_all_checkbox'),
+        );
+        expect(selectAll, findsOneWidget);
+        // Track.mp3 (1 KB) is selected; Unknown.flac (0 B) is not -> indeterminate.
+        expect(tester.widget<Checkbox>(selectAll).value, isNull);
+
+        // Select all -> includes both 1 KB + unknown size => shows "≥ 1.0 KB".
+        await tester.tap(selectAll);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Checkbox>(selectAll).value, isTrue);
+        expect(find.textContaining('≥ 1.0 KB'), findsWidgets);
+
+        // Deselect all -> start button disabled.
+        await tester.tap(selectAll);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Checkbox>(selectAll).value, isFalse);
+        expect(tester.widget<InkWell>(_downloadStartButton()).onTap, isNull);
+
         await tester.pumpWidget(const SizedBox.shrink());
         interaction.resetForTest();
       },

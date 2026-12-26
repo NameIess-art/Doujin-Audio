@@ -776,7 +776,11 @@ void _writePlaybackQueueDelta(
       whereArgs: [sessionId, id],
     );
   }
-  _writePlaybackQueueRowsToBatch(batch, rows);
+  _writePlaybackQueueRowsToBatch(
+    batch,
+    rows,
+    trackConflict: ConflictAlgorithm.replace,
+  );
   for (final position in delta.moved.entries) {
     batch.update(
       'playback_queue_entries',

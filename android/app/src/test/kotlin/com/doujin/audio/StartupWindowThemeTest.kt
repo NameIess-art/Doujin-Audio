@@ -178,4 +178,61 @@ class StartupWindowThemeTest {
         assertTrue(!resolveLightStatusBar(R.style.LaunchTheme_Mint_PureBlack, Configuration.UI_MODE_NIGHT_YES))
         assertTrue(!resolveLightStatusBar(R.style.LaunchTheme_PureBlack, Configuration.UI_MODE_NIGHT_NO))
     }
+
+    @Test
+    @Config(sdk = [27, 29])
+    fun `api 27 to 30 launch themes set windowLightNavigationBar matching day and night surfaces`() {
+        val baseContext = RuntimeEnvironment.getApplication()
+
+        fun resolveLightNavigationBar(styleRes: Int, nightModeFlag: Int): Boolean {
+            val config = Configuration(baseContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightModeFlag
+            }
+            val themed = baseContext.createConfigurationContext(config)
+            val theme = themed.resources.newTheme()
+            theme.applyStyle(styleRes, true)
+            val value = TypedValue()
+            assertTrue(theme.resolveAttribute(android.R.attr.windowLightNavigationBar, value, true))
+            return value.data != 0
+        }
+
+        assertTrue(resolveLightNavigationBar(R.style.LaunchTheme_Rose, Configuration.UI_MODE_NIGHT_NO))
+        assertTrue(!resolveLightNavigationBar(R.style.LaunchTheme_Rose, Configuration.UI_MODE_NIGHT_YES))
+        assertTrue(resolveLightNavigationBar(R.style.LaunchTheme_Mint_Light, Configuration.UI_MODE_NIGHT_YES))
+        assertTrue(!resolveLightNavigationBar(R.style.LaunchTheme_Mint_Dark, Configuration.UI_MODE_NIGHT_NO))
+        assertTrue(resolveLightNavigationBar(R.style.LaunchTheme_Mint_PureBlack, Configuration.UI_MODE_NIGHT_NO))
+        assertTrue(!resolveLightNavigationBar(R.style.LaunchTheme_Mint_PureBlack, Configuration.UI_MODE_NIGHT_YES))
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun `api 31 plus launch themes disable system bar contrast scrims in day and night modes`() {
+        val baseContext = RuntimeEnvironment.getApplication()
+
+        fun assertContrastDisabled(styleRes: Int, nightModeFlag: Int) {
+            val config = Configuration(baseContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightModeFlag
+            }
+            val themed = baseContext.createConfigurationContext(config)
+            val theme = themed.resources.newTheme()
+            theme.applyStyle(styleRes, true)
+            val navContrast = TypedValue()
+            assertTrue(theme.resolveAttribute(android.R.attr.enforceNavigationBarContrast, navContrast, true))
+            assertEquals(0, navContrast.data)
+            val statusContrast = TypedValue()
+            assertTrue(theme.resolveAttribute(android.R.attr.enforceStatusBarContrast, statusContrast, true))
+            assertEquals(0, statusContrast.data)
+        }
+
+        for (style in listOf(
+            R.style.LaunchTheme_Rose,
+            R.style.LaunchTheme_Mint_Light,
+            R.style.LaunchTheme_Mint_Dark,
+            R.style.LaunchTheme_Mint_PureBlack,
+            R.style.LaunchTheme_PureBlack
+        )) {
+            assertContrastDisabled(style, Configuration.UI_MODE_NIGHT_NO)
+            assertContrastDisabled(style, Configuration.UI_MODE_NIGHT_YES)
+        }
+    }
 }

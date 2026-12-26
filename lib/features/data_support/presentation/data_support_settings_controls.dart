@@ -425,7 +425,7 @@ class _DataSupportSettingsControlsState
     final webDav = ref.watch(
       crossPlatformSyncServiceProvider.select((s) => s.webDavSettings),
     );
-    final webDavSources = sources.where((s) => s.isWebDav);
+    final webDavSources = sources.where((s) => s.isWebDav).toList(growable: false);
     final (lanSyncEnabled, webDavSyncEnabled, canEnableWebDavSync) = ref.watch(
       remoteLibraryControllerProvider.select(
         (c) => (c.lanSyncEnabled, c.webDavSyncEnabled, c.canEnableWebDavSync),
@@ -434,12 +434,26 @@ class _DataSupportSettingsControlsState
     final dataOperationBusy =
         diagnosticsBusy || backupExportBusy || backupRestoreBusy || isSyncing;
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final disabledColor = cs.onSurface.withValues(alpha: 0.38);
     final canChangeLanSync = !dataOperationBusy && _changingSync == null;
     final canChangeWebDavSync =
         !dataOperationBusy &&
         _changingSync == null &&
         (webDavSyncEnabled || canEnableWebDavSync);
+    final Widget webDavSubtitle = webDavSources.isNotEmpty
+        ? Text(i18n.tr('webdav_sync_targets'))
+        : webDav.hasLegacyEndpoint
+        ? Text(
+            _syncDestination(webDav.url, webDav.username),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          )
+        : Text(
+            i18n.tr('cross_platform_sync_webdav_empty_hint'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          );
     return PopScope(
       canPop: !backupRestoreBusy,
       child: AppSettingsGroupCard(
@@ -481,67 +495,95 @@ class _DataSupportSettingsControlsState
                 ? (value) => _setSync(value, lan: true)
                 : null,
           ),
-          SwitchListTile(
-            key: const ValueKey('data-support-webdav-sync'),
-            secondary: SizedBox(
-              width: SettingsTileTheme.leadingWidth,
-              child: Icon(
-                Icons.cloud_sync_outlined,
-                size: AppDesignTokens.opticalIconSize(
-                  Icons.cloud_sync_outlined,
-                  SettingsTileTheme.iconSize,
-                ),
-                color: canChangeWebDavSync ? cs.primary : disabledColor,
-              ),
-            ),
-            title: AppLoadingTitle(
-              loading:
-                  webDavBusy || _changingSync == (lan: false, sourceId: null),
-              child: Text(i18n.tr('cross_platform_sync_webdav')),
-            ),
-            subtitle: webDavSources.isNotEmpty
-                ? Text(i18n.tr('webdav_sync_targets'))
-                : webDav.hasLegacyEndpoint
-                ? Text(
-                    _syncDestination(webDav.url, webDav.username),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  )
-                : null,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-            value: webDavSyncEnabled,
-            onChanged: canChangeWebDavSync ? (value) => _setSync(value) : null,
-          ),
-          for (final source in webDavSources)
-            CheckboxListTile(
-              key: ValueKey('webdav-sync-source-${source.id}'),
-              secondary: SizedBox(
-                width: SettingsTileTheme.leadingWidth,
-                child: Icon(
-                  Icons.cloud_rounded,
-                  size: AppDesignTokens.opticalIconSize(
-                    Icons.cloud_rounded,
-                    SettingsTileTheme.iconSize,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile(
+                key: const ValueKey('data-support-webdav-sync'),
+                secondary: SizedBox(
+                  width: SettingsTileTheme.leadingWidth,
+                  child: Icon(
+                    Icons.cloud_sync_outlined,
+                    size: AppDesignTokens.opticalIconSize(
+                      Icons.cloud_sync_outlined,
+                      SettingsTileTheme.iconSize,
+                    ),
+                    color: canChangeWebDavSync ? cs.primary : disabledColor,
                   ),
-                  color: dataOperationBusy || _changingSync != null
-                      ? disabledColor
-                      : cs.primary,
+                ),
+                title: AppLoadingTitle(
+                  loading:
+                      webDavBusy ||
+                      _changingSync == (lan: false, sourceId: null),
+                  child: Text(i18n.tr('cross_platform_sync_webdav')),
+                ),
+                subtitle: webDavSubtitle,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                value: webDavSyncEnabled,
+                onChanged: canChangeWebDavSync
+                    ? (value) => _setSync(value)
+                    : null,
+              ),
+              AnimatedSectionReveal(
+                visible: webDavSources.isNotEmpty,
+                builder: (context) => AnimatedOpacity(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : kAppMotionFast,
+                  opacity: webDavSyncEnabled ? 1.0 : 0.78,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: cs.outlineVariant.withValues(
+                          alpha: tokens.subtleBorderAlpha,
+                        ),
+                      ),
+                      for (final source in webDavSources)
+                        CheckboxListTile(
+                          key: ValueKey('webdav-sync-source-${source.id}'),
+                          contentPadding: const EdgeInsetsDirectional.only(
+                            start: 32,
+                            end: 16,
+                          ),
+                          secondary: SizedBox(
+                            width: 32,
+                            child: Icon(
+                              Icons.cloud_rounded,
+                              size: AppDesignTokens.opticalIconSize(
+                                Icons.cloud_rounded,
+                                22,
+                              ),
+                              color: dataOperationBusy || _changingSync != null
+                                  ? disabledColor
+                                  : cs.primary,
+                            ),
+                          ),
+                          title: AppLoadingTitle(
+                            loading: _changingSync?.sourceId == source.id,
+                            child: Text(source.name),
+                          ),
+                          subtitle: Text(
+                            _syncDestination(source.baseUrl, source.username),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          value: source.allowSync,
+                          onChanged: dataOperationBusy || _changingSync != null
+                              ? null
+                              : (value) => _setSync(value!, source: source),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-              title: AppLoadingTitle(
-                loading: _changingSync?.sourceId == source.id,
-                child: Text(source.name),
-              ),
-              subtitle: Text(
-                _syncDestination(source.baseUrl, source.username),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              value: source.allowSync,
-              onChanged: dataOperationBusy || _changingSync != null
-                  ? null
-                  : (value) => _setSync(value!, source: source),
-            ),
+            ],
+          ),
           AppSettingsActionTile(
             key: const ValueKey('data-support-export-diagnostics'),
             title: i18n.tr('export_diagnostics'),

@@ -57,6 +57,7 @@ class _PageTranslationScopeState
       _routeVisible &&
       _foreground &&
       (_tickerModeNotifier?.value.enabled ?? true);
+  int get _segmentLimit => widget.translator.maxCharactersFor(widget.scene);
   bool get _loading => _busy || _timer != null;
 
   String get _languageTarget => switch (_i18n.language) {
@@ -71,7 +72,7 @@ class _PageTranslationScopeState
     _target = _languageTarget;
     _i18n.addListener(_languageChanged);
     _backendSignature = widget.translator.backendSignatureFor(widget.scene);
-    widget.translator.configurationRevision.addListener(_serviceConfigurationChanged);
+    widget.translator.requestRevision.addListener(_serviceConfigurationChanged);
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -99,8 +100,8 @@ class _PageTranslationScopeState
       _languageChanged();
     }
     if (oldWidget.translator != widget.translator) {
-      oldWidget.translator.configurationRevision.removeListener(_serviceConfigurationChanged);
-      widget.translator.configurationRevision.addListener(_serviceConfigurationChanged);
+      oldWidget.translator.requestRevision.removeListener(_serviceConfigurationChanged);
+      widget.translator.requestRevision.addListener(_serviceConfigurationChanged);
       _backendSignature = null;
     }
     if (oldWidget.scene != widget.scene || oldWidget.translator != widget.translator) {
@@ -110,15 +111,16 @@ class _PageTranslationScopeState
 
   void _serviceConfigurationChanged() {
     if (!mounted) return;
-    final signature = widget.translator
-        .backendSignatureFor(widget.scene);
-    if (signature == _backendSignature) return;
+    final signature = widget.translator.backendSignatureFor(widget.scene);
+    final reset = signature != _backendSignature || _request?.cancelled == true;
     _stop();
-    _backendSignature = signature;
     _failed = false;
-    _pendingTranslations.clear();
-    _translations.clear();
-    _notifyTexts();
+    if (reset) {
+      _backendSignature = signature;
+      _pendingTranslations.clear();
+      _translations.clear();
+      _notifyTexts();
+    }
     _updateActivity();
   }
 
@@ -318,7 +320,7 @@ class _PageTranslationScopeState
   @override
   void dispose() {
     _stop();
-    widget.translator.configurationRevision.removeListener(_serviceConfigurationChanged);
+    widget.translator.requestRevision.removeListener(_serviceConfigurationChanged);
     _tickerModeNotifier?.removeListener(_handleActivityChanged);
     WidgetsBinding.instance.removeObserver(this);
     _i18n.removeListener(_languageChanged);
@@ -504,6 +506,7 @@ class _ActiveWorkPageTranslationBuilderState
   _PageTranslationScopeState? _host;
   ValueListenable<TickerModeData>? _tickerModeNotifier;
   Map<String, List<String>>? _parts;
+  int? _segmentLimit;
   Set<String>? _sources;
 
   @override
@@ -547,10 +550,18 @@ class _ActiveWorkPageTranslationBuilderState
       _host = host;
       return;
     }
+    final limit = host._segmentLimit;
+    if (_segmentLimit != limit) {
+      _segmentLimit = limit;
+      _parts = null;
+    }
     final parts = _parts ??= <String, List<String>>{};
     parts.removeWhere((text, _) => !widget.texts.contains(text));
     for (final text in widget.texts) {
-      parts.putIfAbsent(text, () => textTranslationSegments(text));
+      parts.putIfAbsent(
+        text,
+        () => textTranslationSegments(text, maxCharacters: limit),
+      );
     }
     // Retained categories stay mounted, so only their active text may enqueue
     // translation. Re-entering a category reuses the service cache.
@@ -578,7 +589,12 @@ class _ActiveWorkPageTranslationBuilderState
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final host = widget.host;
+    if (_segmentLimit != host._segmentLimit) {
+      _bind();
+    }
+    setState(() {});
   }
 
   @override

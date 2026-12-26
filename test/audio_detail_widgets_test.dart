@@ -1777,7 +1777,7 @@ void main() {
     await tester.pumpAndSettle();
     final viewport = _byKey('audio_detail_cover_content');
     expect(viewport, findsOneWidget);
-    expect(find.text('1 / 1'), findsOneWidget);
+    expect(find.text('1 / 1'), findsNothing);
     const paths = [
       '/covers/first.jpg',
       '/covers/second.jpg',

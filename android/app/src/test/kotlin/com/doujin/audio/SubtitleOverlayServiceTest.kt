@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Looper
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
 import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.WindowManager
@@ -264,6 +265,123 @@ class SubtitleOverlayServiceTest {
             service.updateSubtitle(listOf(SubtitleOverlayEntry("Detached update", null)))
             looper.idle()
             assertEquals("Detached update", window.text.toString())
+        } finally {
+            controller.destroy()
+            ShadowSettings.setCanDrawOverlays(false)
+        }
+    }
+
+    @Test
+    fun `createOverlay clamps out-of-bounds restored coordinates to display safe area`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("subtitle_overlay_position", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("x", 9999)
+            .putInt("y", 9999)
+            .commit()
+        val controller = Robolectric.buildService(SubtitleOverlayService::class.java).create()
+        try {
+            val service = controller.get()
+            val manager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single()
+            val params = window.layoutParams as WindowManager.LayoutParams
+            val dm = service.resources.displayMetrics
+            assertTrue(params.x < dm.widthPixels)
+            assertTrue(params.y < dm.heightPixels)
+        } finally {
+            controller.destroy()
+            ShadowSettings.setCanDrawOverlays(false)
+        }
+    }
+
+    @Test
+    fun `updateSubtitle clamps vertical position after measuring expanded multiline content`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("subtitle_overlay_position", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("x", 0)
+            .putInt("y", 9999)
+            .commit()
+        val controller = Robolectric.buildService(SubtitleOverlayService::class.java).create()
+        try {
+            val service = controller.get()
+            val manager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single() as TextView
+            val looper = shadowOf(Looper.getMainLooper())
+
+            service.updateSubtitle(listOf(SubtitleOverlayEntry("Single line", null)))
+            looper.idle()
+            val singleLineY = (window.layoutParams as WindowManager.LayoutParams).y
+
+            val tallContent = (1..8).joinToString("\n") { "Subtitle line $it" }
+            service.updateSubtitle(listOf(SubtitleOverlayEntry(tallContent, null)))
+            looper.idle()
+            val multilineY = (window.layoutParams as WindowManager.LayoutParams).y
+            assertTrue(multilineY < singleLineY)
+        } finally {
+            controller.destroy()
+            ShadowSettings.setCanDrawOverlays(false)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `source labels inset from large corner radius and cap width below full screen`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller = Robolectric.buildService(SubtitleOverlayService::class.java).create()
+        try {
+            val service = controller.get()
+            val manager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single() as TextView
+            val looper = shadowOf(Looper.getMainLooper())
+
+            // fontSize = 26 -> cornerRadius = 24dp > paddingLeft (20dp with borderDepth = 0).
+            service.setStyle(26f, "#CC000000", "#FFFFFFFF", "", 0f)
+            service.updateSubtitle(
+                listOf(
+                    SubtitleOverlayEntry("Hi", "Very long multi session source label ".repeat(10)),
+                    SubtitleOverlayEntry("Yo", "Audio B")
+                )
+            )
+            looper.idle()
+            val caption = window.text as Spanned
+            val margins = caption.getSpans(0, caption.length, LeadingMarginSpan.Standard::class.java)
+            assertEquals(2, margins.size)
+            assertTrue(margins.all { it.getLeadingMargin(true) > 0 })
+            val screenWidth = service.resources.displayMetrics.widthPixels
+            assertTrue(window.width < (screenWidth * 0.85f).toInt())
+        } finally {
+            controller.destroy()
+            ShadowSettings.setCanDrawOverlays(false)
+        }
+    }
+
+    @Test
+    fun `setStyle validates inputs atomically without partial mutation on invalid color`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller = Robolectric.buildService(SubtitleOverlayService::class.java).create()
+        try {
+            val service = controller.get()
+            val manager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val window = Shadow.extract<ShadowWindowManagerImpl>(manager).views.single() as TextView
+            val looper = shadowOf(Looper.getMainLooper())
+
+            service.setStyle(18f, "#88000000", "#FF112233", "", 0.5f)
+            looper.idle()
+            val expectedTextSize = window.textSize
+            val expectedTextColor = window.currentTextColor
+            val expectedBackground = window.background
+            val expectedPaddingLeft = window.paddingLeft
+
+            // Valid textColor and fontSize, but invalid backgroundColor must leave view untouched.
+            service.setStyle(24f, "invalid-bg", "#FFFF0000", "", 1.5f)
+            looper.idle()
+            assertEquals(expectedTextSize, window.textSize, 0.01f)
+            assertEquals(expectedTextColor, window.currentTextColor)
+            assertTrue(window.background === expectedBackground)
+            assertEquals(expectedPaddingLeft, window.paddingLeft)
         } finally {
             controller.destroy()
             ShadowSettings.setCanDrawOverlays(false)

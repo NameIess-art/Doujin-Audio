@@ -519,6 +519,18 @@ void main() {
         matching: find.byType(InkWell),
       );
       expect(tester.widget<InkWell>(trigger).focusNode!.hasFocus, isTrue);
+      // Windows dropdown matches Android trigger styling without a 2px focus ring box.
+      final foregroundBorder = find.descendant(
+        of: find.byType(UnifiedDropdownButton<String>),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.position == DecorationPosition.foreground &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).border != null,
+        ),
+      );
+      expect(foregroundBorder, findsNothing);
     },
     variant: kWindowsPlatform,
   );

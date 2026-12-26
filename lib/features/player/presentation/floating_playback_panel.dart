@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey, KeyUpEvent;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -456,6 +457,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                 icon: Icons.north_east_rounded,
                 onPressed: widget.restore,
               ),
+              const SizedBox(width: 4),
               _FloatingControl(
                 label: i18n.tr('floating_player_hide'),
                 icon: Icons.close_rounded,
@@ -465,7 +467,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
           );
           final header = Row(
             children: [
-              const SizedBox(width: 60),
+              const SizedBox(width: 64),
               Expanded(
                 child: widget.dragArea(
                   Center(
@@ -555,10 +557,15 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
               ? 0.24
               : 0.30;
           final showArtworkGlow = session != null && trackPath.isNotEmpty;
+          final frameBorderColor = tokens.highContrast
+              ? colors.outline
+              : isDark
+              ? colors.outline.withValues(alpha: tokens.pureBlack ? 0.58 : 0.52)
+              : colors.outline.withValues(alpha: 0.42);
           final mediaQuery = MediaQuery.of(context);
           final clampedTextScaler = mediaQuery.textScaler.clamp(
             minScaleFactor: 0.85,
-            maxScaleFactor: 1.15,
+            maxScaleFactor: 1.25,
           );
           return MediaQuery(
             data: mediaQuery.copyWith(textScaler: clampedTextScaler),
@@ -631,15 +638,17 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                         child: Material(
                           color: surfaceColor,
                           child: DecoratedBox(
+                            key: const ValueKey<String>(
+                              'floating_player_frame_border',
+                            ),
                             position: DecorationPosition.foreground,
                             decoration: BoxDecoration(
                               borderRadius: radius,
+                              // Use a 1.5px inside stroke so the perimeter stays
+                              // continuous along the Win32 CreateRoundRectRgn curve.
                               border: Border.all(
-                                color: appOverlayBorderColor(
-                                  colors,
-                                  tokens,
-                                  elevated: true,
-                                ),
+                                color: frameBorderColor,
+                                width: 1.5,
                               ),
                             ),
                             child: LayoutBuilder(
@@ -712,6 +721,7 @@ class _FloatingTrack extends ConsumerStatefulWidget {
 
 class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   static final _subtitleWhitespace = RegExp(r'\s+');
+  static const int _compactProgressSteps = 180;
 
   late final _progress = PlaybackPositionUiGate(
     session: widget.session,
@@ -724,11 +734,24 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   late final _elapsedSecond = ValueNotifier<int>(
     _progress.value.position.inSeconds,
   );
+  late final _compactProgressStep = ValueNotifier<int>(
+    _computeCompactProgressStep(),
+  );
   late final _showCompactProgress = ValueNotifier<bool>(
     widget.motion.value < 1.0,
   );
   final _dragVolumePercent = ValueNotifier<int?>(null);
   bool _openingTrackSwitcher = false;
+
+  int _computeCompactProgressStep() {
+    final total = _progress.value.duration?.inMilliseconds ?? 0;
+    if (total <= 0) return 0;
+    final fraction = (_progress.value.position.inMilliseconds / total).clamp(
+      0.0,
+      1.0,
+    );
+    return (fraction * _compactProgressSteps).round();
+  }
 
   String get _volumeCommitKey => 'floating_volume:${widget.session.id}';
 
@@ -777,6 +800,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
     final nextElapsed = _progress.value.position.inSeconds;
     if (_elapsedSecond.value != nextElapsed) {
       _elapsedSecond.value = nextElapsed;
+    }
+    final nextStep = _computeCompactProgressStep();
+    if (_compactProgressStep.value != nextStep) {
+      _compactProgressStep.value = nextStep;
     }
   }
 
@@ -965,6 +992,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       ..dispose();
     _pastRestartThreshold.dispose();
     _elapsedSecond.dispose();
+    _compactProgressStep.dispose();
     _showCompactProgress.dispose();
     _dragVolumePercent.dispose();
     super.dispose();
@@ -1227,6 +1255,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           if (!focused) widget.hold(_Hold.focus, false);
         },
         onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
           if (event.logicalKey == LogicalKeyboardKey.tab) {
             widget.hold(_Hold.focus, true);
           } else if (event.logicalKey == LogicalKeyboardKey.escape) {
@@ -1282,15 +1311,28 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                         ),
                         child: _menuOpen ? _menu() : controls,
                       ),
-                      builder: (context, child) => widget.motion.value == 0
-                          ? const SizedBox.shrink()
-                          : IgnorePointer(
-                              ignoring: widget.motion.value < .95,
-                              child: AppFadeTransition(
-                                opacity: widget.motion,
-                                child: child,
+                      builder: (context, child) {
+                        final collapsed = widget.motion.value == 0;
+                        return TickerMode(
+                          enabled: !collapsed,
+                          child: Offstage(
+                            offstage: collapsed,
+                            child: ExcludeFocus(
+                              excluding: collapsed,
+                              child: ExcludeSemantics(
+                                excluding: collapsed,
+                                child: IgnorePointer(
+                                  ignoring: widget.motion.value < .95,
+                                  child: AppFadeTransition(
+                                    opacity: widget.motion,
+                                    child: child,
+                                  ),
+                                ),
                               ),
                             ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -1502,26 +1544,19 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                     return FadeTransition(
                       opacity: widget.reverseMotion,
                       child: RepaintBoundary(
-                        child: ListenableBuilder(
-                          listenable: _progress,
-                          builder: (context, _) {
-                            final total =
-                                _progress.value.duration?.inMilliseconds ?? 0;
-                            return CircularProgressIndicator(
-                              padding: EdgeInsets.zero,
-                              strokeWidth: 2.5,
-                              strokeCap: StrokeCap.round,
-                              value: total <= 0
-                                  ? 0
-                                  : (_progress.value.position.inMilliseconds /
-                                            total)
-                                        .clamp(0, 1),
-                              color: colors.primary,
-                              backgroundColor: colors.onSurface.withValues(
-                                alpha: isDark ? 0.14 : 0.12,
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: _compactProgressStep,
+                          builder: (context, step, _) =>
+                              CircularProgressIndicator(
+                                padding: EdgeInsets.zero,
+                                strokeWidth: 2.5,
+                                strokeCap: StrokeCap.round,
+                                value: step / _compactProgressSteps,
+                                color: colors.primary,
+                                backgroundColor: colors.onSurface.withValues(
+                                  alpha: isDark ? 0.14 : 0.12,
+                                ),
                               ),
-                            );
-                          },
                         ),
                       ),
                     );
@@ -1566,7 +1601,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
             const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(
-                maxWidth: 60,
+                maxWidth: 64,
                 minHeight: 34,
                 maxHeight: 34,
               ),

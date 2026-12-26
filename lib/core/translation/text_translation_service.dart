@@ -170,6 +170,7 @@ class TextTranslationService {
   String? _apiKey;
   AppLanguage _promptLanguage = AppLanguage.zh;
   final ValueNotifier<int> _configurationRevision = ValueNotifier<int>(0);
+  final _requestRevision = ValueNotifier<int>(0);
   final _memory = <_TranslationKey, String>{};
   final _recentlyAccessed = <_TranslationKey, String>{};
   final _pendingDiskAdditions = <_TranslationKey, String>{};
@@ -219,6 +220,11 @@ class TextTranslationService {
 
   ValueListenable<int> get configurationRevision => _configurationRevision;
 
+  ValueListenable<int> get requestRevision => _requestRevision;
+
+  int maxCharactersFor(TextTranslationScene scene) =>
+      _characterLimit(usesCustomBackendFor(scene));
+
   TranslationServiceSettings get settings => _settings;
 
   _TranslationConfiguration get _configuration => (
@@ -262,6 +268,7 @@ class TextTranslationService {
     _llmCooldownFailure = null;
     if (!_disposed) {
       _configurationRevision.value++;
+      _requestRevision.value++;
     }
   }
 
@@ -367,7 +374,8 @@ class TextTranslationService {
             scene,
             prompt: configuration.prompt,
           );
-    if (!useCustom || activeSettings.isCustomReady) {
+    if ((!useCustom || activeSettings.isCustomReady) &&
+        texts.every((text) => text.length <= _characterLimit(useCustom))) {
       final unique = texts.where(canTranslateText).toSet();
       if (unique.isEmpty) return TextTranslationResult();
       final cached = <String, String>{};
@@ -442,6 +450,36 @@ class TextTranslationService {
           failure: TextTranslationFailure.misconfigured,
         );
       }
+      final limit = _characterLimit(useCustom);
+      if (texts.any((text) => text.length > limit)) {
+        final parts = {
+          for (final text in texts)
+            text: text.length > limit
+                ? textTranslationSegments(text, maxCharacters: limit)
+                : [text],
+        };
+        final translated = await _translate(
+          parts.values.expand((segments) => segments).toList(),
+          target: target,
+          source: source,
+          scene: scene,
+          contextBefore: contextBefore,
+          request: request,
+        );
+        for (final entry in parts.entries) {
+          final sources = entry.value.where(canTranslateText);
+          if (sources.isNotEmpty &&
+              sources.every(translated.translations.containsKey)) {
+            result[entry.key] = entry.value
+                .map((part) => translated.translations[part] ?? part)
+                .join();
+          }
+        }
+        return TextTranslationResult(
+          translations: result,
+          failure: translated.failure,
+        );
+      }
       final unique = texts.where(canTranslateText).toSet();
       for (final text in unique) {
         final value = _cachedInternal(
@@ -468,13 +506,13 @@ class TextTranslationService {
       final missing = unique
           .where((text) => !result.containsKey(text))
           .toList();
-      final batches = useCustom
-          ? textTranslationBatches(
-              missing,
-              maxItems: textTranslationLlmBatchMaxItems,
-              maxCharacters: textTranslationLlmBatchMaxCharacters,
-            )
-          : textTranslationBatches(missing);
+      final batches = textTranslationBatches(
+        missing,
+        maxItems: useCustom
+            ? textTranslationLlmBatchMaxItems
+            : textTranslationBatchMaxItems,
+        maxCharacters: limit,
+      );
       var rollingContext = contextBefore
           .map((line) => line.trim())
           .where((line) => line.isNotEmpty)
@@ -1222,6 +1260,7 @@ class TextTranslationService {
     for (final request in _requests.toList()) {
       request.cancel();
     }
+    if (!_disposed) _requestRevision.value++;
   }
 
   Future<void> clearCache() {
@@ -1288,6 +1327,7 @@ class TextTranslationService {
     _diskRevision = null;
     _cacheUsers.remove(this);
     _configurationRevision.dispose();
+    _requestRevision.dispose();
   }
 }
 
@@ -1459,6 +1499,28 @@ Uint8List _encodeTranslationCache(Map<_TranslationKey, String> entries) {
   );
 }
 
+int _characterLimit(bool custom) => custom
+    ? textTranslationLlmBatchMaxCharacters
+    : textTranslationBatchMaxCharacters;
+
+Iterable<String> _chunks(String text, int limit) sync* {
+  if (limit < 1) throw ArgumentError.value(limit, 'maxCharacters');
+  var start = 0;
+  while (start < text.length) {
+    var end = (start + limit).clamp(0, text.length);
+    if (end < text.length &&
+        text.codeUnitAt(end - 1) >= 0xD800 &&
+        text.codeUnitAt(end - 1) <= 0xDBFF &&
+        text.codeUnitAt(end) >= 0xDC00 &&
+        text.codeUnitAt(end) <= 0xDFFF) {
+      end--;
+      if (end == start) throw ArgumentError.value(limit, 'maxCharacters');
+    }
+    yield text.substring(start, end);
+    start = end;
+  }
+}
+
 List<List<String>> textTranslationBatches(
   List<String> texts, {
   int maxItems = textTranslationBatchMaxItems,
@@ -1467,10 +1529,10 @@ List<List<String>> textTranslationBatches(
   final batches = <List<String>>[];
   var current = <String>[];
   var characters = 0;
-  for (final text in texts) {
-    if (text.length > textTranslationBatchMaxCharacters) {
-      throw ArgumentError.value(text.length, 'text.length');
-    }
+  final parts = texts.expand(
+    (text) => text.length <= maxCharacters ? [text] : _chunks(text, maxCharacters),
+  );
+  for (final text in parts) {
     if (current.isNotEmpty &&
         (current.length == maxItems ||
             characters + text.length > maxCharacters)) {
@@ -1486,24 +1548,14 @@ List<List<String>> textTranslationBatches(
 }
 
 /// Keep line boundaries and surrounding whitespace out of translation requests.
-List<String> textTranslationSegments(String text) {
+List<String> textTranslationSegments(
+  String text, {
+  int maxCharacters = textTranslationBatchMaxCharacters,
+}) {
   final segments = <String>[];
   for (final line in RegExp(r'[^\r\n]+|[\r\n]+').allMatches(text)) {
     final value = line.group(0)!;
-    var start = 0;
-    while (start < value.length) {
-      var end = (start + textTranslationBatchMaxCharacters).clamp(
-        0,
-        value.length,
-      );
-      if (end < value.length &&
-          value.codeUnitAt(end - 1) >= 0xD800 &&
-          value.codeUnitAt(end - 1) <= 0xDBFF &&
-          value.codeUnitAt(end) >= 0xDC00 &&
-          value.codeUnitAt(end) <= 0xDFFF) {
-        end--;
-      }
-      final part = value.substring(start, end);
+    for (final part in _chunks(value, maxCharacters)) {
       final trimmed = part.trim();
       if (trimmed.isEmpty) {
         segments.add(part);
@@ -1515,7 +1567,6 @@ List<String> textTranslationSegments(String text) {
           segments.add(part.substring(offset + trimmed.length));
         }
       }
-      start = end;
     }
   }
   return segments;

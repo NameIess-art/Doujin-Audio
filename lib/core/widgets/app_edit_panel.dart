@@ -168,13 +168,19 @@ class AppEditPanelSurface extends StatelessWidget {
   }
 }
 
-ButtonStyle appEditPanelActionStyle({Color? foregroundColor}) {
+ButtonStyle appEditPanelActionStyle({
+  Color? foregroundColor,
+  TargetPlatform? platform,
+}) {
   return appCompactTextButtonStyle(
     minHeight: AppControlMetrics.buttonHeight,
     minWidth: 56,
     padding: AppControlMetrics.textButtonPadding,
     foregroundColor: foregroundColor,
     textStyle: const TextStyle(fontWeight: FontWeight.w600),
+    tapTargetSize: platform != null
+        ? AppControlMetrics.compactTapTargetSize(platform)
+        : null,
   );
 }
 
@@ -265,46 +271,49 @@ class AppEditPanelForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        SizedBox(height: scrollable ? AppSpacing.md : AppSpacing.sm),
-        fields,
-        SizedBox(height: scrollable ? AppSpacing.lg : AppSpacing.sm),
-        AppBottomSheetActions(
-          cancelLabel: cancelLabel,
-          confirmLabel: submitLabel,
-          onCancel: onCancel,
-          onConfirm: onSubmit,
-        ),
-      ],
+    final padding = scrollable
+        ? const EdgeInsets.all(AppSpacing.lg)
+        : const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
+          );
+    final headerGap = scrollable ? AppSpacing.md : AppSpacing.sm;
+    final footerGap = scrollable ? AppSpacing.lg : AppSpacing.sm;
+    final actions = AppBottomSheetActions(
+      cancelLabel: cancelLabel,
+      confirmLabel: submitLabel,
+      onCancel: onCancel,
+      onConfirm: onSubmit,
     );
     return SizedBox(
       width: double.infinity,
       height: height,
-      child: scrollable
-          ? SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: content,
-            ).withWindowsSmoothScroll()
-          : LayoutBuilder(
-              // Keep the complete form visible even above a tall keyboard.
-              builder: (context, constraints) => FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.sm,
-                    ),
-                    child: content,
-                  ),
-                ),
-              ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final hasBoundedHeight = constraints.hasBoundedHeight;
+          final fieldArea = hasBoundedHeight
+              ? Flexible(
+                  child: SingleChildScrollView(
+                    child: fields,
+                  ).withWindowsSmoothScroll(),
+                )
+              : fields;
+          return Padding(
+            padding: padding,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                SizedBox(height: headerGap),
+                fieldArea,
+                SizedBox(height: footerGap),
+                actions,
+              ],
             ),
+          );
+        },
+      ),
     );
   }
 }

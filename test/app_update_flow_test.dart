@@ -22,6 +22,7 @@ class _FakeAppUpdateService extends AppUpdateService {
   bool installPermissionGranted = false;
   bool openSettingsResult = true;
   bool failDownload = false;
+  bool reportInitialProgress = true;
   Completer<void>? pending;
   int openSettingsCalls = 0;
   int openReleasePageCalls = 0;
@@ -52,7 +53,9 @@ class _FakeAppUpdateService extends AppUpdateService {
       throw StateError('download failed');
     }
     if (pending != null) {
-      onProgress(0.42);
+      if (reportInitialProgress) {
+        onProgress(0.42);
+      }
       await pending!.future;
     }
     onProgress(1);
@@ -422,6 +425,53 @@ void main() {
       expect(find.text('Parent dialog'), findsOneWidget);
       expect(find.text(language.tr('update_download_background')), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'progress dialog shows indeterminate indicator when progress is null',
+    (tester) async {
+      final operations = UiOperationService();
+      final permissionController = PermissionActionController();
+      final language = AppLanguageProvider();
+      final service = _FakeAppUpdateService(downloadedFile: File('update.apk'))
+        ..installPermissionGranted = true
+        ..reportInitialProgress = false
+        ..pending = Completer<void>();
+      addTearDown(operations.dispose);
+      addTearDown(permissionController.dispose);
+      addTearDown(service.dispose);
+      addTearDown(language.dispose);
+      final flow = AppUpdateFlow(
+        permissionController: permissionController,
+        languageProvider: language,
+        updateService: service,
+        checkLatest: () async => _availableUpdate,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [uiOperationServiceProvider.overrideWithValue(operations)],
+          child: const MaterialApp(home: Scaffold()),
+        ),
+      );
+
+      final flowFuture = flow.checkAndPresent(
+        context: tester.element(find.byType(Scaffold)),
+        operations: operations,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(language.tr('download_update')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final indicator = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(indicator.value, isNull);
+
+      service.pending!.complete();
+      await tester.pumpAndSettle();
+      await flowFuture;
     },
   );
 }

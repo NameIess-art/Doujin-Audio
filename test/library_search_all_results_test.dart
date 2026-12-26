@@ -1076,11 +1076,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Nested audio', findRichText: true), findsOneWidget);
-    expect(expansionIcons, findsNothing);
-    expect(
-      tester.widget<ExpansionTile>(find.byType(ExpansionTile)).enabled,
-      isFalse,
+    final rootToggle = find.byKey(
+      ValueKey<String>(
+        'search_folder_expand_toggle_${PathMatcher.normalize('/library/work')}',
+      ),
     );
+    expect(rootToggle, findsOneWidget);
+    await tester.tap(rootToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Nested audio', findRichText: true), findsNothing);
+    await tester.tap(rootToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Nested audio', findRichText: true), findsOneWidget);
     expect(requests, 1);
     expect(tester.takeException(), isNull);
   });

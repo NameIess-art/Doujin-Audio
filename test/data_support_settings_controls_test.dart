@@ -161,7 +161,19 @@ void main() {
           of: find.byKey(key),
           matching: find.byType(ListTile),
         );
-        expect(tester.widget<ListTile>(tile).subtitle, isNull);
+        if (key == const ValueKey('data-support-webdav-sync')) {
+          expect(
+            find.descendant(
+              of: tile,
+              matching: find.text(
+                languageProvider.tr('cross_platform_sync_webdav_empty_hint'),
+              ),
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(tester.widget<ListTile>(tile).subtitle, isNull);
+        }
         expect(
           find.ancestor(of: tile, matching: find.byType(Card)),
           findsOneWidget,
@@ -735,7 +747,15 @@ void main() {
             .dy,
       ),
     );
-    expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+    expect(
+      find.byKey(const ValueKey('data-support-storage-refresh')),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+    expect(
+      find.descendant(of: appCacheSegment, matching: find.byType(Tooltip)),
+      findsOneWidget,
+    );
   });
 
   testWidgets('storage overview reloads when cache clearing completes', (

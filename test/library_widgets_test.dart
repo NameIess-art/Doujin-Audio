@@ -352,7 +352,7 @@ void main() {
                 find
                     .ancestor(
                       of: emptyCard,
-                      matching: find.byType(FadeTransition),
+                      matching: find.bySubtype<FadeTransition>(),
                     )
                     .first,
               )
@@ -380,7 +380,7 @@ void main() {
                 .widgetList<FadeTransition>(
                   find.ancestor(
                     of: emptyCard,
-                    matching: find.byType(FadeTransition),
+                    matching: find.bySubtype<FadeTransition>(),
                   ),
                 )
                 .fold<double>(1, (value, fade) => value * fade.opacity.value);
@@ -996,15 +996,24 @@ void main() {
         for (final width in [450.0, 1280.0]) {
           for (final scale in [1.0, 2.0]) {
             await show(width, scale, false);
-            expect(
-              tester.widget<ListView>(_libraryListViews).itemExtent,
-              LibraryLikeCardMetrics.rootTileHeight,
-            );
+            if (scale <= 1.0) {
+              expect(
+                tester.widget<ListView>(_libraryListViews).itemExtent,
+                LibraryLikeCardMetrics.rootTileHeight,
+              );
+            } else {
+              expect(
+                tester.widget<ListView>(_libraryListViews).itemExtent,
+                isNull,
+              );
+            }
             final fixed = [
               for (final node in nodes)
                 tester.getSize(libraryRow(node.path)).height,
             ];
-            expect(fixed, everyElement(LibraryLikeCardMetrics.rootTileHeight));
+            if (scale <= 1.0) {
+              expect(fixed, everyElement(LibraryLikeCardMetrics.rootTileHeight));
+            }
             await tester.pumpWidget(const SizedBox.shrink());
             await show(width, scale, true);
             expect(
@@ -1827,7 +1836,10 @@ void main() {
         .first;
     expect(tester.widget<IgnorePointer>(capsuleIgnore).ignoring, isTrue);
     final dynamic capsuleOpacity = tester.renderObject(capsuleIgnore).parent!;
-    expect(capsuleOpacity.opacity, 0.0);
+    final opacityValue = capsuleOpacity.opacity is Animation<double>
+        ? (capsuleOpacity.opacity as Animation<double>).value
+        : capsuleOpacity.opacity;
+    expect(opacityValue, 0.0);
 
     expect(find.text('Library Title'), findsOneWidget);
     final trailingAfterScroll = tester.getRect(
@@ -4341,7 +4353,7 @@ void main() {
       tester.getSize(
         find.descendant(of: addButton, matching: find.byType(BoldAddIcon)),
       ),
-      const Size.square(20),
+      const Size.square(18),
     );
     await tester.tap(addButton);
     await tester.pump();
@@ -4621,11 +4633,11 @@ void main() {
           .showPlaceholder, isFalse);
       final contentFade = find.descendant(
         of: loadingRegion,
-        matching: find.byType(FadeTransition),
+        matching: find.bySubtype<FadeTransition>(),
       ).last;
       final placeholderFade = find.ancestor(
         of: skeleton,
-        matching: find.byType(FadeTransition),
+        matching: find.bySubtype<FadeTransition>(),
       ).first;
       expect(tester.widget<FadeTransition>(placeholderFade).opacity.value, 1);
       expect(tester.widget<FadeTransition>(contentFade).opacity.value, 0);
@@ -6457,7 +6469,11 @@ void main() {
         ];
         final positions = [
           for (final key in labels)
-            tester.getTopLeft(find.text(fixture.languageProvider.tr(key))).dy,
+            tester
+                .getTopLeft(
+                  find.text(fixture.languageProvider.tr(key)).last,
+                )
+                .dy,
         ];
         expect(positions, orderedEquals([...positions]..sort()));
         expect(positions.toSet(), hasLength(labels.length));
@@ -6626,7 +6642,7 @@ void main() {
           final badgeFade = find
               .ancestor(
                 of: selectionBadge,
-                matching: find.byType(FadeTransition),
+                matching: find.bySubtype<FadeTransition>(),
               )
               .first;
           expect(tester.widget<FadeTransition>(badgeFade).opacity.value, 0);

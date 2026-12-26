@@ -229,6 +229,7 @@ class _RoutedPlaybackDockHostState
                 departing: routeDeparting,
                 navigatorKey:
                     widget.playbackNavigatorKey ?? widget.navigatorKey,
+                hostNavigatorKey: widget.navigatorKey,
                 currentRoute: _routeObserver.topRoute,
                 dockRoute: route,
                 routeAnimation: route.animation,
@@ -592,6 +593,7 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
     required this.active,
     required this.covered,
     required this.navigatorKey,
+    required this.hostNavigatorKey,
     required this.currentRoute,
     required this.dockRoute,
     required this.routeAnimation,
@@ -607,6 +609,7 @@ class _RoutedPlaybackDock extends ConsumerStatefulWidget {
   final bool covered;
   final bool departing;
   final GlobalKey<NavigatorState> navigatorKey;
+  final GlobalKey<NavigatorState> hostNavigatorKey;
   final Route<dynamic>? currentRoute;
   final PageRoute<dynamic> dockRoute;
   final Animation<double>? routeAnimation;
@@ -725,6 +728,28 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     });
   }
 
+  Rect? _toLocalRect(Rect? globalRect, Size viewportSize) {
+    if (globalRect == null) return null;
+    final overlayObject = widget.hostNavigatorKey.currentState?.overlay?.context
+        .findRenderObject();
+    final RenderBox? box =
+        overlayObject is RenderBox &&
+            overlayObject.attached &&
+            overlayObject.hasSize
+        ? overlayObject
+        : (context.findRenderObject() is RenderBox
+              ? context.findRenderObject() as RenderBox
+              : null);
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        box.size.isEmpty ||
+        (box.size.width - viewportSize.width).abs() > 0.5) {
+      return globalRect;
+    }
+    return box.globalToLocal(globalRect.topLeft) & globalRect.size;
+  }
+
   Rect _returnTarget(Rect target, Size viewport) {
     if (!widget.departing) return target;
     // Main-page layout reports can arrive while it is being revealed. Keep
@@ -829,6 +854,12 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     Widget dockContent() =>
         AppDockPanel(showTopHighlight: false, child: carousel());
 
+    final localMainDockRect = _toLocalRect(widget.geometry.mainDockRect, size);
+    final localExpandedDockRect = _toLocalRect(
+      widget.geometry.mainExpandedDockRect,
+      size,
+    );
+
     if (isLandscapeDock) {
       final fallbackWidth = (size.width - 16).clamp(0.0, 244.0);
       final fallbackBar = Rect.fromLTWH(
@@ -838,7 +869,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
         landscapePlaybackHeight,
       );
       final sourceRect =
-          widget.geometry.mainDockRect ??
+          localMainDockRect ??
           (landscapeBar
               ? fallbackBar
               : Rect.fromLTWH(
@@ -848,7 +879,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
                   kActiveSessionCarouselDockHeight,
                 ));
       final expandedRect =
-          widget.geometry.mainExpandedDockRect ??
+          localExpandedDockRect ??
           (landscapeBar
               ? fallbackBar
               : Rect.fromLTWH(
@@ -934,7 +965,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       kActiveSessionCarouselDockHeight,
     );
     final source = _returnTarget(
-      widget.geometry.mainDockRect ??
+      localMainDockRect ??
           Rect.fromLTWH(
             target.left,
             target.top,

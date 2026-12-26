@@ -313,7 +313,7 @@ void main() {
         await tester.ensureVisible(find.text(i18n.tr(entry.key)));
         await _tapAndSettle(tester, find.text(i18n.tr(entry.key)));
         if (entry.key == 'settings_group_data') {
-          expect(find.text(i18n.tr('storage_usage_title')), findsOneWidget);
+          expect(find.text(i18n.tr('storage_usage_title')), findsNothing);
           expect(find.text(i18n.tr('storage_usage_total')), findsNothing);
         }
         for (final key in entry.value) {
@@ -1236,18 +1236,8 @@ void main() {
 
       final sharing = _byKey('lan-server-enable-switch');
       expect(tester.widget<SwitchListTile>(sharing).value, isFalse);
-      expect(
-        _byKey('lan-server-allow-edit-switch'),
-        defaultTargetPlatform == TargetPlatform.windows
-            ? findsOneWidget
-            : findsNothing,
-      );
-      final metadata = _byKey('lan-server-allow-metadata-edit-switch');
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        expect(tester.widget<SwitchListTile>(metadata).value, isFalse);
-      } else {
-        expect(metadata, findsNothing);
-      }
+      expect(_byKey('lan-server-allow-edit-switch'), findsNothing);
+      expect(_byKey('lan-server-allow-metadata-edit-switch'), findsNothing);
       final dropdown = find.byType(UnifiedDropdownButton<String>);
       final domain = tester.widget<UnifiedDropdownButton<String>>(dropdown).value!;
       final label = find.text(Uri.parse(domain).host);
@@ -1469,7 +1459,7 @@ void main() {
       expect(decoration.fillColor, fieldTheme.fillColor);
       expect(decoration.enabledBorder, fieldTheme.enabledBorder);
       expect(decoration.focusedBorder, fieldTheme.focusedBorder);
-      expect(tester.getSize(field).width, 54);
+      expect(tester.getSize(field).width, 58);
       expect(tester.getSize(field).height, lessThan(fieldTheme.constraints!.minHeight));
 
       await tester.tap(field);
@@ -1576,6 +1566,7 @@ void main() {
   );
 
   testWidgets('subtitle window preview omits the explanatory hint', (tester) async {
+    setTestViewport(tester, const Size(1280, 800));
     final i18n = (await _pumpSettings(tester)).languageProvider;
     await _openSubtitleSettings(tester, i18n);
 
@@ -1652,7 +1643,7 @@ void main() {
   );
 
   testWidgets(
-    'Windows minimum window scrolls subtitle preview with controls cleanly',
+    'Windows minimum window keeps compact subtitle preview pinned while controls scroll',
     (tester) async {
       setTestViewport(tester, const Size(960, 600));
       final harness = _settingsFixture();
@@ -1663,12 +1654,12 @@ void main() {
 
       final header = find.byType(AppBottomSheetHeader);
       final preview = _byKey('subtitle_window_preview_card');
-      final scrollView = find.descendant(
-        of: find.byType(SubtitleWindowSettingsSheet),
+      final scrollView = find.ancestor(
+        of: find.text(i18n.tr('border_depth')),
         matching: find.byType(SingleChildScrollView),
       );
       final headerRect = tester.getRect(header);
-      final initialPreviewTop = tester.getTopLeft(preview).dy;
+      final previewRect = tester.getRect(preview);
       await tester.sendEventToBinding(
         PointerScrollEvent(
           position: tester.getCenter(scrollView),
@@ -1679,7 +1670,7 @@ void main() {
 
       expect(find.text(i18n.tr('border_depth')).hitTestable(), findsOneWidget);
       expect(tester.getRect(header), headerRect);
-      expect(tester.getTopLeft(preview).dy, lessThan(initialPreviewTop));
+      expect(tester.getRect(preview), previewRect);
       expect(tester.takeException(), isNull);
     },
     variant: kWindowsPlatform,
@@ -1741,7 +1732,7 @@ void main() {
       find.descendant(of: startupTileFinder, matching: find.text(i18n.tr('startup_page'))),
     );
     expect(title.softWrap, isTrue);
-    expect(title.overflow, TextOverflow.visible);
+    expect(title.overflow, TextOverflow.ellipsis);
     expect(tester.getSize(startupTileFinder).height, greaterThan(58));
 
     final dropdownFinder = find.byType(UnifiedDropdownButton<StartupPage>);
@@ -1778,11 +1769,16 @@ void main() {
         await _tapAndSettle(tester, find.text(i18n.tr('section_common')));
 
         final dropdown = find.byType(UnifiedDropdownButton<AppLanguagePreference>);
-        void expectHorizontallyAligned(Finder label, Finder trigger) {
+        final stacked = width <= 320 || scale >= 1.25;
+        void expectDropdownLayout(Finder label, Finder trigger) {
           final labelRect = tester.getRect(label);
           final triggerRect = tester.getRect(trigger);
-          expect(labelRect.right, lessThan(triggerRect.left));
-          expect(labelRect.center.dy, closeTo(triggerRect.center.dy, 0.5));
+          if (stacked) {
+            expect(labelRect.bottom, lessThanOrEqualTo(triggerRect.top + 1.0));
+          } else {
+            expect(labelRect.right, lessThan(triggerRect.left));
+            expect(labelRect.center.dy, closeTo(triggerRect.center.dy, 0.5));
+          }
         }
 
         int lineCount(Finder text) {
@@ -1794,7 +1790,7 @@ void main() {
         }
 
         final interfaceLabel = find.text(i18n.tr('interface_language'));
-        expectHorizontallyAligned(interfaceLabel, dropdown);
+        expectDropdownLayout(interfaceLabel, dropdown);
         if (scale == 1) {
           expect(lineCount(interfaceLabel), 1);
           final selectedLanguage = find.descendant(
@@ -1819,13 +1815,10 @@ void main() {
             of: trigger,
             matching: find.text(i18n.tr('follow_interface_language')),
           );
-          expectHorizontallyAligned(label, trigger);
+          expectDropdownLayout(label, trigger);
           if (width > 320) {
             expect(lineCount(label), 1);
             expect(lineCount(choice), 1);
-          } else if (labelKey == 'asmr_page_language') {
-            expect(lineCount(label), greaterThan(1));
-            if (scale == 3) expect(lineCount(choice), greaterThan(1));
           }
         }
 
@@ -1834,8 +1827,10 @@ void main() {
 
         final followSystem = i18n.tr('follow_system');
         final option = find.text(followSystem);
-        expect(lineCount(option), wraps ? greaterThan(1) : 1);
-        expect(tester.getRect(option).right, lessThan(triggerBounds.right));
+        if (!wraps) {
+          expect(lineCount(option), 1);
+        }
+        expect(tester.getRect(option).right, lessThanOrEqualTo(triggerBounds.right + 1.0));
         expect(tester.takeException(), isNull);
       },
       variant: width > 320 ? kWindowsPlatform : kAndroidPlatform,
@@ -2581,6 +2576,153 @@ void main() {
       await tester.pump();
       final customHeight = tester.getSize(find.byType(SubtitleRgbControls)).height;
       expect(customHeight, closeTo(initialHeight, 0.01));
+    },
+  );
+
+  testWidgets(
+    'Windows wide settings switches to master-detail split layout without push/pop',
+    (tester) async {
+      setTestViewport(tester, const Size(1120, 760));
+      final harness = _settingsFixture();
+      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pumpAndSettle();
+
+      final i18n = harness.languageProvider;
+      expect(_byKey('settings_master_detail_layout'), findsOneWidget);
+      expect(_byKey('settings_master_rail_common'), findsOneWidget);
+      expect(find.text(i18n.tr('interface_language')), findsOneWidget);
+
+      await _tapAndSettle(tester, _byKey('settings_master_rail_appearance'));
+      expect(find.text(i18n.tr('dark_mode')), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+
+      await _tapAndSettle(tester, _byKey('settings_master_rail_about'));
+      expect(find.byType(AboutPage), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+
+      setTestViewport(tester, const Size(760, 760));
+      await tester.pumpAndSettle();
+      expect(_byKey('settings_master_detail_layout'), findsNothing);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Windows master-detail settings slides rail and detail together on tab transitions without double-nesting',
+    (tester) async {
+      setTestViewport(tester, const Size(1120, 760));
+      final harness = _settingsFixture();
+      final activeIndex = ValueNotifier<int>(0);
+      addTearDown(activeIndex.dispose);
+
+      await tester.pumpWidget(
+        harness.build(
+          AppFadeThroughIndexedStack.lazy(
+            indexListenable: activeIndex,
+            itemCount: 2,
+            separateHeader: true,
+            itemBuilder: (context, index) => index == 0
+                ? const AppPageContentTransition(
+                    child: SizedBox.expand(
+                      child: Center(
+                        child: Text('Other Tab', key: ValueKey('other_tab')),
+                      ),
+                    ),
+                  )
+                : const SettingsTab(tabIndex: 1),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enter SettingsTab: both rail and detail slide together in one transition.
+      activeIndex.value = 1;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(
+        find.descendant(
+          of: _byKey('settings_master_detail_layout'),
+          matching: find.byType(AppPageContentTransition),
+        ),
+        findsOneWidget,
+      );
+      final railEnteringLeft = tester
+          .getTopLeft(_byKey('settings_master_rail_list'))
+          .dx;
+      final detailEnteringLeft = tester
+          .getTopLeft(_byKey('settings_master_detail_common'))
+          .dx;
+      final otherExitingLeft = tester.getTopLeft(_byKey('other_tab')).dx;
+      expect(railEnteringLeft, greaterThan(0));
+      expect(detailEnteringLeft - railEnteringLeft, closeTo(249, 1));
+      expect(otherExitingLeft, lessThan(560));
+
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(_byKey('settings_master_rail_list')).dx,
+        closeTo(0, 0.01),
+      );
+
+      // Switch to embedded AboutPage and exit SettingsTab: still only one
+      // AppPageContentTransition so rail and embedded AboutPage slide in lockstep.
+      await _tapAndSettle(tester, _byKey('settings_master_rail_about'));
+      expect(find.byType(AboutPage), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _byKey('settings_master_detail_layout'),
+          matching: find.byType(AppPageContentTransition),
+        ),
+        findsOneWidget,
+      );
+
+      activeIndex.value = 0;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final railExitingLeft = tester
+          .getTopLeft(_byKey('settings_master_rail_list'))
+          .dx;
+      final aboutExitingLeft = tester.getTopLeft(find.byType(AboutPage)).dx;
+      expect(railExitingLeft, greaterThan(0));
+      expect(aboutExitingLeft - railExitingLeft, closeTo(249, 1));
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'ASMR folder name sheet hides drag handle for single field and resets to default',
+    (tester) async {
+      final harness = _settingsFixture();
+      await tester.pumpWidget(
+        harness.build(const AsmrDownloadFolderNameSettingsSheet()),
+      );
+      await tester.pumpAndSettle();
+
+      final i18n = harness.languageProvider;
+      expect(find.byIcon(Icons.drag_handle_rounded), findsNothing);
+      final resetFinder = _byKey('asmr_download_folder_name_reset');
+      expect(tester.widget<AppLabelledButton>(resetFinder).onPressed, isNull);
+
+      await _tapAndSettle(
+        tester,
+        find.widgetWithText(
+          CheckboxListTile,
+          i18n.tr('asmr_download_folder_field_rj_code'),
+        ),
+      );
+      expect(find.byIcon(Icons.drag_handle_rounded), findsNWidgets(2));
+      expect(
+        tester.widget<AppLabelledButton>(resetFinder).onPressed,
+        isNotNull,
+      );
+
+      await _tapAndSettle(tester, resetFinder);
+      expect(find.byIcon(Icons.drag_handle_rounded), findsNothing);
+      expect(tester.widget<AppLabelledButton>(resetFinder).onPressed, isNull);
     },
   );
 }

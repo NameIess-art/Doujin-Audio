@@ -3,6 +3,7 @@ package com.doujin.audio
 import com.doujin.audio.common.network.Socks5SocketFactory
 import com.doujin.audio.common.network.NetworkRouteDns
 import com.doujin.audio.common.network.NetworkRoute
+import com.doujin.audio.common.network.NetworkRouteRuntime
 import com.doujin.audio.common.network.createClient
 import com.doujin.audio.common.network.isLocalOrPrivateHost
 import org.junit.Assert.*
@@ -567,6 +568,29 @@ class NetworkRouteTest {
                 socksClient.dispatcher.executorService.shutdownNow()
                 executor.shutdownNow()
             }
+        }
+    }
+
+    @Test
+    fun systemProxyHandlesUppercaseSchemeInvalidUriAndInvalidProxyAddress() {
+        val original = ProxySelector.getDefault()
+        try {
+            ProxySelector.setDefault(object : ProxySelector() {
+                override fun select(uri: URI): List<Proxy> = listOf(
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("", 8080)),
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.example", 0)),
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.example", 8080)),
+                )
+                override fun connectFailed(uri: URI, sa: SocketAddress?, ioe: IOException?) {}
+            })
+            assertEquals("PROXY proxy.example:8080", NetworkRouteRuntime.systemProxy("HTTPS://api.asmr.one/works"))
+            try {
+                NetworkRouteRuntime.systemProxy("http://bad host/path")
+                fail("Malformed URI syntax must raise IllegalArgumentException")
+            } catch (_: IllegalArgumentException) {
+            }
+        } finally {
+            ProxySelector.setDefault(original)
         }
     }
 }

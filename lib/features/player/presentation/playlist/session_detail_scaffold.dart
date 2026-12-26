@@ -91,6 +91,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   bool _dragDismissClosing = false;
   bool _dragDismissCanStart = false;
   bool _dragDismissInteractionActive = false;
+  bool _wasAllowVerticalDismiss = false;
   final Set<IconData> _mountedStatusBadges = <IconData>{};
   SessionDetailControls? _detailRoute;
   @override
@@ -284,24 +285,26 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     _animateDragDismissBack(velocity: velocity);
   }
 
-  void _handleDragDismissCancel() {
+  void _handleDragDismissCancel({bool immediate = false}) {
     _dragDismissCanStart = false;
     if (_dragDismissInteractionActive) {
       _dragDismissInteractionActive = false;
       UiInteractionCoordinator.instance.endInteraction(_dragDismissInteraction);
     }
-    _animateDragDismissBack();
+    _animateDragDismissBack(immediate: immediate);
   }
 
-  void _animateDragDismissBack({double velocity = 0.0}) {
+  void _animateDragDismissBack({double velocity = 0.0, bool immediate = false}) {
     _dragThresholdReached = false;
     final start = _dragOffset.value;
     if (start == 0) {
       _detailRoute?.endInteractiveDismiss();
       return;
     }
-    if (MediaQuery.disableAnimationsOf(context) ||
+    if (immediate ||
+        MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled) {
+      _dragResetController.stop();
       _dragOffset.value = 0;
       _detailRoute?.endInteractiveDismiss();
       return;
@@ -417,17 +420,31 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         : phoneLandscape
         ? AppPageHeaderMetrics.padding.top
         : AppSpacing.sm;
-    final closeButtonLeft = isWindows || !isLandscape
+    final closeButtonLeft = isWindows
+        ? math.max(AppSpacing.xl, (viewSize.width - 1680.0) / 2)
+        : !isLandscape
         ? AppSpacing.xl
         : landscapeLeftPadding + AppPageHeaderMetrics.padding.left;
     final landscapeContentTop = isWindows
         ? WindowsWindowTitleBar.height + (compactLandscape ? 8.0 : 16.0)
         : (phoneLandscape ? 12.0 : 20.0);
-    final closeButton = AppOverlayIconButton(
-      key: const ValueKey('session_detail_close_button'),
-      onPressed: onClose,
-      tooltip: i18n.tr('close'),
-      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+    final closeButton = DecoratedBox(
+      key: const ValueKey('session_detail_close_overlay_plate'),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.black.withValues(alpha: 0.54),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.24),
+          width: 0.75,
+        ),
+      ),
+      child: AppOverlayIconButton(
+        key: const ValueKey('session_detail_close_button'),
+        onPressed: onClose,
+        tooltip: i18n.tr('close'),
+        buttonSize: isWindows ? AppPageHeaderMetrics.buttonSize : 44.0,
+        icon: const Icon(Icons.keyboard_arrow_down_rounded),
+      ),
     );
 
     final track = widget.track;
@@ -436,6 +453,19 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     final isDark = theme.brightness == Brightness.dark;
     final library = ref.read(libraryFacadeProvider);
     final allowVerticalDismiss = !isWindows && !isLandscape;
+    if (_wasAllowVerticalDismiss && !allowVerticalDismiss) {
+      _wasAllowVerticalDismiss = false;
+      _dragDismissCanStart = false;
+      if (_dragDismissInteractionActive || _dragOffset.value > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_wasAllowVerticalDismiss) {
+            _handleDragDismissCancel(immediate: true);
+          }
+        });
+      }
+    } else {
+      _wasAllowVerticalDismiss = allowVerticalDismiss;
+    }
     final statusIndicators = Consumer(
       builder: (context, ref, child) {
         final settings = ref.watch(

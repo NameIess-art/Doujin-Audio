@@ -852,8 +852,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       ValueNotifier<Color?>(null);
   int _reloadGeneration = 0;
   bool _disposed = false;
-  final Map<(Brightness, bool, bool), ThemeData> _themeCache =
-      <(Brightness, bool, bool), ThemeData>{};
+  final Map<(TargetPlatform, Brightness, bool, bool), ThemeData> _themeCache =
+      <(TargetPlatform, Brightness, bool, bool), ThemeData>{};
   int? _lightWindowBorderColor;
   int? _darkWindowBorderColor;
 
@@ -919,10 +919,11 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     required bool highContrast,
     Locale? locale,
   }) {
+    final platform = defaultTargetPlatform;
     final preferJapaneseFallback =
-        defaultTargetPlatform == TargetPlatform.windows &&
+        platform == TargetPlatform.windows &&
         locale?.languageCode == 'ja';
-    final key = (brightness, highContrast, preferJapaneseFallback);
+    final key = (platform, brightness, highContrast, preferJapaneseFallback);
     return _themeCache.putIfAbsent(
       key,
       () => _buildTheme(
@@ -988,9 +989,10 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ? _darkWindowBorderColor
         : _lightWindowBorderColor;
     if (cached != null) return cached;
+    final platform = defaultTargetPlatform;
     final cachedTheme =
-        _themeCache[(brightness, false, false)] ??
-        _themeCache[(brightness, false, true)];
+        _themeCache[(platform, brightness, false, false)] ??
+        _themeCache[(platform, brightness, false, true)];
     final colors =
         cachedTheme?.colorScheme ?? _colorSchemeFor(brightness);
     final border = Color.alphaBlend(
@@ -1036,10 +1038,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     };
   }
 
-  Future<bool> _writePreferenceInOrder(String key, Object value) {
-    final write = _preferenceWriteTail.then(
-      (_) => _preferenceWriter(key, value),
-    );
+  Future<bool> _writeInOrder(Future<bool> Function() operation) {
+    final write = _preferenceWriteTail.then((_) => operation());
     _pendingPreferenceWrites.add(write);
     _preferenceWriteTail = write.then<void>(
       (_) => _pendingPreferenceWrites.remove(write),
@@ -1142,30 +1142,73 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     for (final c in changes) {
       c.field.value = c.next;
     }
+    // Queue the entire operation, including compensation, before notifying
+    // listeners that may synchronously enqueue another theme change.
+    final write = _writeInOrder(() async {
+      final platformWriter = _preferenceWriter == _writePreference;
+      final previous = <Object?>[];
+      var written = 0;
+      for (final c in changes) {
+        // Capture raw values so absent keys and legacy preset names survive.
+        previous.add(
+          platformWriter
+              ? switch (c.pref) {
+                  String() => AppPreferences.getStringSync(c.key),
+                  bool() => AppPreferences.getBoolSync(c.key),
+                  int() => AppPreferences.getIntSync(c.key),
+                  _ => throw StateError('Unsupported theme preference'),
+                }
+              : switch (c.field.persisted) {
+                  Enum value => value.name,
+                  null => 0,
+                  Object value => value,
+                },
+        );
+        if (!await _preferenceWriter(c.key, c.pref)) break;
+        written++;
+      }
+      final saved = written == changes.length;
+      if (reloadGeneration != _reloadGeneration) return saved;
+      if (saved) {
+        for (final c in changes) {
+          c.field.persisted = c.next;
+        }
+        return true;
+      }
+
+      // SharedPreferences updates its memory cache even on a rejected write.
+      // Restore that key too when using the platform writer.
+      final last = platformWriter ? written : written - 1;
+      for (var i = last; i >= 0; i--) {
+        if (reloadGeneration != _reloadGeneration) return false;
+        final c = changes[i];
+        if (mutations[i] != c.field.mutation) {
+          if (i < written) c.field.persisted = c.next;
+          continue;
+        }
+        final value = previous[i];
+        final restored = value == null
+            ? await AppPreferences.remove(c.key)
+            : await _preferenceWriter(c.key, value);
+        if (!restored && i < written) c.field.persisted = c.next;
+      }
+      var rolledBack = false;
+      for (var i = 0; i < changes.length; i++) {
+        final field = changes[i].field;
+        if (mutations[i] == field.mutation && field.value != field.persisted) {
+          field.value = field.persisted;
+          rolledBack = true;
+        }
+      }
+      if (rolledBack) {
+        onVisualChange?.call();
+        _notifyIfActive();
+      }
+      return false;
+    });
     onVisualChange?.call();
     _notifyIfActive();
-    final writes = [
-      for (final c in changes) _writePreferenceInOrder(c.key, c.pref),
-    ];
-    final results = [for (final w in writes) await w];
-    final allPersisted = results.every((ok) => ok);
-    if (reloadGeneration != _reloadGeneration) return allPersisted;
-    var rolledBack = false;
-    for (var i = 0; i < changes.length; i++) {
-      final c = changes[i];
-      if (results[i]) {
-        c.field.persisted = c.next;
-      } else if (mutations[i] == c.field.mutation) {
-        c.field.value = c.field.persisted;
-        rolledBack = true;
-      }
-    }
-    if (allPersisted) return true;
-    if (rolledBack) {
-      onVisualChange?.call();
-      _notifyIfActive();
-    }
-    return false;
+    return write;
   }
 
   Future<bool> setThemeMode(ThemeMode value) => _commitFields(
@@ -1179,7 +1222,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         ? const []
         : [(field: _pureBlackThemeField, key: _pureBlackThemeKey, pref: value, next: value)],
     onVisualChange: () {
-      _themeCache.removeWhere((key, _) => key.$1 == Brightness.dark);
+      _themeCache.removeWhere((key, _) => key.$2 == Brightness.dark);
       _darkWindowBorderColor = null;
     },
   );
@@ -1324,10 +1367,23 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         fontSize: 13,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.1,
+        height: 1.35,
       ),
-      labelMedium: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-      labelSmall: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
-      bodySmall: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      labelMedium: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        height: 1.35,
+      ),
+      labelSmall: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        height: 1.35,
+      ),
+      bodySmall: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        height: 1.4,
+      ),
       titleMedium: TextStyle(
         fontWeight: FontWeight.w700,
         fontSize: 15,
@@ -1338,13 +1394,21 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         fontSize: 13,
         height: 1.3,
       ),
-      titleLarge: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+      titleLarge: TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 18,
+        height: 1.3,
+      ),
       headlineMedium: TextStyle(
         fontWeight: FontWeight.w800,
         fontSize: 31,
         height: 1.2,
       ),
-      headlineSmall: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+      headlineSmall: TextStyle(
+        fontWeight: FontWeight.w800,
+        fontSize: 20,
+        height: 1.25,
+      ),
     );
     final bodyText = isWindows ? _windowsTextTheme : mobileText;
 
@@ -1368,6 +1432,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       scheme,
       highContrast: highContrast,
     ).merge(tabularTextTheme);
+    final primaryTextTheme = bodyText
+        .merge(tabularTextTheme)
+        .apply(bodyColor: scheme.onPrimary, displayColor: scheme.onPrimary);
     final inputBorderColor = effectivePureBlack || highContrast
         ? scheme.outline
         : scheme.outlineVariant;
@@ -1388,7 +1455,9 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       borderRadius: BorderRadius.circular(tokens.radiusOverlay),
       side: overlayBorder,
     );
-    final pickerActionStyle = appEditPanelActionStyle();
+    final pickerActionStyle = appEditPanelActionStyle(
+      platform: isWindows ? TargetPlatform.windows : defaultTargetPlatform,
+    );
     final pickerTitleStyle = textTheme.titleMedium?.copyWith(
       fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
     );
@@ -1414,7 +1483,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       colorScheme: scheme,
       fontFamilyFallback: fontFamilyFallback,
       textTheme: textTheme,
-      primaryTextTheme: tabularTextTheme,
+      primaryTextTheme: primaryTextTheme,
       tooltipTheme: appTooltipTheme(
         base: TooltipThemeData(
           triggerMode: TooltipTriggerMode.manual,

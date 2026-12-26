@@ -99,6 +99,9 @@ class SessionProgressBar extends StatelessWidget {
     if (waveform) {
       return max(hasTimeSegments ? 56.0 : 32.0, baseHeight);
     }
+    if (hasTimeSegments) {
+      return max(36.0, baseHeight);
+    }
     return baseHeight;
   }
 
@@ -1195,6 +1198,20 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (!widget.floating && constraints.maxWidth < 240) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              slider!,
+              Transform.translate(
+                offset: SliderTheme.of(context).trackShape is AudioWaveformTrack
+                    ? Offset.zero
+                    : const Offset(0, -8),
+                child: _ProgressTimecodeRow(value: value),
+              ),
+            ],
+          );
+        }
         final tight = constraints.maxWidth < 260;
         final gap = tight ? 4.0 : 8.0;
         Widget timecode({required bool remaining}) {
@@ -1344,12 +1361,18 @@ class _TimeSegmentProgressPainter extends CustomPainter {
   final Duration duration;
   final String? selectedSegmentId;
   final ColorScheme colorScheme;
+  final Map<int, Color> _readableColors = <int, Color>{};
   double? _markerWidth;
   List<({double x, double top})> _markers = const [];
   @visibleForTesting
   int debugMarkerLayoutBuilds = 0;
   @visibleForTesting
   List<({double x, double top})> get debugMarkers => _markers;
+
+  Color _readableColorFor(int colorValue) => _readableColors.putIfAbsent(
+    colorValue,
+    () => appReadableAccentColor(Color(colorValue), colorScheme.surface),
+  );
 
   void _layoutMarkers(Rect trackRect) {
     if (_markerWidth == trackRect.width) return;
@@ -1420,7 +1443,7 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     final trackRect = Rect.fromLTWH(trackStart, trackY - 2.5, trackWidth, 5);
 
     for (final label in labels) {
-      final color = Color(label.colorValue);
+      final color = _readableColorFor(label.colorValue);
       final startRatio = label.start.inMilliseconds / duration.inMilliseconds;
       final endRatio = label.end.inMilliseconds / duration.inMilliseconds;
       final left = trackStart + trackWidth * startRatio.clamp(0.0, 1.0);
@@ -1452,18 +1475,9 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     _layoutMarkers(trackRect);
     for (var index = 0; index < labels.length; index++) {
       final label = labels[index];
-      _drawMarker(
-        canvas,
-        trackRect,
-        _markers[index * 2],
-        Color(label.colorValue),
-      );
-      _drawMarker(
-        canvas,
-        trackRect,
-        _markers[index * 2 + 1],
-        Color(label.colorValue),
-      );
+      final color = _readableColorFor(label.colorValue);
+      _drawMarker(canvas, trackRect, _markers[index * 2], color);
+      _drawMarker(canvas, trackRect, _markers[index * 2 + 1], color);
     }
   }
 
@@ -1474,22 +1488,32 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     Color color,
   ) {
     final x = marker.x;
+    final rawPointerTipY = waveform
+        ? trackRect.center.dy - 13
+        : trackRect.top - 1;
     final lowerTop = max(7.0, trackRect.center.dy - 21);
-    final top = waveform ? lowerTop - marker.top : marker.top;
+    final rawTop = waveform ? lowerTop - marker.top : marker.top;
+    final top = min(rawTop, max(0.0, rawPointerTipY - 6.0));
+    final pointerTipY = max(top + 6.0, rawPointerTipY);
     final body = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset(x, top + 3), width: 10, height: 6),
       const Radius.circular(2),
     );
-    canvas.drawRRect(body, Paint()..color = color);
-    final pointerTipY = waveform
-        ? max(top + 6, trackRect.center.dy - 13)
-        : trackRect.top - 1;
+    final fillPaint = Paint()..color = color;
     final pointer = Path()
       ..moveTo(x - 3, top + 6)
       ..lineTo(x + 3, top + 6)
       ..lineTo(x, pointerTipY)
       ..close();
-    canvas.drawPath(pointer, Paint()..color = color);
+    canvas.drawPath(pointer, fillPaint);
+    canvas.drawRRect(body, fillPaint);
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..color = colorScheme.surface
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
   }
 
   @override

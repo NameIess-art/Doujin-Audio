@@ -23,6 +23,77 @@ import 'package:path/path.dart' as path;
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test(
+    'SAF subtitle write failure can resume after audio completion',
+    () async {
+      final root = await Directory.systemTemp.createTemp('saf_subtitle_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      });
+      var reject = true;
+      final gateway = _StatefulSafGateway(
+        beforeCopy: (relative) async {
+          if (reject && relative.endsWith('.srt')) {
+            throw const FileSystemException('Subtitle write rejected');
+          }
+        },
+      );
+      final manager = AsmrDownloadManager(
+        persistTasks: false,
+        fileCacheGateway: gateway,
+        stagingDirectoryProvider: () async => root,
+        subtitles: (task) async* {
+          yield (
+            audio: task.completedFilePaths.single,
+            extension: '.srt',
+            bytes: Uint8List.fromList(utf8.encode('字幕')),
+            primary: true,
+          );
+        },
+      );
+      addTearDown(() async {
+        await manager.shutdown();
+        await server.close(force: true);
+        await root.delete(recursive: true);
+      });
+      await manager.startDownload(
+        work: _work(),
+        selectedRoots: [
+          _file(
+            downloadUrl: 'http://127.0.0.1:${server.port}/track',
+            title: '01.mp3',
+            size: 3,
+          ),
+        ],
+        destinationRoot: 'content://downloads/tree',
+        conflictPolicy: AsmrDownloadConflictPolicy.skip,
+        saveMetadata: false,
+        saveCover: false,
+      );
+      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.failed);
+      expect(
+        manager.getTask(_key(1))!.error,
+        contains('Subtitle write rejected'),
+      );
+      reject = false;
+      await manager.resumeTask(_key(1));
+      await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+      expect(gateway.copiedRelativePaths, ['01.mp3', '01.srt']);
+      expect(requests, 1);
+      expect(gateway.copiedFolders.toSet(), {
+        manager.getTask(_key(1))!.workRootPath,
+      });
+      expect(
+        (await root.list(recursive: true).toList()).whereType<File>(),
+        isEmpty,
+      );
+    },
+  );
+
   for (final selectSingleFile in [false, true]) {
     test('Japanese download writes no site folder with '
         '${selectSingleFile ? "single file" : "whole folder"} selection', () async {
@@ -2599,6 +2670,28 @@ void main() {
     expect(await target.readAsBytes(), <int>[7, 8, 9]);
     expect(await backup.exists(), isFalse);
     expect(await staging.exists(), isFalse);
+  });
+
+  test('local skip commit leaves staging and target unchanged', () async {
+    final tempDir = await Directory.systemTemp.createTemp('asmr_download_skip_commit_');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final target = File(path.join(tempDir.path, 'track.mp3'));
+    final staging = File('${target.path}.doujin.part');
+    await target.writeAsBytes(const <int>[1, 2, 3], flush: true);
+    await staging.writeAsBytes(const <int>[7, 8, 9], flush: true);
+
+    final committed = await commitLocalDownloadedFile(
+      staging: staging,
+      target: target,
+      conflictPolicy: AsmrDownloadConflictPolicy.skip,
+    );
+
+    expect(committed, isFalse);
+    expect(await target.readAsBytes(), const <int>[1, 2, 3]);
+    expect(await staging.readAsBytes(), const <int>[7, 8, 9]);
+    expect(await File('${target.path}.doujin.lock').exists(), isFalse);
   });
 
   for (final saveMetadata in [false, true]) {

@@ -680,16 +680,20 @@ class AsmrAccountSyncService {
     } while (_snapshot.pendingOperations.isNotEmpty);
   }
 
-  static bool _isUncollectedWorkError(Object error) {
+  static bool _isUncollectedWorkError(Object error) =>
+      error is AsmrApiException && error.statusCode == HttpStatus.notFound;
+
+  static bool _shouldVerifyUncollectedWork(Object error) {
     if (error is! AsmrApiException) return false;
-    return error.statusCode == HttpStatus.notFound ||
-        error.statusCode == HttpStatus.badRequest ||
-        error.statusCode == HttpStatus.unprocessableEntity;
+    return error.statusCode == HttpStatus.badRequest ||
+        error.statusCode == HttpStatus.unprocessableEntity ||
+        error.statusCode >= 500;
   }
 
   /// ASMR.ONE's /api/review route returns HTTP 500 when `work_id` violates the
   /// foreign-key constraint on `t_work` (for example, local DLsite or removed
-  /// works). Confirm via `/api/workInfo/<id>` before treating 5xx as a failure.
+  /// works), and can return 400/422 for payload validation failures on real
+  /// works. Confirm via `/api/workInfo/<id>` before dropping the operation.
   Future<bool> _isRejectedUncollectedWork(
     int workId,
     Object error,
@@ -697,7 +701,7 @@ class AsmrAccountSyncService {
     Map<int, bool> collectedByWorkId,
   ) async {
     if (_isUncollectedWorkError(error)) return true;
-    if (error is! AsmrApiException || error.statusCode < 500) return false;
+    if (!_shouldVerifyUncollectedWork(error)) return false;
     final cached = collectedByWorkId[workId];
     if (cached != null) return !cached;
     try {
@@ -935,6 +939,7 @@ class AsmrAccountSyncService {
     AsmrRequestCancellationToken token,
   ) async {
     final records = <AsmrReviewRecord>[];
+    final seenWorkIds = <int>{};
     for (var page = 1; ; page++) {
       token.throwIfCancelled();
       final values = await _apiService.fetchReviews(
@@ -945,7 +950,16 @@ class AsmrAccountSyncService {
       );
       token.throwIfCancelled();
       if (values.isEmpty) break;
-      records.addAll(values);
+      var addedNew = 0;
+      for (final record in values) {
+        if (seenWorkIds.add(record.work.id)) {
+          records.add(record);
+          addedNew++;
+        }
+      }
+      if (addedNew == 0) {
+        throw const HttpException('ASMR review pagination made no progress.');
+      }
     }
     return records;
   }

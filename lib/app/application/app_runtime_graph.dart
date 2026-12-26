@@ -1,6 +1,7 @@
 import '../../features/work_collection/domain/collection_store.dart';
 import '../../infrastructure/sqlite/sqlite_collection_store.dart';
 import '../../infrastructure/sqlite/sqlite_online_subtitle_store.dart';
+import 'asmr_download_subtitles.dart';
 import '../../features/player/domain/online_subtitle_store.dart';
 import '../../features/library/application/work_text_service.dart';
 import '../../features/library/application/lan_media_server_service.dart';
@@ -569,7 +570,9 @@ ProductionAppRuntime createProductionAppRuntime({
           );
         },
       );
+  final onlineSubtitles = SqliteOnlineSubtitleStore(database);
   final asmrDownloadManager = AsmrDownloadManager(
+    subtitles: (task) => downloadSubtitlesForTask(task, onlineSubtitles),
     jsonDocumentStore: jsonDocumentStore,
     metadataLookup: (rjCode) => libraryFacade.fetchPreferredMetadata(
       rjCode,
@@ -756,7 +759,7 @@ ProductionAppRuntime createProductionAppRuntime({
   }
 
   runtimeGraph = createAppRuntimeGraph(
-    onlineSubtitles: SqliteOnlineSubtitleStore(database),
+    onlineSubtitles: onlineSubtitles,
     asmrNetworkBinding: attachAsmrNetworkBinding(),
     workReviewSyncBinding: WorkReviewSyncRuntimeBinding(
       library: libraryFacade,

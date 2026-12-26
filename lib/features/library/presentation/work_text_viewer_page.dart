@@ -355,6 +355,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                     ),
                     IconButton(
                       key: const ValueKey<String>('work_text_font_decrease'),
+                      style: appCompactIconButtonStyle(),
                       tooltip: i18n.tr('text_font_decrease'),
                       onPressed: _fontScale <= 0.8
                           ? null
@@ -378,6 +379,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                     ),
                     IconButton(
                       key: const ValueKey<String>('work_text_font_increase'),
+                      style: appCompactIconButtonStyle(),
                       tooltip: i18n.tr('text_font_increase'),
                       onPressed: _fontScale >= 1.8
                           ? null
@@ -389,6 +391,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                     ),
                     IconButton(
                       key: const ValueKey('work_text_font_reset'),
+                      style: appCompactIconButtonStyle(),
                       tooltip: i18n.tr('reset_to_100_percent'),
                       onPressed: _fontScale == 1.0
                           ? null
@@ -544,123 +547,145 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       onPressed: () => _showReadingOptionsSheet(context),
     );
 
+    final bottomRightSwitcher = hasMultipleFiles
+        ? AppPageContentTransition(
+            child: _buildBottomRightSwitcher(context, theme, cs, i18n),
+          )
+        : null;
+    final isPdf = file?.isPdf == true;
+
     Widget page = Scaffold(
       backgroundColor: cs.surface,
       body: PageHeaderInset(
         topInset: contentTopInset,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AppPageContentTransition(
-                child: _buildContent(
-                  context,
-                  theme,
-                  cs,
-                  contentTopInset,
-                  bottomPadding,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final tokens = AppDesignTokens.of(context);
+            final availableHeaderWidth = math.max(
+              0.0,
+              constraints.maxWidth - mediaPadding.left - mediaPadding.right,
+            );
+            final alignedHorizontalPadding = math.max(
+              AppPageHeaderMetrics.padding.left,
+              (availableHeaderWidth - tokens.readableContentMaxWidth) / 2,
+            );
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: AppPageContentTransition(
+                    child: _buildContent(
+                      context,
+                      theme,
+                      cs,
+                      contentTopInset,
+                      bottomPadding,
+                      pdfBottomRightSwitcher: isPdf ? bottomRightSwitcher : null,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: mediaPadding.left,
-              right: mediaPadding.right,
-              child: TopPageHeader(
-                key: const ValueKey<String>('work_text_header'),
-                titleSuffix: _loading
-                    ? const SizedBox.square(
-                        key: ValueKey('text_loading'),
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2.2),
-                      )
-                    : null,
-                icon: AppDesignTokens.textFileIcon,
-                iconColor: AppDesignTokens.of(context).textFileColor,
-                title: file?.displayName ?? i18n.tr('script_text_viewer_title'),
-                trailing: file != null && !file.isPdf
-                    ? isWindows
-                          ? HeaderActionPill(
-                              forceStandardButtons: true,
-                              children: [translation, options],
-                            )
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                translation,
-                                TopPageHeader.buttonGap,
-                                HeaderFloatingButton(child: options),
-                              ],
-                            )
-                    : widget.files.length > 2
-                    ? HeaderFloatingButton(
-                        child: IconButton(
-                          key: const ValueKey<String>(
-                            'work_text_file_list_button',
-                          ),
-                          tooltip: i18n.tr('text_file_list'),
-                          icon: const Icon(Icons.list_rounded, size: 20),
-                          onPressed: () => _showFileListSheet(context),
-                        ),
-                      )
-                    : null,
-                leading: const AppHeaderBackButton(),
-              ),
-            ),
-            if (hasMultipleFiles)
-              Positioned(
-                right: mediaPadding.right + 16,
-                bottom: bottomPadding + 20,
-                child: AppPageContentTransition(
-                  child: _buildBottomRightSwitcher(context, theme, cs, i18n),
+                Positioned(
+                  top: 0,
+                  left: mediaPadding.left,
+                  right: mediaPadding.right,
+                  child: TopPageHeader(
+                    key: const ValueKey<String>('work_text_header'),
+                    padding: AppPageHeaderMetrics.padding.copyWith(
+                      left: alignedHorizontalPadding,
+                      right: alignedHorizontalPadding,
+                    ),
+                    titleSuffix: _loading
+                        ? const SizedBox.square(
+                            key: ValueKey('text_loading'),
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          )
+                        : null,
+                    icon: AppDesignTokens.textFileIcon,
+                    iconColor: tokens.textFileColor,
+                    title:
+                        file?.displayName ?? i18n.tr('script_text_viewer_title'),
+                    trailing: file != null && !file.isPdf
+                        ? isWindows
+                              ? HeaderActionPill(
+                                  forceStandardButtons: true,
+                                  children: [translation, options],
+                                )
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    translation,
+                                    TopPageHeader.buttonGap,
+                                    HeaderFloatingButton(child: options),
+                                  ],
+                                )
+                        : widget.files.length > 2
+                        ? HeaderFloatingButton(
+                            child: IconButton(
+                              key: const ValueKey<String>(
+                                'work_text_file_list_button',
+                              ),
+                              tooltip: i18n.tr('text_file_list'),
+                              icon: const Icon(Icons.list_rounded, size: 20),
+                              onPressed: () => _showFileListSheet(context),
+                            ),
+                          )
+                        : null,
+                    leading: const AppHeaderBackButton(),
+                  ),
                 ),
-              ),
-          ],
+                if (bottomRightSwitcher != null && !isPdf)
+                  Positioned(
+                    right: mediaPadding.right + 16,
+                    bottom: bottomPadding + 20,
+                    child: bottomRightSwitcher,
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
-    if (isWindows) {
-      page = CallbackShortcuts(
-        bindings: <ShortcutActivator, VoidCallback>{
-          if (hasMultipleFiles) ...{
-            const SingleActivator(
-              LogicalKeyboardKey.arrowLeft,
-              alt: true,
-            ): () =>
-                _onSwitchFile(_currentIndex - 1),
-            const SingleActivator(
-              LogicalKeyboardKey.arrowRight,
-              alt: true,
-            ): () =>
-                _onSwitchFile(_currentIndex + 1),
-          },
-          const SingleActivator(LogicalKeyboardKey.escape): () =>
-              unawaited(Navigator.of(context).maybePop()),
-          for (final key in [
-            LogicalKeyboardKey.equal,
-            LogicalKeyboardKey.add,
-            LogicalKeyboardKey.numpadAdd,
-          ])
-            SingleActivator(key, control: true): () => _adjustFontScale(0.15),
+    page = CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        if (hasMultipleFiles) ...{
           const SingleActivator(
-            LogicalKeyboardKey.equal,
-            control: true,
-            shift: true,
+            LogicalKeyboardKey.arrowLeft,
+            alt: true,
           ): () =>
-              _adjustFontScale(0.15),
-          for (final key in [
-            LogicalKeyboardKey.minus,
-            LogicalKeyboardKey.numpadSubtract,
-          ])
-            SingleActivator(key, control: true): () => _adjustFontScale(-0.15),
-          for (final key in [
-            LogicalKeyboardKey.digit0,
-            LogicalKeyboardKey.numpad0,
-          ])
-            SingleActivator(key, control: true): _resetFontScale,
+              _onSwitchFile(_currentIndex - 1),
+          const SingleActivator(
+            LogicalKeyboardKey.arrowRight,
+            alt: true,
+          ): () =>
+              _onSwitchFile(_currentIndex + 1),
         },
-        child: Focus(autofocus: true, child: page),
-      );
-    }
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            unawaited(Navigator.of(context).maybePop()),
+        for (final key in [
+          LogicalKeyboardKey.equal,
+          LogicalKeyboardKey.add,
+          LogicalKeyboardKey.numpadAdd,
+        ])
+          SingleActivator(key, control: true): () => _adjustFontScale(0.15),
+        const SingleActivator(
+          LogicalKeyboardKey.equal,
+          control: true,
+          shift: true,
+        ): () =>
+            _adjustFontScale(0.15),
+        for (final key in [
+          LogicalKeyboardKey.minus,
+          LogicalKeyboardKey.numpadSubtract,
+        ])
+          SingleActivator(key, control: true): () => _adjustFontScale(-0.15),
+        for (final key in [
+          LogicalKeyboardKey.digit0,
+          LogicalKeyboardKey.numpad0,
+        ])
+          SingleActivator(key, control: true): _resetFontScale,
+      },
+      child: Focus(autofocus: true, child: page),
+    );
     final content = WorkPageTranslationHost(
       key: ValueKey(_loadGeneration),
       scene: TextTranslationScene.script,
@@ -681,8 +706,9 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     ThemeData theme,
     ColorScheme cs,
     double contentTopInset,
-    double bottomPadding,
-  ) {
+    double bottomPadding, {
+    Widget? pdfBottomRightSwitcher,
+  }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final Widget content;
     if (_loading) {
@@ -718,6 +744,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
           onRetry: _loadFile,
           contentTopInset: contentTopInset,
           bottomPadding: bottomPadding,
+          bottomRightSwitcher: pdfBottomRightSwitcher,
         );
       } else {
         content = KeyedSubtree(
@@ -973,6 +1000,7 @@ class _WorkPdfContent extends StatefulWidget {
     required this.onRetry,
     required this.contentTopInset,
     required this.bottomPadding,
+    this.bottomRightSwitcher,
   });
 
   final WorkTextFile file;
@@ -983,6 +1011,7 @@ class _WorkPdfContent extends StatefulWidget {
   final VoidCallback onRetry;
   final double contentTopInset;
   final double bottomPadding;
+  final Widget? bottomRightSwitcher;
 
   @override
   State<_WorkPdfContent> createState() => _WorkPdfContentState();
@@ -1090,8 +1119,23 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
           );
         }
         final controller = snapshot.data;
-        if (controller == null) return loader;
         final mediaPadding = MediaQuery.paddingOf(context);
+        if (controller == null) {
+          return Stack(
+            children: [
+              const Positioned.fill(child: loader),
+              if (widget.bottomRightSwitcher != null)
+                Positioned(
+                  right: mediaPadding.right + 16,
+                  bottom: widget.bottomPadding + 20,
+                  child: widget.bottomRightSwitcher!,
+                ),
+            ],
+          );
+        }
+        final hasPageBadge = (_document?.pagesCount ?? 0) > 1;
+        final hasBottomControls =
+            hasPageBadge || widget.bottomRightSwitcher != null;
         return Stack(
           children: [
             Positioned.fill(
@@ -1100,7 +1144,8 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
                   mediaPadding.left,
                   widget.contentTopInset,
                   mediaPadding.right,
-                  widget.bottomPadding + 76,
+                  widget.bottomPadding +
+                      (hasBottomControls ? 76 : AppSpacing.lg),
                 ),
                 // The outer Padding already offsets below the floating header,
                 // so clear PageHeaderInset here to avoid double top inset on
@@ -1130,34 +1175,56 @@ class _WorkPdfContentState extends State<_WorkPdfContent> {
                 ),
               ),
             ),
-            Positioned(
-              left: mediaPadding.left + 16,
-              bottom: widget.bottomPadding + 20,
-              child: PdfPageNumber(
-                controller: controller,
-                builder: (context, loading, page, pages) {
-                  if (loading == PdfLoadingState.loading ||
-                      pages == null ||
-                      pages <= 1) {
-                    return const SizedBox.shrink();
-                  }
-                  return HeaderFloatingSurface(
-                    followBarGlass: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Center(
-                      child: Text(
-                        '$page / $pages',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          color: cs.onSurface,
+            if (hasBottomControls)
+              Positioned(
+                left: mediaPadding.left + 16,
+                right: mediaPadding.right + 16,
+                bottom: widget.bottomPadding + 20,
+                child: Row(
+                  children: [
+                    if (hasPageBadge)
+                      Flexible(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: PdfPageNumber(
+                            controller: controller,
+                            builder: (context, loading, page, pages) {
+                              if (loading == PdfLoadingState.loading ||
+                                  pages == null ||
+                                  pages <= 1) {
+                                return const SizedBox.shrink();
+                              }
+                              return HeaderFloatingSurface(
+                                followBarGlass: true,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Text(
+                                    '$page / $pages',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5,
+                                      color: cs.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                    ),
-                  );
-                },
+                      )
+                    else
+                      const Spacer(),
+                    if (hasPageBadge && widget.bottomRightSwitcher != null)
+                      const SizedBox(width: 8),
+                    ?widget.bottomRightSwitcher,
+                  ],
+                ),
               ),
-            ),
           ],
         );
       },

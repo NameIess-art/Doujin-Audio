@@ -133,15 +133,24 @@ internal class NetworkRouteRuntime private constructor(context: Context) : Call.
         }
 
         fun systemProxy(url: String): String {
-            val uri = URI(url)
-            require(uri.scheme in listOf("http", "https") && !uri.host.isNullOrEmpty()) { "Invalid network URL" }
-            return ProxySelector.getDefault()?.select(uri).orEmpty().joinToString("; ") { proxy ->
-                if (proxy.type() == Proxy.Type.DIRECT) "DIRECT" else {
-                    val address = proxy.address() as InetSocketAddress
-                    val host = if (address.hostString.contains(':')) "[${address.hostString}]" else address.hostString
+            val uri = try {
+                URI(url)
+            } catch (error: java.net.URISyntaxException) {
+                throw IllegalArgumentException("Invalid network URL", error)
+            }
+            val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
+            require(scheme in listOf("http", "https") && !uri.host.isNullOrEmpty()) { "Invalid network URL" }
+            return ProxySelector.getDefault()?.select(uri).orEmpty().mapNotNull { proxy ->
+                if (proxy.type() == Proxy.Type.DIRECT) {
+                    "DIRECT"
+                } else {
+                    val address = proxy.address() as? InetSocketAddress ?: return@mapNotNull null
+                    val rawHost = address.hostString?.trim().orEmpty()
+                    if (rawHost.isEmpty() || address.port !in 1..65535) return@mapNotNull null
+                    val host = if (rawHost.contains(':')) "[$rawHost]" else rawHost
                     "${if (proxy.type() == Proxy.Type.HTTP) "PROXY" else "SOCKS"} $host:${address.port}"
                 }
-            }.ifEmpty { "DIRECT" }
+            }.joinToString("; ").ifEmpty { "DIRECT" }
         }
     }
 }

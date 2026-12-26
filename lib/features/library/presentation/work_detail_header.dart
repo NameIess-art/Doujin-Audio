@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -49,11 +51,106 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   final double coverRightInset;
   final Widget? subtitleStatus;
 
-  // Reuse text and metadata while the sliver only changes cover geometry.
-  late final Widget _title = RepaintBoundary(
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Builder(builder: _buildTitle),
+  static const double _barHorizontalPadding = 16.0;
+  static const double _linkHorizontalPadding = 6.0;
+  static const double _rjDividerStorefrontWidth =
+      8.0 + 1.0 + 8.0 + 14.0 + 4.0;
+  static const double _subtitleGap = 8.0;
+  static const double _subtitleIconAndGapWidth = 16.0 + 5.0;
+
+  static TextStyle? _rjCodeStyle(BuildContext context, Color accentColor) =>
+      Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.bold,
+        fontSize: 13,
+        color: accentColor,
+      );
+
+  static TextStyle? _circleStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      );
+
+  /// Returns whether the metadata row at [availableWidth] fits the RJ code,
+  /// untruncated [circleName], and full [subtitleLabel] on one line.
+  static bool canFitSubtitleLabel({
+    required BuildContext context,
+    required double availableWidth,
+    required double rjMaxWidth,
+    required String rjCode,
+    required String circleName,
+    required String subtitleLabel,
+    required TextStyle? subtitleStyle,
+    double subtitleLabelMaxWidth = 100.0,
+  }) {
+    if (availableWidth <= 0) return false;
+    final defaultStyle = DefaultTextStyle.of(context).style;
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    double measureWidth(InlineSpan span, {double maxWidth = double.infinity}) {
+      final painter = TextPainter(
+        text: span,
+        maxLines: 1,
+        textDirection: textDirection,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      final width = painter.width.ceilToDouble();
+      painter.dispose();
+      return width;
+    }
+
+    final code = rjCode.trim();
+    final codeStyle = defaultStyle.merge(
+      _rjCodeStyle(context, Colors.transparent),
+    );
+    final double rjWidth;
+    if (code.isEmpty || code.toUpperCase() == 'RJ') {
+      rjWidth = measureWidth(
+        TextSpan(style: codeStyle, children: [rjCodeSpan('')]),
+      );
+    } else {
+      final digits = AudioDetail.rjCodeDigits(code);
+      final span = digits == null
+          ? TextSpan(text: code, style: codeStyle)
+          : TextSpan(style: codeStyle, children: [rjCodeSpan(digits)]);
+      rjWidth = math.min(
+        rjMaxWidth,
+        measureWidth(span) + _linkHorizontalPadding * 2,
+      );
+    }
+
+    final circleText = circleName.isNotEmpty ? circleName : '--';
+    final circleStyle = defaultStyle.merge(_circleStyle(context));
+    final circleWidth =
+        measureWidth(TextSpan(text: circleText, style: circleStyle)) +
+        _linkHorizontalPadding * 2;
+    final resolvedSubtitleStyle = defaultStyle.merge(subtitleStyle);
+    final labelWidth = math.min(
+      subtitleLabelMaxWidth,
+      measureWidth(TextSpan(text: subtitleLabel, style: resolvedSubtitleStyle)),
+    );
+    final requiredWidth =
+        rjWidth +
+        _rjDividerStorefrontWidth +
+        circleWidth +
+        _subtitleGap +
+        _subtitleIconAndGapWidth +
+        labelWidth;
+    return requiredWidth <= availableWidth;
+  }
+
+  // Cache one title widget per max-lines bucket (1..3) so scrolling only
+  // updates the title at discrete height thresholds instead of clipping glyphs.
+  final Map<int, Widget> _titleByMaxLines = <int, Widget>{};
+  Widget _titleForMaxLines(int maxLines) => _titleByMaxLines.putIfAbsent(
+    maxLines,
+    () => RepaintBoundary(
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Builder(
+          builder: (context) => _buildTitle(context, maxLines: maxLines),
+        ),
+      ),
     ),
   );
   late final Widget _rjBar = Builder(builder: _buildRjBar);
@@ -73,7 +170,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     ),
   );
 
-  Widget _buildTitle(BuildContext context) {
+  Widget _buildTitle(BuildContext context, {required int maxLines}) {
     final baseTitleStyle = Theme.of(context).textTheme.titleSmall;
     return ElementActionMenu(
       value: title,
@@ -110,7 +207,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         ),
         child: WorkPageTranslationText(
           title,
-          maxLines: 3,
+          maxLines: maxLines,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontFamily: baseTitleStyle?.fontFamily,
@@ -136,9 +233,9 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     key: const ValueKey('work_detail_metadata_bar'),
     decoration: BoxDecoration(color: surfaceColor),
     padding: EdgeInsets.fromLTRB(
-      16 + contentLeftInset,
+      _barHorizontalPadding + contentLeftInset,
       0,
-      16 + contentRightInset,
+      _barHorizontalPadding + contentRightInset,
       0,
     ),
     alignment: Alignment.centerLeft,
@@ -182,22 +279,19 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                         ? null
                         : () => onCopyMetadata(circleName),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
+                      horizontal: _linkHorizontalPadding,
                       vertical: 4,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: _circleStyle(context),
                   ),
                 ),
               ),
             ),
           ),
           if (subtitleStatus != null) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: _subtitleGap),
             subtitleStatus!,
           ],
         ],
@@ -207,11 +301,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   Widget _buildRjCode(BuildContext context) {
     final code = rjCode.trim();
-    final codeStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-      fontWeight: FontWeight.bold,
-      fontSize: 13,
-      color: accentColor,
-    );
+    final codeStyle = _rjCodeStyle(context, accentColor);
     if (code.isEmpty || code.toUpperCase() == 'RJ') {
       return Text.rich(rjCodeSpan(''), style: codeStyle);
     }
@@ -232,7 +322,10 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
             labelSpan: digits == null ? null : rjCodeSpan(digits),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: _linkHorizontalPadding,
+              vertical: 4,
+            ),
             style: codeStyle,
           ),
         ),
@@ -256,6 +349,11 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     final currentCoverHeight =
         coverMaxHeight -
         (shrinkOffset).clamp(0.0, coverMaxHeight - coverMinHeight);
+    final availableTitleHeight = currentCoverHeight - topOverlayClearance - 10;
+    final titleLineHeight = MediaQuery.textScalerOf(context).scale(15) * 1.25;
+    final maxTitleLines = titleLineHeight > 0
+        ? (availableTitleHeight / titleLineHeight).floor().clamp(1, 3)
+        : 1;
 
     // Following content passes beneath the header only after the cover collapses.
     final contentUnderlaps = shrinkOffset > maxExtent - minExtent;
@@ -339,7 +437,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                             left: 16 + (contentLeftInset - coverLeftInset),
                             right: 16 + (contentRightInset - coverRightInset),
                             bottom: 10,
-                            child: _title,
+                            child: _titleForMaxLines(maxTitleLines),
                           ),
                         ],
                       ),

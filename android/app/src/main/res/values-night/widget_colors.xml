@@ -1,6 +1,8 @@
 <resources>
     <color name="widget_surface">#272123</color>
     <color name="widget_border">#4D534347</color>
+    <color name="widget_title">#F7ECF0</color>
+    <color name="widget_subtitle">#D5C2C8</color>
     <color name="widget_accent">#FF9EB5</color>
     <color name="widget_on_accent">#481225</color>
     <color name="widget_soft">#3E3035</color>

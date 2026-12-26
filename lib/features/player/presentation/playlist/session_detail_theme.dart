@@ -13,6 +13,17 @@ import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/cache/app_cache_service.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 
+double sessionDetailVeilBaseAlpha({
+  required bool isDark,
+  required bool pureBlack,
+  required bool highContrast,
+}) {
+  if (pureBlack && highContrast) return 0.94;
+  if (pureBlack) return 0.90;
+  if (highContrast) return 0.88;
+  return isDark ? 0.80 : 0.82;
+}
+
 typedef SessionDetailCoverRevision = ({String scope, int epoch, int revision});
 
 typedef _CoverSeedKey = ({String path, SessionDetailCoverRevision revision});
@@ -288,25 +299,119 @@ Future<void> prewarmSessionDetailCoverPalette({
   }
 }
 
+Color _detailReadableAccent(
+  Color candidate,
+  Color surface, {
+  required bool isDark,
+  required bool pureBlack,
+  required bool highContrast,
+}) {
+  final minContrast = highContrast ? 4.5 : 3.5;
+  final baseAlpha = sessionDetailVeilBaseAlpha(
+    isDark: isDark,
+    pureBlack: pureBlack,
+    highContrast: highContrast,
+  );
+  final worstBackdrop = Color.alphaBlend(
+    surface.withValues(alpha: baseAlpha),
+    isDark ? Colors.white : Colors.black,
+  );
+  var accent = appReadableAccentColor(
+    candidate,
+    surface,
+    targetContrast: minContrast,
+  );
+  if (appColorContrastRatio(accent, worstBackdrop) < minContrast) {
+    accent = appReadableAccentColor(
+      accent,
+      worstBackdrop,
+      targetContrast: minContrast,
+    );
+  }
+  if (appColorContrastRatio(accent, surface) < minContrast) {
+    accent = appReadableAccentColor(
+      accent,
+      surface,
+      targetContrast: minContrast,
+    );
+  }
+  if (highContrast) {
+    const minOnContrast = 7.0;
+    if (appColorContrastRatio(
+          accent,
+          appReadableOnColor(accent, minContrast: minOnContrast),
+        ) <
+        minOnContrast) {
+      final hsl = HSLColor.fromColor(accent);
+      for (var step = 1; step <= 20; step++) {
+        final nextLightness = isDark
+            ? (hsl.lightness + step * 0.03).clamp(0.0, 0.92)
+            : (hsl.lightness - step * 0.03).clamp(0.08, 1.0);
+        final next = hsl.withLightness(nextLightness).toColor();
+        final onNext = appReadableOnColor(next, minContrast: minOnContrast);
+        if (appColorContrastRatio(next, onNext) >= minOnContrast &&
+            appColorContrastRatio(next, surface) >= minContrast &&
+            appColorContrastRatio(next, worstBackdrop) >= minContrast) {
+          accent = next;
+          break;
+        }
+      }
+    }
+  }
+  return accent;
+}
+
+Color _ensureReadableOnColor(
+  Color background,
+  Color candidate, {
+  required double minContrast,
+}) {
+  if (appColorContrastRatio(candidate, background) >= minContrast) {
+    return candidate;
+  }
+  return appReadableOnColor(background, minContrast: minContrast);
+}
+
 ColorScheme _detailCoverScheme(
   ColorScheme scheme,
   bool pureBlack,
   bool highContrast,
 ) {
+  final isDark = scheme.brightness == Brightness.dark;
+  final effectivePureBlack = pureBlack && isDark;
   final ramp = applyAppSurfaceRamp(
     scheme,
     seedColor: scheme.primary,
-    pureBlack: pureBlack && scheme.brightness == Brightness.dark,
+    pureBlack: effectivePureBlack,
     highContrast: highContrast,
   );
-  final accent = appReadableAccentColor(
+  final accent = _detailReadableAccent(
     ramp.primary,
     ramp.surface,
-    targetContrast: highContrast ? 4.5 : 3.5,
+    isDark: isDark,
+    pureBlack: effectivePureBlack,
+    highContrast: highContrast,
   );
+  final minOnContrast = highContrast ? 7.0 : 4.5;
+  final onPrimary = appReadableOnColor(accent, minContrast: minOnContrast);
   return ramp.copyWith(
     primary: accent,
-    onPrimary: appReadableOnColor(accent),
+    onPrimary: onPrimary,
+    onPrimaryContainer: _ensureReadableOnColor(
+      ramp.primaryContainer,
+      ramp.onPrimaryContainer,
+      minContrast: minOnContrast,
+    ),
+    onSecondaryContainer: _ensureReadableOnColor(
+      ramp.secondaryContainer,
+      ramp.onSecondaryContainer,
+      minContrast: minOnContrast,
+    ),
+    onTertiaryContainer: _ensureReadableOnColor(
+      ramp.tertiaryContainer,
+      ramp.onTertiaryContainer,
+      minContrast: minOnContrast,
+    ),
     surfaceTint: accent,
   );
 }
@@ -916,38 +1021,54 @@ ThemeData createPlaybackQueueSessionDetailTheme(
   Color queueColor, {
   bool highContrast = false,
 }) {
-  final effectiveHighContrast =
-      highContrast ||
-      (base.extension<AppDesignTokens>()?.highContrast ?? false);
+  final tokens = base.extension<AppDesignTokens>();
+  final isDark = base.brightness == Brightness.dark;
+  final effectivePureBlack = (tokens?.pureBlack ?? false) && isDark;
+  final effectiveHighContrast = highContrast || (tokens?.highContrast ?? false);
   final generated = ColorScheme.fromSeed(
     seedColor: queueColor,
     brightness: base.brightness,
     dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
     contrastLevel: effectiveHighContrast ? 1.0 : 0.0,
   );
-  final accent = appReadableAccentColor(
+  final accent = _detailReadableAccent(
     queueColor,
     base.colorScheme.surface,
-    targetContrast: effectiveHighContrast ? 4.5 : 3.5,
+    isDark: isDark,
+    pureBlack: effectivePureBlack,
+    highContrast: effectiveHighContrast,
   );
-  Color onAccent = generated.onPrimary;
   final minOnAccentContrast = effectiveHighContrast ? 7.0 : 4.5;
-  if (appColorContrastRatio(onAccent, accent) < minOnAccentContrast) {
-    onAccent = appReadableOnColor(accent);
-  }
+  final onAccent = _ensureReadableOnColor(
+    accent,
+    generated.onPrimary,
+    minContrast: minOnAccentContrast,
+  );
   final scheme = base.colorScheme.copyWith(
     primary: accent,
     onPrimary: onAccent,
     primaryContainer: generated.primaryContainer,
-    onPrimaryContainer: generated.onPrimaryContainer,
+    onPrimaryContainer: _ensureReadableOnColor(
+      generated.primaryContainer,
+      generated.onPrimaryContainer,
+      minContrast: minOnAccentContrast,
+    ),
     secondary: generated.secondary,
     onSecondary: generated.onSecondary,
     secondaryContainer: generated.secondaryContainer,
-    onSecondaryContainer: generated.onSecondaryContainer,
+    onSecondaryContainer: _ensureReadableOnColor(
+      generated.secondaryContainer,
+      generated.onSecondaryContainer,
+      minContrast: minOnAccentContrast,
+    ),
     tertiary: generated.tertiary,
     onTertiary: generated.onTertiary,
     tertiaryContainer: generated.tertiaryContainer,
-    onTertiaryContainer: generated.onTertiaryContainer,
+    onTertiaryContainer: _ensureReadableOnColor(
+      generated.tertiaryContainer,
+      generated.onTertiaryContainer,
+      minContrast: minOnAccentContrast,
+    ),
     surfaceTint: accent,
   );
   return _applyDetailColorScheme(base, scheme);

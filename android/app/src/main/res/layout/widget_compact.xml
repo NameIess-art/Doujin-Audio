@@ -13,7 +13,8 @@
     <ImageView
         android:id="@+id/widget_scrim"
         style="@style/WidgetBackground"
-        android:src="@drawable/widget_compact_scrim" />
+        android:src="@drawable/widget_compact_scrim"
+        android:visibility="gone" />
     <ImageView
         android:id="@+id/widget_border"
         style="@style/WidgetBackground"

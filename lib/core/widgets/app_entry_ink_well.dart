@@ -310,7 +310,8 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
   bool _focused = false;
 
   bool get _enabled => widget.onTap != null || widget.onLongPress != null;
-  bool get _needsFocus => widget.canRequestFocus || widget.autofocus;
+  bool get _effectiveCanFocus => widget.canRequestFocus && _enabled;
+  bool get _needsFocus => _effectiveCanFocus || (widget.autofocus && _enabled);
 
   void _handleFocusChanged() {
     final focused = _focusNode?.hasPrimaryFocus ?? false;
@@ -319,7 +320,11 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
   }
 
   void _syncFocusNode() {
-    if (!_needsFocus) {
+    final effectiveCanFocus = _effectiveCanFocus;
+    if (!_needsFocus || !effectiveCanFocus) {
+      if (_focusNode?.hasFocus == true) {
+        _focusNode!.unfocus();
+      }
       _focusNode?.removeListener(_handleFocusChanged);
       _focusAttachment?.detach();
       _focusAttachment = null;
@@ -330,12 +335,12 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
       return;
     }
     final node = _focusNode ??= (FocusNode(
-      canRequestFocus: widget.canRequestFocus,
+      canRequestFocus: effectiveCanFocus,
     )..addListener(_handleFocusChanged));
-    node.canRequestFocus = widget.canRequestFocus;
+    node.canRequestFocus = effectiveCanFocus;
     _focusAttachment ??= node.attach(context, onKeyEvent: _handleKeyEvent);
     _focusAttachment!.reparent();
-    if (widget.autofocus && !_didAutoFocus && widget.canRequestFocus) {
+    if (widget.autofocus && !_didAutoFocus && effectiveCanFocus) {
       _didAutoFocus = true;
       FocusScope.of(context).autofocus(node);
     }
@@ -492,6 +497,9 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
   void didUpdateWidget(covariant _CompactEntryInkWell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_enabled) {
+      if (_focusNode?.hasFocus == true) {
+        _focusNode!.unfocus();
+      }
       _clearHover();
       _cancelSplash();
     } else if (_hovered &&
@@ -547,13 +555,17 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
     _syncFocusNode();
 
     final theme = Theme.of(context);
+    final effectiveCanFocus = _effectiveCanFocus;
+    final effectiveFocused = _focused && effectiveCanFocus;
     final focusOutlineColor =
-        _focused && _enabled && theme.platform == TargetPlatform.windows
+        effectiveFocused && theme.platform == TargetPlatform.windows
         ? theme.colorScheme.primary
         : null;
 
     return _CompactEntryInkSurface(
       enabled: _enabled,
+      focusable: effectiveCanFocus,
+      focused: effectiveFocused,
       cursor: _resolveMouseCursor(),
       excludeFromSemantics: widget.excludeFromSemantics,
       textDirection: widget.excludeFromSemantics
@@ -576,6 +588,8 @@ class _CompactEntryInkWellState extends State<_CompactEntryInkWell> {
 class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
   const _CompactEntryInkSurface({
     required this.enabled,
+    required this.focusable,
+    required this.focused,
     required this.cursor,
     required this.excludeFromSemantics,
     required this.textDirection,
@@ -592,6 +606,8 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
   });
 
   final bool enabled;
+  final bool focusable;
+  final bool focused;
   final MouseCursor cursor;
   final bool excludeFromSemantics;
   final TextDirection textDirection;
@@ -609,6 +625,8 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
   _RenderCompactEntryInkSurface createRenderObject(BuildContext context) =>
       _RenderCompactEntryInkSurface(
         enabled: enabled,
+        focusable: focusable,
+        focused: focused,
         cursor: cursor,
         excludeFromSemantics: excludeFromSemantics,
         textDirection: textDirection,
@@ -630,6 +648,8 @@ class _CompactEntryInkSurface extends SingleChildRenderObjectWidget {
   ) {
     renderObject.update(
       enabled: enabled,
+      focusable: focusable,
+      focused: focused,
       cursor: cursor,
       excludeFromSemantics: excludeFromSemantics,
       textDirection: textDirection,
@@ -650,6 +670,8 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
     implements MouseTrackerAnnotation {
   _RenderCompactEntryInkSurface({
     required bool enabled,
+    required bool focusable,
+    required bool focused,
     required MouseCursor cursor,
     required bool excludeFromSemantics,
     required TextDirection textDirection,
@@ -663,6 +685,8 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
     required VoidCallback? onTap,
     required VoidCallback? onLongPress,
   }) : _enabled = enabled,
+       _focusable = focusable,
+       _focused = focused,
        _cursor = cursor,
        _excludeFromSemantics = excludeFromSemantics,
        _textDirection = textDirection,
@@ -677,6 +701,8 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
        _onLongPress = onLongPress;
 
   bool _enabled;
+  bool _focusable;
+  bool _focused;
   MouseCursor _cursor;
   bool _excludeFromSemantics;
   TextDirection _textDirection;
@@ -694,6 +720,8 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
 
   void update({
     required bool enabled,
+    required bool focusable,
+    required bool focused,
     required MouseCursor cursor,
     required bool excludeFromSemantics,
     required TextDirection textDirection,
@@ -712,12 +740,17 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
         _borderRadius != borderRadius ||
         _customBorder != customBorder;
     final semanticsChanged =
+        _enabled != enabled ||
+        _focusable != focusable ||
+        _focused != focused ||
         _excludeFromSemantics != excludeFromSemantics ||
         _textDirection != textDirection ||
         (_onTap == null) != (onTap == null) ||
         (_onLongPress == null) != (onLongPress == null);
     final disabledNow = _enabled && !enabled;
     _enabled = enabled;
+    _focusable = focusable;
+    _focused = focused;
     _cursor = cursor;
     _excludeFromSemantics = excludeFromSemantics;
     _textDirection = textDirection;
@@ -865,6 +898,9 @@ class _RenderCompactEntryInkSurface extends RenderProxyBox
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
     if (_excludeFromSemantics) return;
+    config
+      ..isEnabled = _enabled
+      ..isFocused = _focusable ? _focused : null;
     if (_onTap != null || _onLongPress != null) {
       config.textDirection = _textDirection;
       if (_onTap != null) {

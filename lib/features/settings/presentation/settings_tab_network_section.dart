@@ -1,9 +1,41 @@
 part of 'settings_tab.dart';
 
+class _NetworkSettingsDraft {
+  const _NetworkSettingsDraft({
+    required this.mode,
+    required this.authentication,
+    required this.host,
+    required this.port,
+    required this.username,
+    required this.password,
+    required this.dns,
+    required this.validateProxy,
+    required this.validateDns,
+  });
+
+  final AppProxyMode mode;
+  final bool authentication;
+  final String host;
+  final String port;
+  final String username;
+  final String password;
+  final String dns;
+  final bool validateProxy;
+  final bool validateDns;
+}
+
 class _NetworkSettingsControls extends ConsumerStatefulWidget {
-  const _NetworkSettingsControls({required this.buildSections});
+  const _NetworkSettingsControls({
+    required this.buildSections,
+    this.onRegisterLeaveGuard,
+    this.initialDraft,
+    this.onPreserveDraft,
+  });
 
   final Widget Function(List<_SettingsSectionCard>) buildSections;
+  final _RegisterLeaveGuard? onRegisterLeaveGuard;
+  final _NetworkSettingsDraft? initialDraft;
+  final ValueChanged<_NetworkSettingsDraft?>? onPreserveDraft;
   @override
   ConsumerState<_NetworkSettingsControls> createState() =>
       _NetworkSettingsControlsState();
@@ -12,10 +44,11 @@ class _NetworkSettingsControls extends ConsumerStatefulWidget {
 class _NetworkSettingsControlsState
     extends ConsumerState<_NetworkSettingsControls> {
   final _probe = NetworkServiceProbe();
+  late final SettingsRepository _settingsRepo;
   late final TextEditingController _host;
   late final TextEditingController _port;
   late final TextEditingController _username;
-  final _password = TextEditingController();
+  late final TextEditingController _password;
   late final TextEditingController _dns;
   late AppProxyMode _mode;
   late bool _authentication;
@@ -23,22 +56,105 @@ class _NetworkSettingsControlsState
   bool _saving = false;
   bool _validateProxy = false;
   bool _validateDns = false;
+  bool _allowPop = false;
+  bool _confirmingLeave = false;
+  bool _discarded = false;
 
   SettingsRepository get _settings => ref.read(settingsRepositoryProvider);
+
+  bool _sameProxyIdentity(NetworkRouteSettings route) {
+    final normalizedHost =
+        NetworkRouteSettings.normalizeHost(_host.text) ?? _host.text.trim();
+    return _mode == route.proxyMode &&
+        normalizedHost == route.proxyHost &&
+        (int.tryParse(_port.text.trim()) ?? 0) == route.proxyPort &&
+        _username.text.trim() == route.proxyUsername;
+  }
+
+  bool _hasUnsavedProxyChanges(NetworkRouteSettings route) {
+    if (_mode == AppProxyMode.system) return false;
+    return _mode != route.proxyMode ||
+        _host.text.trim() != route.proxyHost ||
+        (int.tryParse(_port.text.trim()) ?? 0) != route.proxyPort ||
+        _authentication != route.proxyAuthenticationEnabled ||
+        (_authentication &&
+            (_username.text.trim() != route.proxyUsername ||
+                _password.text.isNotEmpty));
+  }
+
+  bool _hasUnsavedDnsChanges(NetworkRouteSettings route) {
+    final normalized =
+        NetworkRouteSettings.normalizeDns(_dns.text) ?? _dns.text.trim();
+    return normalized != route.customDnsServer;
+  }
+
+  bool _hasUnsavedChanges(NetworkRouteSettings route) =>
+      _hasUnsavedProxyChanges(route) || _hasUnsavedDnsChanges(route);
+
+  _NetworkSettingsDraft _captureDraft() => _NetworkSettingsDraft(
+    mode: _mode,
+    authentication: _authentication,
+    host: _host.text,
+    port: _port.text,
+    username: _username.text,
+    password: _password.text,
+    dns: _dns.text,
+    validateProxy: _validateProxy,
+    validateDns: _validateDns,
+  );
+
+  Future<bool> _confirmLeaveIfNeeded() async {
+    if (_confirmingLeave) return false;
+    final route = _settings.networkRouteSettings;
+    if (!_hasUnsavedChanges(route)) {
+      _discarded = true;
+      widget.onPreserveDraft?.call(null);
+      return true;
+    }
+    _confirmingLeave = true;
+    try {
+      final i18n = ref.read(appLanguageProviderInstanceProvider);
+      final discard = await _confirmDiscardUnsavedChanges(context, i18n);
+      if (discard) {
+        _discarded = true;
+        widget.onPreserveDraft?.call(null);
+      }
+      return discard;
+    } finally {
+      _confirmingLeave = false;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    final route = _settings.networkRouteSettings;
-    _mode = route.proxyMode;
-    _authentication = route.proxyAuthenticationEnabled;
-    _host = TextEditingController(text: route.proxyHost);
+    _settingsRepo = _settings;
+    final route = _settingsRepo.networkRouteSettings;
+    final draft = widget.initialDraft;
+    _mode = draft?.mode ?? route.proxyMode;
+    _authentication = draft?.authentication ?? route.proxyAuthenticationEnabled;
+    _host = TextEditingController(text: draft?.host ?? route.proxyHost);
     _port = TextEditingController(
-      text: route.proxyPort == 0 ? '' : '${route.proxyPort}',
+      text: draft?.port ?? (route.proxyPort == 0 ? '' : '${route.proxyPort}'),
     );
-    _username = TextEditingController(text: route.proxyUsername);
-    _dns = TextEditingController(text: route.customDnsServer);
+    _username = TextEditingController(
+      text: draft?.username ?? route.proxyUsername,
+    );
+    _password = TextEditingController(text: draft?.password ?? '');
+    _dns = TextEditingController(text: draft?.dns ?? route.customDnsServer);
+    _validateProxy = draft?.validateProxy ?? false;
+    _validateDns = draft?.validateDns ?? false;
     _probe.addListener(_refresh);
+    widget.onRegisterLeaveGuard?.call(this, _confirmLeaveIfNeeded);
+  }
+
+  @override
+  void didUpdateWidget(covariant _NetworkSettingsControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterLeaveGuard != widget.onRegisterLeaveGuard) {
+      oldWidget.onRegisterLeaveGuard?.call(this, null);
+      widget.onRegisterLeaveGuard?.call(this, _confirmLeaveIfNeeded);
+    }
   }
 
   void _refresh() {
@@ -47,6 +163,12 @@ class _NetworkSettingsControlsState
 
   @override
   void dispose() {
+    widget.onRegisterLeaveGuard?.call(this, null);
+    if (!_discarded && _hasUnsavedChanges(_settingsRepo.networkRouteSettings)) {
+      widget.onPreserveDraft?.call(_captureDraft());
+    } else {
+      widget.onPreserveDraft?.call(null);
+    }
     _probe.removeListener(_refresh);
     _probe.dispose();
     for (final controller in [_host, _port, _username, _password, _dns]) {
@@ -69,15 +191,19 @@ class _NetworkSettingsControlsState
 
   Future<void> _applyProxy() async {
     setState(() => _validateProxy = true);
-    final value = _settings.networkRouteSettings.copyWith(
+    final current = _settings.networkRouteSettings;
+    final canReusePassword =
+        _authentication &&
+        current.proxyPasswordConfigured &&
+        _sameProxyIdentity(current);
+    final value = current.copyWith(
       proxyMode: _mode,
       proxyHost: _host.text.trim(),
       proxyPort: int.tryParse(_port.text.trim()) ?? 0,
       proxyAuthenticationEnabled: _authentication,
       proxyUsername: _username.text.trim(),
       proxyPasswordConfigured:
-          _password.text.isNotEmpty ||
-          _settings.networkRouteSettings.proxyPasswordConfigured,
+          _authentication && (_password.text.isNotEmpty || canReusePassword),
     );
     try {
       value.validate();
@@ -85,9 +211,17 @@ class _NetworkSettingsControlsState
       return;
     }
     final saved = await _save(
-      () => _settings.setNetworkRouteSettings(value, password: _password.text),
+      () => _settings.setNetworkRouteSettings(
+        value,
+        password: _authentication ? _password.text : null,
+      ),
     );
-    if (saved && mounted) _password.clear();
+    if (saved && mounted) {
+      _password.clear();
+      if (!_hasUnsavedChanges(_settings.networkRouteSettings)) {
+        widget.onPreserveDraft?.call(null);
+      }
+    }
   }
 
   Future<void> _applyDns({bool reset = false}) async {
@@ -101,7 +235,12 @@ class _NetworkSettingsControlsState
         _settings.networkRouteSettings.copyWith(customDnsServer: value),
       ),
     );
-    if (saved && mounted && reset) _dns.clear();
+    if (saved && mounted) {
+      if (reset) _dns.clear();
+      if (!_hasUnsavedChanges(_settings.networkRouteSettings)) {
+        widget.onPreserveDraft?.call(null);
+      }
+    }
   }
 
   @override
@@ -140,7 +279,8 @@ class _NetworkSettingsControlsState
         (_mode == AppProxyMode.socks5 &&
             utf8.encode(_username.text.trim()).length > 255);
     bool isPasswordInvalid() =>
-        (_password.text.isEmpty && !route.proxyPasswordConfigured) ||
+        (_password.text.isEmpty &&
+            !(route.proxyPasswordConfigured && _sameProxyIdentity(route))) ||
         (_mode == AppProxyMode.socks5 &&
             utf8.encode(_password.text).length > 255);
     bool isDnsInvalid() =>
@@ -184,7 +324,8 @@ class _NetworkSettingsControlsState
     final currentProxy = route.proxyMode == AppProxyMode.system
         ? modeLabel(route.proxyMode)
         : '${modeLabel(route.proxyMode)} · ${route.proxyHost}:${route.proxyPort}';
-    return widget.buildSections([
+    final platform = Theme.of(context).platform;
+    final sections = widget.buildSections([
       _SettingsSectionCard(
         title: i18n.tr('network_site_tests'),
         children: [
@@ -261,6 +402,11 @@ class _NetworkSettingsControlsState
                                     );
                                     if (saved && mounted) {
                                       setState(() => _mode = mode);
+                                      if (!_hasUnsavedChanges(
+                                        _settings.networkRouteSettings,
+                                      )) {
+                                        widget.onPreserveDraft?.call(null);
+                                      }
                                     }
                                   } else {
                                     setState(() {
@@ -306,7 +452,10 @@ class _NetworkSettingsControlsState
                                     AppInteractionFeedbackType.selection,
                                   ),
                                 );
-                                setState(() => _authentication = value);
+                                setState(() {
+                                  _authentication = value;
+                                  if (!value) _password.clear();
+                                });
                               },
                       ),
                       AnimatedSectionReveal(
@@ -336,7 +485,9 @@ class _NetworkSettingsControlsState
                                             !_obscurePassword,
                                       ),
                               ),
-                              hint: route.proxyPasswordConfigured
+                              hint:
+                                  route.proxyPasswordConfigured &&
+                                      _sameProxyIdentity(route)
                                   ? i18n.tr('network_password_keep')
                                   : null,
                               validate: _validateProxy && _authentication,
@@ -355,16 +506,7 @@ class _NetworkSettingsControlsState
                         ]),
                         builder: (context, _) {
                           final hasUnsavedProxyChanges =
-                              _mode != route.proxyMode ||
-                              _host.text.trim() != route.proxyHost ||
-                              (int.tryParse(_port.text.trim()) ?? 0) !=
-                                  route.proxyPort ||
-                              _authentication !=
-                                  route.proxyAuthenticationEnabled ||
-                              (_authentication &&
-                                  (_username.text.trim() !=
-                                          route.proxyUsername ||
-                                      _password.text.isNotEmpty));
+                              _hasUnsavedProxyChanges(route);
                           final tokens = AppDesignTokens.of(context);
                           return AnimatedSectionReveal(
                             visible: hasUnsavedProxyChanges,
@@ -458,13 +600,34 @@ class _NetworkSettingsControlsState
           ),
         ],
       ),
-      if (defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.android)
+      if (platform == TargetPlatform.windows ||
+          platform == TargetPlatform.android)
         _SettingsSectionCard(
           title: i18n.tr('lan_server_title'),
           children: const [_LanServerSettingsCard()],
         ),
     ]);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_host, _port, _username, _password, _dns]),
+      child: sections,
+      builder: (context, child) {
+        final hasUnsaved =
+            _hasUnsavedProxyChanges(route) || _hasUnsavedDnsChanges(route);
+        return PopScope(
+          canPop: _allowPop || !hasUnsaved,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            unawaited(() async {
+              final discard = await _confirmLeaveIfNeeded();
+              if (!discard || !mounted) return;
+              setState(() => _allowPop = true);
+              Navigator.of(this.context).pop();
+            }());
+          },
+          child: child!,
+        );
+      },
+    );
   }
 
   Widget _probeRow(
@@ -484,34 +647,10 @@ class _NetworkSettingsControlsState
     required AppLanguageProvider i18n,
     required String key,
     required Uri uri,
-  }) => LayoutBuilder(
-    builder: (context, constraints) {
-      final maxTrailingWidth = constraints.hasBoundedWidth
-          ? (constraints.maxWidth * 0.55).clamp(120.0, 320.0)
-          : 240.0;
-      return ListTile(
-        minTileHeight: SettingsTileTheme.minTileHeight,
-        leading: _settingsIcon(
-          key == 'asmr' ? Icons.cloud_rounded : Icons.public_rounded,
-          Theme.of(context).colorScheme.primary,
-        ),
-        title: key == 'asmr'
-            ? Semantics(label: i18n.tr('network_asmr_domain'), child: title)
-            : title,
-        trailing: _probeAction(i18n, key, uri, maxWidth: maxTrailingWidth),
-      );
-    },
-  );
-
-  Widget _probeAction(
-    AppLanguageProvider i18n,
-    String key,
-    Uri uri, {
-    required double maxWidth,
   }) {
     final result = _probe.result(key);
     final testing = result.status == NetworkProbeStatus.testing;
-    final text = switch (result.status) {
+    final statusText = switch (result.status) {
       NetworkProbeStatus.untested => i18n.tr('network_untested'),
       NetworkProbeStatus.testing => i18n.tr('network_testing'),
       NetworkProbeStatus.success => '${result.milliseconds} ms',
@@ -524,7 +663,7 @@ class _NetworkSettingsControlsState
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final color = switch (result.status) {
+    final statusColor = switch (result.status) {
       NetworkProbeStatus.serverUnavailable => tokens.warning,
       NetworkProbeStatus.failed => cs.error,
       NetworkProbeStatus.success when result.milliseconds! < 300 =>
@@ -535,33 +674,40 @@ class _NetworkSettingsControlsState
       _ => cs.onSurfaceVariant,
     };
     final enabled = !testing && !_saving;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Row(
+    final titleWidget = key == 'asmr'
+        ? Semantics(label: i18n.tr('network_asmr_domain'), child: title)
+        : title;
+    final subtitleStyle =
+        ListTileTheme.of(context).subtitleTextStyle ??
+        theme.textTheme.bodySmall;
+    return ListTile(
+      minTileHeight: SettingsTileTheme.minTileHeight,
+      leading: _settingsIcon(
+        key == 'asmr' ? Icons.cloud_rounded : Icons.public_rounded,
+        cs.primary,
+      ),
+      title: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(color: color),
-            ),
-          ),
-          if (testing) ...[
-            const SizedBox(width: 6),
-            const SizedBox.square(
-              dimension: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ],
-          const SizedBox(width: 8),
-          FilledButton.tonal(
-            style: _settingsCompactTonalButtonStyle(context, height: 40),
-            onPressed: enabled ? () => _probe.test(key, uri) : null,
-            child: Text(i18n.tr('network_test')),
+          titleWidget,
+          Text(
+            statusText,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: subtitleStyle?.copyWith(color: statusColor),
           ),
         ],
+      ),
+      trailing: FilledButton.tonal(
+        style: _settingsCompactTonalButtonStyle(context, height: 40),
+        onPressed: enabled ? () => _probe.test(key, uri) : null,
+        child: testing
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(i18n.tr('network_test')),
       ),
     );
   }
@@ -581,6 +727,12 @@ class _LanServerSettingsCardState
   final FocusNode _portFocusNode = FocusNode();
   bool _busy = false;
   bool _showPin = false;
+  bool _validatePort = false;
+
+  bool _isPortValid(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    return parsed != null && parsed >= 1024 && parsed <= 65535;
+  }
 
   @override
   void initState() {
@@ -632,6 +784,7 @@ class _LanServerSettingsCardState
     final server = ref.watch(lanMediaServerServiceProvider);
     final cfg = server.settings;
     final cs = Theme.of(context).colorScheme;
+    final platform = Theme.of(context).platform;
     Widget serverSwitch(
       String label,
       bool value,
@@ -676,167 +829,201 @@ class _LanServerSettingsCardState
                 style: TextStyle(color: cs.onSurfaceVariant),
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              contextMenuBuilder: buildAppEditableTextMenu,
-              controller: _portController,
-              focusNode: _portFocusNode,
-              enabled: !_busy,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: InputDecoration(
-                labelText: i18n.tr('lan_server_port'),
-              ),
-            ),
-            const SizedBox(height: 12),
-            AppPillButton(
-              onPressed: _busy
-                  ? null
-                  : () {
-                      final parsed = int.tryParse(_portController.text.trim());
-                      if (parsed == null || parsed < 1024 || parsed > 65535) {
-                        showAppSnackBar(
-                          context,
-                          i18n.tr('network_invalid_value'),
-                          tone: AppFeedbackTone.destructive,
-                        );
-                        return;
-                      }
-                      unawaited(
-                        _update(
-                          () =>
-                              server.updateSettings(cfg.copyWith(port: parsed)),
+            AnimatedSectionReveal(
+              visible: cfg.enabled,
+              builder: (context) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 12),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _portController,
+                    builder: (context, portValue, _) {
+                      final trimmed = portValue.text.trim();
+                      final showError =
+                          (_validatePort || trimmed.isNotEmpty) &&
+                          !_isPortValid(trimmed);
+                      return TextField(
+                        key: const ValueKey('lan-server-port-field'),
+                        contextMenuBuilder: buildAppEditableTextMenu,
+                        controller: _portController,
+                        focusNode: _portFocusNode,
+                        enabled: !_busy,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: InputDecoration(
+                          labelText: i18n.tr('lan_server_port'),
+                          errorText: showError
+                              ? i18n.tr('lan_port_range_hint')
+                              : null,
                         ),
                       );
                     },
-              child: Text(i18n.tr('confirm')),
-            ),
-            serverSwitch(
-              'lan_server_require_pin',
-              cfg.requireAccessCode,
-              (v) => server.updateSettings(cfg.copyWith(requireAccessCode: v)),
-            ),
-            if (server.accessCode.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${i18n.tr('remote_source_access_code')}: '
-                        '${_showPin ? server.accessCode : '••••••'}',
-                        maxLines: 2,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  AppPillButton(
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            final parsed = int.tryParse(
+                              _portController.text.trim(),
+                            );
+                            if (parsed == null ||
+                                parsed < 1024 ||
+                                parsed > 65535) {
+                              setState(() => _validatePort = true);
+                              return;
+                            }
+                            setState(() => _validatePort = false);
+                            unawaited(
+                              _update(
+                                () => server.updateSettings(
+                                  cfg.copyWith(port: parsed),
+                                ),
+                              ),
+                            );
+                          },
+                    child: Text(i18n.tr('confirm')),
+                  ),
+                  serverSwitch(
+                    'lan_server_require_pin',
+                    cfg.requireAccessCode,
+                    (v) => server.updateSettings(
+                      cfg.copyWith(requireAccessCode: v),
+                    ),
+                  ),
+                  if (server.accessCode.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${i18n.tr('remote_source_access_code')}: '
+                              '${_showPin ? server.accessCode : '••••••'}',
+                              maxLines: 2,
+                              softWrap: true,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            style: appCompactIconButtonStyle(
+                              size: AppControlMetrics.compactIconButtonSize,
+                              iconSize: AppControlMetrics.buttonIconSize,
+                            ),
+                            tooltip: i18n.tr(
+                              _showPin ? 'hide_password' : 'show_password',
+                            ),
+                            icon: Icon(
+                              _showPin
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                            ),
+                            onPressed: () =>
+                                setState(() => _showPin = !_showPin),
+                          ),
+                          IconButton(
+                            style: appCompactIconButtonStyle(
+                              size: AppControlMetrics.compactIconButtonSize,
+                              iconSize: AppControlMetrics.buttonIconSize,
+                            ),
+                            tooltip: i18n.tr('element_copy'),
+                            icon: const Icon(Icons.content_copy_rounded),
+                            onPressed: () {
+                              Clipboard.setData(
+                                ClipboardData(text: server.accessCode),
+                              );
+                              showAppSnackBar(
+                                context,
+                                i18n.tr('copied'),
+                                tone: AppFeedbackTone.success,
+                              );
+                            },
+                          ),
+                          IconButton(
+                            style: appCompactIconButtonStyle(
+                              size: AppControlMetrics.compactIconButtonSize,
+                              iconSize: AppControlMetrics.buttonIconSize,
+                            ),
+                            tooltip: i18n.tr('lan_server_regenerate_pin'),
+                            icon: const Icon(Icons.refresh_rounded),
+                            onPressed: _busy
+                                ? null
+                                : () => _update(server.regenerateAccessCode),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      style: appCompactIconButtonStyle(
-                        size: AppControlMetrics.compactIconButtonSize,
-                        iconSize: AppControlMetrics.buttonIconSize,
+                  serverSwitch(
+                    'lan_server_allow_sync',
+                    cfg.allowSync,
+                    (v) => server.updateSettings(cfg.copyWith(allowSync: v)),
+                  ),
+                  if (platform == TargetPlatform.windows)
+                    serverSwitch(
+                      'lan_server_allow_edit',
+                      cfg.allowRemoteEdit,
+                      (v) => server.updateSettings(
+                        cfg.copyWith(allowRemoteEdit: v),
                       ),
-                      tooltip: i18n.tr(
-                        _showPin ? 'hide_password' : 'show_password',
+                      key: const ValueKey('lan-server-allow-edit-switch'),
+                    )
+                  else if (platform == TargetPlatform.android)
+                    serverSwitch(
+                      'lan_server_allow_metadata_edit',
+                      cfg.allowRemoteMetadataEdit,
+                      (v) => server.updateSettings(
+                        cfg.copyWith(allowRemoteMetadataEdit: v),
                       ),
-                      icon: Icon(
-                        _showPin
-                            ? Icons.visibility_off_rounded
-                            : Icons.visibility_rounded,
+                      key: const ValueKey(
+                        'lan-server-allow-metadata-edit-switch',
                       ),
-                      onPressed: () => setState(() => _showPin = !_showPin),
                     ),
-                    IconButton(
-                      style: appCompactIconButtonStyle(
-                        size: AppControlMetrics.compactIconButtonSize,
-                        iconSize: AppControlMetrics.buttonIconSize,
-                      ),
-                      tooltip: i18n.tr('element_copy'),
-                      icon: const Icon(Icons.content_copy_rounded),
-                      onPressed: () {
-                        Clipboard.setData(
-                          ClipboardData(text: server.accessCode),
-                        );
-                        showAppSnackBar(
-                          context,
-                          i18n.tr('copied'),
-                          tone: AppFeedbackTone.success,
-                        );
-                      },
+                  if (server.isRunning && server.localAddresses.isNotEmpty) ...[
+                    const Divider(height: 20),
+                    Text(
+                      i18n.tr('lan_server_addresses'),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelLarge?.copyWith(color: cs.primary),
                     ),
-                    IconButton(
-                      style: appCompactIconButtonStyle(
-                        size: AppControlMetrics.compactIconButtonSize,
-                        iconSize: AppControlMetrics.buttonIconSize,
-                      ),
-                      tooltip: i18n.tr('lan_server_regenerate_pin'),
-                      icon: const Icon(Icons.refresh_rounded),
-                      onPressed: _busy
-                          ? null
-                          : () => _update(server.regenerateAccessCode),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final ip in server.localAddresses)
+                          appNoPointerInkTheme(
+                            context: context,
+                            androidPressHighlight: true,
+                            child: ActionChip(
+                              avatar: const Icon(
+                                Icons.copy_rounded,
+                                size: AppControlMetrics.chipIconSize,
+                              ),
+                              label: Text('http://$ip:$activePort'),
+                              onPressed: () {
+                                final url = 'http://$ip:$activePort';
+                                Clipboard.setData(ClipboardData(text: url));
+                                showAppSnackBar(
+                                  context,
+                                  i18n.tr('copied_to_clipboard', {
+                                    'value': url,
+                                  }),
+                                  tone: AppFeedbackTone.success,
+                                );
+                              },
+                            ),
+                          ),
+                      ],
                     ),
                   ],
-                ),
-              ),
-            serverSwitch(
-              'lan_server_allow_sync',
-              cfg.allowSync,
-              (v) => server.updateSettings(cfg.copyWith(allowSync: v)),
-            ),
-            if (Theme.of(context).platform == TargetPlatform.windows)
-              serverSwitch(
-                'lan_server_allow_edit',
-                cfg.allowRemoteEdit,
-                (v) => server.updateSettings(cfg.copyWith(allowRemoteEdit: v)),
-                key: const ValueKey('lan-server-allow-edit-switch'),
-              )
-            else if (Theme.of(context).platform == TargetPlatform.android)
-              serverSwitch(
-                'lan_server_allow_metadata_edit',
-                cfg.allowRemoteMetadataEdit,
-                (v) => server.updateSettings(
-                  cfg.copyWith(allowRemoteMetadataEdit: v),
-                ),
-                key: const ValueKey('lan-server-allow-metadata-edit-switch'),
-              ),
-            if (server.isRunning && server.localAddresses.isNotEmpty) ...[
-              const Divider(height: 20),
-              Text(
-                i18n.tr('lan_server_addresses'),
-                style: Theme.of(
-                  context,
-                ).textTheme.labelLarge?.copyWith(color: cs.primary),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final ip in server.localAddresses)
-                    appNoPointerInkTheme(
-                      context: context,
-                      androidPressHighlight: true,
-                      child: ActionChip(
-                        avatar: const Icon(
-                          Icons.copy_rounded,
-                          size: AppControlMetrics.chipIconSize,
-                        ),
-                        label: Text('http://$ip:$activePort'),
-                        onPressed: () {
-                          final url = 'http://$ip:$activePort';
-                          Clipboard.setData(ClipboardData(text: url));
-                          showAppSnackBar(
-                            context,
-                            i18n.tr('copied_to_clipboard', {'value': url}),
-                            tone: AppFeedbackTone.success,
-                          );
-                        },
-                      ),
-                    ),
                 ],
               ),
-            ],
+            ),
           ],
         ),
       ),

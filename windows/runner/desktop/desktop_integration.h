@@ -16,11 +16,18 @@ class NetworkProxy;
 
 class DesktopIntegration {
  public:
-  DesktopIntegration(HWND window, flutter::BinaryMessenger* messenger);
+  struct StartupPlacement {
+    int initial_show_command = SW_SHOWNORMAL;
+    std::optional<WINDOWPLACEMENT> maximized_placement;
+  };
+  static StartupPlacement RestoreStartupPlacement(HWND window);
+  DesktopIntegration(HWND window, flutter::BinaryMessenger* messenger,
+                     StartupPlacement startup_placement = {});
   ~DesktopIntegration();
   std::optional<LRESULT> HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
   void AttachContent(HWND content);
   bool LayoutFloatingContent();
+  bool IsFloatingPlayer() const { return floating_player_; }
   void Show();
   void ShowInitial();
   void OnFirstFrame(bool show_initially);
@@ -40,7 +47,9 @@ class DesktopIntegration {
   void ShowSystemMenu(POINT point);
   void SetFullscreen(bool enabled);
   void SetFloatingPlayer(bool enabled);
-  void ResizeFloatingPlayer(int height, bool entering);
+  void ResizeFloatingPlayer(int height, bool entering,
+                            const RECT* dpi_suggested = nullptr,
+                            UINT override_dpi = 0);
   void RunWindowCommand(const std::string& command);
   void PublishWindowMaximized();
   void UpdateHitTestBounds();
@@ -127,6 +136,7 @@ class DesktopIntegration {
   std::optional<COLORREF> applied_border_color_;
   EXECUTION_STATE power_flags_ = 0;
   int initial_show_command_ = SW_SHOWNORMAL;
+  std::optional<WINDOWPLACEMENT> initial_maximized_placement_;
   WINDOWPLACEMENT placement_{sizeof(WINDOWPLACEMENT)};
   WINDOWPLACEMENT floating_player_restore_{sizeof(WINDOWPLACEMENT)};
   std::vector<std::string> pending_;

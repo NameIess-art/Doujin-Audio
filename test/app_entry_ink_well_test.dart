@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:flutter/gestures.dart';
@@ -335,4 +337,50 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'lightweight entry drops focus and updates semantics when disabled',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      var enabled = true;
+      late StateSetter update;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.windows),
+          home: Scaffold(
+            body: Material(
+              child: StatefulBuilder(
+                builder: (_, setState) {
+                  update = setState;
+                  return AppEntryInkWell(
+                    key: const ValueKey('focusable_entry'),
+                    lightweight: true,
+                    autofocus: true,
+                    onTap: enabled ? () {} : null,
+                    child: const SizedBox(width: 160, height: 48),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isNotNull);
+      final enabledData = tester
+          .getSemantics(find.byKey(const ValueKey('focusable_entry')))
+          .getSemanticsData();
+      expect(enabledData.flagsCollection.isEnabled, isNot(Tristate.isFalse));
+      expect(enabledData.flagsCollection.isFocused, Tristate.isTrue);
+
+      update(() => enabled = false);
+      await tester.pumpAndSettle();
+      final disabledData = tester
+          .getSemantics(find.byKey(const ValueKey('focusable_entry')))
+          .getSemanticsData();
+      expect(disabledData.flagsCollection.isEnabled, Tristate.isFalse);
+      expect(disabledData.flagsCollection.isFocused, Tristate.none);
+      semantics.dispose();
+    },
+  );
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
@@ -27,7 +28,7 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
   @override
   void didUpdateWidget(covariant WorkDetailBreadcrumbs oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.segments.length <= oldWidget.segments.length) return;
+    if (listEquals(widget.segments, oldWidget.segments)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _scrollController.hasClients) {
         final target = _scrollController.position.maxScrollExtent;
@@ -122,16 +123,21 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
                             horizontal: 8,
                             vertical: 6,
                           ),
-                          child: WorkPageTranslationText(
-                            widget.segments[i],
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: i == widget.segments.length - 1
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: i == widget.segments.length - 1
-                                  ? cs.onSurface
-                                  : cs.primary,
-                              fontSize: 13,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 200),
+                            child: WorkPageTranslationText(
+                              widget.segments[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: i == widget.segments.length - 1
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: i == widget.segments.length - 1
+                                    ? cs.onSurface
+                                    : cs.primary,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ),
@@ -146,6 +152,8 @@ class _WorkDetailBreadcrumbsState extends State<WorkDetailBreadcrumbs> {
         const SizedBox(width: 8),
         Text(
           widget.i18n.tr('items_count', {'count': widget.entryCount}),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
             color: cs.onSurfaceVariant,
           ),

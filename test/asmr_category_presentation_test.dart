@@ -7,6 +7,7 @@ import 'package:doujin_audio/core/immutable_collections.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
+import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
@@ -1521,7 +1522,11 @@ void main() {
         controller.suggestionsError = StateError('Offline refresh');
         controller.publish('Suggestion error');
         await tester.pumpAndSettle();
-        expect(tags().errorText, isNotNull);
+        expect(
+          find.byKey(const ValueKey<String>('asmr_search_suggestions_error')),
+          findsOneWidget,
+        );
+        expect(tags().errorText, isNull);
         controller.suggestionsError = null;
 
         controller.publishSuggestions(
@@ -1529,7 +1534,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tags().items, ['New Tag']);
-        expect(tags().errorText, isNull);
+        expect(
+          find.byKey(const ValueKey<String>('asmr_search_suggestions_error')),
+          findsNothing,
+        );
         fixture.settings.asmrSearchHistory = const ['New history'];
         fixture.settings.syncSlice();
         await tester.pumpAndSettle();
@@ -1558,11 +1566,13 @@ void main() {
           _byKey('asmr_search_voice_actors'),
         );
         final tags = tester.widget<AppSearchSuggestionSection>(_byKey('asmr_search_tags'));
-        expect(voices.errorText, isNotNull);
-        expect(tags.errorText, isNotNull);
+        expect(_byKey('asmr_search_suggestions_error'), findsOneWidget);
+        expect(voices.errorText, isNull);
+        expect(tags.errorText, isNull);
         expect(voices.items, ['Voice Actor']);
         expect(tags.items, ['Sleep']);
-        voices.onRetry!();
+        await tester.tap(_byKey('asmr_search_suggestions_retry'));
+        await tester.pump();
         expect(controller.suggestionLoads, 2);
         expect(controller.forcedSuggestionLoads, 1);
         await tester.enterText(find.byType(TextField), 'Manual search');
@@ -1643,15 +1653,15 @@ void main() {
           await tester.pumpAndSettle();
           expect(controller.categoryRequestQueries, contains('Failed query'));
           expect(controller.refreshCount, 0);
-          final feedback = find.byType(AppFeedbackSurface);
-          expect(feedback, findsOneWidget);
-          expect(tester.getTopLeft(feedback).dy, lessThan(100));
+          final errorState = _byKey('asmr_category_error_state');
+          expect(errorState, findsOneWidget);
+          expect(find.byIcon(Icons.cloud_off_rounded), findsOneWidget);
           final retry = find.descendant(
-            of: feedback,
+            of: errorState,
             matching: find.text(fixture.languageProvider.tr('retry')),
           );
           expect(retry, findsOneWidget);
-          expect(find.text(fixture.languageProvider.tr('asmr_empty_category')), findsOneWidget);
+          expect(find.text(fixture.languageProvider.tr('asmr_empty_category')), findsNothing);
 
           final pending = Completer<void>();
           controller.pendingRefresh = pending;
@@ -2619,6 +2629,75 @@ void main() {
     categorySubscription.close();
     await tester.pump(const Duration(milliseconds: 1));
   });
+
+  testWidgets(
+    '401 category error shows account icon and relogin entry without empty-category text',
+    (tester) async {
+      final controller = _PresentationController(createTestAsmrServices())
+        ..workCount = 0
+        ..catalogError = const AsmrApiException('Unauthorized', statusCode: 401);
+      final fixture = _categoryFixture(controller);
+      await fixture.languageProvider.setLanguage(AppLanguage.en);
+      await _pumpCategory(tester, fixture, controller);
+      final errorState = _byKey('asmr_category_error_state');
+      await pumpUntilFound(tester, errorState);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppEmptyState), findsOneWidget);
+      expect(find.byIcon(Icons.account_circle_outlined), findsOneWidget);
+      expect(
+        find.text(fixture.languageProvider.tr('asmr_relogin')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(fixture.languageProvider.tr('asmr_empty_category')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'online work cards localize voice actor separator, show subtitle badge, and pass top-right ribbon flag',
+    (tester) async {
+      final work = AsmrWork.fromJson(const {
+        'id': 99,
+        'title': 'Subtitled work',
+        'voiceActors': ['Alice', 'Bob'],
+        'hasSubtitle': true,
+        'listenStatus': 'listening',
+      });
+      final controller = _PresentationController(createTestAsmrServices())
+        ..publishedWorks = [work];
+      final fixture = _categoryFixture(controller);
+      await fixture.languageProvider.setLanguage(AppLanguage.en);
+      await _pumpCategory(tester, fixture, controller);
+      await pumpUntilFound(tester, find.text('Subtitled work'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(ValueKey('asmr_subtitle_badge_${work.workKey}')),
+        findsOneWidget,
+      );
+      final cover = tester.widget<AsmrWorkCover>(find.byType(AsmrWorkCover));
+      expect(cover.hasTopRightRibbon, isTrue);
+      expect(cover.hasSubtitle, isTrue);
+      final content = tester.widget<LibraryLikeMetadataWorkCardContent>(
+        find.byType(LibraryLikeMetadataWorkCardContent),
+      );
+      expect(content.listSeparator, ', ');
+
+      await fixture.languageProvider.setLanguage(AppLanguage.zh);
+      await tester.pumpAndSettle();
+      final zhContent = tester.widget<LibraryLikeMetadataWorkCardContent>(
+        find.byType(LibraryLikeMetadataWorkCardContent),
+      );
+      expect(zhContent.listSeparator, '\uFF0C');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
 }
 
 class _FilterProbeWork extends AsmrWork {

@@ -17,7 +17,9 @@ List<_SettingsSectionCard> _buildSettingsDataSection({
   return [
     _SettingsSectionCard(
       title: i18n.tr('settings_group_data'),
-      leadingContent: const StorageUsageCard(),
+      leadingContent: defaultTargetPlatform == TargetPlatform.windows
+          ? null
+          : const StorageUsageCard(),
       childrenUseOwnCards: true,
       children: const [DataSupportSettingsControls()],
     ),
@@ -82,7 +84,14 @@ List<_SettingsSectionCard> _buildSettingsDataSection({
                             dimension: 18,
                             child: CircularProgressIndicator(strokeWidth: 2.2),
                           )
-                        : const SizedBox.shrink(key: ValueKey('idle')),
+                        : Icon(
+                            Icons.chevron_right_rounded,
+                            key: const ValueKey('idle'),
+                            size: 20,
+                            color: enabled
+                                ? cs.onSurfaceVariant
+                                : disabledColor,
+                          ),
                   ),
                 ),
               );

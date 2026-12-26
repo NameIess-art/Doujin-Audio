@@ -728,9 +728,12 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     final secondaryTop = secondaryBottom - secondarySize.height;
 
     // Keep the progress bar vertically aligned on the same axis as the
-    // right-side primary playback controls.
-    final progressTop =
-        primaryTop + (primarySize.height - progressSize.height) / 2;
+    // right-side primary playback controls without clipping below bottomLine
+    // when narrow covers fall back to stacked timecodes.
+    final progressTop = min(
+      bottomLine - progressSize.height,
+      primaryTop + (primarySize.height - progressSize.height) / 2,
+    );
 
     final stageAvailableHeight = max(
       0.0,

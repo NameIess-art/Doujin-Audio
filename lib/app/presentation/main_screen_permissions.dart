@@ -17,7 +17,7 @@ extension _MainScreenPermissions on _MainScreenState {
   Future<void> _maybePromptForBackgroundPlaybackReliability() async {
     try {
       if (!mounted ||
-          !Platform.isAndroid ||
+          defaultTargetPlatform != TargetPlatform.android ||
           !ref.read(coreRuntimeReadyProvider) ||
           _backgroundPlaybackPromptShownThisLaunch) {
         return;

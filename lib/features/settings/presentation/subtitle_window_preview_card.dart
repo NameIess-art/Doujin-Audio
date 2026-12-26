@@ -18,6 +18,7 @@ class SubtitleWindowPreviewCard extends StatefulWidget {
     this.animateChanges,
     this.lightTooltip,
     this.darkTooltip,
+    this.compact = false,
   });
 
   /// Optional static settings snapshot; when null, watches
@@ -31,6 +32,7 @@ class SubtitleWindowPreviewCard extends StatefulWidget {
   final bool? animateChanges;
   final String? lightTooltip;
   final String? darkTooltip;
+  final bool compact;
 
   @override
   State<SubtitleWindowPreviewCard> createState() =>
@@ -101,57 +103,62 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                  padding: widget.compact
+                      ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+                      : const EdgeInsets.fromLTRB(16, 12, 12, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(
-                                    fontWeight:
-                                        Theme.of(context).platform ==
-                                            TargetPlatform.windows
-                                        ? FontWeight.w600
-                                        : FontWeight.w900,
-                                    color: isDark
-                                        ? Colors.white
-                                        : Colors.black87,
-                                  ),
-                            ),
-                          ),
-                          IconButton(
-                            style: appCompactIconButtonStyle(
-                              size: AppControlMetrics.compactIconButtonSize,
-                              foregroundColor: isDark
-                                  ? Colors.white
-                                  : Colors.black87,
-                            ),
-                            tooltip: isDark
-                                ? widget.lightTooltip
-                                : widget.darkTooltip,
-                            onPressed: () => setState(() => _dark = !isDark),
-                            icon: AnimatedSwitcher(
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 160),
-                              child: Icon(
-                                isDark
-                                    ? Icons.light_mode_rounded
-                                    : Icons.dark_mode_rounded,
-                                key: ValueKey<bool>(isDark),
+                      if (!widget.compact) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(
+                                      fontWeight:
+                                          Theme.of(context).platform ==
+                                              TargetPlatform.windows
+                                          ? FontWeight.w600
+                                          : FontWeight.w900,
+                                      color: isDark
+                                          ? Colors.white
+                                          : Colors.black87,
+                                    ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
+                            IconButton(
+                              style: appCompactIconButtonStyle(
+                                size: AppControlMetrics.compactIconButtonSize,
+                                foregroundColor: isDark
+                                    ? Colors.white
+                                    : Colors.black87,
+                              ),
+                              tooltip: isDark
+                                  ? widget.lightTooltip
+                                  : widget.darkTooltip,
+                              onPressed: () => setState(() => _dark = !isDark),
+                              icon: AnimatedSwitcher(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 160),
+                                child: Icon(
+                                  isDark
+                                      ? Icons.light_mode_rounded
+                                      : Icons.dark_mode_rounded,
+                                  key: ValueKey<bool>(isDark),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                      ],
                       Flexible(
                         child: Center(
                           heightFactor: 1,

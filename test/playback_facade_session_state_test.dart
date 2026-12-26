@@ -1753,6 +1753,7 @@ void main() {
       )
       ..attachLoopModeSynchronizer((session, mode) async {
         synchronizedModes.add(mode);
+        return true;
       })
       ..registerSession(session);
 
@@ -1769,6 +1770,33 @@ void main() {
       SessionLoopMode.folderRandom,
       SessionLoopMode.single,
     ]);
+  });
+
+  test('PlaybackFacade reverts loop mode when native sync fails on loaded session', () async {
+    final library = _createLibraryFacade();
+    final playback = _playback(library);
+    final session = _session('loop_fail')
+      ..loopMode = SessionLoopMode.folderSequential
+      ..nonSingleLoopMode = SessionLoopMode.folderSequential
+      ..loadedPath = '/music/track.mp3';
+    var settingsChanges = 0;
+    _disposeAfterTest(playback, library, session);
+    playback
+      ..attachSessionRuntime(
+        onSessionRegistered: (_) {},
+        onSessionsReordered: () {},
+        onSessionStateChanged: () {},
+        onSessionSettingsChanged: () => settingsChanges++,
+      )
+      ..attachLoopModeSynchronizer((session, mode) async => false)
+      ..registerSession(session);
+
+    await playback.setSessionLoopMode(session.id, SessionLoopMode.single);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(session.loopMode, SessionLoopMode.folderSequential);
+    expect(session.nonSingleLoopMode, SessionLoopMode.folderSequential);
+    expect(settingsChanges, 2);
   });
 
   test('PlaybackFacade owns audio effect updates and rollback', () async {

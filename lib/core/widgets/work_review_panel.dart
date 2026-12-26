@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
@@ -49,19 +51,23 @@ class WorkUserReviewSection extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final isAndroid = theme.platform == TargetPlatform.android;
     final tokens = AppDesignTokens.of(context);
     final normalizedNote = AudioDetail.normalizeReviewText(reviewText);
     final hasNote = normalizedNote.isNotEmpty;
 
-    final statusHeight =
-        MediaQuery.textScalerOf(context).scale(12) *
-            (theme.textTheme.bodyMedium?.height ?? 1.4) +
-        14;
+    final statusHeight = math.max(
+      isAndroid ? 44.0 : 0.0,
+      MediaQuery.textScalerOf(context).scale(12) *
+              (theme.textTheme.bodyMedium?.height ?? 1.4) +
+          14,
+    );
 
     final ratingStars = _InteractiveStarBar(
       starLabel: translate('work_user_rating_stars'),
       rating: userRating,
       starSize: 20,
+      minTargetHeight: isAndroid ? 44 : null,
       flushStart: true,
       keyPrefix: 'work_review_star',
       onChanged: (next) {
@@ -86,13 +92,19 @@ class WorkUserReviewSection extends StatelessWidget {
       ),
     );
     final noteButton = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 156),
+      constraints: BoxConstraints(
+        maxWidth: 156,
+        minHeight: isAndroid ? 44 : 0,
+      ),
       child: AppEntryInkWell(
         key: const ValueKey<String>('work_review_note_button'),
         onTap: onOpenNoteEditor,
         borderRadius: BorderRadius.circular(tokens.radiusSmall),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: isAndroid ? 10 : 6,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -123,7 +135,6 @@ class WorkUserReviewSection extends StatelessWidget {
     );
     final ratingControls = OverflowBar(
       alignment: MainAxisAlignment.spaceBetween,
-      overflowAlignment: OverflowBarAlignment.end,
       children: [
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -188,7 +199,7 @@ class WorkUserReviewSection extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 4),
+        SizedBox(height: isAndroid ? 0 : 4),
         ratingControls,
         if (hasNote) ...[
           const SizedBox(height: 6),
@@ -393,8 +404,10 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
                 starLabel: widget.translate('work_user_rating_stars'),
                 rating: _rating,
                 starSize: 24,
-                minTargetSize:
-                    theme.platform == TargetPlatform.android ? 40 : 32,
+                minTargetWidth:
+                    theme.platform == TargetPlatform.android ? 44 : 32,
+                minTargetHeight:
+                    theme.platform == TargetPlatform.android ? 44 : 32,
                 keyPrefix: 'work_review_panel_star',
                 onChanged: (next) => setState(() => _rating = next),
               ),
@@ -502,23 +515,21 @@ class _StatusCapsule extends StatelessWidget {
         ? cs.primary.withValues(alpha: 0.55)
         : cs.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.38);
 
-    return Material(
-      color: Colors.transparent,
+    final isAndroid = theme.platform == TargetPlatform.android;
+    final animDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 140);
+    final pill = Material(
+      color: bg,
+      shape: StadiumBorder(side: BorderSide(color: border)),
+      clipBehavior: Clip.antiAlias,
+      animationDuration: animDuration,
       child: AppEntryInkWell(
         key: capsuleKey,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
+        customBorder: const StadiumBorder(),
+        child: Padding(
           padding: AppControlMetrics.chipPadding,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: border),
-          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -539,6 +550,93 @@ class _StatusCapsule extends StatelessWidget {
         ),
       ),
     );
+    if (!isAndroid) return pill;
+    return _CenteredVerticalHitTarget(minHeight: 44, child: pill);
+  }
+}
+
+/// Expands the vertical hit region of a compact pill to [minHeight] while
+/// keeping its visual height unchanged and routing outer taps into its ink.
+class _CenteredVerticalHitTarget extends SingleChildRenderObjectWidget {
+  const _CenteredVerticalHitTarget({
+    required this.minHeight,
+    required super.child,
+  });
+
+  final double minHeight;
+
+  @override
+  _RenderCenteredVerticalHitTarget createRenderObject(BuildContext context) =>
+      _RenderCenteredVerticalHitTarget(minHeight: minHeight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCenteredVerticalHitTarget renderObject,
+  ) {
+    renderObject.minHeight = minHeight;
+  }
+}
+
+class _RenderCenteredVerticalHitTarget extends RenderShiftedBox {
+  _RenderCenteredVerticalHitTarget({required double minHeight})
+    : _minHeight = minHeight,
+      super(null);
+
+  double _minHeight;
+
+  set minHeight(double value) {
+    if (_minHeight == value) return;
+    _minHeight = value;
+    markNeedsLayout();
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final target = child;
+    if (target == null) return constraints.constrain(Size(0, _minHeight));
+    final childSize = target.getDryLayout(constraints.loosen());
+    return constraints.constrain(
+      Size(childSize.width, math.max(childSize.height, _minHeight)),
+    );
+  }
+
+  @override
+  void performLayout() {
+    final target = child;
+    if (target == null) {
+      size = constraints.constrain(Size(0, _minHeight));
+      return;
+    }
+    target.layout(constraints.loosen(), parentUsesSize: true);
+    size = constraints.constrain(
+      Size(target.size.width, math.max(target.size.height, _minHeight)),
+    );
+    final parentData = target.parentData! as BoxParentData;
+    parentData.offset = Offset(0, (size.height - target.size.height) / 2);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!size.contains(position)) return false;
+    final target = child;
+    if (target == null || target.size.isEmpty) return false;
+    final parentData = target.parentData! as BoxParentData;
+    final local = position - parentData.offset;
+    final clamped = Offset(
+      local.dx.clamp(0.0, math.max(0.0, target.size.width - 0.5)),
+      local.dy.clamp(0.0, math.max(0.0, target.size.height - 0.5)),
+    );
+    return result.addWithRawTransform(
+      transform: Matrix4.translationValues(
+        clamped.dx - position.dx,
+        clamped.dy - position.dy,
+        0,
+      ),
+      position: position,
+      hitTest: (result, transformed) =>
+          target.hitTest(result, position: transformed),
+    );
   }
 }
 
@@ -550,7 +648,8 @@ class _InteractiveStarBar extends StatelessWidget {
     required this.keyPrefix,
     required this.onChanged,
     this.flushStart = false,
-    this.minTargetSize,
+    this.minTargetWidth,
+    this.minTargetHeight,
   });
 
   final int? rating;
@@ -559,23 +658,38 @@ class _InteractiveStarBar extends StatelessWidget {
   final String keyPrefix;
   final ValueChanged<int?> onChanged;
   final bool flushStart;
-  final double? minTargetSize;
+  final double? minTargetWidth;
+  final double? minTargetHeight;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final current = rating ?? 0;
     final highContrast = AppDesignTokens.of(context).highContrast;
-    final targetSize =
-        (minTargetSize != null && minTargetSize! > starSize + 8)
-            ? minTargetSize!
-            : starSize + 8;
-    final pad = (targetSize - starSize) / 2;
+    final defaultTarget = starSize + 8;
+    final targetWidth =
+        (minTargetWidth != null && minTargetWidth! > defaultTarget)
+            ? minTargetWidth!
+            : defaultTarget;
+    final targetHeight =
+        (minTargetHeight != null && minTargetHeight! > defaultTarget)
+            ? minTargetHeight!
+            : defaultTarget;
+    final horizontalPad = (targetWidth - starSize) / 2;
+    final verticalPad = (targetHeight - starSize) / 2;
     // Keep every star's interactive box identical while aligning the first
     // glyph flush to the start edge when flushStart is enabled.
     final starPadding = flushStart
-        ? EdgeInsetsDirectional.fromSTEB(0, pad, pad * 2, pad)
-        : EdgeInsets.all(pad);
+        ? EdgeInsetsDirectional.fromSTEB(
+            0,
+            verticalPad,
+            horizontalPad * 2,
+            verticalPad,
+          )
+        : EdgeInsets.symmetric(
+            horizontal: horizontalPad,
+            vertical: verticalPad,
+          );
     String label(int star) => starLabel.replaceAll('{count}', '$star');
     return Row(
       mainAxisSize: MainAxisSize.min,

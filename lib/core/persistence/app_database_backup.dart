@@ -231,8 +231,12 @@ extension AppDatabaseBackup on AppDatabase {
           )).map((row) => row['name'] as String).toSet();
           for (final MapEntry(key: table, value: columns)
               in ledgerTables.entries) {
+            await txn.rawDelete('DELETE FROM main.$table');
             if (!localLedgerTables.contains(table)) continue;
-            await _replaceTableFromLocalRestore(txn, table, columns);
+            await txn.execute(
+              'INSERT INTO main.$table ($columns) '
+              'SELECT $columns FROM local_restore.$table',
+            );
           }
         }
         if (keepLocalHistory) {
@@ -576,6 +580,7 @@ Future<bool> _attachReadableRestoreSource(
   String localPath,
 ) async {
   try {
+    if (!await File(localPath).exists()) return false;
     await candidate.execute('ATTACH DATABASE ? AS local_restore', [localPath]);
     final check = await candidate.rawQuery(
       'PRAGMA local_restore.quick_check(1)',

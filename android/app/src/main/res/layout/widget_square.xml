@@ -6,7 +6,8 @@
     <ImageView
         android:id="@+id/widget_scrim"
         style="@style/WidgetBackground"
-        android:src="@drawable/widget_square_scrim" />
+        android:src="@drawable/widget_square_scrim"
+        android:visibility="gone" />
     <ImageView
         android:id="@+id/widget_border"
         style="@style/WidgetBackground"
@@ -15,8 +16,8 @@
         style="@style/WidgetCard"
         android:orientation="vertical"
         android:gravity="bottom|center_horizontal"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
         android:paddingTop="8dp"
         android:paddingBottom="8dp">
         <ImageView
@@ -36,15 +37,21 @@
                 android:id="@+id/widget_title"
                 style="@style/WidgetText"
                 android:gravity="center" />
-            <TextView
-                android:id="@+id/widget_subtitle"
-                style="@style/WidgetSubtitle"
-                android:gravity="center" />
+            <!-- Subtitle-only updates must not override the host's height constraint. -->
+            <FrameLayout
+                android:id="@+id/widget_subtitle_slot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+                <TextView
+                    android:id="@+id/widget_subtitle"
+                    style="@style/WidgetSubtitle"
+                    android:gravity="center" />
+            </FrameLayout>
         </LinearLayout>
         <include
-            layout="@layout/widget_controls"
+            layout="@layout/widget_square_controls"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="36dp"
             android:layout_marginTop="4dp" />
     </LinearLayout>
 </FrameLayout>

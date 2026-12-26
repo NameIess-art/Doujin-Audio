@@ -312,6 +312,7 @@ class ItemActionBar extends StatelessWidget {
         };
         return HeaderActionPill(
           shrinkSpacingToFit: true,
+          expandToFill: true,
           dividerBefore: dividers,
           children: [
             for (final item in visible)
@@ -336,6 +337,13 @@ class ItemActionBar extends StatelessWidget {
                 key: ValueKey('${prefix}batch_more_button'),
                 icon: Icons.more_horiz_rounded,
                 tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+                triggerBuilder: (context, onPressed) =>
+                    HeaderActionPill.buildAdaptiveTrigger(
+                      context,
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      label: MaterialLocalizations.of(context).moreButtonTooltip,
+                      onPressed: onPressed,
+                    ),
                 iconSize: 20,
                 padding: EdgeInsets.zero,
                 constraints: HeaderActionPill.buttonConstraints,

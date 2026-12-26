@@ -410,23 +410,85 @@ class DataBackupService {
       var portableSettingsSynced = false;
       var accountSynced = false;
       if (syncAccountAndPortableSettings) {
-        portableSettingsSynced = await _mergePortablePreferences(
-          decoded.preferences,
-        );
-        if (extracted.asmrContentLanguage != null ||
-            extracted.asmrVisibleCategories != null) {
-          await _database.applyPortableBackupDatabaseSettings(
-            asmrContentLanguage: extracted.asmrContentLanguage,
-            asmrVisibleCategories: extracted.asmrVisibleCategories,
-          );
-          portableSettingsSynced = true;
-        }
+        final existingPreferences = await AppPreferences.snapshot();
+        final touchedPreferences = <String, Object?>{};
+        final hasDbSettings =
+            extracted.asmrContentLanguage != null ||
+            (extracted.asmrVisibleCategories?.isNotEmpty ?? false);
+        final previousAsmrLanguage = hasDbSettings
+            ? await _database.loadAppSetting('asmr_content_language_v1')
+            : null;
+        final previousAsmrCategories = hasDbSettings
+            ? await _database.loadAsmrVisibleCategoryNames()
+            : const <String>[];
         final hasAccount =
             decoded.account.hasCredentials ||
             (decoded.account.token?.trim().isNotEmpty ?? false);
-        if (hasAccount) {
-          await _accountStore.replaceFromBackup(decoded.account);
-          accountSynced = true;
+        final previousAccount = hasAccount
+            ? await _accountStore.exportBackupSnapshot()
+            : null;
+        var dbSettingsMutated = false;
+        var accountAttempted = false;
+        try {
+          portableSettingsSynced = await _mergePortablePreferences(
+            decoded.preferences,
+            existingPreferences: existingPreferences,
+            touchedPreferences: touchedPreferences,
+          );
+          if (hasDbSettings) {
+            await _database.applyPortableBackupDatabaseSettings(
+              asmrContentLanguage: extracted.asmrContentLanguage,
+              asmrVisibleCategories: extracted.asmrVisibleCategories,
+            );
+            dbSettingsMutated = true;
+            portableSettingsSynced = true;
+          }
+          if (hasAccount) {
+            accountAttempted = true;
+            await _accountStore.replaceFromBackup(decoded.account);
+            accountSynced = true;
+          }
+        } catch (error, stackTrace) {
+          if (accountAttempted && previousAccount != null) {
+            try {
+              await _accountStore.restoreSnapshotForRollback(previousAccount);
+            } catch (rollbackError, rollbackStack) {
+              AppLogService.warning(
+                'backup_merge_account_rollback_failed',
+                error: rollbackError,
+                stackTrace: rollbackStack,
+              );
+            }
+          }
+          if (dbSettingsMutated) {
+            try {
+              await _database.saveAppSetting(
+                'asmr_content_language_v1',
+                previousAsmrLanguage,
+              );
+              await _database.saveAsmrVisibleCategoryNames(
+                previousAsmrCategories,
+              );
+            } catch (rollbackError, rollbackStack) {
+              AppLogService.warning(
+                'backup_merge_db_settings_rollback_failed',
+                error: rollbackError,
+                stackTrace: rollbackStack,
+              );
+            }
+          }
+          if (touchedPreferences.isNotEmpty) {
+            try {
+              await AppPreferences.restoreKeys(touchedPreferences);
+            } catch (rollbackError, rollbackStack) {
+              AppLogService.warning(
+                'backup_merge_preferences_rollback_failed',
+                error: rollbackError,
+                stackTrace: rollbackStack,
+              );
+            }
+          }
+          Error.throwWithStackTrace(error, stackTrace);
         }
       }
 
@@ -919,25 +981,72 @@ class DataBackupService {
   }
 
   Future<bool> _mergePortablePreferences(
-    Map<String, Object?> backupPreferences,
-  ) async {
+    Map<String, Object?> backupPreferences, {
+    required Map<String, Object> existingPreferences,
+    required Map<String, Object?> touchedPreferences,
+  }) async {
+    void recordTouched(String key) {
+      touchedPreferences.putIfAbsent(
+        key,
+        () => existingPreferences.containsKey(key)
+            ? existingPreferences[key]
+            : null,
+      );
+    }
+
     var changed = false;
     for (final key in _portableTopLevelPreferenceKeys) {
       if (!backupPreferences.containsKey(key)) continue;
       final value = backupPreferences[key];
-      final saved = switch (value) {
-        String s => await AppPreferences.setString(key, s),
-        bool b => await AppPreferences.setBool(key, b),
-        int i => await AppPreferences.setInt(key, i),
-        List<Object?> list when list.every((e) => e is String) =>
-          await AppPreferences.setStringList(key, list.cast<String>()),
-        _ => false,
+      final existing = existingPreferences[key];
+      final Future<bool>? write = switch (value) {
+        String s =>
+          existing == s
+              ? null
+              : () {
+                  recordTouched(key);
+                  return AppPreferences.setString(key, s);
+                }(),
+        bool b =>
+          existing == b
+              ? null
+              : () {
+                  recordTouched(key);
+                  return AppPreferences.setBool(key, b);
+                }(),
+        int i =>
+          existing == i
+              ? null
+              : () {
+                  recordTouched(key);
+                  return AppPreferences.setInt(key, i);
+                }(),
+        List<Object?> list when list.every((e) => e is String) => () {
+          final nextList = list.cast<String>();
+          if (existing is List<String> &&
+              _stringListsEqual(existing, nextList)) {
+            return null;
+          }
+          recordTouched(key);
+          return AppPreferences.setStringList(key, nextList);
+        }(),
+        _ => null,
       };
-      if (saved) changed = true;
+      if (write == null) continue;
+      if (!await write) {
+        throw StateError('preferences_write_failed:$key');
+      }
+      changed = true;
     }
     if (backupPreferences.containsKey('appThemeColor') &&
         !backupPreferences.containsKey('customThemeColor')) {
-      await AppPreferences.remove('customThemeColor', ifPresent: true);
+      if (existingPreferences.containsKey('customThemeColor')) {
+        recordTouched('customThemeColor');
+        if (!await AppPreferences.remove('customThemeColor', ifPresent: true)) {
+          throw StateError('preferences_write_failed:customThemeColor');
+        }
+        changed = true;
+      }
     }
 
     final rawIncomingPlayback = backupPreferences['playback_settings_v1'];
@@ -1000,15 +1109,27 @@ class DataBackupService {
             growable: false,
           );
         }
-        if (await AppPreferences.writeJson(
-          'playback_settings_v1',
-          mergedPlayback,
-        )) {
+        if (jsonEncode(mergedPlayback) != jsonEncode(localPlayback)) {
+          recordTouched('playback_settings_v1');
+          if (!await AppPreferences.writeJson(
+            'playback_settings_v1',
+            mergedPlayback,
+          )) {
+            throw StateError('preferences_write_failed:playback_settings_v1');
+          }
           changed = true;
         }
       }
     }
     return changed;
+  }
+
+  static bool _stringListsEqual(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 }
 

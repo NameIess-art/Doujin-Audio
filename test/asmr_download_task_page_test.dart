@@ -80,7 +80,11 @@ void main() {
         if (scenario == 'retry') {
           restored.completeError(StateError('restore failed'));
           await tester.pumpAndSettle();
-          expect(find.byType(AppOperationFeedback), findsOneWidget);
+          expect(find.byType(AppEmptyState), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('asmr_download_task_recovery_error')),
+            findsOneWidget,
+          );
           await tester.tap(find.text('Retry'));
         } else {
           restored.complete();
@@ -161,6 +165,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Undo (5s)'), findsOneWidget);
         expect(find.byType(AsmrDownloadTaskCard), findsNothing);
+        expect(find.byType(AppEmptyState), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('asmr_download_resume_all')),
+          findsNothing,
+        );
         expect(find.byType(AsmrDownloadTaskPage), findsOneWidget);
         expect(manager.getTask('code:RJ123456'), isNotNull);
         await tester.pump(const Duration(seconds: 5));
@@ -310,7 +319,11 @@ void main() {
 
         read.completeError(StateError('read_failed'));
         await tester.pumpAndSettle();
-        expect(find.byType(AppOperationFeedback), findsOneWidget);
+        expect(find.byType(AppEmptyState), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('asmr_download_task_recovery_error')),
+          findsOneWidget,
+        );
         await tester.tap(find.text('Retry'));
         await tester.pumpAndSettle();
         expect(reads, 2);
@@ -766,6 +779,47 @@ void main() {
       );
       await tester.pump();
       expect(find.byTooltip(language.tr('retry')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'clearing completed download tasks shows snackbar confirmation',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      final language = AppLanguageProvider();
+      await language.setLanguage(AppLanguage.en);
+      final manager = _RecordingResumeDownloadManager()
+        ..debugSetCurrentTaskForTesting(
+          _failedTask(status: AsmrDownloadTaskStatus.completed),
+        );
+      addTearDown(language.dispose);
+      addTearDown(manager.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            coreRuntimeReadyProvider.overrideWithValue(true),
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+            asmrDownloadManagerProvider.overrideWithValue(manager),
+            asmrDownloadTaskIdsProvider.overrideWith(
+              (ref) => Stream<List<String>>.value(const ['code:RJ123456']),
+            ),
+          ],
+          child: const MaterialApp(home: AsmrDownloadTaskPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('asmr_download_clear_completed')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        find.text(language.tr('asmr_download_completed_cleared')),
+        findsOneWidget,
+      );
+      expect(manager.removedEntries, ['code:RJ123456']);
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: kBothPlatforms,

@@ -939,6 +939,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     final pausing = headerState.hasActivePlayback;
     return HeaderActionPill(
       shrinkSpacingToFit: true,
+      expandToFill: true,
       children: [
         IconButton(
           key: ValueKey<String>(

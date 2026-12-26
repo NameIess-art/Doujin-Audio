@@ -325,6 +325,8 @@ class _DurationPicker extends ConsumerWidget {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final wheelHeight = (140.0 * textScale.clamp(1.0, 1.35)).roundToDouble();
     return LayoutBuilder(
       builder: (context, constraints) {
         final separatorWidth = constraints.maxWidth < 330 ? 18.0 : 24.0;
@@ -342,7 +344,7 @@ class _DurationPicker extends ConsumerWidget {
             child: Column(
               children: [
                 Container(
-                  height: 140,
+                  height: wheelHeight,
                   decoration: BoxDecoration(
                     color: cs.surfaceContainer,
                     border: Border.all(
@@ -382,7 +384,7 @@ class _DurationPicker extends ConsumerWidget {
         Widget separator() {
           return SizedBox(
             width: separatorWidth,
-            height: 140,
+            height: wheelHeight,
             child: Center(
               child: Text(
                 ':',

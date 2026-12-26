@@ -1576,7 +1576,9 @@ void main() {
     testWidgets(
       'main scroll position survives detail navigation and tab switches on $platform',
       (tester) async {
-        final navigation = await _pumpApp(tester, size: const Size(1280, 480));
+        // Stay below the 880px settings master-detail split so opening the
+        // work detail pane keeps the same settings scroll layout mounted.
+        final navigation = await _pumpApp(tester, size: const Size(1000, 480));
         Future<void> selectTab(int index) async {
           final rail = _rail(tester);
           await tester.tap(find.byWidget(rail.destinations[index].label));
@@ -1587,13 +1589,16 @@ void main() {
             1;
         await selectTab(settingsIndex);
         final settings = find.byType(SettingsTab);
-        final scroll = find.descendant(
-          of: settings,
-          matching: find.byWidgetPredicate(
-            (widget) => widget is Scrollable &&
-                widget.axisDirection == AxisDirection.down,
-          ),
-        );
+        final scroll = find
+            .descendant(
+              of: settings,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            )
+            .last;
         final settingsState = tester.state(settings);
         final scrollState = tester.state<ScrollableState>(scroll);
         await tester.drag(scroll, const Offset(0, -160));
@@ -2076,4 +2081,130 @@ void main() {
       variant: TargetPlatformVariant({platform}),
     );
   }
+
+  testWidgets(
+    'Windows Ctrl+1..5 and Ctrl+Tab ignore editable focus, active menus, and popup routes',
+    (tester) async {
+      final navigation = await _pumpApp(tester);
+      expect(_rail(tester).selectedIndex, 0);
+
+      // Ctrl+2 switches normally when nothing blocks it.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _settle(tester);
+      expect(_rail(tester).selectedIndex, 1);
+
+      // Active menuDismiss blocks Ctrl+1 and Ctrl+Tab.
+      navigation.menuDismiss.value = () {};
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _settle(tester);
+      expect(_rail(tester).selectedIndex, 1);
+      navigation.menuDismiss.value = null;
+
+      // Focused TextField blocks Ctrl+1 and Ctrl+Tab.
+      await _open(tester, navigation, 'editable');
+      await tester.tap(_input);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _settle(tester);
+      expect(_rail(tester).selectedIndex, 1);
+
+      // Open PopupRoute (dialog) blocks Ctrl+1 and Ctrl+Tab.
+      unawaited(
+        showDialog<void>(
+          context: navigation.rootNavigatorKey.currentContext!,
+          builder: (_) => const AlertDialog(title: Text('Blocking dialog')),
+        ),
+      );
+      await _settle(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _settle(tester);
+      expect(_rail(tester).selectedIndex, 1);
+
+      navigation.rootNavigatorKey.currentState!.pop();
+      await _settle(tester);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'landscape tab switch invokes maybePop on PopScope(canPop: false) content route before clearing',
+    (tester) async {
+      final navigation = await _pumpApp(tester);
+      expect(_rail(tester).selectedIndex, 0);
+      final contentNav = navigation.contentNavigatorKey.currentState!;
+      var discardConfirmed = false;
+      unawaited(
+        contentNav.push<void>(
+          MaterialPageRoute<void>(
+            builder: (routeContext) => StatefulBuilder(
+              builder: (context, setState) => PopScope(
+                canPop: discardConfirmed,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (didPop) return;
+                  unawaited(
+                    showDialog<bool>(
+                      context: navigation.rootNavigatorKey.currentContext!,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('Unsaved draft'),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(dialogContext).pop(false),
+                            child: const Text('Stay'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(dialogContext).pop(true),
+                            child: const Text('Discard'),
+                          ),
+                        ],
+                      ),
+                    ).then((discard) {
+                      if (discard == true && context.mounted) {
+                        setState(() => discardConfirmed = true);
+                        Navigator.of(context).pop();
+                      }
+                    }),
+                  );
+                },
+                child: const Scaffold(body: Text('Draft editor')),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _settle(tester);
+      expect(find.text('Draft editor'), findsOneWidget);
+
+      // Clicking another tab triggers confirmation; choosing Stay keeps tab and draft.
+      final rail = _rail(tester);
+      await tester.tap(find.byWidget(rail.destinations[1].label));
+      await _settle(tester);
+      expect(find.text('Unsaved draft'), findsOneWidget);
+      await tester.tap(find.text('Stay'));
+      await _settle(tester);
+      expect(find.text('Draft editor'), findsOneWidget);
+      expect(_rail(tester).selectedIndex, 0);
+
+      // Trying again and choosing Discard pops the editor and switches tabs.
+      await tester.tap(find.byWidget(_rail(tester).destinations[1].label));
+      await _settle(tester);
+      expect(find.text('Unsaved draft'), findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await _settle(tester);
+      expect(find.text('Draft editor'), findsNothing);
+      expect(_rail(tester).selectedIndex, 1);
+    },
+    variant: kWindowsPlatform,
+  );
 }

@@ -5,7 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../localization/app_language_en.dart';
+import '../localization/app_language_ja.dart';
+import '../localization/app_language_zh.dart';
+import '../state/app_runtime_providers.dart';
 import '../theme/app_styles.dart';
 import '../theme/app_design_tokens.dart';
 import '../../core/ui/ui_interaction_coordinator.dart';
@@ -21,6 +26,7 @@ class MainContentNavigator extends StatefulWidget {
     super.key,
     required this.navigation,
     required this.isLandscape,
+    this.isDesktop,
     required this.child,
     this.geometry,
     this.navigatorKey,
@@ -30,6 +36,7 @@ class MainContentNavigator extends StatefulWidget {
 
   final WorkDetailNavigation navigation;
   final bool isLandscape;
+  final bool? isDesktop;
   final Widget child;
   final PlaybackDockGeometryController? geometry;
   final GlobalKey<NavigatorState>? navigatorKey;
@@ -59,7 +66,7 @@ class _MainContentNavigatorState extends State<MainContentNavigator> {
             widget.navigatorKey ?? widget.navigation.contentNavigatorKey,
         playbackNavigatorKey: widget.navigation.rootNavigatorKey,
         geometry: widget.geometry,
-        enabled: !widget.isLandscape,
+        enabled: !(widget.isDesktop ?? widget.isLandscape),
         menuDismiss: widget.navigation.menuDismiss,
         backgroundColor: widget.backgroundColor,
         builder: (context, observer, geometry, wrapNavigator) => wrapNavigator(
@@ -259,10 +266,12 @@ class WorkDetailPane extends StatelessWidget {
                             return MediaQuery(
                               data: mediaQuery.copyWith(
                                 size: Size(paneWidth, size.height),
-                                padding: mediaQuery.padding.copyWith(left: 0),
-                                viewPadding: mediaQuery.viewPadding.copyWith(
-                                  left: 0,
-                                ),
+                                padding: isLandscape
+                                    ? mediaQuery.padding.copyWith(left: 0)
+                                    : mediaQuery.padding,
+                                viewPadding: isLandscape
+                                    ? mediaQuery.viewPadding.copyWith(left: 0)
+                                    : mediaQuery.viewPadding,
                               ),
                               child: ColoredBox(
                                 color: isLandscape
@@ -340,6 +349,7 @@ class WorkDetailPane extends StatelessWidget {
                                 currentSidebarWidth,
                               );
                               final available = contentWidth - _dividerWidth;
+                              if (available <= 1) return;
                               final (min, max) = _detailWidthBoundsFor(
                                 available,
                               );
@@ -596,13 +606,7 @@ class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
             height: 48,
             child: Center(child: grip),
           );
-    final semanticsLabel = switch (Localizations.maybeLocaleOf(
-      context,
-    )?.languageCode) {
-      'zh' => '调整详情栏宽度',
-      'ja' => '詳細パネルの幅を調整',
-      _ => 'Resize details pane',
-    };
+    final semanticsLabel = _resolveResizeDetailPaneLabel(context);
     return AnimatedBuilder(
       animation: widget.semanticsListenable,
       builder: (context, child) {
@@ -646,6 +650,25 @@ class _WorkDetailResizeHandleState extends State<_WorkDetailResizeHandle> {
       ),
     );
   }
+}
+
+String _resolveResizeDetailPaneLabel(BuildContext context) {
+  if (context.findAncestorWidgetOfExactType<ProviderScope>() != null ||
+      context.findAncestorWidgetOfExactType<UncontrolledProviderScope>() !=
+          null) {
+    return ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(appLanguageProviderInstanceProvider).tr('resize_detail_pane');
+  }
+  final labels = switch (Localizations.maybeLocaleOf(context)?.languageCode) {
+    'zh' => appLanguageZh,
+    'ja' => appLanguageJa,
+    _ => appLanguageEn,
+  };
+  return labels['resize_detail_pane'] ??
+      appLanguageEn['resize_detail_pane'] ??
+      'resize_detail_pane';
 }
 
 class _ContentPaneOutlinePainter extends CustomPainter {

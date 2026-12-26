@@ -514,11 +514,19 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
                   left: widget.isLandscape ? landscapeDetailTextInset : 0,
                 ),
                 child: Material(
-                  shape: const StadiumBorder(),
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: appOverlayBorderColor(
+                        Theme.of(context).colorScheme,
+                        AppDesignTokens.of(context),
+                      ),
+                      width: 0.75,
+                    ),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   color: Theme.of(
                     context,
-                  ).colorScheme.primary.withValues(alpha: 0.08),
+                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
                   child: AppEntryInkWell(
                     borderRadius: BorderRadius.circular(
                       AppDesignTokens.of(context).radiusCapsule,
@@ -579,11 +587,19 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
             left: widget.isLandscape ? landscapeDetailTextInset : 0,
           ),
           child: Material(
-            shape: const StadiumBorder(),
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: appOverlayBorderColor(
+                  Theme.of(context).colorScheme,
+                  AppDesignTokens.of(context),
+                ),
+                width: 0.75,
+              ),
+            ),
             clipBehavior: Clip.antiAlias,
             color: Theme.of(
               context,
-            ).colorScheme.primary.withValues(alpha: 0.08),
+            ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
             child: AppEntryInkWell(
               borderRadius: BorderRadius.circular(
                 AppDesignTokens.of(context).radiusCapsule,

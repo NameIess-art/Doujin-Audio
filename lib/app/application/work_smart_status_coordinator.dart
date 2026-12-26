@@ -268,7 +268,9 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
 
   final Map<String, _WorkSmartRecord> _records = <String, _WorkSmartRecord>{};
   final Set<String> _applyingAutoStatusKeys = <String>{};
-  final Set<String> _naturalCompletedWorkKeys = <String>{};
+  static const Duration _naturalCompletionTtl = Duration(seconds: 5);
+  final Map<String, DateTime> _naturalCompletedWorkKeys =
+      <String, DateTime>{};
   final Set<String> _completedTrackKeys = <String>{};
   final Map<String, ProcessingState> _lastSessionProcessing =
       <String, ProcessingState>{};
@@ -309,7 +311,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
       if (track == null) continue;
       _completedTrackKeys.add(PathMatcher.equivalenceKey(track.path));
       final workKey = listeningWorkKey(track);
-      _naturalCompletedWorkKeys.add(workKey);
+      _naturalCompletedWorkKeys[workKey] = _now();
       _listeningActivity.schedulePlaybackRefresh();
       _enqueue(() async {
         await _ensureStateLoaded();
@@ -336,7 +338,12 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
   void _handleWorkUsageBatch(List<ListeningWorkUsageUpdate> updates) {
     if (_disposed || updates.isEmpty) return;
     final pausedByTimer = _timer.state.pausedByTimerSessionIds;
-    final sleepTimerTriggered = pausedByTimer.isNotEmpty;
+    final sleepTimerWorkKeys = <String>{
+      for (final session in _playback.sessions.values)
+        if (pausedByTimer.contains(session.id))
+          if (_resolveSessionCurrentTrack(session) case final track?)
+            listeningWorkKey(track),
+    };
     _enqueue(() async {
       await _ensureStateLoaded();
       for (final update in updates) {
@@ -345,7 +352,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
           workKey: update.workKey,
           track: update.track,
           totalMs: update.totalMilliseconds,
-          stoppedBySleepTimer: sleepTimerTriggered,
+          stoppedBySleepTimer: sleepTimerWorkKeys.contains(update.workKey),
         );
       }
     });
@@ -677,6 +684,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
       final replayThresholdMs = _replayThresholdMs(effectiveDuration);
       if (replayDeltaMs >= replayThresholdMs) {
         record.lastKnownStatus = WorkListenStatus.replay;
+        if (_disposed) return;
         await applyStatus(WorkListenStatus.replay, userRating, reviewText);
         await _persistState();
       }
@@ -689,7 +697,8 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     if (currentStatus != WorkListenStatus.postponed &&
         !record.suppressAutoListened &&
         !stoppedBySleepTimer) {
-      final naturalCompleted = _naturalCompletedWorkKeys.remove(workKey);
+      _expireNaturalCompletions(now);
+      final naturalCompleted = _naturalCompletedWorkKeys.containsKey(workKey);
       final minCompletionAudibleMs = _minCompletionAudibleMs(effectiveDuration);
       final reachedByQueueEnd =
           naturalCompleted && deltaMs >= minCompletionAudibleMs;
@@ -706,10 +715,12 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
           deltaMs >= (effectiveDuration.inMilliseconds * 0.85).round();
 
       if (reachedByQueueEnd || reachedByCoverage || reachedByDuration) {
+        _naturalCompletedWorkKeys.remove(workKey);
         final previousStatus = currentStatus;
         record.lastKnownStatus = WorkListenStatus.listened;
         record.listenedAtMs = now.millisecondsSinceEpoch;
         record.listenedBaselineMs = totalMs;
+        if (_disposed) return;
         await applyStatus(WorkListenStatus.listened, userRating, reviewText);
         await _persistState();
         if (!_disposed) {
@@ -723,9 +734,11 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
               reviewText: reviewText,
               syncsWithCloud: syncsWithCloud,
               onUndo: () => _enqueue(() async {
+                if (_disposed) return;
                 record.lastKnownStatus = previousStatus;
                 record.suppressAutoListened = true;
                 record.listenedAtMs = null;
+                if (_disposed) return;
                 await applyStatus(previousStatus, userRating, reviewText);
                 await _persistState();
               }),
@@ -745,6 +758,9 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
         }
         return;
       }
+      if (naturalCompleted && deltaMs >= minCompletionAudibleMs) {
+        _naturalCompletedWorkKeys.remove(workKey);
+      }
     }
 
     // Rule 1: `null / marked` (or actively resumed `postponed`) -> `listening`.
@@ -755,6 +771,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
       final thresholdMs = _listeningThresholdMs(effectiveDuration);
       if (deltaMs >= thresholdMs) {
         record.lastKnownStatus = WorkListenStatus.listening;
+        if (_disposed) return;
         await applyStatus(WorkListenStatus.listening, userRating, reviewText);
         await _persistState();
       }
@@ -1105,6 +1122,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
   }
 
   Future<void> _persistState() async {
+    if (_disposed) return;
     final writer = _writePersistedState;
     if (writer == null) return;
     try {
@@ -1114,6 +1132,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
       final encoded = payload.length > 64
           ? await Isolate.run(() => jsonEncode(payload))
           : jsonEncode(payload);
+      if (_disposed) return;
       await writer(encoded);
     } catch (error, stackTrace) {
       AppLogService.warning(
@@ -1125,6 +1144,7 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
   }
 
   Future<void> _enqueue(Future<void> Function() action) {
+    if (_disposed) return Future<void>.value();
     final next = _serialTail.then((_) async {
       if (_disposed) return;
       try {
@@ -1149,6 +1169,13 @@ final class WorkSmartStatusCoordinator implements RuntimeBinding {
     await _usageSubscription.cancel();
     await _playbackSubscription.cancel();
     await _detailSubscription.cancel();
+    await _serialTail;
     await _autoListenedPrompts.close();
+  }
+
+  void _expireNaturalCompletions(DateTime now) {
+    _naturalCompletedWorkKeys.removeWhere(
+      (_, completedAt) => now.difference(completedAt) >= _naturalCompletionTtl,
+    );
   }
 }

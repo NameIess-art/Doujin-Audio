@@ -23,7 +23,7 @@ import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
-import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/features/player/domain/online_subtitle_store.dart';
 import 'package:doujin_audio/features/library/application/library_facade.dart';
@@ -988,6 +988,42 @@ void main() {
     expect(find.text(language.tr('subtitle_pick_local_script')), findsOneWidget);
   }, variant: kBothPlatforms);
 
+  testWidgets('cached online audio opens the script chooser from the subtitle menu', (tester) async {
+    const cached = r'C:\Temp\asmr_playback_cache\v3-chapter.m4a';
+    final language = _testLanguage();
+    final service = _SubtitleSelectionService(
+      const [],
+      onlineStore: _MenuStore(),
+      track: MusicTrack(
+        path: 'https://example.test/work.m3u8#eara-chapter=5000,9000',
+        displayName: 'chapter', groupKey: 'work', groupTitle: 'work',
+        groupSubtitle: '', isSingle: false, remoteMetadataKind: 'jp-asmr',
+      ),
+    );
+    addTearDown(service.dispose);
+    await tester.pumpWidget(_subtitleApp(
+      language: language, service: service,
+      body: Builder(builder: (context) => TextButton(
+        onPressed: () => showSubtitleMenuBottomSheet(
+          context: context, session: _createSnapshot(trackPath: cached),
+          onToggleGlobalSubtitle: null,
+        ),
+        child: const Text('Open'),
+      )),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    for (final action in ['import', 'script', 'transcribe']) {
+      final tile = find.byKey(ValueKey('subtitle_${action}_tile'));
+      expect(tester.widget<ListTile>(tile).enabled, isTrue, reason: action);
+    }
+    final script = find.byKey(const ValueKey('subtitle_script_tile'));
+    await tester.ensureVisible(script);
+    await tester.tap(script);
+    await tester.pumpAndSettle();
+    expect(find.text(language.tr('subtitle_pick_local_script')), findsOneWidget);
+  }, variant: kBothPlatforms);
+
   testWidgets('ASMR.ONE edit requires a subtitle store', (tester) async {
     const audioPath = 'https://example.com/asmr.mp3';
     final service = PlaybackSubtitleService(
@@ -1460,11 +1496,12 @@ void main() {
           final originalHeaderStyle = tester.widget<Text>(find.text(language.tr('subtitles')))
               .style;
           final scriptTile = find.byKey(const ValueKey('subtitle_script_tile'));
+          final effects = AppInteractionEffects.forPlatform(platform);
           Future<void> openScriptSelection() async {
             await tester.ensureVisible(scriptTile);
             await tester.tap(scriptTile);
             await tester.pump();
-            await tester.pump(kAppFadeDuration ~/ 2);
+            await tester.pump(effects.menuEnterDuration ~/ 2);
             final selectionFade = find
                 .ancestor(
                   of: find.byKey(const ValueKey('subtitle_script_selection')),
@@ -1537,7 +1574,7 @@ void main() {
           }
           await tester.tap(back);
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pump(effects.menuExitDuration ~/ 2);
           expect(selection, findsOneWidget);
           expect(tester.getRect(sheet), originalRect);
           await tester.pumpAndSettle();

@@ -310,6 +310,153 @@ void main() {
     expect(tester.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets(
+    'LAN port shows inline range error and unsaved proxy prompts before leaving',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      setTestViewport(tester, const Size(412, 840));
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        fixture.build(
+          const SettingsTab(),
+          overrides: [
+            lanMediaServerServiceProvider.overrideWith(
+              (ref) => _RunningLanServer(
+                library: fixture.library,
+                syncService: ref.watch(crossPlatformSyncServiceProvider),
+              ),
+            ),
+          ],
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      final i18n = fixture.languageProvider;
+      await tester.tap(find.text(i18n.tr('section_network')));
+      await pumpAndSettleWithAsync(tester);
+
+      final portField = find.byKey(const ValueKey('lan-server-port-field'));
+      await Scrollable.ensureVisible(tester.element(portField), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.enterText(portField, '80');
+      await tester.pump();
+      expect(find.text(i18n.tr('lan_port_range_hint')), findsOneWidget);
+
+      final http = find.widgetWithText(ChoiceChip, 'HTTP');
+      await Scrollable.ensureVisible(tester.element(http), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(http);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text(i18n.tr('unsaved_changes_title')), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('discard')));
+      await tester.pumpAndSettle();
+      expect(find.text(i18n.tr('network_site_tests')), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets(
+    'responsive layout transitions preserve unsaved AI and network drafts until discarded',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      setTestViewport(tester, const Size(1100, 720));
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(fixture.build(const SettingsTab()));
+      await pumpAndSettleWithAsync(tester);
+      final i18n = fixture.languageProvider;
+
+      // Open Network section in master-detail landscape layout and enter an unsaved proxy draft.
+      await tester.tap(find.text(i18n.tr('section_network')));
+      await pumpAndSettleWithAsync(tester);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'HTTP'));
+      await tester.pumpAndSettle();
+      final hostField = find.widgetWithText(
+        TextField,
+        i18n.tr('network_proxy_host'),
+      );
+      await tester.ensureVisible(hostField);
+      await tester.enterText(hostField, 'draft-proxy.example');
+      await tester.pumpAndSettle();
+
+      // Rotate to portrait (compact list) and back to landscape (master-detail).
+      tester.view.physicalSize = const Size(600, 1000);
+      await tester.pumpAndSettle();
+      expect(hostField, findsNothing);
+
+      tester.view.physicalSize = const Size(1100, 720);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(hostField).controller!.text,
+        'draft-proxy.example',
+      );
+
+      // Switching category must still trigger the discard prompt and clear the draft on discard.
+      await tester.tap(find.text(i18n.tr('section_ai_models')));
+      await tester.pumpAndSettle();
+      expect(find.text(i18n.tr('unsaved_changes_title')), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('discard')));
+      await pumpAndSettleWithAsync(tester);
+
+      // Now edit AI custom translation settings in master-detail.
+      await tester.tap(find.text(i18n.tr('translation_provider_google')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(
+        find.text(i18n.tr('translation_provider_custom')).last,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final endpointField = find.byKey(
+        const ValueKey('translation_endpoint_field'),
+      );
+      final apiKeyField = find.byKey(
+        const ValueKey('translation_api_key_field'),
+      );
+      await tester.ensureVisible(endpointField);
+      await tester.enterText(endpointField, 'https://draft-ai.example/v1');
+      await tester.ensureVisible(apiKeyField);
+      await tester.enterText(apiKeyField, 'sk-draft-secret');
+      await tester.pump();
+
+      // Rotate to portrait and back to landscape: unsaved AI draft survives in memory.
+      tester.view.physicalSize = const Size(600, 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(endpointField, findsNothing);
+
+      tester.view.physicalSize = const Size(1100, 720);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester.widget<TextField>(endpointField).controller!.text,
+        'https://draft-ai.example/v1',
+      );
+      expect(
+        tester.widget<TextField>(apiKeyField).controller!.text,
+        'sk-draft-secret',
+      );
+
+      // Switch back to Network: previous discarded Network draft must stay cleared.
+      await tester.tap(find.text(i18n.tr('section_network')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(i18n.tr('unsaved_changes_title')), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('discard')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.widgetWithText(ChoiceChip, 'HTTP'), findsOneWidget);
+      expect(
+        tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'HTTP')).selected,
+        isFalse,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }
 
 class _RunningLanServer extends LanMediaServerService {

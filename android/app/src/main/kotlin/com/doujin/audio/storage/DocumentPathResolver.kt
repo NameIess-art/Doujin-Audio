@@ -18,6 +18,30 @@ internal data class DirectoryDocument(
     val modifiedAtMs: Long? = null
 )
 
+internal fun parseStrictSyntheticChildPathOrNull(targetPath: String): Pair<Uri, List<String>>? {
+    val trimmed = targetPath.trim()
+    val syntheticIndex = trimmed.indexOf("::")
+    if (syntheticIndex <= 0) return null
+    val base = trimmed.substring(0, syntheticIndex).trim()
+    if (!base.startsWith("content://")) return null
+    val rawRelative = trimmed.substring(syntheticIndex + 2)
+        .replace("::", "/")
+        .replace('\\', '/')
+    val segments = rawRelative.split('/')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (segments.isEmpty() || segments.any { it == "." || it == ".." }) {
+        return null
+    }
+    val baseUri = Uri.parse(base)
+    if (baseUri.authority.isNullOrBlank()) return null
+    return baseUri to segments
+}
+
+internal fun parseStrictSyntheticChildPath(targetPath: String): Pair<Uri, List<String>> =
+    parseStrictSyntheticChildPathOrNull(targetPath)
+        ?: throw IllegalArgumentException("Invalid synthetic document child path")
+
 internal fun listReadableDirectoryDocuments(context: Context, folder: Uri): List<DirectoryDocument> {
     val children = DocumentsContract.buildChildDocumentsUriUsingTree(
         folder, DocumentsContract.getDocumentId(folder)
@@ -318,6 +342,78 @@ internal class DocumentPathResolver(private val context: Context) {
             ) ?: return null
         }
         return DocumentsContract.buildDocumentUriUsingTree(rootUri, currentDocumentId)
+    }
+
+    internal fun resolveStrictChildDocumentUri(
+        rootUri: Uri,
+        segments: List<String>
+    ): Uri? {
+        if (segments.isEmpty() || segments.any { it.isBlank() || it == "." || it == ".." }) {
+            return null
+        }
+        val startDocumentId = startDocumentIdForTreeUri(rootUri) ?: return null
+        var currentDocumentId = startDocumentId
+        for ((index, segment) in segments.withIndex()) {
+            currentDocumentId = findUniqueExactChildDocumentId(
+                rootUri,
+                currentDocumentId,
+                segment,
+                directoryOnly = index < segments.lastIndex
+            ) ?: return null
+        }
+        if (currentDocumentId == startDocumentId) return null
+        return DocumentsContract.buildDocumentUriUsingTree(rootUri, currentDocumentId)
+    }
+
+    private fun findUniqueExactChildDocumentId(
+        rootUri: Uri,
+        parentDocumentId: String,
+        displayName: String,
+        directoryOnly: Boolean
+    ): String? {
+        val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            rootUri,
+            parentDocumentId
+        )
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val targetTrimmed = displayName.trim()
+        val targetNormalized = normalizeDisplayName(targetTrimmed)
+        return try {
+            contentResolver.query(childUri, projection, null, null, null)?.use { cursor ->
+                val documentIdIndex = cursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID
+                )
+                val nameIndex = cursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                )
+                val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                if (documentIdIndex < 0 || nameIndex < 0 || (directoryOnly && mimeIndex < 0)) return null
+                val exactRawMatches = LinkedHashSet<String>()
+                val exactNormalizedMatches = LinkedHashSet<String>()
+                while (cursor.moveToNext()) {
+                    if (directoryOnly &&
+                        cursor.getString(mimeIndex) != DocumentsContract.Document.MIME_TYPE_DIR
+                    ) continue
+                    val id = cursor.getString(documentIdIndex)?.takeIf { it.isNotBlank() } ?: continue
+                    val rawName = cursor.getString(nameIndex)?.trim().orEmpty()
+                    if (rawName == targetTrimmed) {
+                        exactRawMatches.add(id)
+                    } else if (normalizeDisplayName(rawName) == targetNormalized) {
+                        exactNormalizedMatches.add(id)
+                    }
+                }
+                when {
+                    exactRawMatches.isNotEmpty() -> exactRawMatches.singleOrNull()
+                    else -> exactNormalizedMatches.singleOrNull()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun findChildDocumentId(

@@ -551,7 +551,9 @@ void main() {
           controller.jumpTo(offset);
           await tester.pump();
         }
-        expect(titleBuilds, 0);
+        // Collapsing below 3 lines at 2.0 scale steps down maxLines once so
+        // ClipRect never slices a glyph horizontally.
+        expect(titleBuilds, lessThanOrEqualTo(1));
         expect(rjBuilds, 0);
         expect(
           tester
@@ -562,6 +564,14 @@ void main() {
               .fontSize,
           15,
         );
+        controller.jumpTo(59.0);
+        await tester.pump();
+        final oscillationBaselineBuilds = titleBuilds;
+        final oscillationParagraph = tester.renderObject<RenderParagraph>(
+          titleText,
+        );
+        final oscillationSize = oscillationParagraph.size;
+        titleLayouts.clear();
         for (final offset in [59.0, 61.0, 60.0, 61.0, 59.0, 61.0]) {
           controller.jumpTo(offset);
           await tester.pump();
@@ -576,9 +586,9 @@ void main() {
           );
           expect(
             tester.renderObject<RenderParagraph>(titleText),
-            same(paragraph),
+            same(oscillationParagraph),
           );
-          expect(paragraph.size, titleSize);
+          expect(oscillationParagraph.size, oscillationSize);
           expect(
             find.byKey(const ValueKey('work_detail_title_copy')),
             findsOneWidget,
@@ -600,7 +610,7 @@ void main() {
         }
         expect(copied, List.filled(6, title));
         copied.clear();
-        expect(titleBuilds, 0);
+        expect(titleBuilds, oscillationBaselineBuilds);
         expect(
           titleLayouts,
           isEmpty,
@@ -616,7 +626,10 @@ void main() {
           800,
         );
         await tester.pumpAndSettle();
-        expect(paragraph.size.width, tester.view.physicalSize.width - 32);
+        expect(
+          oscillationParagraph.size.width,
+          tester.view.physicalSize.width - 32,
+        );
         await tester.pumpWidget(const SizedBox());
       },
       variant: kBothPlatforms,

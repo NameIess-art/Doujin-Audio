@@ -24,7 +24,7 @@ import 'mobile_overlay_inset.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 const _contextMenuScale = 0.75;
-const _windowsTextSelectionMenuWidth = 192.0;
+const _textSelectionMenuWidth = 236.0 * _contextMenuScale;
 
 // Report the painted size to the anchor delegate so edge placement and hit
 // testing use the same bounds, including when a long menu needs to scroll.
@@ -907,13 +907,9 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    final desktopContextMenu = isWindows && contextMenu;
     final tokens = AppDesignTokens.of(context);
     final background = appFloatingSurfaceColor(cs);
-    final borderRadius = BorderRadius.circular(
-      desktopContextMenu ? tokens.radiusCard : tokens.radiusSection,
-    );
+    final borderRadius = BorderRadius.circular(tokens.radiusSection);
     final reserveIconSpace =
         fitContent &&
         entries.any((entry) => entry.icon != null || entry.iconWidget != null);
@@ -924,16 +920,13 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     Widget buildRow(UnifiedMenuEntry<T> entry) => _UnifiedPopupMenuRow<T>(
       entry: entry,
       compact: compact,
-      desktopContextMenu: desktopContextMenu,
       reserveIconSpace: reserveIconSpace,
       suppressHover: suppressHover,
       onSelected: onSelected,
       onTrailingSelected: onTrailingSelected,
     );
 
-    final outerPadding = EdgeInsets.all(
-      desktopContextMenu ? 4.0 : AppControlMetrics.menuOuterInset,
-    );
+    const outerPadding = EdgeInsets.all(AppControlMetrics.menuOuterInset);
     final scrollable =
         (useLazyRows
                 ? ListView.builder(
@@ -950,10 +943,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
                     ),
                   ))
             .withWindowsSmoothScroll();
-    // On Windows menus, keep a crisp high-contrast 1px border + restrained elevation shadow.
-    final borderColor = isWindows
-        ? cs.outline.withValues(alpha: isDark ? 0.42 : 0.34)
-        : appOverlayBorderColor(cs, tokens, elevated: true);
+    final borderColor = appOverlayBorderColor(cs, tokens, elevated: true);
     final content = DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
@@ -975,33 +965,19 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
 
     final shadow = BoxDecoration(
       borderRadius: borderRadius,
-      boxShadow: isWindows
-          ? [
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: isDark ? 0.32 : 0.12),
-                blurRadius: 14,
-                spreadRadius: -2,
-                offset: const Offset(0, 6),
-              ),
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: isDark ? 0.18 : 0.06),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ]
-          : [
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: isDark ? 0.34 : 0.14),
-                blurRadius: 24,
-                spreadRadius: -4,
-                offset: const Offset(0, 10),
-              ),
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: isDark ? 0.18 : 0.06),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+      boxShadow: [
+        BoxShadow(
+          color: cs.shadow.withValues(alpha: isDark ? 0.34 : 0.14),
+          blurRadius: 24,
+          spreadRadius: -4,
+          offset: const Offset(0, 10),
+        ),
+        BoxShadow(
+          color: cs.shadow.withValues(alpha: isDark ? 0.18 : 0.06),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+        ),
+      ],
     );
     Widget glass(double opacity, Widget foreground) => AppGlassSurface(
       enabled: tokens.barGlassEnabled,
@@ -1049,8 +1025,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
           ? SizedBox(width: double.infinity, child: card)
           : IntrinsicWidth(child: card);
     }
-    // Keep Windows menus at native 1.0x scale so glyphs and 1px borders stay crisp.
-    return contextMenu && !isWindows ? _ContextMenuSize(child: menu) : menu;
+    return contextMenu ? _ContextMenuSize(child: menu) : menu;
   }
 }
 
@@ -1241,13 +1216,11 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     required this.reserveIconSpace,
     required this.onSelected,
     required this.compact,
-    this.desktopContextMenu = false,
     this.onTrailingSelected,
   });
 
   final bool reserveIconSpace;
   final bool compact;
-  final bool desktopContextMenu;
   final UnifiedMenuEntry<T> entry;
   final bool suppressHover;
   final ValueChanged<T> onSelected;
@@ -1258,10 +1231,7 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     if (entry.divider) {
       return Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: desktopContextMenu ? 10 : 14,
-          vertical: desktopContextMenu ? 4 : 6,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         child: Divider(
           height: 1,
           thickness: 1,
@@ -1271,9 +1241,7 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     }
 
     final value = entry.value;
-    final itemRadius = desktopContextMenu
-        ? AppRadius.small
-        : AppControlMetrics.menuItemRadius;
+    const itemRadius = AppControlMetrics.menuItemRadius;
     final row = Material(
       color: Colors.transparent,
       child: AppEntryInkWell(
@@ -1297,7 +1265,6 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
         child: _UnifiedPopupMenuContent(
           entry: entry,
           compact: compact,
-          desktopContextMenu: desktopContextMenu,
           reserveIconSpace: reserveIconSpace,
           onTrailingSelected: onTrailingSelected,
         ),
@@ -1314,45 +1281,37 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
     required this.entry,
     required this.reserveIconSpace,
     required this.compact,
-    this.desktopContextMenu = false,
     this.onTrailingSelected,
   });
 
   final UnifiedMenuEntry<T> entry;
   final bool reserveIconSpace;
   final bool compact;
-  final bool desktopContextMenu;
   final ValueChanged<T>? onTrailingSelected;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final foreground = entry.destructive ? cs.error : cs.onSurface;
-    final effectiveColor = entry.enabled
-        ? foreground
-        : cs.onSurface.withValues(alpha: 0.38);
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    final iconSize = desktopContextMenu
-        ? 16.0
-        : isWindows
-        ? 18.0
-        : 20.0;
+    final disabledColor = cs.onSurface.withValues(alpha: 0.38);
+    final textColor = !entry.enabled
+        ? disabledColor
+        : entry.destructive
+        ? cs.error
+        : cs.onSurface;
+    final iconColor = !entry.enabled
+        ? disabledColor
+        : entry.destructive
+        ? cs.error
+        : cs.primary;
+    const iconSize = 20.0;
     final opticalSize = AppDesignTokens.opticalIconSize(entry.icon, iconSize);
     final icon = entry.iconWidget ?? Icon(entry.icon);
     return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: desktopContextMenu
-            ? 32
-            : isWindows
-            ? 36
-            : 44,
-      ),
+      constraints: const BoxConstraints(minHeight: 44),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: desktopContextMenu
-              ? (compact ? 8 : 10)
-              : (compact ? 10 : 12),
-          vertical: desktopContextMenu ? 5 : 6,
+          horizontal: compact ? 10 : 12,
+          vertical: 6,
         ),
         child: Row(
           children: [
@@ -1362,7 +1321,7 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
               IconTheme(
                 data: IconThemeData(
                   size: opticalSize,
-                  color: effectiveColor,
+                  color: iconColor,
                 ),
                 child: reserveIconSpace
                     ? SizedBox.square(
@@ -1377,9 +1336,7 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
                       )
                     : icon,
               ),
-              SizedBox(
-                width: desktopContextMenu ? 8 : (compact ? 8 : 12),
-              ),
+              SizedBox(width: compact ? 8 : 12),
             ],
             Expanded(
               child: Text(
@@ -1388,9 +1345,8 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontSize: desktopContextMenu ? 13.0 : null,
-                  color: effectiveColor,
-                  fontWeight: isWindows ? FontWeight.w500 : FontWeight.w700,
+                  color: textColor,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -2742,7 +2698,7 @@ class _TextSelectionMenuEntranceState extends State<_TextSelectionMenuEntrance>
                 preferredLeft: widget.anchor.dx,
                 preferredRight: widget.anchor.dx,
                 preferredTop: widget.anchor.dy,
-                menuWidth: _windowsTextSelectionMenuWidth,
+                menuWidth: _textSelectionMenuWidth,
               ),
               child:
                   disableAnimations ||

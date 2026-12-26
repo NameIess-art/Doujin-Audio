@@ -398,6 +398,36 @@ void main() {
     expect(find.text(i18n.tr('about_reward_open_failed')), findsOneWidget);
   });
 
+  testWidgets('source code shows GitHub failure message when it cannot open', (
+    tester,
+  ) async {
+    final harness = AppRuntimeWidgetTestFixture();
+    final updateService = _FakeAppUpdateService(openResult: false);
+    addTearDown(harness.dispose);
+
+    await tester.pumpWidget(
+      harness.build(
+        ProviderScope(
+          overrides: [
+            appUpdateServiceProvider.overrideWithValue(updateService),
+          ],
+          child: AboutPage(
+            versionFuture: Future.value(
+              const AppVersionInfo(versionName: '1.2.3', buildNumber: 123),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final i18n = harness.languageProvider;
+    await tester.tap(find.text(i18n.tr('about_source_code')));
+    await tester.pump();
+
+    expect(find.text(i18n.tr('about_github_open_failed')), findsOneWidget);
+  });
+
   testWidgets('about links highlight only the row on hover and press', (
     tester,
   ) async {
@@ -430,17 +460,15 @@ void main() {
       of: sourceText,
       matching: find.byType(ListTile),
     );
-    final sourceMaterial = find.ancestor(
+    final sourceCard = find.ancestor(
       of: sourceTile,
-      matching: find.byType(Material),
+      matching: find.byType(Card),
     );
     final cs = Theme.of(tester.element(sourceText)).colorScheme;
 
-    Material tileSurface() => tester.widget<Material>(sourceMaterial.first);
-    expect(tileSurface().color, Colors.transparent);
     expect(
-      tileSurface().shape,
-      const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+      tester.widget<Card>(sourceCard.first).shape,
+      const RoundedRectangleBorder(borderRadius: AppRadius.borderCard),
     );
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -457,11 +485,6 @@ void main() {
             .where((feature) => feature.color.a > 0);
     final hover = visibleInk().single.color;
     expect(hover, appHoverTint(cs));
-    expect(tileSurface().color, Colors.transparent);
-    expect(
-      (tileSurface().shape! as RoundedRectangleBorder).side,
-      BorderSide.none,
-    );
     expect(tester.widget<Text>(sourceText).style?.color, cs.onSurface);
 
     final rowBounds = tester.getRect(sourceTile);

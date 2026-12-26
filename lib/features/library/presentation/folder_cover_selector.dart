@@ -619,23 +619,23 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                           children: [
                             if (widget.compactNavigation) ...[
                               Flexible(child: _buildCompactCoverAction(i18n)),
-                              const SizedBox(width: 8),
-                              _buildCompactNavigation(i18n),
-                            ] else ...[
+                              if (_images.length > 1) ...[
+                                const SizedBox(width: 8),
+                                _buildCompactNavigation(i18n),
+                              ],
+                            ] else if (_images.length > 1) ...[
                               _CoverCaption(
                                 text:
                                     '${_currentIndex + 1} / ${_images.length}',
                               ),
-                              if (_images.length > 1) ...[
-                                const SizedBox(width: AppSpacing.xs),
-                                Flexible(
-                                  child: _CoverCaption(
-                                    text: i18n.tr(
-                                      'audio_detail_cover_swipe_hint',
-                                    ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Flexible(
+                                child: _CoverCaption(
+                                  text: i18n.tr(
+                                    'audio_detail_cover_swipe_hint',
                                   ),
                                 ),
-                              ],
+                              ),
                             ],
                           ],
                         ),

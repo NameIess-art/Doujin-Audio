@@ -13,25 +13,37 @@ final _historySourceProvider = FutureProvider.autoDispose
         ),
       );
       final rj = entry.rjCode;
+      final shouldCheckRemote = track.isRemoteSource || rj != null;
+      if (shouldCheckRemote) {
+        ref.watch(
+          remoteLibraryControllerProvider.select((controller) {
+            final match = controller.resolveHistoryWork(track, rj);
+            if (match == null) return null;
+            final available =
+                !controller.isSourceOffline(match.sourceId) &&
+                controller.workByUniqueKey(match.uniqueKey) != null;
+            return (match, available);
+          }),
+        );
+      }
       final local = await paths.localTrackForListeningWork(track, rjCode: rj);
       if (local != null || !ref.mounted) return (local: local, linked: null);
 
       CollectionWork? cachedRemote;
-      if (track.isRemoteSource || rj != null) {
+      if (shouldCheckRemote) {
         try {
           final remote = ref.read(remoteLibraryControllerProvider);
           await remote.initialize();
           if (!ref.mounted) return (local: null, linked: null);
-          final match = ref.watch(remoteLibraryControllerProvider.select(
-            (controller) => controller.resolveHistoryWork(track, rj),
-          ));
+          final match = remote.resolveHistoryWork(track, rj);
           if (match != null) {
-            final available = ref.watch(remoteLibraryControllerProvider.select(
-              (controller) => !controller.isSourceOffline(match.sourceId) &&
-                  controller.workByUniqueKey(match.uniqueKey) != null,
-            ));
+            final available =
+                !remote.isSourceOffline(match.sourceId) &&
+                remote.workByUniqueKey(match.uniqueKey) != null;
             cachedRemote = CollectionWork.remote(match);
-            if (available || rj == null) return (local: null, linked: cachedRemote);
+            if (available || rj == null) {
+              return (local: null, linked: cachedRemote);
+            }
           }
         } catch (error, stack) {
           AppLogService.warning(
@@ -77,7 +89,10 @@ class MyHistoryPage extends ConsumerStatefulWidget {
 }
 
 class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
+  static int _activeInstanceGeneration = 0;
+
   final _scroll = WindowsSmoothScrollController();
+  late final int _instanceGeneration = ++_activeInstanceGeneration;
   int _historyOpenRequest = 0;
   int _filter = 0;
   DateTimeRange? _custom;
@@ -97,16 +112,21 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
   @override
   void dispose() {
     _scroll.dispose();
-    if (_activity != null && (_filter != 0 || _expanded)) {
-      unawaited(
-        _activity.filterHistory(null).catchError((Object e, StackTrace stack) {
-          AppLogService.error(
-            'history_reset_failed',
-            error: e,
-            stackTrace: stack,
-          );
-        }),
-      );
+    final activity = _activity;
+    if (activity != null && (_filter != 0 || _expanded)) {
+      final disposedGeneration = _instanceGeneration;
+      scheduleMicrotask(() {
+        if (disposedGeneration != _activeInstanceGeneration) return;
+        unawaited(
+          activity.filterHistory(null).catchError((Object e, StackTrace stack) {
+            AppLogService.error(
+              'history_reset_failed',
+              error: e,
+              stackTrace: stack,
+            );
+          }),
+        );
+      });
     }
     super.dispose();
   }
@@ -310,29 +330,41 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     );
     var timelineWidth = 0.0;
     if (history.any((entry) => entry.lastPlayedAt != null)) {
-      final sampleText = localizations.formatTimeOfDay(
+      final sampleZero = localizations.formatTimeOfDay(
         const TimeOfDay(hour: 0, minute: 0),
+        alwaysUse24HourFormat: true,
+      );
+      final sampleWide = localizations.formatTimeOfDay(
+        const TimeOfDay(hour: 23, minute: 58),
         alwaysUse24HourFormat: true,
       );
       final textDirection = Directionality.of(context);
       final textScaler = MediaQuery.textScalerOf(context);
       final locale = Localizations.localeOf(context);
       final cacheKey = (
-        sampleText,
+        sampleZero,
+        sampleWide,
         timeStyle,
         textDirection,
         textScaler,
         locale,
       );
       if (_timelineWidthCacheKey != cacheKey) {
-        final timePainter = TextPainter(
-          text: TextSpan(text: sampleText, style: timeStyle),
-          textDirection: textDirection,
-          textScaler: textScaler,
-          locale: locale,
-        )..layout();
-        _cachedTimelineWidth = timePainter.width.ceilToDouble() + 16;
-        timePainter.dispose();
+        double measure(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: timeStyle),
+            textDirection: textDirection,
+            textScaler: textScaler,
+            locale: locale,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+
+        _cachedTimelineWidth =
+            math.max(measure(sampleZero), measure(sampleWide)).ceilToDouble() +
+            16;
         _timelineWidthCacheKey = cacheKey;
       }
       timelineWidth = _cachedTimelineWidth;

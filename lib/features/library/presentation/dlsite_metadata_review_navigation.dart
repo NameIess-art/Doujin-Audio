@@ -71,76 +71,79 @@ class ReviewWorkNavigation extends StatelessWidget {
             ? 'dlsite_review_skeleton_work_navigation'
             : 'dlsite_review_work_navigation',
       ),
-      height: 46,
+      height: null,
       radius: 23,
       padding: const EdgeInsets.symmetric(
         horizontal: HeaderFloatingButton.highlightInset,
       ),
-      child: ShimmerLoader(
-        enabled: skeleton,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            navigationButton(
-              key: ValueKey<String>(
-                skeleton
-                    ? 'dlsite_review_skeleton_previous_work'
-                    : 'dlsite_review_previous_work',
-              ),
-              icon: Icons.chevron_left_rounded,
-              tooltip: previousLabel,
-              onPressed: !canNavigatePrevious || saving
-                  ? null
-                  : onNavigatePrevious,
-            ),
-            if (hasProgress)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: skeleton
-                    ? Stack(
-                        children: [
-                          Opacity(
-                            opacity: 0,
-                            child: Text(
-                              '$batchIndex / $batchTotal',
-                              style: labelStyle,
-                            ),
-                          ),
-                          const Positioned.fill(
-                            child: ShimmerContainer(
-                              height: 14,
-                              borderRadius: 4,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text('$batchIndex / $batchTotal', style: labelStyle),
-              ),
-            navigationButton(
-              key: ValueKey<String>(
-                skeleton
-                    ? 'dlsite_review_skeleton_next_work'
-                    : 'dlsite_review_next_work',
-              ),
-              icon: Icons.chevron_right_rounded,
-              tooltip: nextLabel,
-              onPressed: !canNavigateNext || saving ? null : onNavigateNext,
-            ),
-            if (!skeleton && onSkip != null && skipLabel != null)
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 46),
+        child: ShimmerLoader(
+          enabled: skeleton,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               navigationButton(
-                key: const ValueKey<String>('dlsite_review_batch_skip'),
-                icon: Icons.skip_next_rounded,
-                tooltip: skipLabel!,
-                onPressed: saving ? null : onSkip,
+                key: ValueKey<String>(
+                  skeleton
+                      ? 'dlsite_review_skeleton_previous_work'
+                      : 'dlsite_review_previous_work',
+                ),
+                icon: Icons.chevron_left_rounded,
+                tooltip: previousLabel,
+                onPressed: !canNavigatePrevious || saving
+                    ? null
+                    : onNavigatePrevious,
               ),
-            if (!skeleton && onExclude != null && excludeLabel != null)
+              if (hasProgress)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: skeleton
+                      ? Stack(
+                          children: [
+                            Opacity(
+                              opacity: 0,
+                              child: Text(
+                                '$batchIndex / $batchTotal',
+                                style: labelStyle,
+                              ),
+                            ),
+                            const Positioned.fill(
+                              child: ShimmerContainer(
+                                height: 14,
+                                borderRadius: 4,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Text('$batchIndex / $batchTotal', style: labelStyle),
+                ),
               navigationButton(
-                key: const ValueKey<String>('dlsite_review_batch_exclude'),
-                icon: Icons.block_rounded,
-                tooltip: excludeLabel!,
-                onPressed: saving ? null : onExclude,
+                key: ValueKey<String>(
+                  skeleton
+                      ? 'dlsite_review_skeleton_next_work'
+                      : 'dlsite_review_next_work',
+                ),
+                icon: Icons.chevron_right_rounded,
+                tooltip: nextLabel,
+                onPressed: !canNavigateNext || saving ? null : onNavigateNext,
               ),
-          ],
+              if (!skeleton && onSkip != null && skipLabel != null)
+                navigationButton(
+                  key: const ValueKey<String>('dlsite_review_batch_skip'),
+                  icon: Icons.skip_next_rounded,
+                  tooltip: skipLabel!,
+                  onPressed: saving ? null : onSkip,
+                ),
+              if (!skeleton && onExclude != null && excludeLabel != null)
+                navigationButton(
+                  key: const ValueKey<String>('dlsite_review_batch_exclude'),
+                  icon: Icons.block_rounded,
+                  tooltip: excludeLabel!,
+                  onPressed: saving ? null : onExclude,
+                ),
+            ],
+          ),
         ),
       ),
     );

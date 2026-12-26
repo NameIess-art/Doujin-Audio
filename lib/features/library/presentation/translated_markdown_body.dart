@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/widgets/page_translation_scope.dart';
 
@@ -86,6 +89,22 @@ class _TranslatedMarkdownBodyState extends State<TranslatedMarkdownBody>
   @override
   GestureRecognizer createLink(String text, String? href, String title) {
     final recognizer = TapGestureRecognizer();
+    final trimmed = href?.trim();
+    final uri = trimmed == null || trimmed.isEmpty
+        ? null
+        : Uri.tryParse(trimmed);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty) {
+      recognizer.onTap = () {
+        unawaited(
+          launchUrl(
+            uri,
+            mode: LaunchMode.externalApplication,
+          ).catchError((_) => false),
+        );
+      };
+    }
     _recognizers.add(recognizer);
     return recognizer;
   }

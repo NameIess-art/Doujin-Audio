@@ -10,6 +10,8 @@ class AsmrWorkCover extends ConsumerStatefulWidget {
     this.artworkOnly = false,
     this.duration,
     this.listenStatus,
+    this.hasTopRightRibbon = false,
+    this.hasSubtitle = false,
   });
 
   final List<String> urls;
@@ -19,6 +21,8 @@ class AsmrWorkCover extends ConsumerStatefulWidget {
   final bool artworkOnly;
   final Duration? duration;
   final WorkListenStatus? listenStatus;
+  final bool hasTopRightRibbon;
+  final bool hasSubtitle;
 
   @override
   ConsumerState<AsmrWorkCover> createState() => _AsmrWorkCoverState();
@@ -94,6 +98,13 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
     final urls = widget.urls;
     final url = urls.firstOrNull ?? '';
     final renderScope = LibraryCardRenderScope.maybeOf(context);
+    final AppLanguageProvider i18n;
+    if (renderScope != null) {
+      i18n = renderScope.i18n;
+    } else {
+      ref.watch(appLanguageStateProvider);
+      i18n = ref.read(appLanguageProviderInstanceProvider);
+    }
     final coverResolution = renderScope != null
         ? renderScope.coverResolution
         : ref.watch(coverImageResolutionProvider);
@@ -189,23 +200,51 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                         Positioned(
                           left: 4,
                           top: 4,
-                          right: width <= 130 ? 56 : 4,
+                          right: widget.hasTopRightRibbon
+                              ? (width <= 130 ? 42 : 44)
+                              : 4,
                           child: Align(
                             alignment: AlignmentDirectional.topStart,
                             child: WorkListenStatusBadge(
                               status: status,
-                              label: ref
-                                  .read(appLanguageProviderInstanceProvider)
-                                  .tr(workListenStatusTranslationKey(status)),
+                              label: i18n.tr(
+                                workListenStatusTranslationKey(status),
+                              ),
                             ),
                           ),
                         ),
-                      if (widget.duration != null &&
-                          widget.duration! > Duration.zero)
+                      if ((widget.duration != null &&
+                              widget.duration! > Duration.zero) ||
+                          widget.hasSubtitle)
                         Positioned(
                           left: 4,
+                          right: widget.isSelected ? 22 : 4,
                           bottom: 4,
-                          child: DurationOverlay(duration: widget.duration!),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.duration != null &&
+                                  widget.duration! > Duration.zero)
+                                Flexible(
+                                  child: DurationOverlay(
+                                    duration: widget.duration!,
+                                  ),
+                                ),
+                              if (widget.duration != null &&
+                                  widget.duration! > Duration.zero &&
+                                  widget.hasSubtitle)
+                                const SizedBox(width: 4),
+                              if (widget.hasSubtitle)
+                                Flexible(
+                                  child: CoverOverlayLabel(
+                                    key: ValueKey<String>(
+                                      'asmr_subtitle_badge_${widget.workKey}',
+                                    ),
+                                    label: i18n.tr('subtitles'),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                     ],
                   ),

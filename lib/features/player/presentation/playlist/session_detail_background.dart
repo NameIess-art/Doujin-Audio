@@ -545,13 +545,11 @@ class _SurfacePainter extends CustomPainter {
       canvas.drawRect(bounds, paint..color = surface);
       return;
     }
-    final baseAlpha = pureBlack && highContrast
-        ? 0.94
-        : pureBlack
-        ? 0.90
-        : highContrast
-        ? 0.88
-        : (dark ? 0.76 : 0.82);
+    final baseAlpha = sessionDetailVeilBaseAlpha(
+      isDark: dark,
+      pureBlack: pureBlack,
+      highContrast: highContrast,
+    );
     paint.color = surface.withValues(alpha: baseAlpha);
     canvas.drawRect(bounds, paint);
     paint.color = Colors.white;

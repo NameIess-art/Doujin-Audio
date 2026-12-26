@@ -119,6 +119,7 @@ class AsmrDownloadFileProgress {
        downloadedBytes = task.downloadedBytes,
        fileDownloadedBytes = Map.of(task.fileDownloadedBytes),
        completedFilePaths = Set.of(task.completedFilePaths),
+       skippedFilePaths = Set.of(task.skippedFilePaths),
        failedFilePaths = keepFailures ? Set.of(task.failedFilePaths) : {},
        manuallyRetryingFilePaths = keepFailures
            ? Set.of(task.manuallyRetryingFilePaths)
@@ -138,6 +139,7 @@ class AsmrDownloadFileProgress {
   int downloadedBytes;
   final Map<String, int> fileDownloadedBytes;
   final Set<String> completedFilePaths;
+  final Set<String> skippedFilePaths;
   final Set<String> failedFilePaths;
   final Set<String> manuallyRetryingFilePaths;
 }

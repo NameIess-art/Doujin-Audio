@@ -10,7 +10,15 @@ import '../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../core/widgets/app_dialog.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/windows_smooth_scroll_controller.dart';
+import '../../features/player/application/playback_session.dart';
+import '../../features/player/presentation/floating_playback_panel.dart'
+    show floatingPlaybackSessionsProvider;
 import '../../features/player/presentation/playback_providers.dart';
+import '../../features/player/presentation/playlist/playlist_shared_helpers.dart'
+    show
+        sessionVolumeDisplayMaximum,
+        sessionVolumeDisplayValueFromGain,
+        sessionVolumeGainFromDisplayValue;
 import '../state/app_runtime_providers.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
@@ -66,12 +74,14 @@ class GlobalShortcuts extends ConsumerWidget {
     this.enabled = true,
     this.navigatorKey,
     this.navigationAllowed,
+    this.playbackOnly,
   });
 
   final Widget child;
   final bool enabled;
   final GlobalKey<NavigatorState>? navigatorKey;
   final ValueListenable<bool>? navigationAllowed;
+  final ValueListenable<bool>? playbackOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -199,8 +209,10 @@ class GlobalShortcuts extends ConsumerWidget {
     final key = event.logicalKey;
     final control = keyboard.isControlPressed;
     final alt = keyboard.isAltPressed;
+    final isPlaybackOnly = playbackOnly?.value ?? false;
+    final effectiveAllowNavigation = allowNavigation && !isPlaybackOnly;
     if (!isRepeat &&
-        allowNavigation &&
+        effectiveAllowNavigation &&
         !control &&
         !alt &&
         key == LogicalKeyboardKey.f1) {
@@ -209,7 +221,7 @@ class GlobalShortcuts extends ConsumerWidget {
       }
       return KeyEventResult.handled;
     }
-    if (!isRepeat && allowNavigation) {
+    if (!isRepeat && effectiveAllowNavigation) {
       final isEscape = !control && !alt && key == LogicalKeyboardKey.escape;
       final isBrowserBack =
           (!control && alt && key == LogicalKeyboardKey.arrowLeft) ||
@@ -256,7 +268,9 @@ class GlobalShortcuts extends ConsumerWidget {
         _focusHandlesArrowKey(context, focusContext, vertical: volume)) {
       return KeyEventResult.ignored;
     }
-    final session = ref.read(focusedPlaybackSessionProvider);
+    final session =
+        ref.read(focusedPlaybackSessionProvider) ??
+        (isPlaybackOnly ? _resolveFloatingFallbackSession(ref) : null);
     if (session == null) {
       return KeyEventResult.ignored;
     }
@@ -275,17 +289,37 @@ class GlobalShortcuts extends ConsumerWidget {
           : const Duration(seconds: -5);
       unawaited(notifications.seekSessionByOffset(session.id, offset));
     } else if (volume) {
+      final currentDisplay = sessionVolumeDisplayValueFromGain(session.volume);
+      final nextDisplay =
+          (currentDisplay + (key == LogicalKeyboardKey.arrowUp ? 0.05 : -0.05))
+              .clamp(0.0, sessionVolumeDisplayMaximum)
+              .toDouble();
       unawaited(
         ref
             .read(playbackFacadeProvider)
             .setSessionVolume(
               session.id,
-              session.volume +
-                  (key == LogicalKeyboardKey.arrowUp ? 0.05 : -0.05),
+              sessionVolumeGainFromDisplayValue(nextDisplay),
             ),
       );
     }
     return KeyEventResult.handled;
+  }
+
+  PlaybackSession? _resolveFloatingFallbackSession(WidgetRef ref) {
+    final entries = ref.read(floatingPlaybackSessionsProvider);
+    if (entries.isEmpty) return null;
+    final playback = ref.read(playbackFacadeProvider);
+    PlaybackSession? temporary;
+    PlaybackSession? first;
+    for (final entry in entries) {
+      final session = playback.sessionById(entry.id);
+      if (session == null) continue;
+      if (session.playbackRequested) return session;
+      if (entry.isTemporary) temporary ??= session;
+      first ??= session;
+    }
+    return temporary ?? first;
   }
 
   static bool _isHelpOpen = false;

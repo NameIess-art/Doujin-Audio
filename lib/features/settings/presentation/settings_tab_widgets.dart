@@ -15,12 +15,30 @@ Future<bool> _saveSettingsSwitch(
   );
 }
 
+typedef _SettingsLeaveGuard = Future<bool> Function();
+typedef _RegisterLeaveGuard =
+    void Function(Object owner, _SettingsLeaveGuard? guard);
+
+Future<bool> _confirmDiscardUnsavedChanges(
+  BuildContext context,
+  AppLanguageProvider i18n,
+) {
+  return showConfirmActionDialog(
+    context: context,
+    title: i18n.tr('unsaved_changes_title'),
+    message: i18n.tr('unsaved_changes_message'),
+    cancelLabel: i18n.tr('cancel'),
+    confirmLabel: i18n.tr('discard'),
+    icon: Icons.warning_amber_rounded,
+  );
+}
+
 Widget _settingsTitle(String text, {Color? color}) {
   return Text(
     text,
-    maxLines: 2,
+    maxLines: 3,
     softWrap: true,
-    overflow: TextOverflow.visible,
+    overflow: TextOverflow.ellipsis,
     style: color == null ? null : TextStyle(color: color),
   );
 }
@@ -59,27 +77,43 @@ Widget _settingsDropdownText(String text, {TextStyle? style}) {
     softWrap: true,
     overflow: TextOverflow.visible,
     textAlign: TextAlign.right,
-    style:
-        style ??
-        TextStyle(
-          fontWeight: defaultTargetPlatform == TargetPlatform.windows
-              ? FontWeight.w600
-              : FontWeight.w700,
-        ),
+    style: style ?? const TextStyle(fontWeight: FontWeight.w700),
   );
 }
 
 Widget _settingsDropdownRow({required Widget label, required Widget dropdown}) {
-  return Table(
-    columnWidths: const {
-      0: _SettingsOptionColumnWidth(flex: 1),
-      1: FixedColumnWidth(_settingsDropdownGap),
-      2: _SettingsOptionColumnWidth(),
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final textScale = MediaQuery.textScalerOf(context).scale(1);
+      final stacked =
+          textScale >= 1.25 ||
+          (constraints.hasBoundedWidth && constraints.maxWidth < 220);
+      if (stacked) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              label,
+              const SizedBox(height: 4),
+              Align(alignment: AlignmentDirectional.centerEnd, child: dropdown),
+            ],
+          ),
+        );
+      }
+      return Table(
+        columnWidths: const {
+          0: _SettingsOptionColumnWidth(flex: 1),
+          1: FixedColumnWidth(_settingsDropdownGap),
+          2: _SettingsOptionColumnWidth(),
+        },
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          TableRow(children: [label, const SizedBox.shrink(), dropdown]),
+        ],
+      );
     },
-    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-    children: [
-      TableRow(children: [label, const SizedBox.shrink(), dropdown]),
-    ],
   );
 }
 
@@ -124,30 +158,67 @@ Widget _settingsChoice<T>({
   required ValueChanged<T>? onChanged,
   bool enabled = true,
   Color? titleColor,
-}) => ListTile(
+}) => _SettingsChoiceTile<T>(
   key: key,
-  enabled: enabled,
   leading: leading,
-  title: _settingsDropdownRow(
-    label: _settingsTitle(title, color: titleColor),
-    dropdown: _settingsDropdown<T>(
-      value: value,
-      onChanged: onChanged == null
-          ? null
-          : (next) {
-              if (next != null) onChanged(next);
-            },
-      items: [
-        for (final item in values)
-          DropdownMenuItem<T>(
-            value: item,
-            child: _settingsDropdownText(labelFor(item)),
-          ),
-      ],
-    ),
-  ),
-  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+  title: title,
+  value: value,
+  values: values,
+  labelFor: labelFor,
+  onChanged: onChanged,
+  enabled: enabled,
+  titleColor: titleColor,
 );
+
+class _SettingsChoiceTile<T> extends StatelessWidget {
+  const _SettingsChoiceTile({
+    super.key,
+    required this.leading,
+    required this.title,
+    required this.value,
+    required this.values,
+    required this.labelFor,
+    required this.onChanged,
+    required this.enabled,
+    this.titleColor,
+  });
+
+  final Widget leading;
+  final String title;
+  final T value;
+  final Iterable<T> values;
+  final String Function(T) labelFor;
+  final ValueChanged<T>? onChanged;
+  final bool enabled;
+  final Color? titleColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      enabled: enabled,
+      leading: leading,
+      title: _settingsDropdownRow(
+        label: _settingsTitle(title, color: titleColor),
+        dropdown: _settingsDropdown<T>(
+          value: value,
+          onChanged: onChanged == null
+              ? null
+              : (next) {
+                  if (next != null) onChanged!(next);
+                },
+          items: [
+            for (final item in values)
+              DropdownMenuItem<T>(
+                value: item,
+                child: _settingsDropdownText(labelFor(item)),
+              ),
+          ],
+        ),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+    );
+  }
+}
 
 ValueChanged<T> _saveChoice<T>(
   BuildContext context,

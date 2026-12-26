@@ -1,6 +1,10 @@
 part of 'collection_page.dart';
 
-Widget _addMenu(BuildContext context, WidgetRef ref, WorkGroup group) {
+List<_Action> _buildAddActions(
+  BuildContext context,
+  WidgetRef ref,
+  WorkGroup group,
+) {
   final lang = ref.read(appLanguageProviderInstanceProvider);
   Future<void> add({bool? local}) async {
     final List<CollectionWork> works;
@@ -26,21 +30,26 @@ Widget _addMenu(BuildContext context, WidgetRef ref, WorkGroup group) {
     }
   }
 
+  return [
+    _action(
+      Icons.folder_rounded,
+      lang.tr('collection_from_local'),
+      () => add(local: true),
+    ),
+    _action(
+      Icons.public_rounded,
+      lang.tr('collection_from_online'),
+      () => add(local: false),
+    ),
+    _action(Icons.search_rounded, lang.tr('collection_by_code'), () => add()),
+  ];
+}
+
+Widget _addMenu(BuildContext context, WidgetRef ref, WorkGroup group) {
+  final lang = ref.read(appLanguageProviderInstanceProvider);
   return _menu(
     lang.tr('add'),
-    [
-      _action(
-        Icons.folder_rounded,
-        lang.tr('collection_from_local'),
-        () => add(local: true),
-      ),
-      _action(
-        Icons.public_rounded,
-        lang.tr('collection_from_online'),
-        () => add(local: false),
-      ),
-      _action(Icons.search_rounded, lang.tr('collection_by_code'), () => add()),
-    ],
+    _buildAddActions(context, ref, group),
     key: const ValueKey('collection_member_add_button'),
     icon: Icons.add_rounded,
   );
@@ -171,6 +180,19 @@ class _MembersState extends ConsumerState<_Members> {
     if (staged.isNotEmpty) setState(() => _selected.removeAll(staged));
   }
 
+  Future<void> _showEmptyAddMenu(BuildContext anchorContext) async {
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    final origin = box == null
+        ? MediaQuery.sizeOf(anchorContext).center(Offset.zero)
+        : box.localToGlobal(box.size.center(Offset.zero));
+    final selected = await showUnifiedContextMenu<VoidCallback>(
+      context: anchorContext,
+      globalPosition: origin,
+      entries: _buildAddActions(context, ref, group),
+    );
+    selected?.call();
+  }
+
   Widget _tile(
     CollectionWork work,
     double? width, {
@@ -189,7 +211,7 @@ class _MembersState extends ConsumerState<_Members> {
         lookup: () => _lookup(work),
         remove: () => _remove([work]),
       ),
-      enabled: !selecting && !work.remoteOffline,
+      enabled: !selecting,
       shape: LibraryLikeCardMetrics.cardShape,
       skipTraversal: true,
       child: CollectionWorkTile(
@@ -198,18 +220,18 @@ class _MembersState extends ConsumerState<_Members> {
         selected: selected,
         selectionMode: selecting,
         showPlaybackActions: true,
-        onTap: work.remoteOffline
+        onTap: selecting
+            ? () => _toggle(work)
+            : work.remoteOffline
             ? null
             : () {
-                if (selecting) {
-                  _toggle(work);
-                } else if (!work.available) {
+                if (!work.available) {
                   unawaited(_bind(work));
                 } else {
                   unawaited(openCollectionWork(context, ref, work));
                 }
               },
-        onLongPress: work.remoteOffline ? null : () => _toggle(work),
+        onLongPress: () => _toggle(work),
       ),
     );
     return AnimatedReorderItem(
@@ -303,8 +325,7 @@ class _MembersState extends ConsumerState<_Members> {
               if (!_removingMemberIds.contains(item.work.id)) item,
           ];
     late final visibleIds = {
-      for (final item in activeItems)
-        if (!item.work.remoteOffline) item.work.id,
+      for (final item in activeItems) item.work.id,
     };
     if (_selected.isNotEmpty) {
       _selected.removeWhere((id) => !visibleIds.contains(id));
@@ -362,21 +383,20 @@ class _MembersState extends ConsumerState<_Members> {
       onSelected: (v) => setState(() => _filter = v),
       labelBuilder: (key) => lang.tr('collection_$key'),
     );
-    final actions = [
-      IconButton(
-        key: const ValueKey('collection_member_search_button'),
-        tooltip: lang.tr('search'),
-        icon: const Icon(Icons.search_rounded),
-        onPressed: _openSearchPage,
-      ),
-      _addMenu(context, ref, group),
-      IconButton(
-        key: const ValueKey('collection_member_sort_button'),
-        tooltip: lang.tr('sort_by'),
-        icon: const Icon(Icons.sort_rounded),
-        onPressed: _pickSort,
-      ),
-    ];
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final searchButton = IconButton(
+      key: const ValueKey('collection_member_search_button'),
+      tooltip: lang.tr('search'),
+      icon: const Icon(Icons.search_rounded),
+      onPressed: _openSearchPage,
+    );
+    final addButton = _addMenu(context, ref, group);
+    final sortButton = IconButton(
+      key: const ValueKey('collection_member_sort_button'),
+      tooltip: lang.tr('sort_by'),
+      icon: const Icon(Icons.sort_rounded),
+      onPressed: _pickSort,
+    );
     final cs = Theme.of(context).colorScheme;
     final header = TopPageHeader(
       topCapsuleChild: Row(
@@ -435,15 +455,32 @@ class _MembersState extends ConsumerState<_Members> {
         ],
       ),
       titleWidget: categoryBar,
-      trailing: Theme.of(context).platform == TargetPlatform.windows
-          ? HeaderActionPill(children: actions)
+      trailing: isWindows
+          ? HeaderActionPill(
+              children: [
+                searchButton,
+                const WorkPageTranslationButton(
+                  buttonKey: 'collection_translation',
+                  compact: true,
+                  grouped: true,
+                ),
+                addButton,
+                sortButton,
+              ],
+            )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final (index, action) in actions.indexed) ...[
-                  if (index > 0) TopPageHeader.buttonGap,
-                  HeaderFloatingButton(child: action),
-                ],
+                HeaderFloatingButton(child: searchButton),
+                TopPageHeader.buttonGap,
+                const WorkPageTranslationButton(
+                  buttonKey: 'collection_translation',
+                  compact: true,
+                ),
+                TopPageHeader.buttonGap,
+                HeaderFloatingButton(child: addButton),
+                TopPageHeader.buttonGap,
+                HeaderFloatingButton(child: sortButton),
               ],
             ),
     );
@@ -460,12 +497,18 @@ class _MembersState extends ConsumerState<_Members> {
           top: widget.topInset,
           bottom: widget.bottomInset,
         ),
-        child: AppEmptyState(
-          icon: all.isEmpty
-              ? Icons.folder_special_rounded
-              : Icons.filter_alt_off_rounded,
-          title: lang.tr(
-            all.isEmpty ? 'collection_empty_items' : 'collection_no_results',
+        child: Builder(
+          builder: (emptyContext) => AppEmptyState(
+            icon: all.isEmpty
+                ? Icons.folder_special_rounded
+                : Icons.filter_alt_off_rounded,
+            title: lang.tr(
+              all.isEmpty ? 'collection_empty_items' : 'collection_no_results',
+            ),
+            actionLabel: all.isEmpty ? lang.tr('add') : null,
+            onAction: all.isEmpty
+                ? () => unawaited(_showEmptyAddMenu(emptyContext))
+                : null,
           ),
         ),
       ),

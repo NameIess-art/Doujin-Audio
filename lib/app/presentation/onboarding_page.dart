@@ -130,7 +130,30 @@ class OnboardingPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final actions = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppPrimaryButton(
+          autofocus: true,
+          onPressed: isCompleting ? null : onComplete,
+          isLoading: isCompleting,
+          label: i18n.tr('onboarding_start'),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        AppSecondaryButton(
+          onPressed: () => Navigator.of(context).push(
+            buildAppPageRoute<void>(
+              context: context,
+              child: const PrivacySummaryPage(),
+            ),
+          ),
+          label: i18n.tr('privacy_summary_action'),
+        ),
+      ],
+    );
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -194,21 +217,17 @@ class OnboardingPage extends ConsumerWidget {
                           ),
                           const Spacer(flex: 2),
                           const SizedBox(height: AppSpacing.md),
-                          AppPrimaryButton(
-                            onPressed: isCompleting ? null : onComplete,
-                            isLoading: isCompleting,
-                            label: i18n.tr('onboarding_start'),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          AppSecondaryButton(
-                            onPressed: () => Navigator.of(context).push(
-                              buildAppPageRoute<void>(
-                                context: context,
-                                child: const PrivacySummaryPage(),
+                          if (isWindows)
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 320,
+                                ),
+                                child: actions,
                               ),
-                            ),
-                            label: i18n.tr('privacy_summary_action'),
-                          ),
+                            )
+                          else
+                            actions,
                         ],
                       ),
                     ),
@@ -252,9 +271,12 @@ class _TrustPoint extends StatelessWidget {
           ),
           const SizedBox(width: 16),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+              ),
             ),
           ),
         ],

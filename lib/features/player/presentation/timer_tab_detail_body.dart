@@ -93,6 +93,7 @@ extension _TimerTabDetailBody on _TimerTabState {
               icon: Icons.restore_rounded,
               title: i18n.tr('auto_resume_after_timer'),
               verticalPadding: 8,
+              toggled: timerState.autoResumeEnabled,
               onTap: () {
                 final nextValue = !timerState.autoResumeEnabled;
                 AppInteractionFeedback.trigger(
@@ -160,6 +161,7 @@ extension _TimerTabDetailBody on _TimerTabState {
                 icon: Icons.music_note_rounded,
                 title: i18n.tr('stop_after_current_track'),
                 verticalPadding: 8,
+                toggled: timerState.stopAfterCurrentTrack,
                 onTap: () {
                   AppInteractionFeedback.trigger(
                     AppInteractionFeedbackType.selection,
@@ -209,46 +211,54 @@ extension _TimerTabDetailBody on _TimerTabState {
     required double verticalPadding,
     required VoidCallback onTap,
     required Widget trailing,
-  }) => Material(
-    color: cs.surfaceContainerLow,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(tokens.radiusCard),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: AppEntryInkWell(
-      borderRadius: BorderRadius.circular(tokens.radiusCard),
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: verticalPadding,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: cs.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(tokens.radiusSmall),
+    bool? toggled,
+  }) {
+    final effectiveTrailing = toggled != null
+        ? ExcludeFocus(child: ExcludeSemantics(child: trailing))
+        : trailing;
+    final tile = Material(
+      color: cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: AppEntryInkWell(
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: verticalPadding,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(tokens.radiusSmall),
+                ),
+                child: Icon(icon, size: 20, color: cs.primary),
               ),
-              child: Icon(icon, size: 20, color: cs.primary),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                  ),
                 ),
               ),
-            ),
-            trailing,
-          ],
+              effectiveTrailing,
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+    if (toggled == null) return tile;
+    return Semantics(container: true, toggled: toggled, child: tile);
+  }
 }

@@ -632,6 +632,32 @@ void main() {
     expect(ids, const <String>['RJ01553075']);
   });
 
+  test('cover download replaces an existing local cover atomically', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final root = await Directory.systemTemp.createTemp('dlsite_cover_replace_');
+    final destination = File(
+      '${root.path}${Platform.pathSeparator}dlsite_RJ01014447_cover.jpg',
+    )..writeAsBytesSync(const [1, 2, 3]);
+    final subscription = server.listen((request) async {
+      request.response.add(const [9, 8, 7]);
+      await request.response.close();
+    });
+    addTearDown(() async {
+      await subscription.cancel();
+      await server.close(force: true);
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+
+    await DlsiteMetadataService().downloadCover(
+      coverUrl: 'http://${server.address.address}:${server.port}/cover.jpg',
+      folderPath: root.path,
+      rjCode: 'RJ01014447',
+    );
+
+    expect(await destination.readAsBytes(), const [9, 8, 7]);
+    expect(root.listSync().map((e) => e.path).toList(), [destination.path]);
+  });
+
   test('cover download discards response stream on non-2xx status', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final root = await Directory.systemTemp.createTemp('dlsite_cover_404_');

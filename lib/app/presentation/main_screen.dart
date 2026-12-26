@@ -4,7 +4,6 @@ import '../../features/player/presentation/floating_playback_panel.dart'
 import '../../features/settings/presentation/settings_providers.dart';
 import '../../features/settings/presentation/settings_tab.dart';
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
 
@@ -85,7 +84,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
   static final Listenable _emptyListenable = Listenable.merge(
     const <Listenable?>[],
   );
-  double _stablePortraitTopPadding = 0;
   bool _isMenuCollapsed = false;
   bool _sidebarForcedCollapsed = false;
   bool _sidebarDisableAnimations = false;
@@ -126,6 +124,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   final GlobalKey _desktopPlaybackGeometryKey = GlobalKey();
   final _mainMenuOverlayKey = GlobalKey<OverlayState>();
   int _pageSwitchCoordinatorGeneration = 0;
+  int _pendingPageSwitchRequest = 0;
 
   Offset _menuIconCollapseOffset(
     MainDestinationType source,
@@ -594,7 +593,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _handlePlayingSessionChanged(bool hasPlayingSession) {
     if (!mounted || !ref.read(coreRuntimeReadyProvider)) return;
-    if (Platform.isAndroid &&
+    if (defaultTargetPlatform == TargetPlatform.android &&
         hasPlayingSession &&
         !_backgroundPlaybackPromptShownThisLaunch &&
         !_backgroundPlaybackPromptQueued) {
@@ -794,7 +793,17 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   void didChangeMetrics() {
-    if (_isKeyboardVisible || (_windowResizingListenable?.value ?? false)) {
+    if (defaultTargetPlatform == TargetPlatform.windows &&
+        windowsFloatingPlayerControls.floatingPlayer.value) {
+      _metricsRecoveryTimer?.cancel();
+      _metricsWarmupTimer?.cancel();
+      return;
+    }
+    if ((_windowResizingListenable?.value ?? false) ||
+        (_isKeyboardVisible &&
+            !_hasSizeOrOrientationChangeDuringKeyboard(
+              _currentLogicalViewSize(),
+            ))) {
       _metricsRecoveryTimer?.cancel();
       _metricsWarmupTimer?.cancel();
       return;
@@ -804,6 +813,16 @@ class _MainScreenState extends ConsumerState<MainScreen>
       const Duration(milliseconds: 16),
       _recoverAfterMetricsChange,
     );
+  }
+
+  bool _hasSizeOrOrientationChangeDuringKeyboard(Size current) {
+    if (current.width <= 0 || current.height <= 0) return false;
+    final previous = _lastRecoveredViewSize;
+    if (previous == null) return true;
+    final widthChanged = (previous.width - current.width).abs() > 0.5;
+    final orientationChanged =
+        (previous.width > previous.height) != (current.width > current.height);
+    return widthChanged || orientationChanged;
   }
 
   (bool isTiny, bool isNarrowSplit) _windowsBreakpoints(Size size) => (
@@ -838,7 +857,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _lastRecoveredViewSize != null) {
       return _lastRecoveredViewSize!;
     }
-    if (_isKeyboardVisible && _lastRecoveredViewSize != null) {
+    if (_isKeyboardVisible &&
+        _lastRecoveredViewSize != null &&
+        !_hasSizeOrOrientationChangeDuringKeyboard(current)) {
       return Size(current.width, _lastRecoveredViewSize!.height);
     }
     return current;
@@ -849,10 +870,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
   }
 
   bool _hasRecoverableViewMetricChange() {
-    if (_isKeyboardVisible) return false;
-
     final size = _currentLogicalViewSize();
     if (size.width <= 0 || size.height <= 0) return false;
+    if (_isKeyboardVisible &&
+        !_hasSizeOrOrientationChangeDuringKeyboard(size)) {
+      return false;
+    }
+
     final previousSize = _lastRecoveredViewSize;
 
     _lastRecoveredViewSize = size;
@@ -867,7 +891,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _recoverAfterMetricsChange() {
     if (!mounted) return;
-    if (_isKeyboardVisible) {
+    if (defaultTargetPlatform == TargetPlatform.windows &&
+        windowsFloatingPlayerControls.floatingPlayer.value) {
+      _metricsRecoveryTimer?.cancel();
+      _metricsWarmupTimer?.cancel();
       return;
     }
 
@@ -1013,6 +1040,24 @@ class _MainScreenState extends ConsumerState<MainScreen>
     UiInteractionCoordinator.instance.cancelInteraction(_foregroundInteraction);
   }
 
+  bool _shouldIgnoreShellTabShortcut() {
+    final detailNavigation = WorkDetailNavigationScope.maybeOf(context);
+    if (detailNavigation?.menuDismiss.value != null) return true;
+    if (detailNavigation?.hasPopupRoute == true) return true;
+    if (ModalRoute.of(context)?.isCurrent == false) return true;
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext != null) {
+      if (focusContext.findAncestorStateOfType<EditableTextState>() != null) {
+        return true;
+      }
+      final modalRoute = ModalRoute.of(focusContext);
+      if (modalRoute != null && modalRoute is! PageRoute<dynamic>) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void _switchPage(int index) {
     final destinations = _currentDestinations();
     if (index < 0 ||
@@ -1028,6 +1073,43 @@ class _MainScreenState extends ConsumerState<MainScreen>
       return;
     }
 
+    final detailNavigation = _previousNavigationLayout?.$2 == true
+        ? WorkDetailNavigationScope.maybeOf(context)
+        : null;
+    if (detailNavigation?.topGuardedContentRoute != null) {
+      final request = ++_pendingPageSwitchRequest;
+      unawaited(
+        _switchPageAfterGuardedContentPop(index, detailNavigation!, request),
+      );
+      return;
+    }
+
+    _pendingPageSwitchRequest++;
+    _commitSwitchPage(index, destinations, detailNavigation);
+  }
+
+  Future<void> _switchPageAfterGuardedContentPop(
+    int index,
+    WorkDetailNavigation detailNavigation,
+    int request,
+  ) async {
+    final resolved = await detailNavigation.resolveGuardedContentBeforeReset();
+    if (!mounted || !resolved || request != _pendingPageSwitchRequest) return;
+    if (detailNavigation.topGuardedContentRoute != null) {
+      await _switchPageAfterGuardedContentPop(index, detailNavigation, request);
+      return;
+    }
+    final destinations = _currentDestinations();
+    if (index < 0 || index >= destinations.length) return;
+    if (index == _activePageIndex.value) return;
+    _commitSwitchPage(index, destinations, detailNavigation);
+  }
+
+  void _commitSwitchPage(
+    int index,
+    List<MainDestination> destinations,
+    WorkDetailNavigation? detailNavigation,
+  ) {
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
     );
@@ -1038,9 +1120,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final coordinator = UiInteractionCoordinator.instance;
     coordinator.beginNavigation(_pageSwitchInteraction, lockInput: false);
     _pageSwitchCoordinatorGeneration = coordinator.beginGeneration();
-    if (_previousNavigationLayout?.$2 == true) {
-      WorkDetailNavigationScope.maybeOf(context)?.resetContent();
-    }
+    detailNavigation?.resetContent();
     _activePageIndex.value = index;
     final destination = destinations[index].type;
     ref.read(browsePageStateStoreProvider).update('main', {
@@ -1199,14 +1279,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final layoutSize = _desktopResizeShellSize ?? _layoutViewSize();
     final width = layoutSize.width;
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-    final padding = isWindows ? EdgeInsets.zero : MediaQuery.paddingOf(context);
-    final viewPadding = isWindows
-        ? EdgeInsets.zero
-        : MediaQuery.viewPaddingOf(context);
     final orientation = isWindows
         ? Orientation.landscape
         : MediaQuery.orientationOf(context);
-    final rawTop = padding.top;
     final isLargeScreen = width >= _desktopBreakpoint;
     final isDesktop =
         isWindows || orientation == Orientation.landscape || isLargeScreen;
@@ -1228,22 +1303,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
             (state) => state.overlaySessions.isNotEmpty,
           ),
         );
-
-    if (!isDesktop && rawTop > _stablePortraitTopPadding) {
-      _stablePortraitTopPadding = rawTop;
-    }
-
-    final effectiveTop = !isDesktop && _stablePortraitTopPadding > 0
-        ? max(rawTop, _stablePortraitTopPadding)
-        : rawTop;
-    final effectivePadding = effectiveTop != rawTop
-        ? padding.copyWith(top: effectiveTop)
-        : padding;
-    final effectiveViewPadding = !isDesktop && _stablePortraitTopPadding > 0
-        ? viewPadding.copyWith(
-            top: max(viewPadding.top, _stablePortraitTopPadding),
-          )
-        : viewPadding;
 
     final content = ListenableBuilder(
       // Only landscape changes the main layout when a detail pane opens.
@@ -1290,6 +1349,17 @@ class _MainScreenState extends ConsumerState<MainScreen>
             if (isLandscape) _buildLandscapePlaybackBar(),
           ],
         );
+        final regionContent = ColoredBox(
+          color: isLandscape
+              ? landscapeNavigationBackground(Theme.of(context).colorScheme)
+              : Colors.transparent,
+          child: ClipRRect(
+            key: const ValueKey('main_content_clip'),
+            borderRadius: contentRadius,
+            clipBehavior: isLandscape ? Clip.antiAlias : Clip.none,
+            child: mainContent,
+          ),
+        );
         final bodyChild = Stack(
           fit: StackFit.expand,
           children: [
@@ -1317,7 +1387,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
                               alignment: Alignment.topLeft,
                               child: ValueListenableBuilder<double?>(
                                 valueListenable: _detailWidthPreference,
-                                builder: (context, detailFraction, _) =>
+                                child: regionContent,
+                                builder: (context, detailFraction, contentChild) =>
                                     LayoutBuilder(
                                       builder: (context, constraints) {
                                         final contentWidth = splitContent
@@ -1326,49 +1397,38 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                                 detailFraction: detailFraction,
                                               )
                                             : constraints.maxWidth;
-                                        final mediaQuery = MediaQuery.of(
-                                          context,
-                                        );
                                         return SizedBox(
                                           key: const ValueKey(
                                             'main_content_region',
                                           ),
                                           width: contentWidth,
                                           height: constraints.maxHeight,
-                                          child: MediaQuery(
-                                            data: mediaQuery.copyWith(
-                                              size: Size(
-                                                contentWidth,
-                                                constraints.maxHeight,
-                                              ),
-                                              padding: splitContent
-                                                  ? mediaQuery.padding
-                                                        .copyWith(right: 0)
-                                                  : mediaQuery.padding,
-                                              viewPadding: splitContent
-                                                  ? mediaQuery.viewPadding
-                                                        .copyWith(right: 0)
-                                                  : mediaQuery.viewPadding,
-                                            ),
-                                            child: ColoredBox(
-                                              color: isLandscape
-                                                  ? landscapeNavigationBackground(
-                                                      Theme.of(
-                                                        context,
-                                                      ).colorScheme,
-                                                    )
-                                                  : Colors.transparent,
-                                              child: ClipRRect(
-                                                key: const ValueKey(
-                                                  'main_content_clip',
+                                          child: Builder(
+                                            builder: (context) {
+                                              // Isolate MediaQuery.of from LayoutBuilder
+                                              // so IME frames do not re-run layout
+                                              // calculations or rebuild the content shell.
+                                              final mediaQuery = MediaQuery.of(
+                                                context,
+                                              );
+                                              return MediaQuery(
+                                                data: mediaQuery.copyWith(
+                                                  size: Size(
+                                                    contentWidth,
+                                                    constraints.maxHeight,
+                                                  ),
+                                                  padding: splitContent
+                                                      ? mediaQuery.padding
+                                                            .copyWith(right: 0)
+                                                      : mediaQuery.padding,
+                                                  viewPadding: splitContent
+                                                      ? mediaQuery.viewPadding
+                                                            .copyWith(right: 0)
+                                                      : mediaQuery.viewPadding,
                                                 ),
-                                                borderRadius: contentRadius,
-                                                clipBehavior: isLandscape
-                                                    ? Clip.antiAlias
-                                                    : Clip.none,
-                                                child: mainContent,
-                                              ),
-                                            ),
+                                                child: contentChild!,
+                                              );
+                                            },
                                           ),
                                         );
                                       },
@@ -1428,16 +1488,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
             child: shell,
           );
         }
-        // Forward live IME metrics without rebuilding the main shell.
-        return Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              padding: effectivePadding,
-              viewPadding: effectiveViewPadding,
-            ),
-            child: shell,
-          ),
-        );
+        return shell;
       },
     );
     return defaultTargetPlatform == TargetPlatform.windows
@@ -1451,6 +1502,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
                 LogicalKeyboardKey.digit5,
               ].indexed)
                 SingleActivator(key, control: true): () {
+                  if (_shouldIgnoreShellTabShortcut()) return;
                   _switchPage(index);
                 },
               for (final backwards in [false, true])
@@ -1458,8 +1510,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
                   LogicalKeyboardKey.tab,
                   control: true,
                   shift: backwards,
-                ): () =>
-                    _cycleNavigationPage(backwards),
+                ): () {
+                  if (_shouldIgnoreShellTabShortcut()) return;
+                  _cycleNavigationPage(backwards);
+                },
             },
             child: Focus(autofocus: true, skipTraversal: true, child: content),
           )

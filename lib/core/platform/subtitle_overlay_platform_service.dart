@@ -40,8 +40,8 @@ class SubtitleOverlayPlatformService {
     return _invokeBestEffort(SubtitleOverlayMethod.stopOverlay);
   }
 
-  Future<void> updateSubtitle(List<SubtitleOverlayEntry> entries) {
-    return _invokeBestEffort(
+  Future<bool> updateSubtitle(List<SubtitleOverlayEntry> entries) {
+    return _invokeCommandOk(
       SubtitleOverlayMethod.updateSubtitle,
       <String, Object?>{
         'entries': [
@@ -52,7 +52,7 @@ class SubtitleOverlayPlatformService {
     );
   }
 
-  Future<void> updateStyle(Map<String, Object?> style) {
+  Future<bool> updateStyle(Map<String, Object?> style) {
     final arguments = Map<String, Object?>.of(style);
     const ranges = <String, (double, double)>{
       'fontSize': (10, 100),
@@ -75,7 +75,7 @@ class SubtitleOverlayPlatformService {
       }
       arguments[entry.key] = value.toDouble();
     }
-    return _invokeBestEffort(SubtitleOverlayMethod.updateStyle, arguments);
+    return _invokeCommandOk(SubtitleOverlayMethod.updateStyle, arguments);
   }
 
   Future<bool> _invokeBool(String method) async {
@@ -88,12 +88,17 @@ class SubtitleOverlayPlatformService {
   }
 
   Future<void> _invokeBestEffort(String method, [Object? arguments]) async {
+    await _invokeCommandOk(method, arguments);
+  }
+
+  Future<bool> _invokeCommandOk(String method, [Object? arguments]) async {
     final result = await _client.invoke<Object?>(
       method,
       arguments: arguments,
       decode: (value) => value,
     );
     _logFailure(method, result);
+    return result.isOk;
   }
 
   void _logFailure<T>(String method, NativeResult<T> result) {

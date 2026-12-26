@@ -903,7 +903,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
       );
       if (item.depth > 0) {
         treeItem = Padding(
-          padding: EdgeInsets.only(left: item.depth * 8.0),
+          padding: EdgeInsets.only(left: math.min(item.depth * 8.0, 64.0)),
           child: treeItem,
         );
       }

@@ -182,6 +182,8 @@ class _DlsiteMetadataReviewPageState
   AudioDetail? _editingDetail;
   AudioDetail? _fetchedAppliedDetail;
   int _coverRefreshVersion = 0;
+  String? _remoteCoverUrl;
+  Future<String?>? _remoteCoverFuture;
   List<DlsiteMetadata> _candidates = const <DlsiteMetadata>[];
   int _candidateIndex = 0;
   Object? _error;
@@ -981,6 +983,16 @@ class _DlsiteMetadataReviewPageState
     });
   }
 
+  Future<String?> _remoteCoverFutureFor(String url, {bool force = false}) {
+    if (!force && _remoteCoverUrl == url && _remoteCoverFuture != null) {
+      return _remoteCoverFuture!;
+    }
+    _remoteCoverUrl = url;
+    return _remoteCoverFuture = ref
+        .read(libraryCoverUiControllerProvider)
+        .deferredRemoteCover(url);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
@@ -998,50 +1010,23 @@ class _DlsiteMetadataReviewPageState
       ref.watch(coverImageResolutionProvider),
     );
 
-    final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 100;
+    final isMobileKeyboardOpen =
+        keyboardOpen && Theme.of(context).platform != TargetPlatform.windows;
     final hasBatchNavigation =
         widget.onBatchNavigate != null ||
         (widget.batchIndex != null && widget.batchTotal != null);
-    final shortHeight = mediaSize.height < 480;
+    final showBatchNavigation = hasBatchNavigation && !isMobileKeyboardOpen;
     final bottomSafeInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
-    );
-    final coverMaxHeight = math.min(
-      360.0,
-      math.max(180.0, mediaSize.height * 0.48),
-    );
-    final coverMaxWidth = math.min(
-      480.0,
-      coverMaxHeight * kStandardCoverAspectRatio,
     );
     final reviewTitle = widget.editing
         ? i18n.tr('audio_detail_edit_info')
         : i18n.tr('dlsite_review_title');
     final targetName = PathDisplay.fileName(widget.detail.target.targetPath);
     final hasCandidateNavigation = _candidates.length > 1 && !_loading;
-
-    _scheduleHeaderMeasurement((
-      reviewTitle,
-      targetName,
-      widget.batchIndex,
-      widget.batchTotal,
-      hasCandidateNavigation,
-      mediaSize.width,
-      shortHeight,
-      mediaPadding.top,
-      MediaQuery.textScalerOf(context),
-      i18n.language,
-    ));
-
-    final defaultHeaderHeight =
-        mediaPadding.top + (shortHeight ? 100.0 : 135.0);
-    final effectiveHeaderHeight = _headerHeight > 0
-        ? _headerHeight
-        : defaultHeaderHeight;
-    final listTopPadding =
-        effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
 
     final Widget? headerTrailing = widget.editing
         ? HeaderFloatingButton(
@@ -1085,70 +1070,99 @@ class _DlsiteMetadataReviewPageState
 
     final page = Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
-      body: PageHeaderInset(
-        topInset: listTopPadding,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final tokens = AppDesignTokens.of(context);
-            final maxContentWidth = tokens.readableContentMaxWidth;
-            Widget centeredCover(Widget child) => Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: coverMaxWidth,
-                  maxHeight: coverMaxHeight,
-                ),
-                child: child,
-              ),
-            );
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final layoutWidth = constraints.maxWidth;
+          final layoutHeight = constraints.maxHeight;
+          final shortHeight = layoutHeight < 480;
+          final compactTargetHeader = shortHeight || isMobileKeyboardOpen;
+          final coverMaxHeight = math.min(
+            360.0,
+            math.max(180.0, layoutHeight * 0.48),
+          );
+          final coverMaxWidth = math.min(
+            480.0,
+            coverMaxHeight * kStandardCoverAspectRatio,
+          );
+          _scheduleHeaderMeasurement((
+            reviewTitle,
+            targetName,
+            widget.batchIndex,
+            widget.batchTotal,
+            hasCandidateNavigation,
+            layoutWidth,
+            compactTargetHeader,
+            mediaPadding.top,
+            MediaQuery.textScalerOf(context),
+            i18n.language,
+          ));
+          final defaultHeaderHeight =
+              mediaPadding.top + (compactTargetHeader ? 100.0 : 135.0);
+          final effectiveHeaderHeight = _headerHeight > 0
+              ? _headerHeight
+              : defaultHeaderHeight;
+          final listTopPadding =
+              effectiveHeaderHeight + AppPageHeaderMetrics.firstContentSpacing;
 
-            Widget remoteCover(String url) {
-              Future<String?> load() => ref
-                  .read(libraryCoverUiControllerProvider)
-                  .deferredRemoteCover(url);
-              return centeredCover(
-                CoverArtworkFrame(
-                  borderRadius: BorderRadius.circular(tokens.radiusSection),
-                  child: AspectRatio(
-                    aspectRatio: kStandardCoverAspectRatio,
-                    child: AsyncRemoteCoverImage(
-                      url: url,
-                      future: load(),
-                      initialPath: library.resolvedCoverPathForRemoteCover(url),
-                      retryFutureBuilder: load,
-                      fit: BoxFit.cover,
-                      cacheWidth: coverCacheWidth,
-                      useDefaultCacheWidth: coverCacheWidth != null,
-                      loadingBuilder: (_) => const CoverLoadingArtwork(
-                        placeholder: CoverFallbackArtwork(),
-                      ),
-                      fallbackBuilder: (_) => const CoverFallbackArtwork(),
+          final tokens = AppDesignTokens.of(context);
+          final maxContentWidth = tokens.readableContentMaxWidth;
+          Widget centeredCover(Widget child) => Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: coverMaxWidth,
+                maxHeight: coverMaxHeight,
+              ),
+              child: child,
+            ),
+          );
+
+          Widget remoteCover(String url) {
+            return centeredCover(
+              CoverArtworkFrame(
+                borderRadius: BorderRadius.circular(tokens.radiusSection),
+                child: AspectRatio(
+                  aspectRatio: kStandardCoverAspectRatio,
+                  child: AsyncRemoteCoverImage(
+                    url: url,
+                    future: _remoteCoverFutureFor(url),
+                    initialPath: library.resolvedCoverPathForRemoteCover(url),
+                    retryFutureBuilder: () =>
+                        _remoteCoverFutureFor(url, force: true),
+                    fit: BoxFit.cover,
+                    cacheWidth: coverCacheWidth,
+                    useDefaultCacheWidth: coverCacheWidth != null,
+                    loadingBuilder: (_) => const CoverLoadingArtwork(
+                      placeholder: CoverFallbackArtwork(),
                     ),
+                    fallbackBuilder: (_) => const CoverFallbackArtwork(),
                   ),
                 ),
-              );
-            }
+              ),
+            );
+          }
 
-            final centeredPadding =
-                (constraints.maxWidth - maxContentWidth) / 2;
-            final leftPadding = math.max(
-              mediaPadding.left + 16.0,
-              centeredPadding,
-            );
-            final rightPadding = math.max(
-              mediaPadding.right + 16.0,
-              centeredPadding,
-            );
-            final confirmLabel = i18n.tr(widget.editing ? 'save' : 'confirm');
-            final hasConfirmButton = _metadata != null || _loading;
-            final textScale = MediaQuery.textScalerOf(
-              context,
-            ).scale(1.0).clamp(1.0, 2.0);
-            final hasBottomActions = hasBatchNavigation || hasConfirmButton;
-            final bottomInset =
-                bottomSafeInset +
-                32.0 +
-                (hasBottomActions ? _bottomActionsHeight : 0.0);
-            return Stack(
+          final centeredPadding = (layoutWidth - maxContentWidth) / 2;
+          final leftPadding = math.max(
+            mediaPadding.left + 16.0,
+            centeredPadding,
+          );
+          final rightPadding = math.max(
+            mediaPadding.right + 16.0,
+            centeredPadding,
+          );
+          final confirmLabel = i18n.tr(widget.editing ? 'save' : 'confirm');
+          final hasConfirmButton = _metadata != null || _loading;
+          final textScale = MediaQuery.textScalerOf(
+            context,
+          ).scale(1.0).clamp(1.0, 2.0);
+          final hasBottomActions = showBatchNavigation || hasConfirmButton;
+          final bottomInset =
+              bottomSafeInset +
+              32.0 +
+              (hasBottomActions ? _bottomActionsHeight : 0.0);
+          return PageHeaderInset(
+            topInset: listTopPadding,
+            child: Stack(
               children: [
                 Positioned.fill(
                   child: AppPageContentTransition(
@@ -1357,7 +1371,7 @@ class _DlsiteMetadataReviewPageState
                         onOccupiedHeightChanged: _scheduleBottomActionsHeight,
                       ),
                       children: [
-                        if (hasBatchNavigation)
+                        if (showBatchNavigation)
                           LayoutId(
                             id: _ReviewBottomActionSlot.navigation,
                             child: AppPageContentTransition(
@@ -1419,7 +1433,7 @@ class _DlsiteMetadataReviewPageState
                       additionalChild: Padding(
                         padding: EdgeInsets.fromLTRB(
                           16,
-                          shortHeight ? 4 : 8,
+                          compactTargetHeader ? 4 : 8,
                           16,
                           0,
                         ),
@@ -1430,11 +1444,11 @@ class _DlsiteMetadataReviewPageState
                           height: null,
                           padding: EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: shortHeight ? 5 : 9,
+                            vertical: compactTargetHeader ? 5 : 9,
                           ),
                           child: Text(
                             targetName,
-                            maxLines: shortHeight ? 1 : 3,
+                            maxLines: compactTargetHeader ? 1 : 3,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
@@ -1451,9 +1465,9 @@ class _DlsiteMetadataReviewPageState
                   ),
                 ),
               ],
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
     return PopScope<Object?>(

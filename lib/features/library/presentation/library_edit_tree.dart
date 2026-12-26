@@ -238,10 +238,6 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
       additionalHeight: 6 + AppPageHeaderMetrics.buttonSize,
     );
     final mediaPadding = MediaQuery.paddingOf(context);
-    final gutter =
-        (MediaQuery.sizeOf(context).width -
-            AppDesignTokens.of(context).readableContentMaxWidth) /
-        2;
     final bottomInset = math.max(
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
@@ -251,31 +247,25 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
       query: _searchQuery,
       child: PageHeaderInset(
         topInset: headerTopInset,
-        child: Stack(
-          children: [
-            AppPageContentTransition(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final centeredPadding = (constraints.maxWidth - maxWidth) / 2;
-                  final leftPadding = math.max(
-                    mediaPadding.left + 16.0,
-                    centeredPadding,
-                  );
-                  final rightPadding = math.max(
-                    mediaPadding.right + 16.0,
-                    centeredPadding,
-                  );
-                  final listPadding = EdgeInsets.fromLTRB(
-                    leftPadding,
-                    headerTopInset,
-                    rightPadding,
-                    bottomInset + 24,
-                  );
-                  final availableEmptyHeight = math.max(
-                    0.0,
-                    constraints.maxHeight - headerTopInset - bottomInset - 24,
-                  );
-                  return PlaceholderContentTransition(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final gutter = (constraints.maxWidth - maxWidth) / 2;
+            final leftPadding = math.max(mediaPadding.left + 16.0, gutter);
+            final rightPadding = math.max(mediaPadding.right + 16.0, gutter);
+            final listPadding = EdgeInsets.fromLTRB(
+              leftPadding,
+              headerTopInset,
+              rightPadding,
+              bottomInset + 24,
+            );
+            final availableEmptyHeight = math.max(
+              0.0,
+              constraints.maxHeight - headerTopInset - bottomInset - 24,
+            );
+            return Stack(
+              children: [
+                AppPageContentTransition(
+                  child: PlaceholderContentTransition(
                     showPlaceholder: localSnapshotPending,
                     placeholder: ListView(
                       // Both lists mount during the fade; content owns primary.
@@ -349,27 +339,27 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
                               ),
                             ),
                     ),
-                  );
-                },
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: math.max(mediaPadding.left, gutter - 16),
-              right: math.max(mediaPadding.right, gutter - 16),
-              child: widget.headerBuilder(
-                context,
-                HeaderSearchField(
-                  controller: _searchController,
-                  hint: i18n.tr('search_audio_placeholder'),
-                  clearLabel: i18n.tr('clear'),
-                  onChanged: (value) => setState(() {
-                    _searchQuery = value;
-                  }),
+                  ),
                 ),
-              ),
-            ),
-          ],
+                Positioned(
+                  top: 0,
+                  left: math.max(mediaPadding.left, gutter - 16),
+                  right: math.max(mediaPadding.right, gutter - 16),
+                  child: widget.headerBuilder(
+                    context,
+                    HeaderSearchField(
+                      controller: _searchController,
+                      hint: i18n.tr('search_audio_placeholder'),
+                      clearLabel: i18n.tr('clear'),
+                      onChanged: (value) => setState(() {
+                        _searchQuery = value;
+                      }),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

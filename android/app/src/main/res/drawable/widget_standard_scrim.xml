@@ -2,8 +2,8 @@
     <corners android:radius="@dimen/widget_card_radius" />
     <gradient
         android:angle="0"
-        android:startColor="#00000000"
-        android:centerColor="#94000000"
-        android:centerX="0.42"
-        android:endColor="#A6000000" />
+        android:startColor="#24000000"
+        android:centerColor="#99000000"
+        android:centerX="0.32"
+        android:endColor="#B3000000" />
 </shape>

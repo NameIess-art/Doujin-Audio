@@ -13,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
-import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/target_countdown_builder.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
@@ -783,7 +783,8 @@ void main() {
 
       expect(find.text('倒计时进行中'), findsOneWidget);
       expect(find.text('确认并立即开始'), findsOneWidget);
-      final halfFade = kAppFadeDuration ~/ 2;
+      final effects = AppInteractionEffects.of(tester.element(panel));
+      final halfFade = effects.menuEnterDuration ~/ 2;
       await tester.pump(halfFade);
       final detailFade = find
           .ancestor(
@@ -795,7 +796,7 @@ void main() {
         tester.widget<FadeTransition>(detailFade).opacity.value,
         closeTo(0.5, 0.03),
       );
-      await tester.pump(kAppFadeDuration - halfFade);
+      await tester.pump(effects.menuEnterDuration - halfFade);
       await tester.pump(const Duration(milliseconds: 1));
       expect(
         find.byKey(const ValueKey('timer_compact_panel')),
@@ -853,7 +854,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('倒计时进行中'), findsOneWidget);
-      await tester.pump(kAppFadeDuration);
+      await tester.pump(effects.menuExitDuration);
       await tester.pump(const Duration(milliseconds: 1));
       expect(find.text('倒计时进行中'), findsNothing);
       expect(tester.getRect(panel).size, setupPanelRect.size);

@@ -12,6 +12,9 @@ import java.security.MessageDigest
 import java.util.Locale
 
 private val subtitleExtensions = setOf("vtt", "webvtt", "lrc", "srt", "ass", "ssa", "txt")
+
+internal fun isSupportedSubtitleFileName(name: String): Boolean =
+    name.substringAfterLast('.', "").lowercase(Locale.US) in subtitleExtensions
 private val translatedSubtitlePattern = Regex("\\.translated\\.[a-z-]+(?:\\.\\d+)?\\.srt$", RegexOption.IGNORE_CASE)
 private val mediaExtensions = setOf(
     "mp3", "aac", "m4a", "ogg", "oga", "opus", "wav", "flac",
@@ -141,6 +144,17 @@ internal fun saveLocalTrackSubtitle(
             File(first).canonicalFile == File(second).canonicalFile
     }
 ): String {
+    if (sourcePath != null) {
+        require(!sameSource(sourcePath, trackPath)) {
+            "Subtitle source cannot be the audio track"
+        }
+        if (!sourcePath.startsWith("content://")) {
+            val sourceFile = File(sourcePath)
+            require(!sourceFile.isDirectory && isSupportedSubtitleFileName(sourceFile.name)) {
+                "Subtitle source must be a subtitle file"
+            }
+        }
+    }
     val track = File(trackPath)
     if (!track.isFile) throw IOException("Audio file does not exist: $trackPath")
     val siblings = track.parentFile?.listFiles()?.filter { it.isFile }
@@ -503,6 +517,9 @@ internal class SubtitleOperations(private val context: Context, private val stor
                 if (saved != null) return saved.uri.toString()
             }
         }
+        if (sourcePath != null) {
+            validateMoveSource(trackPath, sourcePath)
+        }
         if (!trackPath.startsWith("content://")) {
             return saveLocalTrackSubtitle(trackPath, extension, bytes, sourcePath, overwrite, ::deleteSource, ::sameDocument)
         }
@@ -525,6 +542,51 @@ internal class SubtitleOperations(private val context: Context, private val stor
             if (!storage.deleteDocumentPath(oldPath)) throw IOException("Cannot remove replaced subtitle")
         }
         return saved
+    }
+
+    private fun validateMoveSource(trackPath: String, sourcePath: String) {
+        require(!sameDocument(sourcePath, trackPath)) {
+            "Subtitle source cannot be the audio track"
+        }
+        if (!sourcePath.startsWith("content://")) {
+            val sourceFile = File(sourcePath)
+            require(!sourceFile.isDirectory && isSupportedSubtitleFileName(sourceFile.name)) {
+                "Subtitle source must be a subtitle file"
+            }
+            return
+        }
+        val sourceUri = Uri.parse(sourcePath)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val cursor = try {
+            context.contentResolver.query(sourceUri, projection, null, null, null)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("Subtitle source metadata cannot be verified", error)
+        } ?: throw IllegalArgumentException("Subtitle source metadata is unavailable")
+        cursor.use {
+            if (!it.moveToFirst()) {
+                throw IllegalArgumentException("Subtitle source document does not exist")
+            }
+            val nameIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            if (nameIndex < 0 || mimeIndex < 0) {
+                throw IllegalArgumentException("Subtitle source metadata columns are missing")
+            }
+            val displayName = it.getString(nameIndex)?.trim().orEmpty()
+            val mime = it.getString(mimeIndex)?.trim().orEmpty()
+            if (displayName.isEmpty() || mime.isEmpty()) {
+                throw IllegalArgumentException("Subtitle source metadata is incomplete")
+            }
+            if (mime == DocumentsContract.Document.MIME_TYPE_DIR ||
+                mime.startsWith("audio/", ignoreCase = true) ||
+                mime.startsWith("video/", ignoreCase = true) ||
+                !isSupportedSubtitleFileName(displayName)
+            ) {
+                throw IllegalArgumentException("Subtitle source must be a subtitle document")
+            }
+        }
     }
 
     private fun deleteSource(path: String): Boolean =

@@ -18,6 +18,7 @@ import '../../../../core/widgets/interaction_effects.dart';
 import '../../../library/presentation/library_providers.dart';
 import '../../../settings/presentation/settings_providers.dart';
 import '../playback_providers.dart';
+import 'playlist_video_widgets.dart' show isSessionVideoReady;
 import 'session_cover_transition.dart';
 import 'session_detail_controls.dart';
 import 'session_detail_page.dart';
@@ -30,36 +31,49 @@ PageRoute<void> buildSessionDetailRoute({
       coverOrigin == null || MediaQuery.disableAnimationsOf(coverOrigin)
       ? null
       : findSessionCoverAnchor(coverOrigin, sessionId);
+  var effectiveSource = source;
   String? sourceTrackPath;
   ImageProvider<Object>? detailCoverProvider;
-  if (source != null) {
-    final container = ProviderScope.containerOf(source.context, listen: false);
-    sourceTrackPath = container
+  if (effectiveSource != null) {
+    final container = ProviderScope.containerOf(
+      effectiveSource.context,
+      listen: false,
+    );
+    final session = container
         .read(playbackFacadeProvider)
-        .sessionById(sessionId)
-        ?.currentTrackPath;
+        .sessionSnapshotById(sessionId);
+    sourceTrackPath = session?.currentTrackPath;
     if (sourceTrackPath != null) {
       final track = container
           .read(audioPathCoordinatorProvider)
           .trackByPath(sourceTrackPath);
-      final coverPath = container
-          .read(libraryFacadeProvider)
-          .resolvedPlaybackCoverPathForTrack(track);
-      if (coverPath != null && coverPath.isNotEmpty) {
-        final allowVideo =
-            container.read(settingsStateProvider).value?.allowVideoPlayback ??
-            true;
-        detailCoverProvider = detailCoverImageProvider(
-          coverPath: coverPath,
-          resolution: container.read(coverImageResolutionProvider),
-          isVideoBackdrop: allowVideo && track?.isVideo == true,
-        );
+      final allowVideo =
+          container.read(settingsStateProvider).value?.allowVideoPlayback ??
+          true;
+      final isVideoBackdrop = allowVideo && track?.isVideo == true;
+      if (isVideoBackdrop &&
+          session != null &&
+          isSessionVideoReady(session, track)) {
+        // Video detail has no cover anchor to land on; skip cloning/decoding
+        // and use the smooth sheet-lift entrance immediately.
+        effectiveSource = null;
+      } else {
+        final coverPath = container
+            .read(libraryFacadeProvider)
+            .resolvedPlaybackCoverPathForTrack(track);
+        if (coverPath != null && coverPath.isNotEmpty) {
+          detailCoverProvider = detailCoverImageProvider(
+            coverPath: coverPath,
+            resolution: container.read(coverImageResolutionProvider),
+            isVideoBackdrop: isVideoBackdrop,
+          );
+        }
       }
     }
   }
   return SessionDetailRoute(
     sessionId: sessionId,
-    source: source,
+    source: effectiveSource,
     sourceTrackPath: sourceTrackPath,
     detailCoverProvider: detailCoverProvider,
   );
@@ -121,22 +135,37 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
   ValueNotifier<bool>? segmentPanelExpandedNotifier;
   SessionCoverAnchorState? _flightStart;
   SessionCoverAnchorState? _flightEnd;
+  final ProxyAnimation _progressProxy = ProxyAnimation();
   CurvedAnimation? _progressCurve;
   bool _interactiveExit = false;
   Animation<Offset>? _sheetSlide;
-  Animation<double> get _progress => _interactiveExit
-      ? animation!
-      : (_progressCurve ??= CurvedAnimation(
-          parent: animation!,
-          curve: kAppSpringCurve,
-          reverseCurve: Curves.easeInCubic,
-        ));
+  Animation<double> get _progress {
+    if (_progressProxy.parent == null ||
+        identical(_progressProxy.parent, kAlwaysDismissedAnimation)) {
+      final parent = animation;
+      if (parent != null) {
+        _progressProxy.parent = _interactiveExit
+            ? parent
+            : (_progressCurve ??= CurvedAnimation(
+                parent: parent,
+                curve: kAppSpringCurve,
+                reverseCurve: Curves.easeInCubic,
+              ));
+      }
+    }
+    return _progressProxy;
+  }
+
   Animation<Offset> get _sheetOffset => _sheetSlide ??=
       _SheetEntranceOffsetAnimation(_progress, _sheetEntranceLiftFraction);
 
   @override
   void setExitReleaseVelocity(double velocityFraction) {
     _interactiveExit = true;
+    final parent = animation;
+    if (parent != null) {
+      _progressProxy.parent = parent;
+    }
     super.setExitReleaseVelocity(velocityFraction);
   }
 
@@ -540,7 +569,19 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
     final detailBounds = detail?.bounds(
       within: _fadeKey.currentContext?.findRenderObject(),
     );
-    if (detail == null || detailBounds == null) return;
+    if (detail == null || detailBounds == null) {
+      _sourceBounds = null;
+      _entryFlightEnded = true;
+      final detailStream = _detailCoverStream;
+      final detailListener = _detailCoverListener;
+      if (detailStream != null && detailListener != null) {
+        detailStream.removeListener(detailListener);
+      }
+      _detailCoverStream = null;
+      _detailCoverListener = null;
+      changedInternalState();
+      return;
+    }
     // The destination can use the same decoded thumbnail while its own
     // image request is deferred or waiting for a larger decode.
     _startFlight(source, sourceBounds, detail, detailBounds, image.clone());
@@ -682,6 +723,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
     if (ready != null && !ready.isCompleted) ready.complete();
     animation?.removeStatusListener(_handleFlightStatus);
     _sheetSlide = null;
+    _progressProxy.parent = null;
     _progressCurve?.dispose();
     _progressCurve = null;
     _sourceImage?.dispose();

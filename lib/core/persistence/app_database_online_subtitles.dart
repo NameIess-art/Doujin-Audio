@@ -54,7 +54,7 @@ extension AppDatabaseOnlineSubtitles on AppDatabase {
   }) => _runDatabaseWriteSync((db) {
     if (file != null) {
       db.execute(
-        'INSERT INTO online_subtitle_files(track_key,id,name,content,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(track_key,id) DO UPDATE SET content=excluded.content,updated_at=excluded.updated_at',
+        'INSERT INTO online_subtitle_files(track_key,id,name,content,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(track_key,id) DO UPDATE SET name=excluded.name,content=excluded.content,updated_at=excluded.updated_at',
         [
           key,
           file.id,

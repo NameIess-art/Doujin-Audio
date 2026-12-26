@@ -1,9 +1,39 @@
 part of 'settings_tab.dart';
 
+class _AiSettingsDraft {
+  const _AiSettingsDraft({
+    required this.provider,
+    required this.scope,
+    required this.endpoint,
+    required this.apiKey,
+    required this.model,
+    required this.prompt,
+    required this.clearStoredApiKey,
+    required this.validateCustom,
+  });
+
+  final TranslationProviderKind provider;
+  final CustomTranslationScope scope;
+  final String endpoint;
+  final String apiKey;
+  final String model;
+  final String prompt;
+  final bool clearStoredApiKey;
+  final bool validateCustom;
+}
+
 class _AiSettingsControls extends ConsumerStatefulWidget {
-  const _AiSettingsControls({required this.buildSections});
+  const _AiSettingsControls({
+    required this.buildSections,
+    this.onRegisterLeaveGuard,
+    this.initialDraft,
+    this.onPreserveDraft,
+  });
 
   final Widget Function(List<_SettingsSectionCard>) buildSections;
+  final _RegisterLeaveGuard? onRegisterLeaveGuard;
+  final _AiSettingsDraft? initialDraft;
+  final ValueChanged<_AiSettingsDraft?>? onPreserveDraft;
 
   @override
   ConsumerState<_AiSettingsControls> createState() =>
@@ -11,10 +41,11 @@ class _AiSettingsControls extends ConsumerStatefulWidget {
 }
 
 class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
+  late final SettingsRepository _settingsRepo;
   late TranslationProviderKind _provider;
   late CustomTranslationScope _scope;
   late final TextEditingController _endpoint;
-  final TextEditingController _apiKey = TextEditingController();
+  late final TextEditingController _apiKey;
   late final TextEditingController _model;
   late final TextEditingController _prompt;
   bool _obscureApiKey = true;
@@ -23,14 +54,75 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
   bool _validateCustom = false;
   bool _fetchingModels = false;
   bool _testing = false;
+  bool _allowPop = false;
+  bool _confirmingLeave = false;
+  bool _discarded = false;
   CustomTranslationTestOutcome? _testOutcome;
 
   SettingsRepository get _settings => ref.read(settingsRepositoryProvider);
 
+  bool _hasUnsavedChanges(TranslationServiceSettings saved) {
+    if (_provider != TranslationProviderKind.openAiCompatible) return false;
+    return _provider != saved.provider ||
+        _scope != saved.scope ||
+        _endpoint.text.trim() != saved.apiBaseUrl ||
+        _model.text.trim() != saved.model ||
+        normalizeCustomTranslationPrompt(_prompt.text) != saved.customPrompt ||
+        _apiKey.text.trim().isNotEmpty ||
+        _clearStoredApiKey;
+  }
+
+  _AiSettingsDraft _captureDraft() => _AiSettingsDraft(
+    provider: _provider,
+    scope: _scope,
+    endpoint: _endpoint.text,
+    apiKey: _apiKey.text,
+    model: _model.text,
+    prompt: _prompt.text,
+    clearStoredApiKey: _clearStoredApiKey,
+    validateCustom: _validateCustom,
+  );
+
+  Future<bool> _confirmLeaveIfNeeded() async {
+    if (_confirmingLeave) return false;
+    if (!_hasUnsavedChanges(_settings.translationSettings)) {
+      _discarded = true;
+      widget.onPreserveDraft?.call(null);
+      return true;
+    }
+    _confirmingLeave = true;
+    try {
+      final i18n = ref.read(appLanguageProviderInstanceProvider);
+      final discard = await _confirmDiscardUnsavedChanges(context, i18n);
+      if (discard) {
+        _discarded = true;
+        widget.onPreserveDraft?.call(null);
+      }
+      return discard;
+    } finally {
+      _confirmingLeave = false;
+    }
+  }
+
+  static bool _sameTranslationEndpoint(String a, String b) {
+    final normA =
+        TranslationServiceSettings.resolveChatCompletionsUri(a)?.toString() ??
+        a.trim();
+    final normB =
+        TranslationServiceSettings.resolveChatCompletionsUri(b)?.toString() ??
+        b.trim();
+    return normA == normB;
+  }
+
   ({String endpoint, String apiKey, bool useSavedKey}) get _draftConnection => (
     endpoint: _endpoint.text.trim(),
     apiKey: _apiKey.text.trim(),
-    useSavedKey: !_clearStoredApiKey,
+    useSavedKey:
+        !_clearStoredApiKey &&
+        _sameTranslationEndpoint(
+          _endpoint.text,
+          _settings.translationSettings.apiBaseUrl,
+        ),
   );
 
   void _clearTestOutcome() {
@@ -40,17 +132,42 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
   @override
   void initState() {
     super.initState();
-    final initial = _settings.translationSettings;
-    _provider = initial.provider;
-    _scope = initial.scope;
-    _endpoint = TextEditingController(text: initial.apiBaseUrl);
-    _model = TextEditingController(text: initial.model);
+    _settingsRepo = _settings;
+    final initial = _settingsRepo.translationSettings;
+    final draft = widget.initialDraft;
     final language = ref.read(appLanguageProviderInstanceProvider).language;
-    _prompt = TextEditingController(text: initial.effectivePrompt(language));
+    _provider = draft?.provider ?? initial.provider;
+    _scope = draft?.scope ?? initial.scope;
+    _endpoint = TextEditingController(
+      text: draft?.endpoint ?? initial.apiBaseUrl,
+    );
+    _apiKey = TextEditingController(text: draft?.apiKey ?? '');
+    _model = TextEditingController(text: draft?.model ?? initial.model);
+    _prompt = TextEditingController(
+      text: draft?.prompt ?? initial.effectivePrompt(language),
+    );
+    _clearStoredApiKey = draft?.clearStoredApiKey ?? false;
+    _validateCustom = draft?.validateCustom ?? false;
+    widget.onRegisterLeaveGuard?.call(this, _confirmLeaveIfNeeded);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AiSettingsControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterLeaveGuard != widget.onRegisterLeaveGuard) {
+      oldWidget.onRegisterLeaveGuard?.call(this, null);
+      widget.onRegisterLeaveGuard?.call(this, _confirmLeaveIfNeeded);
+    }
   }
 
   @override
   void dispose() {
+    widget.onRegisterLeaveGuard?.call(this, null);
+    if (!_discarded && _hasUnsavedChanges(_settingsRepo.translationSettings)) {
+      widget.onPreserveDraft?.call(_captureDraft());
+    } else {
+      widget.onPreserveDraft?.call(null);
+    }
     for (final controller in [_endpoint, _apiKey, _model, _prompt]) {
       controller.dispose();
     }
@@ -100,6 +217,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
           ),
         );
         if (ok && mounted) {
+          widget.onPreserveDraft?.call(null);
           setState(() => _provider = TranslationProviderKind.google);
         }
       } finally {
@@ -139,6 +257,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         ),
       );
       if (ok && mounted) {
+        widget.onPreserveDraft?.call(null);
         setState(() {
           _apiKey.clear();
           _clearStoredApiKey = false;
@@ -354,7 +473,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         null;
     bool isModelInvalid() => _model.text.trim().isEmpty;
 
-    return widget.buildSections([
+    final sections = widget.buildSections([
       _SettingsSectionCard(
         title: i18n.tr('settings_group_translation_service'),
         children: [
@@ -471,27 +590,28 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: ValueListenableBuilder<TextEditingValue>(
-                          valueListenable: _model,
-                          builder: (context, _, _) => _settingsTextField(
-                            key: const ValueKey('translation_model_field'),
-                            controller: _model,
-                            onChanged: (_) => _clearTestOutcome(),
-                            enabled: !_saving,
-                            label: i18n.tr('translation_model_name'),
-                            hint: 'qwen2.5:7b / gpt-4o-mini',
-                            error: _validateCustom && isModelInvalid()
-                                ? i18n.tr('network_invalid_value')
-                                : null,
-                          ),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final textScale = MediaQuery.textScalerOf(context).scale(1);
+                      final stacked =
+                          textScale >= 1.25 ||
+                          (constraints.hasBoundedWidth &&
+                              constraints.maxWidth < 340);
+                      final modelField = ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _model,
+                        builder: (context, _, _) => _settingsTextField(
+                          key: const ValueKey('translation_model_field'),
+                          controller: _model,
+                          onChanged: (_) => _clearTestOutcome(),
+                          enabled: !_saving,
+                          label: i18n.tr('translation_model_name'),
+                          hint: 'qwen2.5:7b / gpt-4o-mini',
+                          error: _validateCustom && isModelInvalid()
+                              ? i18n.tr('network_invalid_value')
+                              : null,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
+                      );
+                      final fetchButton = FilledButton.tonal(
                         key: const ValueKey('translation_fetch_models_button'),
                         style: _settingsCompactTonalButtonStyle(
                           context,
@@ -509,8 +629,29 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                           loading: _fetchingModels,
                           child: Text(i18n.tr('translation_fetch_models')),
                         ),
-                      ),
-                    ],
+                      );
+                      if (stacked) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            modelField,
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: fetchButton,
+                            ),
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: modelField),
+                          const SizedBox(width: 8),
+                          fetchButton,
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -589,16 +730,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       _prompt,
                     ]),
                     builder: (context, _) {
-                      final hasUnsaved =
-                          _provider != savedTranslation.provider ||
-                          _scope != savedTranslation.scope ||
-                          _endpoint.text.trim() !=
-                              savedTranslation.apiBaseUrl ||
-                          _model.text.trim() != savedTranslation.model ||
-                          normalizeCustomTranslationPrompt(_prompt.text) !=
-                              savedTranslation.customPrompt ||
-                          _apiKey.text.trim().isNotEmpty ||
-                          _clearStoredApiKey;
+                      final hasUnsaved = _hasUnsavedChanges(savedTranslation);
                       return AnimatedSectionReveal(
                         visible: hasUnsaved,
                         builder: (context) => Padding(
@@ -800,6 +932,26 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         ],
       ),
     ]);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_endpoint, _apiKey, _model, _prompt]),
+      child: sections,
+      builder: (context, child) {
+        final hasUnsaved = _hasUnsavedChanges(savedTranslation);
+        return PopScope(
+          canPop: _allowPop || !hasUnsaved,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            unawaited(() async {
+              final discard = await _confirmLeaveIfNeeded();
+              if (!discard || !mounted) return;
+              setState(() => _allowPop = true);
+              Navigator.of(this.context).pop();
+            }());
+          },
+          child: child!,
+        );
+      },
+    );
   }
 }
 

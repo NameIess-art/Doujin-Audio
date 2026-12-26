@@ -114,7 +114,7 @@ class FileTreeRow extends StatelessWidget {
 
     double lineHeight(TextStyle? style) {
       final painter = TextPainter(
-        text: TextSpan(text: 'Ag', style: style),
+        text: TextSpan(text: 'Ag漢あ', style: style),
         textDirection: textDirection,
         textScaler: textScaler,
       )..layout();
@@ -138,11 +138,15 @@ class FileTreeRow extends StatelessWidget {
               subtitleMaxLines +
           2
         : 0.0;
+    final textSafetyMargin = textScaler.scale(14) > 14.0 ? 2.0 : 0.0;
     final height = math.max(
       minHeight,
       math.max(
-        titleHeight * titleMaxLines + subtitleHeight + verticalPadding * 2,
-        titleHeight + 16 + verticalPadding * 2,
+        titleHeight * titleMaxLines +
+            subtitleHeight +
+            verticalPadding * 2 +
+            textSafetyMargin,
+        titleHeight + 16 + verticalPadding * 2 + textSafetyMargin,
       ),
     );
     if (_layoutHeightCache.length >= _maxCachedHeights) {
@@ -183,17 +187,19 @@ class FileTreeRow extends StatelessWidget {
           lightweight: lightweightInk,
           borderRadius: borderRadius,
           onTap: onTap,
-          child: SizedBox(
-            height: layoutHeight(
-              context,
-              minHeight: minHeight,
-              titleMaxLines: titleMaxLines,
-              subtitleMaxLines: subtitleMaxLines,
-              reserveSubtitleSpace:
-                  reserveSubtitleSpace ||
-                  subtitle != null ||
-                  subtitleWidget != null,
-              verticalPadding: verticalPadding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: layoutHeight(
+                context,
+                minHeight: minHeight,
+                titleMaxLines: titleMaxLines,
+                subtitleMaxLines: subtitleMaxLines,
+                reserveSubtitleSpace:
+                    reserveSubtitleSpace ||
+                    subtitle != null ||
+                    subtitleWidget != null,
+                verticalPadding: verticalPadding,
+              ),
             ),
             child: Padding(
               padding: EdgeInsets.symmetric(

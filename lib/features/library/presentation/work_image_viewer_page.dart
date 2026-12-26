@@ -472,8 +472,13 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     unawaited(Navigator.of(context).maybePop());
   }
 
+  bool _canToggleFullscreen(BuildContext context) {
+    final rootContext = Overlay.maybeOf(context, rootOverlay: true)?.context;
+    return MediaQuery.sizeOf(rootContext ?? context).aspectRatio > 1;
+  }
+
   void _handleFullscreenShortcut() {
-    if (View.of(context).physicalSize.aspectRatio <= 1) return;
+    if (!_canToggleFullscreen(context)) return;
     _toggleFullscreen();
   }
 
@@ -598,7 +603,24 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
         controller: _fullscreenController,
         overlayLocation: OverlayChildLocation.rootOverlay,
         overlayChildBuilder: (context) => Positioned.fill(
-          child: MediaQuery(data: windowMediaQuery, child: _fadingViewer()),
+          child: MediaQuery(
+            data: windowMediaQuery,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final darkTheme = ref
+                    .watch(themeProviderInstanceProvider)
+                    .darkThemeFor(
+                      highContrast:
+                          AppDesignTokens.of(context).highContrast ||
+                          MediaQuery.highContrastOf(context),
+                      locale: ref
+                          .read(appLanguageProviderInstanceProvider)
+                          .locale,
+                    );
+                return Theme(data: darkTheme, child: _fadingViewer());
+              },
+            ),
+          ),
         ),
         child: _fullscreenController.isShowing
             ? const SizedBox.expand()
@@ -741,16 +763,6 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       tooltip: i18n.tr(previous ? 'previous' : 'next'),
       onPressed: previous ? _goToPrevious : _goToNext,
     );
-    _scheduleLayoutMeasurement((
-      widget.images.length > 1,
-      widget.onSetAsCover != null,
-      mediaSize.width,
-      mediaPadding.top,
-      mediaPadding.bottom,
-      MediaQuery.textScalerOf(context),
-      i18n.language,
-      _fullscreenController.isShowing,
-    ));
     final isWindowsFullscreen =
         defaultTargetPlatform == TargetPlatform.windows &&
         _fullscreenController.isShowing;
@@ -764,27 +776,41 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
           left: mediaPadding.left,
           right: mediaPadding.right,
         );
-    final compactHeight = mediaSize.height < 480.0;
-    final imageTop = compactHeight
-        ? mediaPadding.top
-        : headerTopOffset +
-              (_headerHeight > 0
-                  ? _headerHeight
-                  : AppPageHeaderMetrics.headerHeight(context)) +
-              AppPageHeaderMetrics.firstContentSpacing;
     final bottomInset = mediaPadding.bottom;
-    final switcherHeight = _switcherHeight > 0 ? _switcherHeight : 38.0;
-    final hasBottomControls =
-        widget.images.length > 1 ||
-        View.of(context).physicalSize.aspectRatio > 1;
-    final imageBottom = hasBottomControls
-        ? bottomInset +
-              20.0 +
-              switcherHeight +
-              (compactHeight ? 8.0 : _imageSwitcherGap)
-        : compactHeight
-        ? bottomInset
-        : bottomInset + 20.0;
+    final canToggleFullscreen = _canToggleFullscreen(context);
+    final layoutKey = (
+      mediaSize,
+      mediaPadding,
+      MediaQuery.textScalerOf(context),
+      widget.images.length > 1,
+      _fullscreenController.isShowing,
+    );
+    _scheduleLayoutMeasurement(layoutKey);
+    final isFullBleed = _fullscreenController.isShowing || !_chromeVisible;
+    final compactHeight = mediaSize.height < 480.0;
+    final switcherHeight = _switcherHeight > 0
+        ? _switcherHeight
+        : AppPageHeaderMetrics.contentHeight;
+    final imageTop = isFullBleed
+        ? 0.0
+        : (compactHeight
+              ? mediaPadding.top
+              : headerTopOffset +
+                    (_headerHeight > 0
+                        ? _headerHeight
+                        : AppPageHeaderMetrics.headerHeight(context)) +
+                    AppPageHeaderMetrics.firstContentSpacing);
+    final hasBottomControls = widget.images.length > 1 || canToggleFullscreen;
+    final imageBottom = isFullBleed
+        ? 0.0
+        : (hasBottomControls
+              ? bottomInset +
+                    20.0 +
+                    switcherHeight +
+                    (compactHeight ? 8.0 : _imageSwitcherGap)
+              : compactHeight
+              ? bottomInset
+              : bottomInset + 20.0);
 
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final maxDecodeSide = (mediaSize.longestSide * dpr * 1.5).round().clamp(
@@ -920,8 +946,9 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                 ),
               ),
             ),
-            // Keep the viewport bounds fixed across chrome toggles so hiding or
-            // showing controls never relayouts the image or shifts zoomed offsets.
+            // Keep initial unzoomed bounds clear of floating controls while
+            // chrome is visible in windowed mode; expand full-bleed in
+            // fullscreen or when chrome is hidden so no dead bars remain.
             Positioned.fill(
               top: imageTop,
               bottom: imageBottom,
@@ -951,6 +978,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                 slideOffsetY: -16,
                 TopPageHeader(
                   key: const ValueKey<String>('work_image_header'),
+                  showFadeMask: !_fullscreenController.isShowing,
                   padding: headerPadding,
                   icon: AppDesignTokens.imageFileIcon,
                   iconColor: AppDesignTokens.of(context).imageFileColor,
@@ -1025,7 +1053,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                 height: WindowsWindowTitleBar.height,
                 child: WindowsWindowDragArea(child: SizedBox.expand()),
               ),
-            if (View.of(context).physicalSize.aspectRatio > 1)
+            if (canToggleFullscreen)
               Positioned(
                 left: mediaPadding.left + 16,
                 bottom: bottomInset + 20,
@@ -1256,6 +1284,7 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
   late final TransformationController _controller = TransformationController();
   late final AnimationController _zoomController;
   Animation<Matrix4>? _zoomAnimation;
+  bool _applyingZoomAnimation = false;
   TapDownDetails? _doubleTapDetails;
   bool _isZoomed = false;
   late final StreamSubscription<double> _zoomSubscription;
@@ -1265,23 +1294,43 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
   void _zoomBy(double factor) {
     if (!widget.isActive) return;
     _zoomController.stop();
+    final size = context.size;
+    if (size == null || size.isEmpty) return;
     final current = _controller.value.getMaxScaleOnAxis();
     final scale = (current * factor).clamp(1.0, 4.0);
-    final size = context.size!;
-    final center = size.center(Offset.zero);
-    final focalPoint = _controller.toScene(center);
-    // Keep the scene point under the center fixed, clamping at image edges.
-    final dx = (center.dx - focalPoint.dx * scale).clamp(
-      size.width * (1 - scale),
-      0.0,
-    );
-    final dy = (center.dy - focalPoint.dy * scale).clamp(
-      size.height * (1 - scale),
-      0.0,
-    );
-    _controller.value = Matrix4.identity()
-      ..translateByDouble(dx, dy, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1);
+    final Matrix4 target;
+    if ((scale - 1.0).abs() <= 0.01) {
+      target = Matrix4.identity();
+    } else {
+      final center = size.center(Offset.zero);
+      final focalPoint = _controller.toScene(center);
+      // Keep the scene point under the center fixed, clamping at image edges.
+      final dx = (center.dx - focalPoint.dx * scale).clamp(
+        size.width * (1 - scale),
+        0.0,
+      );
+      final dy = (center.dy - focalPoint.dy * scale).clamp(
+        size.height * (1 - scale),
+        0.0,
+      );
+      target = Matrix4.identity()
+        ..translateByDouble(dx, dy, 0, 1)
+        ..scaleByDouble(scale, scale, 1, 1);
+    }
+    if (target == _controller.value) {
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled) {
+      _controller.value = target;
+      return;
+    }
+    _zoomAnimation = Matrix4Tween(
+      begin: _controller.value.clone(),
+      end: target,
+    ).chain(CurveTween(curve: kAppSpringCurve)).animate(_zoomController);
+    _zoomController.duration = kAppMotionFast;
+    _zoomController.forward(from: 0);
   }
 
   @override
@@ -1294,7 +1343,12 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
           ..addListener(() {
             final anim = _zoomAnimation;
             if (anim != null) {
-              _controller.value = anim.value;
+              _applyingZoomAnimation = true;
+              try {
+                _controller.value = anim.value;
+              } finally {
+                _applyingZoomAnimation = false;
+              }
             }
           });
   }
@@ -1322,10 +1376,17 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
   }
 
   void _onTransformationChanged() {
+    if (!_applyingZoomAnimation && _zoomController.isAnimating) {
+      _zoomController.stop();
+      _zoomAnimation = null;
+    }
     final scale = _controller.value.getMaxScaleOnAxis();
     if (widget.isActive && defaultTargetPlatform == TargetPlatform.windows) {
       final percent = (scale * 100).round();
-      if (_zoomPercent.value != percent) {
+      if (percent == 100) {
+        _hidePercent?.cancel();
+        if (_zoomPercent.value != null) _zoomPercent.value = null;
+      } else if (_zoomPercent.value != percent) {
         _zoomPercent.value = percent;
         _hidePercent?.cancel();
         _hidePercent = Timer(

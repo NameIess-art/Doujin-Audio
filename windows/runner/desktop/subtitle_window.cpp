@@ -18,12 +18,26 @@ constexpr auto kSubtitleSettingsKey = L"Software\\DoujinAudio\\Debug";
 constexpr auto kSubtitleSettingsKey = L"Software\\DoujinAudio";
 #endif
 
-struct SubtitleWindowPlacement {
+struct SubtitleWindowPlacementV1 {
   LONG x = 0;
   LONG y = 0;
   LONG width = 0;
   UINT dpi = 96;
 };
+
+constexpr uint32_t kSubtitlePlacementVersion = 2;
+constexpr uint32_t kSubtitlePlacementFlagBottomAnchored = 1u << 0;
+
+struct SubtitleWindowPlacement {
+  LONG x = 0;
+  LONG y = 0;
+  LONG width = 0;
+  UINT dpi = 96;
+  uint32_t version = kSubtitlePlacementVersion;
+  uint32_t flags = 0;
+  LONG anchor_y = 0;
+};
+static_assert(sizeof(SubtitleWindowPlacement) > sizeof(SubtitleWindowPlacementV1));
 
 // Leave spare DIB space during live resize, then shrink oversized buffers.
 int SurfaceCapacity(int size, int capacity, int growth, int min_shrink, bool resizing) {
@@ -185,11 +199,24 @@ void SubtitleWindow::SavePlacement() {
   if (!window_ || !placement_dirty_) return;
   RECT bounds{};
   if (!GetWindowRect(window_, &bounds)) return;
+  if (!has_anchor_) SyncAnchorFromBounds(bounds);
+  LONG anchor_y = has_anchor_
+      ? anchor_edge_y_
+      : (bottom_anchored_ ? bounds.bottom : bounds.top);
+  MONITORINFO monitor{sizeof(MONITORINFO)};
+  const HMONITOR target_monitor =
+      MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+  if (target_monitor && GetMonitorInfo(target_monitor, &monitor)) {
+    anchor_y = std::clamp<LONG>(anchor_y, monitor.rcWork.top, monitor.rcWork.bottom);
+  }
   SubtitleWindowPlacement placement{};
   placement.x = bounds.left;
   placement.y = bounds.top;
   placement.width = bounds.right - bounds.left;
   placement.dpi = SafeWindowDpi(window_);
+  placement.version = kSubtitlePlacementVersion;
+  placement.flags = bottom_anchored_ ? kSubtitlePlacementFlagBottomAnchored : 0u;
+  placement.anchor_y = anchor_y;
   HKEY key = nullptr;
   if (RegCreateKeyExW(HKEY_CURRENT_USER, kSubtitleSettingsKey, 0, nullptr, 0,
                       KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
@@ -199,16 +226,26 @@ void SubtitleWindow::SavePlacement() {
     placement_dirty_ = false;
   }
 }
-void SubtitleWindow::LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) const {
+void SubtitleWindow::LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) {
   SubtitleWindowPlacement saved{};
   DWORD bytes = sizeof(saved);
   if (RegGetValueW(HKEY_CURRENT_USER, kSubtitleSettingsKey,
                    L"SubtitleWindowPlacement", RRF_RT_REG_BINARY, nullptr,
                    &saved, &bytes) != ERROR_SUCCESS ||
-      bytes != sizeof(saved) || saved.width <= 0) {
+      saved.width <= 0) {
     return;
   }
-  const POINT anchor{saved.x, saved.y};
+  const bool is_v1 = bytes == sizeof(SubtitleWindowPlacementV1);
+  const bool is_v2 = bytes == sizeof(SubtitleWindowPlacement) &&
+      saved.version == kSubtitlePlacementVersion;
+  if (!is_v1 && !is_v2) {
+    return;
+  }
+  const bool saved_bottom_anchored =
+      is_v2 && (saved.flags & kSubtitlePlacementFlagBottomAnchored) != 0;
+  const POINT anchor{
+      saved.x + saved.width / 2,
+      saved_bottom_anchored ? (saved.anchor_y - 1) : saved.y};
   MONITORINFO monitor{sizeof(MONITORINFO)};
   HMONITOR target_monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
   if (!target_monitor || !GetMonitorInfo(target_monitor, &monitor)) return;
@@ -226,7 +263,22 @@ void SubtitleWindow::LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) 
   const LONG max_x = std::max<LONG>(area.left, area.right - width);
   const LONG max_y = std::max<LONG>(area.top, area.bottom - height);
   x = std::clamp<LONG>(saved.x, area.left, max_x);
-  y = std::clamp<LONG>(saved.y, area.top, max_y);
+  if (is_v2) {
+    const LONG desired_top = saved_bottom_anchored
+        ? (saved.anchor_y - height)
+        : saved.anchor_y;
+    y = std::clamp<LONG>(desired_top, area.top, max_y);
+    bottom_anchored_ = saved_bottom_anchored;
+    anchor_edge_y_ = bottom_anchored_ ? (y + height) : y;
+    has_anchor_ = true;
+  } else {
+    y = std::clamp<LONG>(saved.y, area.top, max_y);
+    const LONG mid_window = y + height / 2;
+    const LONG mid_work = (area.top + area.bottom) / 2;
+    bottom_anchored_ = mid_window >= mid_work;
+    anchor_edge_y_ = bottom_anchored_ ? (y + height) : y;
+    has_anchor_ = true;
+  }
 }
 void SubtitleWindow::SyncHitTesting() {
   // A layered window needs WS_EX_TRANSPARENT to pass input to other processes.
@@ -272,6 +324,8 @@ void SubtitleWindow::Show(bool visible) {
       PresentNow();
     }
     ShowWindow(window_, SW_SHOWNOACTIVATE);
+    SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     if (!surface_uploaded_) PresentNow();
   } else {
     entries_.clear();
@@ -335,7 +389,9 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
     if (*name == "fontSize") {
       if (const auto number = std::get_if<double>(&value)) font_size_ = std::clamp(*number, 10.0, 100.0);
     } else if (*name == "backgroundOpacity") {
-      if (const auto number = std::get_if<double>(&value)) opacity_ = static_cast<BYTE>(std::clamp(*number, 0.0, 1.0)*255);
+      if (const auto number = std::get_if<double>(&value)) {
+        opacity_ = static_cast<BYTE>(std::lround(std::clamp(*number, 0.0, 1.0) * 255.0));
+      }
     } else if (*name == "borderDepth") {
       if (const auto number = std::get_if<double>(&value)) border_depth_ = std::clamp(*number, 0.0, 8.0);
     } else if (const auto text = std::get_if<std::string>(&value)) {
@@ -623,7 +679,7 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
   const double hover_inner_width = std::max(1.5 * scale, 1.0);
   const double border = fully_transparent_hover
       ? (hover_outer_width + hover_inner_width)
-      : std::max(hovered_ ? 1.0 : 0.0, border_depth_ * 4 * scale);
+      : std::max(hovered_ ? hover_outer_width : 0.0, border_depth_ * 4 * scale);
   const int edge_span = static_cast<int>(std::ceil(std::max(radius, border + 0.5)));
   const int side_columns = std::min(width / 2, edge_span);
   const int top_rows = std::min(rows / 2, edge_span);
@@ -691,8 +747,11 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
       const double inner_cov = border > 0.0
           ? std::clamp(edge - border + 0.5, 0.0, 1.0)
           : 1.0;
-      const DWORD outline = hovered_ && edge < 1.0
-          ? BlendAndScalePremul(frame, 0xFFFFFFFFu, 0.2, 1.0) : frame;
+      const double hover_cov = hovered_
+          ? std::clamp(hover_outer_width + 0.5 - edge, 0.0, 1.0)
+          : 0.0;
+      const DWORD outline = hover_cov > 0.0
+          ? BlendAndScalePremul(frame, 0xFFFFFFFFu, 0.2 * hover_cov, 1.0) : frame;
       return BlendAndScalePremul(outline, background, inner_cov, outer_cov);
     };
     // The coverage in the middle of the row is constant. Only the side
@@ -1182,6 +1241,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
   if (message == WM_SIZING && self->in_size_move_) {
     auto* rect = reinterpret_cast<RECT*>(lp);
     if (rect) {
+      if (!self->has_anchor_) self->SyncAnchorFromBounds(*rect);
       const LONG proposed_w = rect->right - rect->left;
       const UINT dpi = SafeWindowDpi(hwnd);
       const double scale = dpi / 96.0;
@@ -1201,18 +1261,35 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
             ? std::max<LONG>(base_h, text_h + 2 * pad_y)
             : base_h;
         MONITORINFO monitor{sizeof(MONITORINFO)};
-        const HMONITOR target_monitor =
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        LONG max_h = desired_h;
-        if (target_monitor && GetMonitorInfo(target_monitor, &monitor)) {
-          max_h = std::max<LONG>(base_h, monitor.rcWork.bottom - monitor.rcWork.top);
+        HMONITOR target_monitor = MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST);
+        if (!target_monitor) {
+          target_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         }
+        const bool has_work = target_monitor && GetMonitorInfo(target_monitor, &monitor) &&
+            monitor.rcWork.bottom > monitor.rcWork.top;
+        const LONG max_h = has_work
+            ? std::max<LONG>(1, monitor.rcWork.bottom - monitor.rcWork.top)
+            : desired_h;
         const LONG clamped_h = std::min<LONG>(desired_h, max_h);
-        if (self->bottom_anchored_) {
+        if (has_work) {
+          const auto& area = monitor.rcWork;
+          if (self->bottom_anchored_) {
+            const LONG bottom = std::clamp<LONG>(
+                rect->bottom, area.top + clamped_h, area.bottom);
+            rect->bottom = bottom;
+            rect->top = bottom - clamped_h;
+          } else {
+            const LONG top = std::clamp<LONG>(
+                rect->top, area.top, area.bottom - clamped_h);
+            rect->top = top;
+            rect->bottom = top + clamped_h;
+          }
+        } else if (self->bottom_anchored_) {
           rect->top = rect->bottom - clamped_h;
         } else {
           rect->bottom = rect->top + clamped_h;
         }
+        return TRUE;
       }
     }
   }
@@ -1227,9 +1304,31 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->CancelResizePaintTimer();
     RECT final_bounds{};
     if (GetWindowRect(hwnd, &final_bounds)) {
+      if (!was_resizing) {
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        const HMONITOR target_monitor =
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if (target_monitor && GetMonitorInfo(target_monitor, &monitor) &&
+            monitor.rcWork.right > monitor.rcWork.left &&
+            monitor.rcWork.bottom > monitor.rcWork.top) {
+          const auto& area = monitor.rcWork;
+          const LONG width = final_bounds.right - final_bounds.left;
+          const LONG height = final_bounds.bottom - final_bounds.top;
+          const LONG max_left = std::max<LONG>(area.left, area.right - width);
+          const LONG max_top = std::max<LONG>(area.top, area.bottom - height);
+          const LONG clamped_left = std::clamp<LONG>(final_bounds.left, area.left, max_left);
+          const LONG clamped_top = std::clamp<LONG>(final_bounds.top, area.top, max_top);
+          if (clamped_left != final_bounds.left || clamped_top != final_bounds.top) {
+            SetWindowPos(hwnd, nullptr, clamped_left, clamped_top, 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            final_bounds = {clamped_left, clamped_top,
+                            clamped_left + width, clamped_top + height};
+            self->placement_dirty_ = true;
+          }
+        }
+      }
       self->SyncAnchorFromBounds(final_bounds);
     }
-    self->SavePlacement();
     if (was_resizing) {
       self->has_fitted_cue_ = false;
       self->background_dirty_ = true;
@@ -1237,8 +1336,12 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
       if (IsWindowVisible(hwnd)) {
         self->FitText();
         self->PresentNow();
+        if (GetWindowRect(hwnd, &final_bounds)) {
+          self->SyncAnchorFromBounds(final_bounds);
+        }
       }
     }
+    self->SavePlacement();
     self->SyncHoverState();
   }
   if (message == WM_DISPLAYCHANGE ||
@@ -1261,17 +1364,16 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->measured_text_width_ = 0;
     self->measured_source_width_ = 0;
     self->dpi_changing_ = true;
-    self->sized_during_dpi_change_ = false;
     const auto* suggested = reinterpret_cast<const RECT*>(lp);
     SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
         suggested->right - suggested->left, suggested->bottom - suggested->top,
         SWP_NOZORDER | SWP_NOACTIVATE);
     self->dpi_changing_ = false;
-    if (!self->sized_during_dpi_change_ && IsWindowVisible(hwnd)) {
-      RECT dpi_bounds{};
-      if (GetWindowRect(hwnd, &dpi_bounds)) {
-        self->SyncAnchorFromBounds(dpi_bounds);
-      }
+    RECT dpi_bounds{};
+    if (GetWindowRect(hwnd, &dpi_bounds)) {
+      self->SyncAnchorFromBounds(dpi_bounds);
+    }
+    if (IsWindowVisible(hwnd)) {
       self->FitText();
       self->PresentNow();
     }
@@ -1283,13 +1385,12 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     }
   }
   if (message == WM_SIZE) {
-    if (self->in_size_move_) self->resizing_ = true;
-    if (self->dpi_changing_) self->sized_during_dpi_change_ = true;
+    if (self->in_size_move_ && !self->dpi_changing_) self->resizing_ = true;
     if (IsWindowVisible(hwnd) && !self->fitting_text_) {
       self->placement_dirty_ = true;
     }
     self->content_dirty_ = true;
-    if (IsWindowVisible(hwnd)) {
+    if (IsWindowVisible(hwnd) && !self->dpi_changing_) {
       if (!self->resizing_) self->FitText();
       InvalidateRect(hwnd, nullptr, FALSE);
     }

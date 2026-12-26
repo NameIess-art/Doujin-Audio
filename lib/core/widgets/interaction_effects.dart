@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../ui/app_design_tokens.dart';
+
 part 'interaction_effects_android.dart';
 part 'interaction_effects_windows.dart';
 
-const kAppMotionFast = Duration(milliseconds: 220);
+const kAppMotionFast = AppDesignTokens.defaultMotionFast;
 const kAppPlaybackIconDuration = Duration(milliseconds: 240);
 
 enum AppButtonFeedbackKind { icon, text, surface }

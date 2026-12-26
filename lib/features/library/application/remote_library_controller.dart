@@ -139,6 +139,7 @@ class RemoteLibraryController extends ChangeNotifier {
   final Set<String> _pendingSourceRemovals = <String>{};
   List<RemoteMediaSource> _sourcesView = const <RemoteMediaSource>[];
   final Map<String, String> _secretsBySourceId = <String, String>{};
+  final Set<String> _secretReadFailedSourceIds = <String>{};
   final Map<String, List<RemoteLibraryWork>> _worksBySourceId =
       <String, List<RemoteLibraryWork>>{};
   final Map<String, bool> _loadingBySourceId = <String, bool>{};
@@ -246,40 +247,58 @@ class RemoteLibraryController extends ChangeNotifier {
   }
 
   Future<void> ensureCredentialsLoaded() {
-    if (_credentialsLoaded || _disposed) return Future<void>.value();
-    return _credentialsFuture ??= _loadCredentialsInternal();
+    if ((_credentialsLoaded && _secretReadFailedSourceIds.isEmpty) ||
+        _disposed) {
+      return Future<void>.value();
+    }
+    final existing = _credentialsFuture;
+    if (existing != null) return existing;
+    late final Future<void> task;
+    task = _loadCredentialsInternal()
+        .whenComplete(() {
+          if (identical(_credentialsFuture, task) &&
+              _secretReadFailedSourceIds.isNotEmpty) {
+            _credentialsFuture = null;
+          }
+        })
+        .onError((error, stackTrace) {
+          if (identical(_credentialsFuture, task)) _credentialsFuture = null;
+          Error.throwWithStackTrace(error!, stackTrace);
+        });
+    return _credentialsFuture = task;
   }
 
   Future<void> _loadCredentialsInternal() async {
-    if (_credentialsLoaded) return;
-    if (_lanServer == null) {
-      _lanSyncEnabled =
-          await AppPreferences.getBool(_lanSyncEnabledKey) ?? false;
-    }
-    final raw = await AppPreferences.getString(_remoteSourcesPrefKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          final loadedIds = <String>{for (final s in _sources) s.id};
-          for (final item in decoded.whereType<Map<Object?, Object?>>()) {
-            final source = RemoteMediaSource.fromJson(
-              Map<String, Object?>.from(item),
-            );
-            if (source.id.isNotEmpty &&
-                source.baseUrl.isNotEmpty &&
-                loadedIds.add(source.id)) {
-              _sources.add(source);
+    if (!_credentialsLoaded) {
+      if (_lanServer == null) {
+        _lanSyncEnabled =
+            await AppPreferences.getBool(_lanSyncEnabledKey) ?? false;
+      }
+      final raw = await AppPreferences.getString(_remoteSourcesPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is List) {
+            final loadedIds = <String>{for (final s in _sources) s.id};
+            for (final item in decoded.whereType<Map<Object?, Object?>>()) {
+              final source = RemoteMediaSource.fromJson(
+                Map<String, Object?>.from(item),
+              );
+              if (source.id.isNotEmpty &&
+                  source.baseUrl.isNotEmpty &&
+                  loadedIds.add(source.id)) {
+                _sources.add(source);
+              }
             }
+            _refreshSourcesView();
           }
-          _refreshSourcesView();
+        } on Object catch (error, stack) {
+          AppLogService.warning(
+            'remote_media_sources_decode_failed',
+            error: error,
+            stackTrace: stack,
+          );
         }
-      } on Object catch (error, stack) {
-        AppLogService.warning(
-          'remote_media_sources_decode_failed',
-          error: error,
-          stackTrace: stack,
-        );
       }
     }
 
@@ -289,14 +308,32 @@ class RemoteLibraryController extends ChangeNotifier {
           source,
     ];
     if (sourcesNeedingSecrets.isNotEmpty) {
-      final secrets = await Future.wait([
+      final results = await Future.wait<({String? value, bool failed})>([
         for (final source in sourcesNeedingSecrets)
-          _readSecret(_remoteSourceSecretKey(source.id)),
+          _readSecret(_remoteSourceSecretKey(source.id))
+              .then<({String? value, bool failed})>(
+                (value) => (value: value, failed: false),
+              )
+              .catchError((Object error, StackTrace stack) {
+                AppLogService.warning(
+                  'remote_media_source_secret_read_failed id=${source.id}',
+                  error: error,
+                  stackTrace: stack,
+                );
+                return (value: null, failed: true);
+              }),
       ]);
       for (var i = 0; i < sourcesNeedingSecrets.length; i++) {
-        final secret = secrets[i];
-        if (secret != null && secret.isNotEmpty) {
-          _secretsBySourceId[sourcesNeedingSecrets[i].id] = secret;
+        final sourceId = sourcesNeedingSecrets[i].id;
+        final result = results[i];
+        if (result.failed) {
+          _secretReadFailedSourceIds.add(sourceId);
+        } else {
+          _secretReadFailedSourceIds.remove(sourceId);
+          final secret = result.value;
+          if (secret != null && secret.isNotEmpty) {
+            _secretsBySourceId[sourceId] = secret;
+          }
         }
       }
     }
@@ -306,7 +343,14 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<void> initialize() {
     if (_initialized) return Future<void>.value();
-    return _initFuture ??= _initializeInternal();
+    final existing = _initFuture;
+    if (existing != null) return existing;
+    late final Future<void> task;
+    task = _initializeInternal().onError((error, stackTrace) {
+      if (identical(_initFuture, task)) _initFuture = null;
+      Error.throwWithStackTrace(error!, stackTrace);
+    });
+    return _initFuture = task;
   }
 
   Future<void> _initializeInternal() async {
@@ -709,19 +753,30 @@ class RemoteLibraryController extends ChangeNotifier {
         throw const HttpException('remote_source_unauthorized');
       }
     }
+    final secretReadUnresolved = _secretReadFailedSourceIds.contains(sourceId);
     final String? effectiveSecret;
+    var secretWritten = false;
     if (clearSecret) {
       effectiveSecret = null;
       await _writeSecret(_remoteSourceSecretKey(sourceId), null);
+      secretWritten = true;
+      _secretReadFailedSourceIds.remove(sourceId);
     } else if (secret != null && secret.isNotEmpty) {
       effectiveSecret = secret.trim();
       await _writeSecret(_remoteSourceSecretKey(sourceId), effectiveSecret);
+      secretWritten = true;
+      _secretReadFailedSourceIds.remove(sourceId);
     } else {
       effectiveSecret = previousSecret;
     }
 
     final existingIndex = _sources.indexWhere((s) => s.id == sourceId);
     final existing = existingIndex >= 0 ? _sources[existingIndex] : null;
+    final preserveUnreadableSecret =
+        !clearSecret &&
+        (secret == null || secret.isEmpty) &&
+        secretReadUnresolved &&
+        (existing?.secretConfigured ?? false);
     final sameEndpoint =
         existing != null && _hasSourceEndpoint(existing, endpoint);
     final saved = RemoteMediaSource(
@@ -731,7 +786,9 @@ class RemoteLibraryController extends ChangeNotifier {
       baseUrl: baseUri.toString(),
       username: username,
       lanServerId: serverId ?? (sameEndpoint ? existing.lanServerId : null),
-      secretConfigured: effectiveSecret != null && effectiveSecret.isNotEmpty,
+      secretConfigured:
+          preserveUnreadableSecret ||
+          (effectiveSecret != null && effectiveSecret.isNotEmpty),
       allowSync: type == RemoteMediaSourceType.webDav
           ? sameEndpoint &&
                 existing.isWebDav &&
@@ -779,7 +836,11 @@ class RemoteLibraryController extends ChangeNotifier {
       } else {
         _secretsBySourceId[sourceId] = previousSecret;
       }
-      await _writeSecret(_remoteSourceSecretKey(sourceId), previousSecret);
+      if (secretWritten && (!secretReadUnresolved || previousSecret != null)) {
+        await _writeSecret(_remoteSourceSecretKey(sourceId), previousSecret);
+      } else if (secretReadUnresolved) {
+        _secretReadFailedSourceIds.add(sourceId);
+      }
       throw StateError('Could not save remote media sources');
     }
     final cacheDeletion = connectionChanged
@@ -846,6 +907,7 @@ class RemoteLibraryController extends ChangeNotifier {
     }
     _pendingSourceRemovals.remove(sourceId);
     _secretsBySourceId.remove(sourceId);
+    _secretReadFailedSourceIds.remove(sourceId);
     _schedulePeers();
     _successfulProbes.remove(sourceId);
     unawaited(_inFlightProbes.remove(sourceId));

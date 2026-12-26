@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/widgets/file_tree_expansion_motion.dart';
 import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -62,14 +63,25 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
     if (!identical(oldWidget.selection, widget.selection)) _resetExpansion();
   }
 
+  bool get _hasVirtualWorkRoot =>
+      widget.selection.rootNodes.length == 1 &&
+      AsmrDownloadSelectionModel.isVirtualWorkRoot(
+        widget.selection.rootNodes.single,
+      );
+
+  List<AsmrDownloadSelectionNode> get _displayRoots => _hasVirtualWorkRoot
+      ? widget.selection.rootNodes.single.children
+      : widget.selection.rootNodes;
+
   void _resetExpansion() {
     _motion.finish();
     _listKey = ValueKey<int>(identityHashCode(widget.selection));
-    _expandedPaths
-      ..clear()
-      ..addAll(
+    _expandedPaths.clear();
+    if (!_hasVirtualWorkRoot) {
+      _expandedPaths.addAll(
         widget.selection.rootNodes.map((node) => node.track.relativePath),
       );
+    }
     _projectRows();
   }
 
@@ -111,7 +123,7 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
 
   void _projectRows() {
     _rows = [
-      for (final root in widget.selection.rootNodes) ..._projectNode(root, 0),
+      for (final root in _displayRoots) ..._projectNode(root, 0),
     ];
     _rowIndices = _indicesFor(_rows);
   }
@@ -175,6 +187,14 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
           !candidate.emptyFolder &&
           candidate.node.track.remoteImageUrl != null,
     );
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final emptyFolderLeadingWidth =
+        (isAndroid ? 48.0 : 36.0) +
+        (isWindows ? 4.0 : 0.0) +
+        (hasImageThumbnails
+            ? WorkImageEntryThumbnail.size
+            : AppDesignTokens.fileEntryIconSize);
     Widget buildRow(BuildContext context, int index) {
       final row = rows[index];
       final path = row.node.track.relativePath;
@@ -187,8 +207,9 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
                   title: i18n.tr('asmr_download_empty_folder'),
                   depth: row.depth,
                   availableWidth: widget.availableWidth,
+                  horizontalPadding: 4,
                   minHeight: 28,
-                  leading: const SizedBox(width: 56),
+                  leading: SizedBox(width: emptyFolderLeadingWidth),
                   titleColor: Theme.of(context).colorScheme.onSurfaceVariant,
                 );
               },
@@ -278,7 +299,6 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final value = selection.stateForPath(node.track.relativePath);
     final isFolder = node.track.isFolder;
-    final hasChildren = node.children.isNotEmpty;
     final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     final row = FileTreeRow(
       title: node.track.title,
@@ -291,7 +311,8 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
       trailingSpacing: 4,
       isFolder: isFolder,
       selectionControl: _CompactNodeCheckbox(
-        value: value,
+        value: isFolder ? value : value == true,
+        tristate: isFolder,
         onChanged: _toggleSelection,
       ),
       leading: asmrDownloadFileLeading(
@@ -305,22 +326,24 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
         children: [
           Flexible(
             child: Text(
-              node.hasUnknownSize
-                  ? i18n.tr('asmr_download_size_unknown')
-                  : formatMediaFileSize(node.totalSizeBytes),
+              formatAsmrSelectionSize(
+                i18n,
+                totalSizeBytes: node.totalSizeBytes,
+                hasUnknownSize: node.hasUnknownSize,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
-          if (isFolder && hasChildren) ...[
+          if (isFolder) ...[
             const SizedBox(width: 4),
             FileTreeExpansionArrow(expanded: expanded),
-          ] else
-            const SizedBox(width: 24),
+          ],
         ],
       ),
       onTap: isFolder
@@ -333,10 +356,15 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
 }
 
 class _CompactNodeCheckbox extends StatelessWidget {
-  const _CompactNodeCheckbox({required this.value, required this.onChanged});
+  const _CompactNodeCheckbox({
+    required this.value,
+    required this.onChanged,
+    this.tristate = false,
+  });
 
   final bool? value;
   final ValueChanged<bool?> onChanged;
+  final bool tristate;
 
   @override
   Widget build(BuildContext context) {
@@ -346,7 +374,7 @@ class _CompactNodeCheckbox extends StatelessWidget {
     return SizedBox.square(
       dimension: isAndroid ? 48 : 36,
       child: Checkbox(
-        tristate: true,
+        tristate: tristate,
         value: value,
         onChanged: onChanged,
         activeColor: primaryColor,

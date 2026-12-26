@@ -111,9 +111,14 @@ class _SubtitleWindowSettingsSheetState
     );
 
     final notifier = _notifier;
-    Widget buildPreviewCard({double? maxHeight}) => SubtitleWindowPreviewCard(
-      height: _previewHeight,
+    Widget buildPreviewCard({
+      double? height,
+      double? maxHeight,
+      bool compact = false,
+    }) => SubtitleWindowPreviewCard(
+      height: height ?? _previewHeight,
       maxHeight: maxHeight,
+      compact: compact,
       title: i18n.tr('subtitle_window_preview'),
       lightTooltip: i18n.tr('theme_light'),
       darkTooltip: i18n.tr('theme_dark'),
@@ -308,6 +313,10 @@ class _SubtitleWindowSettingsSheetState
               _previewHeight,
               double.infinity,
             );
+            final sidePreviewWidth = (constraints.maxWidth * 0.40).clamp(
+              240.0,
+              340.0,
+            );
             return Padding(
               padding: const EdgeInsets.fromLTRB(
                 _previewSideInset,
@@ -319,7 +328,7 @@ class _SubtitleWindowSettingsSheetState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    width: 220,
+                    width: sidePreviewWidth,
                     child: buildPreviewCard(maxHeight: sidePreviewMaxHeight),
                   ),
                   const SizedBox(width: 16),
@@ -336,13 +345,51 @@ class _SubtitleWindowSettingsSheetState
               ),
             );
           }
+          if (constraints.maxHeight >= 220) {
+            final compactPreviewHeight = (constraints.maxHeight * 0.28).clamp(
+              88.0,
+              116.0,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    _previewSideInset,
+                    0,
+                    _previewSideInset,
+                    12,
+                  ),
+                  child: SizedBox(
+                    height: compactPreviewHeight,
+                    child: buildPreviewCard(
+                      height: compactPreviewHeight,
+                      maxHeight: compactPreviewHeight,
+                      compact: true,
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: controls,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                buildPreviewCard(),
+                buildPreviewCard(compact: true, height: 96),
                 const SizedBox(height: _previewBottomGap),
                 ...controls,
               ],
@@ -350,11 +397,8 @@ class _SubtitleWindowSettingsSheetState
           );
         }
         final pinnedPreviewHeight = constraints.hasBoundedHeight
-            ? (constraints.maxHeight * 0.28).clamp(
-                _previewHeight,
-                _previewHeight + 48.0,
-              )
-            : _previewHeight;
+            ? (constraints.maxHeight * 0.30).clamp(152.0, 224.0)
+            : 168.0;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -370,7 +414,10 @@ class _SubtitleWindowSettingsSheetState
               // border-depth slider drags never push controls away from the pointer.
               child: SizedBox(
                 height: pinnedPreviewHeight,
-                child: buildPreviewCard(maxHeight: pinnedPreviewHeight),
+                child: buildPreviewCard(
+                  height: pinnedPreviewHeight,
+                  maxHeight: pinnedPreviewHeight,
+                ),
               ),
             ),
             Flexible(

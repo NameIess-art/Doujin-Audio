@@ -410,13 +410,36 @@ class AsmrDownloadPlanner {
         }
       }
       register(original);
+      for (final suffix in const [
+        '.doujin.part',
+        '.doujin.part.etag',
+        '.doujin.bak',
+      ]) {
+        register('$original$suffix', generated: true, origin: original);
+      }
       if (file.mediaReference?.isHls == true &&
           hlsOutputPath(original) != original) {
-        register(hlsOutputPath(original), generated: true, origin: original);
+        final hlsOutput = hlsOutputPath(original);
+        register(hlsOutput, generated: true, origin: original);
+        for (final suffix in const [
+          '.doujin.part',
+          '.doujin.part.etag',
+          '.doujin.bak',
+        ]) {
+          register('$hlsOutput$suffix', generated: true, origin: original);
+        }
       }
       if (file.isCover) {
         for (final extension in _coverExtensions) {
-          register('cover/${file.coverFileStem}$extension', generated: true);
+          final coverOutput = 'cover/${file.coverFileStem}$extension';
+          register(coverOutput, generated: true);
+          for (final suffix in const [
+            '.doujin.part',
+            '.doujin.part.etag',
+            '.doujin.bak',
+          ]) {
+            register('$coverOutput$suffix', generated: true, origin: original);
+          }
         }
       }
     }

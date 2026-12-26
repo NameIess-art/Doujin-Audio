@@ -84,4 +84,39 @@ void main() {
     },
     variant: kWindowsPlatform,
   );
+
+  testWidgets('AppFixedExtentWheel exposes Semantics value and step actions', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    var selected = 1;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 140,
+            height: 120,
+            child: StatefulBuilder(
+              builder: (_, setState) => AppFixedExtentWheel(
+                value: selected,
+                itemCount: 5,
+                labelAt: (i) => 'Opt $i',
+                onChanged: (v) => setState(() => selected = v),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final node = tester.getSemantics(find.byType(AppFixedExtentWheel));
+    final data = node.getSemanticsData();
+    expect(data.value, 'Opt 1');
+    expect(data.increasedValue, 'Opt 2');
+    expect(data.decreasedValue, 'Opt 0');
+    tester.semantics.increase(find.semantics.byValue('Opt 1'));
+    await tester.pumpAndSettle();
+    expect(selected, 2);
+    semantics.dispose();
+  });
 }

@@ -42,7 +42,7 @@ part 'playback_queue_path_coordinator.dart';
 typedef PlaybackQueueSessionSynchronizer =
     Future<void> Function(PlaybackSession session, {bool selectFirst});
 typedef PlaybackLoopModeSynchronizer =
-    Future<void> Function(PlaybackSession session, SessionLoopMode mode);
+    Future<bool> Function(PlaybackSession session, SessionLoopMode mode);
 typedef RestoredPlaybackRuntime =
     Future<void> Function(
       List<PlaybackSession> sessions, {
@@ -133,6 +133,7 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
   Future<void> Function()? _initializeForUserLaunch;
   bool _disposed = false;
   PlaybackLoopModeSynchronizer? _synchronizeLoopMode;
+  final Map<String, int> _loopModeCommandGenerations = <String, int>{};
   bool _sessionObserversAttached = false;
   final Map<String, String> _retargetedPathAliases = <String, String>{};
   final Map<String, ({String source, String target})> _retargetedForwardIndex =
@@ -869,12 +870,37 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
   ) async {
     final session = _service.sessions[sessionId];
     if (session == null) return;
+    final previousLoopMode = session.loopMode;
+    final previousNonSingleLoopMode = session.nonSingleLoopMode;
+    final loadGeneration = session.loadGeneration;
+    final queueVersion = session.queueVersion;
+    final commandGeneration =
+        (_loopModeCommandGenerations[session.id] ?? 0) + 1;
+    _loopModeCommandGenerations[session.id] = commandGeneration;
     session.loopMode = mode;
     if (mode != SessionLoopMode.single) {
       session.nonSingleLoopMode = mode;
     }
     _notifySessionSettingsChanged(session);
-    unawaited(_synchronizeLoopMode?.call(session, mode));
+    final synchronize = _synchronizeLoopMode;
+    if (synchronize != null) {
+      unawaited(() async {
+        final synchronized = await synchronize(session, mode);
+        if (synchronized ||
+            _loopModeCommandGenerations[session.id] != commandGeneration ||
+            !_service.sessions.containsKey(session.id) ||
+            session.loadedPath == null ||
+            session.loadGeneration != loadGeneration ||
+            session.queueVersion != queueVersion ||
+            session.loopMode != mode) {
+          return;
+        }
+        session.loopMode = previousLoopMode;
+        session.nonSingleLoopMode = previousNonSingleLoopMode;
+        _notifySessionSettingsChanged(session);
+        scheduleSessionStatePersistence(sessionId: session.id);
+      }());
+    }
     scheduleSessionStatePersistence(sessionId: session.id);
   }
 
@@ -978,6 +1004,7 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
     }
     final sessionsToDispose = _service.sessions.values.toList(growable: false);
     _service.sessions.clear();
+    _loopModeCommandGenerations.clear();
     await Future.wait(
       sessionsToDispose.map((session) => attempt(session.shutdown)),
     );

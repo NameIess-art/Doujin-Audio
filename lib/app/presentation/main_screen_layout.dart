@@ -100,6 +100,7 @@ extension _MainScreenLayout on _MainScreenState {
     return MainContentNavigator(
       navigation: navigation,
       isLandscape: isLandscapeLayout,
+      isDesktop: isDesktop,
       geometry: widget.playbackDockGeometry,
       // The root page keeps the main dock inset; routed pages use their host's.
       child: _wrapMobileOverlayInset(
@@ -340,6 +341,15 @@ extension _MainScreenLayout on _MainScreenState {
         kActiveSessionCarouselDockHeight +
         max(MediaQuery.paddingOf(context).bottom, kMobileDockBottomMargin) +
         2.0;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final destinationCount = ref.watch(
+      _mainDestinationsProvider.select((list) => list.length),
+    );
+    final isNarrowFiveTab = screenWidth < 360 && destinationCount >= 5;
+    final dockHorizontalPadding = isNarrowFiveTab ? 4.0 : AppSpacing.sm;
+    final dockWidthFactor = isNarrowFiveTab
+        ? 1.0
+        : AppShellMetrics.mobileDockWidthFactor;
     return MobileDockCapsuleContent(
       overlaySessions: overlaySessions,
       isPlaybackExpanded:
@@ -377,8 +387,8 @@ extension _MainScreenLayout on _MainScreenState {
             child: Align(
               alignment: Alignment.bottomCenter,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
+                padding: EdgeInsets.symmetric(
+                  horizontal: dockHorizontalPadding,
                 ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
@@ -390,7 +400,7 @@ extension _MainScreenLayout on _MainScreenState {
                       key: const ValueKey<String>(
                         'mobile_bottom_capsule_panel',
                       ),
-                      widthFactor: AppShellMetrics.mobileDockWidthFactor,
+                      widthFactor: dockWidthFactor,
                       child: dock,
                     ),
                   ),

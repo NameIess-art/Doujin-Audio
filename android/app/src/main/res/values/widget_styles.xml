@@ -24,7 +24,7 @@
     <style name="WidgetText">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/widget_ink</item>
+        <item name="android:textColor">@color/widget_title</item>
         <item name="android:ellipsize">end</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
@@ -33,7 +33,7 @@
         <item name="android:text">@string/app_name</item>
     </style>
     <style name="WidgetSubtitle" parent="WidgetText">
-        <item name="android:textColor">@color/widget_ink_muted</item>
+        <item name="android:textColor">@color/widget_subtitle</item>
         <item name="android:textSize">12sp</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:layout_marginTop">2dp</item>
@@ -45,7 +45,7 @@
         <item name="android:layout_height">match_parent</item>
         <item name="android:padding">9dp</item>
         <item name="android:scaleType">fitCenter</item>
-        <item name="android:tint">@color/widget_ink</item>
+        <item name="android:tint">@color/widget_title</item>
         <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
     </style>
 </resources>

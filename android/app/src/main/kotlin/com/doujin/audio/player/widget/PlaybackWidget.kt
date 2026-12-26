@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -147,8 +148,7 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
     }
 
     private fun update(context: Context, manager: AppWidgetManager, id: Int, options: Bundle, state: PlaybackWidgetState?) {
-        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val (width, height) = resolveWidgetSize(context, options)
         val views = render(context, state, height, width)
         manager.updateAppWidget(id, views)
     }
@@ -161,22 +161,39 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, layout)
         val art = state?.artwork?.takeUnless { it.isRecycled }
-        PlaybackWidgetTheme.apply(context, views, state?.coverColors)
+        PlaybackWidgetTheme.apply(context, views, state?.coverColors, hasArtwork = art != null)
         views.setOnClickPendingIntent(R.id.widget_root, PlaybackDetailIntent.create(context, state?.sessionId))
         val compact = layout == R.layout.widget_compact
+        val square = layout == R.layout.widget_square
         val subtitle = if (state == null) context.getString(R.string.widget_open) else state.displaySubtitle
         val title = state?.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.app_name)
         views.setTextViewText(R.id.widget_title, title)
+        var squareIconFits = true
         if (compact) {
             val scale = context.resources.configuration.fontScale
             val bothFit = (height.takeIf { it > 0 } ?: 48) >= 10 + 36 * scale
             views.setViewVisibility(R.id.widget_title, if (state != null || bothFit) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_subtitle_slot, if (state == null || bothFit) View.VISIBLE else View.GONE)
+        } else if (square) {
+            val scale = context.resources.configuration.fontScale
+            val effectiveHeight = height.takeIf { it > 0 } ?: 110
+            val controlsHeight = if (state == null) 0f else 40f
+            val subtitleFits = state == null || effectiveHeight >= 16f + controlsHeight + 42f * scale
+            squareIconFits = effectiveHeight >= 16f + controlsHeight + (if (subtitleFits) 36f else 20f) * scale + 18f
+            views.setViewVisibility(R.id.widget_subtitle_slot, if (subtitleFits) View.VISIBLE else View.GONE)
         }
         views.bindSubtitle(subtitle)
+        views.setViewVisibility(R.id.widget_scrim, if (art != null) View.VISIBLE else View.GONE)
         val placeholder = if (art == null) View.VISIBLE else View.GONE
         views.setViewVisibility(R.id.widget_art_placeholder, placeholder)
-        views.setViewVisibility(R.id.widget_art_placeholder_icon, if (art == null) View.VISIBLE else View.INVISIBLE)
+        views.setViewVisibility(
+            R.id.widget_art_placeholder_icon,
+            when {
+                square && !squareIconFits -> View.GONE
+                art == null -> View.VISIBLE
+                else -> View.INVISIBLE
+            }
+        )
         if (art != null) {
             val cover = if (Build.VERSION.SDK_INT >= 31) art else {
                 // Before Android 12, RemoteViews cannot clip children to the card outline.
@@ -254,6 +271,25 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
                 size > MAX_ROUNDED_COVER_CACHE
         }
 
+        internal fun resolveWidgetSize(context: Context, options: Bundle): Pair<Int, Int> {
+            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val width = if (isLandscape) {
+                maxWidth.takeIf { it > 0 } ?: minWidth
+            } else {
+                minWidth.takeIf { it > 0 } ?: maxWidth
+            }
+            val height = if (isLandscape) {
+                minHeight.takeIf { it > 0 } ?: maxHeight
+            } else {
+                maxHeight.takeIf { it > 0 } ?: minHeight
+            }
+            return width to height
+        }
+
         private fun RemoteViews.bindSubtitle(text: String?) {
             setTextViewText(R.id.widget_subtitle, text)
             setViewVisibility(R.id.widget_subtitle, if (text.isNullOrBlank()) View.GONE else View.VISIBLE)
@@ -280,7 +316,7 @@ abstract class PlaybackWidget(private val layout: Int) : AppWidgetProvider() {
             }
             val width = widthPx.toFloat()
             val height = heightPx.toFloat()
-            val radius = (height * cornerRatio).coerceIn(0f, height / 2f)
+            val radius = (height * cornerRatio).coerceIn(0f, minOf(width, height) / 2f)
             val scale = maxOf(width / source.width, height / source.height)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {

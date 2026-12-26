@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart' show appHoverTint;
 import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/ui/app_design_tokens.dart';
@@ -452,7 +453,10 @@ void main() {
           find.ancestor(of: find.text('Tab 1'), matching: find.byType(InkWell)),
         );
         expect(ink.splashFactory, NoSplash.splashFactory);
-        expect(ink.hoverColor, Colors.transparent);
+        expect(
+          ink.hoverColor,
+          appHoverTint(Theme.of(tester.element(find.text('Tab 1'))).colorScheme),
+        );
         final selectedInk = tester.widget<InkWell>(
           find.ancestor(of: find.text('Tab 0'), matching: find.byType(InkWell)),
         );

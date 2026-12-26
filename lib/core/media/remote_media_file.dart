@@ -75,6 +75,7 @@ class RemoteMediaFile {
     required this.sourceId,
     required this.relativePath,
     this.workKey,
+    this.originalRelativePath,
   }) : children = immutableList(children);
 
   final String hash;
@@ -90,6 +91,8 @@ class RemoteMediaFile {
   final String workTitle;
   final String sourceId;
   final String relativePath;
+  // Download folder flattening must not change path-based online identities.
+  final String? originalRelativePath;
   final String? workKey;
 
   bool get isFolder => type == 'folder';
@@ -98,8 +101,9 @@ class RemoteMediaFile {
       remoteMediaAudioExtensions.contains(resolvedExtension);
   bool get isVideo =>
       !isFolder && remoteMediaVideoExtensions.contains(resolvedExtension);
-  String get stableKey =>
-      hash.trim().isNotEmpty ? 'hash:$hash' : 'path:$relativePath';
+  String get stableKey => hash.trim().isNotEmpty
+      ? 'hash:$hash'
+      : 'path:${originalRelativePath ?? relativePath}';
   bool get isSubtitle =>
       !isFolder && remoteMediaSubtitleExtensions.contains(resolvedExtension);
   bool get isText =>
@@ -150,6 +154,11 @@ class RemoteMediaFile {
     workTitle: workTitle,
     sourceId: sourceId,
     relativePath: relativePath ?? this.relativePath,
+    originalRelativePath:
+        originalRelativePath ??
+        (relativePath != null && relativePath != this.relativePath
+            ? this.relativePath
+            : null),
     workKey: workKey,
   );
 

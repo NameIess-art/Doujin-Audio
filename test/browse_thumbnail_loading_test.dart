@@ -155,7 +155,7 @@ void main() {
         final fade = find
             .ancestor(
               of: find.byKey(placeholderKey),
-              matching: find.byType(FadeTransition),
+              matching: find.bySubtype<FadeTransition>(),
             )
             .first;
         expect(
@@ -232,7 +232,7 @@ void main() {
       await tester.pump();
       final placeholder = find.byKey(ValueKey(first));
       final fade = find
-          .ancestor(of: placeholder, matching: find.byType(FadeTransition))
+          .ancestor(of: placeholder, matching: find.bySubtype<FadeTransition>())
           .first;
       expect(fade, findsOneWidget);
       expect(tester.widget<FadeTransition>(fade).opacity.value, 1);

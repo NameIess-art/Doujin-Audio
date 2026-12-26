@@ -346,17 +346,21 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
   }
   void PostIfPending() {
     bool notify_disconnected = false;
-    bool needs_probe = false;
+    HWND window = nullptr;
+    std::function<void()> callback;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (!window_) return;
+      window = window_;
       notify_disconnected = disconnected_;
-      needs_probe = !previous_defaults_.empty();
+      if (!notify_disconnected && !previous_defaults_.empty()) {
+        callback = on_default_changed_;
+      }
     }
     if (notify_disconnected) {
-      PostMessage(window_, kAudioEndpointChanged, 0, 0);
-    } else if (needs_probe && on_default_changed_) {
-      on_default_changed_();
+      PostMessage(window, kAudioEndpointChanged, 0, 0);
+    } else if (callback) {
+      callback();
     }
   }
   void SetDefaultChangedCallback(std::function<void()> callback) {
@@ -1216,11 +1220,16 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
   for (const auto& item : *items) {
     const auto map = std::get_if<flutter::EncodableMap>(&item);
     if (!map) throw std::invalid_argument("items");
+    const auto id = Field<std::string>(*map, "id");
+    if (!id || id->empty()) throw std::invalid_argument("id");
+    if (!Field<std::string>(*map, "title")) throw std::invalid_argument("title");
     const auto playing = Field<bool>(*map, "playing");
     if (!playing) throw std::invalid_argument("playing");
+    if (!Field<bool>(*map, "hasPrevious")) throw std::invalid_argument("hasPrevious");
+    if (!Field<bool>(*map, "hasNext")) throw std::invalid_argument("hasNext");
     any_playing |= *playing;
     if (!matched) {
-      matched = TextView(*map, "id") == main_id;
+      matched = std::string_view(*id) == main_id;
       if (!selected || matched) {
         selected = map;
         selected_playing = *playing;

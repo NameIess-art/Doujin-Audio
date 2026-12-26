@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/presentation/app_settings_group_card.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/ui/ui_operation_service.dart';
@@ -106,11 +107,19 @@ class _StorageUsageCardState extends ConsumerState<StorageUsageCard> {
         final Widget card;
         final String phase;
         if (resolved != null) {
-          card = _StorageUsageCard(snapshot: resolved);
+          card = _StorageUsageCard(
+            snapshot: resolved,
+            onRefresh: _reloadStorageUsage,
+            refreshing: snapshot.connectionState == ConnectionState.waiting,
+          );
           phase = 'loaded';
         } else if (_storageUsageFuture == null ||
             snapshot.connectionState == ConnectionState.waiting) {
-          card = const _StorageUsageCard(snapshot: null);
+          card = const _StorageUsageCard(
+            snapshot: null,
+            onRefresh: null,
+            refreshing: true,
+          );
           phase = 'loading';
         } else {
           card = _StorageUsageUnavailableCard(
@@ -189,9 +198,15 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
 }
 
 class _StorageUsageCard extends StatelessWidget {
-  const _StorageUsageCard({required this.snapshot});
+  const _StorageUsageCard({
+    required this.snapshot,
+    required this.onRefresh,
+    required this.refreshing,
+  });
 
   final StorageUsageSnapshot? snapshot;
+  final VoidCallback? onRefresh;
+  final bool refreshing;
 
   @override
   Widget build(BuildContext context) {
@@ -199,12 +214,16 @@ class _StorageUsageCard extends StatelessWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
     final current = snapshot;
     final isLoaded = current != null;
+    final titleWeight = theme.platform == TargetPlatform.windows
+        ? FontWeight.w600
+        : FontWeight.w700;
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = theme.brightness == Brightness.dark;
     final primaryHsl = HSLColor.fromColor(cs.primary);
     final warningHsl = HSLColor.fromColor(tokens.warning);
     final isAchromaticTheme = primaryHsl.saturation < 0.14;
@@ -297,8 +316,9 @@ class _StorageUsageCard extends StatelessWidget {
                     children: [
                       Text(
                         i18n.tr('storage_usage_title'),
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: titleWeight,
+                        ),
                       ),
                       Text(
                         current != null && current.drives.isNotEmpty
@@ -306,12 +326,11 @@ class _StorageUsageCard extends StatelessWidget {
                                 'drives': current.drives.join(' / '),
                               })
                             : i18n.tr(
-                                Theme.of(context).platform ==
-                                        TargetPlatform.windows
+                                theme.platform == TargetPlatform.windows
                                     ? 'storage_usage_total_windows'
                                     : 'storage_usage_total',
                               ),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        style: theme.textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
                       ),
@@ -322,49 +341,77 @@ class _StorageUsageCard extends StatelessWidget {
                   const ShimmerLoader(
                     child: ShimmerContainer(width: 72, height: 20),
                   )
-                else
+                else ...[
                   Text(
                     AppCacheService.formatBytes(current.totalBytes),
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: titleWeight,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const ValueKey('data-support-storage-refresh'),
+                    style: appCompactIconButtonStyle(
+                      size: 32,
+                      iconSize: 18,
+                      foregroundColor: cs.onSurfaceVariant,
+                    ),
+                    tooltip: i18n.tr('refresh'),
+                    onPressed: refreshing ? null : onRefresh,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 14),
             if (!isLoaded)
               const ShimmerLoader(child: ShimmerContainer(height: 12))
             else
-              ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  AppDesignTokens.of(context).radiusCapsule,
-                ),
-                child: SizedBox(
-                  key: const ValueKey('data-support-storage-bar'),
-                  height: 12,
-                  child: ColoredBox(
-                    color: cs.surfaceContainerHighest,
-                    child: SizedBox.expand(
-                      child: current.totalBytes > 0
-                          ? Row(
-                              spacing: 1.5,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (final segment in segments)
-                                  if (segment.bytes > 0)
-                                    Expanded(
-                                      key: ValueKey(
-                                        'data-support-storage-segment-${segment.key}',
+              Semantics(
+                label:
+                    '${i18n.tr('storage_usage_title')}: '
+                    '${segments.map((s) => '${s.label} ${AppCacheService.formatBytes(s.bytes)}').join(', ')}',
+                readOnly: true,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCapsule,
+                  ),
+                  child: SizedBox(
+                    key: const ValueKey('data-support-storage-bar'),
+                    height: 12,
+                    child: ColoredBox(
+                      color: cs.surfaceContainerHighest,
+                      child: SizedBox.expand(
+                        child: current.totalBytes > 0
+                            ? Row(
+                                spacing: 1.5,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final segment in segments)
+                                    if (segment.bytes > 0)
+                                      Expanded(
+                                        key: ValueKey(
+                                          'data-support-storage-segment-${segment.key}',
+                                        ),
+                                        flex: _storageSegmentFlex(
+                                          segment.bytes,
+                                          current.totalBytes,
+                                        ),
+                                        child: Tooltip(
+                                          message:
+                                              '${segment.label} · '
+                                              '${AppCacheService.formatBytes(segment.bytes)} · '
+                                              '${((segment.bytes / current.totalBytes) * 100).round()}%',
+                                          child: ColoredBox(
+                                            color: segment.color,
+                                          ),
+                                        ),
                                       ),
-                                      flex: _storageSegmentFlex(
-                                        segment.bytes,
-                                        current.totalBytes,
-                                      ),
-                                      child: ColoredBox(color: segment.color),
-                                    ),
-                              ],
-                            )
-                          : null,
+                                ],
+                              )
+                            : null,
+                      ),
                     ),
                   ),
                 ),
@@ -376,6 +423,7 @@ class _StorageUsageCard extends StatelessWidget {
                   ({int bytes, Color color, String label, String key}) segment,
                 ) => _StorageUsageLegendRow(
                   color: segment.color,
+                  outlined: segment.key == 'available',
                   label: segment.label,
                   value: isLoaded
                       ? AppCacheService.formatBytes(segment.bytes)
@@ -433,15 +481,18 @@ class _StorageUsageLegendRow extends StatelessWidget {
     required this.color,
     required this.label,
     required this.value,
+    this.outlined = false,
   });
 
   final Color color;
   final String label;
   final String? value;
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = Theme.of(context).textTheme.bodySmall;
+    final theme = Theme.of(context);
+    final textStyle = theme.textTheme.bodySmall;
     return Row(
       children: [
         SizedBox.square(
@@ -449,6 +500,9 @@ class _StorageUsageLegendRow extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
+              border: outlined
+                  ? Border.all(color: theme.colorScheme.outlineVariant)
+                  : null,
               borderRadius: BorderRadius.circular(
                 AppDesignTokens.of(context).radiusSmall / 2,
               ),

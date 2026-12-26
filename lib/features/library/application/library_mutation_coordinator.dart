@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
+import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
@@ -688,15 +689,31 @@ final class LibraryMutationCoordinator {
       targetType: oldTarget.targetType,
       targetPath: newPath,
     );
+    final oldPhysicalName = oldTarget.isLibraryRootFolder
+        ? PathDisplay.folderName(oldPath)
+        : PathDisplay.fileName(oldPath, withoutExtension: true);
+    Future<bool> rollbackPhysical() => _tryRollbackPhysicalRename(
+      oldPath: oldPath,
+      newPath: newPath,
+      oldName: oldPhysicalName,
+      isDirectory: oldTarget.isLibraryRootFolder,
+      renamedInPlace: renamedInPlace != null,
+    );
     if (oldTarget.isLibraryRootFolder) {
       await _retargetLibraryFolder(
         libraryRootPath: oldPath,
         oldFolderPath: oldPath,
         newFolderPath: newPath,
         folderName: renamedInPlace ?? safeName,
+        rollbackPhysical: rollbackPhysical,
       );
     } else {
-      await _retargetSingleTrack(oldPath, newPath, renamedInPlace ?? safeName);
+      await _retargetSingleTrack(
+        oldPath,
+        newPath,
+        renamedInPlace ?? safeName,
+        rollbackPhysical: rollbackPhysical,
+      );
     }
 
     final renamedDetail = detail.copyWith(
@@ -771,15 +788,31 @@ final class LibraryMutationCoordinator {
       return (path: newPath, renamed: false);
     }
 
+    final oldPhysicalName = isDirectory
+        ? PathDisplay.folderName(oldPath)
+        : PathDisplay.fileName(oldPath, withoutExtension: true);
+    Future<bool> rollbackPhysical() => _tryRollbackPhysicalRename(
+      oldPath: oldPath,
+      newPath: newPath,
+      oldName: oldPhysicalName,
+      isDirectory: isDirectory,
+      renamedInPlace: renamedInPlace != null,
+    );
     if (isDirectory) {
       await _retargetLibraryFolder(
         libraryRootPath: rootPath,
         oldFolderPath: oldPath,
         newFolderPath: newPath,
         folderName: renamedInPlace ?? safeName,
+        rollbackPhysical: rollbackPhysical,
       );
     } else if (isMedia) {
-      await _retargetSingleTrack(oldPath, newPath, renamedInPlace ?? safeName);
+      await _retargetSingleTrack(
+        oldPath,
+        newPath,
+        renamedInPlace ?? safeName,
+        rollbackPhysical: rollbackPhysical,
+      );
     } else {
       await _retargetManualCoverFile(
         libraryRootPath: rootPath,
@@ -876,157 +909,503 @@ final class LibraryMutationCoordinator {
     }
   }
 
+  Future<bool> _tryRollbackPhysicalRename({
+    required String oldPath,
+    required String newPath,
+    required String oldName,
+    required bool isDirectory,
+    required bool renamedInPlace,
+  }) async {
+    if (oldPath == newPath && !renamedInPlace) return true;
+    try {
+      final restored = await entryEditorService.renameEntry(
+        newPath,
+        oldName,
+        isDirectory: isDirectory,
+      );
+      return restored != null &&
+          (renamedInPlace || PathMatcher.equalsNormalized(restored, oldPath));
+    } catch (error, stackTrace) {
+      AppLogService.warning(
+        'library_rename_physical_rollback_failed from=$newPath to=$oldPath',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+  }
+
   Future<void> _retargetLibraryFolder({
     required String libraryRootPath,
     required String oldFolderPath,
     required String newFolderPath,
     required String folderName,
+    Future<bool> Function()? rollbackPhysical,
   }) async {
-    await _coverArtwork().retargetFolderCoverSelection(
-      oldFolderPath,
-      newFolderPath,
-    );
-    if (oldFolderPath != newFolderPath) {
-      await databaseRepository.retargetTimeSegmentLabelsWithinPath(
-        oldRoot: oldFolderPath,
-        newRoot: newFolderPath,
-      );
-    }
-    if (!PathMatcher.equalsNormalized(libraryRootPath, oldFolderPath)) {
-      final target = AudioDetailTarget.libraryRootFolder(libraryRootPath);
-      final detail = (await detailCacheService.load(target)).detail;
-      final nextCoverPath = _retargetNullablePath(
-        detail.cardCoverPath,
+    final entriesRoot =
+        _service.libraryRootForPath(oldFolderPath) ?? libraryRootPath;
+    final oldFolderName =
+        _service.libraryEntryForPath(entriesRoot, oldFolderPath)?.displayName ??
+        PathDisplay.folderName(oldFolderPath);
+    final previousEntries = _service
+        .libraryEntriesForLibrary(entriesRoot)
+        .where((entry) => PathMatcher.isWithinOrEqual(entry.path, oldFolderPath))
+        .toList(growable: false);
+    final previousTracksByOldPath = <String, MusicTrack>{
+      for (final track in _service.library)
+        if (PathMatcher.isWithinOrEqual(track.path, oldFolderPath))
+          track.path: track,
+    };
+
+    var coverSelectionRetargeted = false;
+    var timeSegmentsRetargeted = false;
+    AudioDetail? previousParentDetail;
+    var memoryRetargeted = false;
+    var tracksReplacedInDb = false;
+    var batchCommittedInDb = false;
+    Map<String, MusicTrack> retargetedTracks = const <String, MusicTrack>{};
+    List<LibraryEntry> retargetedEntries = const <LibraryEntry>[];
+
+    try {
+      await _coverArtwork().retargetFolderCoverSelection(
         oldFolderPath,
         newFolderPath,
       );
-      if (nextCoverPath != detail.cardCoverPath) {
-        final saveResult = await detailCacheService.save(
-          detail.copyWith(cardCoverPath: nextCoverPath),
+      coverSelectionRetargeted = true;
+      if (oldFolderPath != newFolderPath) {
+        await databaseRepository.retargetTimeSegmentLabelsWithinPath(
+          oldRoot: oldFolderPath,
+          newRoot: newFolderPath,
         );
-        snapshotCacheService.markDetailChanged(saveResult.detail);
-        _syncStateSlice();
+        timeSegmentsRetargeted = true;
       }
-    }
-    final entriesRoot =
-        _service.libraryRootForPath(oldFolderPath) ?? libraryRootPath;
-    final retainedTracks = <MusicTrack>[];
-    if (_persistenceCoordinator.enabled) {
-      final excludedTrackPaths = <String>[
-        for (final entry in _service.libraryEntriesForLibrary(entriesRoot))
-          if (entry.isTrack &&
-              _service.trackByPath(entry.path) == null &&
-              PathMatcher.isWithinOrEqual(entry.path, oldFolderPath))
-            entry.path,
-      ];
-      if (excludedTrackPaths.isNotEmpty) {
-        final loaded = await databaseRepository.loadTrackDetails(
-          excludedTrackPaths,
+      if (!PathMatcher.equalsNormalized(libraryRootPath, oldFolderPath)) {
+        final target = AudioDetailTarget.libraryRootFolder(libraryRootPath);
+        final detail = (await detailCacheService.load(target)).detail;
+        final nextCoverPath = _retargetNullablePath(
+          detail.cardCoverPath,
+          oldFolderPath,
+          newFolderPath,
         );
-        retainedTracks.addAll(loaded.values);
+        if (nextCoverPath != detail.cardCoverPath) {
+          previousParentDetail = detail;
+          final saveResult = await detailCacheService.save(
+            detail.copyWith(cardCoverPath: nextCoverPath),
+          );
+          snapshotCacheService.markDetailChanged(saveResult.detail);
+          _syncStateSlice();
+        }
       }
-    }
-    final retargetResult = _service.retargetLibraryFolder(
-      oldFolderPath,
-      newFolderPath,
-      folderName,
-      libraryRootPath: entriesRoot,
-      retainedTracks: retainedTracks,
-    );
-    _coverArtwork().invalidateFolders([oldFolderPath, newFolderPath]);
-    snapshotCacheService.markStructureChanged();
-    _syncStateSlice();
-    if (_persistenceCoordinator.enabled) {
-      await databaseRepository.replaceTrackPaths(
-        retargetResult.retargetedTracks,
-      );
-      final rootRenamed = PathMatcher.equalsNormalized(
-        entriesRoot,
+      final retainedTracks = <MusicTrack>[];
+      if (_persistenceCoordinator.enabled) {
+        final excludedTrackPaths = <String>[
+          for (final entry in _service.libraryEntriesForLibrary(entriesRoot))
+            if (entry.isTrack &&
+                _service.trackByPath(entry.path) == null &&
+                PathMatcher.isWithinOrEqual(entry.path, oldFolderPath))
+              entry.path,
+        ];
+        if (excludedTrackPaths.isNotEmpty) {
+          final loaded = await databaseRepository.loadTrackDetails(
+            excludedTrackPaths,
+          );
+          for (final entry in loaded.entries) {
+            previousTracksByOldPath.putIfAbsent(entry.key, () => entry.value);
+          }
+          retainedTracks.addAll(loaded.values);
+        }
+      }
+      final retargetResult = _service.retargetLibraryFolder(
         oldFolderPath,
+        newFolderPath,
+        folderName,
+        libraryRootPath: entriesRoot,
+        retainedTracks: retainedTracks,
       );
-      final removedEntryPaths = <String>[
-        ...retargetResult.removedEntryPaths,
-        if (rootRenamed)
-          for (final track in retargetResult.retargetedTracks.values)
-            track.path,
-      ];
-      if (removedEntryPaths.isNotEmpty ||
-          retargetResult.retargetedEntries.isNotEmpty) {
-        await databaseRepository.commitLibraryBatch(
-          tracks: const <MusicTrack>[],
-          entries: retargetResult.retargetedEntries,
-          catalogSettings: const <String, String>{},
-          removedEntryPaths: removedEntryPaths.isEmpty
-              ? const <String, List<String>>{}
-              : <String, List<String>>{entriesRoot: removedEntryPaths},
+      memoryRetargeted = true;
+      retargetedTracks = retargetResult.retargetedTracks;
+      retargetedEntries = retargetResult.retargetedEntries;
+      _coverArtwork().invalidateFolders([oldFolderPath, newFolderPath]);
+      snapshotCacheService.markStructureChanged();
+      _syncStateSlice();
+
+      if (_persistenceCoordinator.enabled) {
+        if (retargetedTracks.isNotEmpty) {
+          await databaseRepository.replaceTrackPaths(retargetedTracks);
+          tracksReplacedInDb = true;
+        }
+        final rootRenamed = PathMatcher.equalsNormalized(
+          entriesRoot,
+          oldFolderPath,
+        );
+        final removedEntryPaths = <String>[
+          ...retargetResult.removedEntryPaths,
+          if (rootRenamed)
+            for (final track in retargetedTracks.values) track.path,
+        ];
+        if (removedEntryPaths.isNotEmpty || retargetedEntries.isNotEmpty) {
+          await databaseRepository.commitLibraryBatch(
+            tracks: const <MusicTrack>[],
+            entries: retargetedEntries,
+            catalogSettings: const <String, String>{},
+            removedEntryPaths: removedEntryPaths.isEmpty
+                ? const <String, List<String>>{}
+                : <String, List<String>>{entriesRoot: removedEntryPaths},
+          );
+          batchCommittedInDb = true;
+        }
+      }
+      await _persistenceCoordinator.saveCatalogLists();
+      await _persistenceCoordinator.saveExclusions();
+    } catch (_) {
+      final physicalRestored = rollbackPhysical == null
+          ? true
+          : await rollbackPhysical();
+      final dbFullyCommitted =
+          !_persistenceCoordinator.enabled ||
+          ((retargetedTracks.isEmpty || tracksReplacedInDb) &&
+              (retargetedEntries.isEmpty || batchCommittedInDb));
+      // When the physical file cannot be renamed back and DB + memory have
+      // already committed to newFolderPath, keep them aligned with disk.
+      if (physicalRestored || !dbFullyCommitted || !memoryRetargeted) {
+        await _rollbackLibraryFolder(
+          oldFolderPath: oldFolderPath,
+          newFolderPath: newFolderPath,
+          oldFolderName: oldFolderName,
+          libraryRootPath: entriesRoot,
+          coverSelectionRetargeted: coverSelectionRetargeted,
+          timeSegmentsRetargeted: timeSegmentsRetargeted,
+          previousParentDetail: previousParentDetail,
+          memoryRetargeted: memoryRetargeted,
+          tracksReplacedInDb: tracksReplacedInDb,
+          batchCommittedInDb: batchCommittedInDb,
+          retargetedTracks: retargetedTracks,
+          previousTracksByOldPath: previousTracksByOldPath,
+          previousEntries: previousEntries,
+          retargetedEntries: retargetedEntries,
         );
       }
+      rethrow;
     }
-    await _persistenceCoordinator.saveCatalogLists();
-    await _persistenceCoordinator.saveExclusions();
   }
 
   Future<void> _retargetSingleTrack(
     String oldTrackPath,
     String newTrackPath,
-    String displayName,
-  ) async {
+    String displayName, {
+    Future<bool> Function()? rollbackPhysical,
+  }) async {
     String? storedEntryPath;
+    String? storedEntryDisplayName;
+    final previousEntries = <LibraryEntry>[];
     for (final entries in _service.libraryEntriesByLibrary.values) {
       final entry = entries[oldTrackPath];
       if (entry != null) {
-        storedEntryPath = entry.path;
-        break;
+        storedEntryPath ??= entry.path;
+        storedEntryDisplayName ??= entry.displayName;
+        previousEntries.add(entry);
       }
     }
-    if (oldTrackPath != newTrackPath) {
-      await databaseRepository.retargetTimeSegmentLabels(
-        oldTrackKey: PathMatcher.normalize(
-          _service.trackByPath(oldTrackPath)?.path ??
-              storedEntryPath ??
-              oldTrackPath,
-        ),
-        newTrackKey: PathMatcher.normalize(newTrackPath),
-      );
-    }
-    final retainedTrack =
-        _persistenceCoordinator.enabled &&
-            _service.trackByPath(oldTrackPath) == null
-        ? await databaseRepository.loadTrackDetail(
-            storedEntryPath ?? oldTrackPath,
-          )
-        : null;
-    final retargetResult = _service.retargetSingleTrack(
-      oldTrackPath,
-      newTrackPath,
-      displayName,
-      retainedTrack: retainedTrack,
+    final normalizedOldTimeKey = PathMatcher.normalize(
+      _service.trackByPath(oldTrackPath)?.path ??
+          storedEntryPath ??
+          oldTrackPath,
     );
-    final artwork = _coverArtwork();
-    artwork.invalidateFolders([oldTrackPath, newTrackPath]);
-    if (retargetResult.updatedTrack case final track?) {
-      artwork.invalidateCatalogTracks([track]);
-    }
-    snapshotCacheService.markStructureChanged();
-    _syncStateSlice();
-    if (_persistenceCoordinator.enabled) {
-      if (retargetResult.updatedTrack != null) {
-        await databaseRepository.replaceTrackPaths({
-          retargetResult.originalTrackPath ?? oldTrackPath:
-              retargetResult.updatedTrack!,
-        });
-      } else if (retargetResult.retargetedEntries.isNotEmpty) {
-        await databaseRepository.commitLibraryBatch(
-          tracks: const [],
-          entries: retargetResult.retargetedEntries,
-          catalogSettings: const {},
-          removedEntryPaths: retargetResult.removedEntryPathsByLibrary,
+    final normalizedNewTimeKey = PathMatcher.normalize(newTrackPath);
+    final originalTrackBefore = _service.trackByPath(oldTrackPath);
+    final oldDisplayName =
+        originalTrackBefore?.displayName ??
+        storedEntryDisplayName ??
+        PathDisplay.fileName(oldTrackPath, withoutExtension: true);
+
+    var timeSegmentsRetargeted = false;
+    var memoryRetargeted = false;
+    var tracksReplacedInDb = false;
+    var batchCommittedInDb = false;
+    MusicTrack? originalTrackForRollback = originalTrackBefore;
+    MusicTrack? updatedTrack;
+    List<LibraryEntry> retargetedEntries = const <LibraryEntry>[];
+
+    try {
+      if (oldTrackPath != newTrackPath) {
+        await databaseRepository.retargetTimeSegmentLabels(
+          oldTrackKey: normalizedOldTimeKey,
+          newTrackKey: normalizedNewTimeKey,
+        );
+        timeSegmentsRetargeted = true;
+      }
+      final retainedTrack =
+          _persistenceCoordinator.enabled && originalTrackBefore == null
+          ? await databaseRepository.loadTrackDetail(
+              storedEntryPath ?? oldTrackPath,
+            )
+          : null;
+      originalTrackForRollback ??= retainedTrack;
+      final retargetResult = _service.retargetSingleTrack(
+        oldTrackPath,
+        newTrackPath,
+        displayName,
+        retainedTrack: retainedTrack,
+      );
+      memoryRetargeted = true;
+      updatedTrack = retargetResult.updatedTrack;
+      retargetedEntries = retargetResult.retargetedEntries;
+      final artwork = _coverArtwork();
+      artwork.invalidateFolders([oldTrackPath, newTrackPath]);
+      if (updatedTrack case final track?) {
+        artwork.invalidateCatalogTracks([track]);
+      }
+      snapshotCacheService.markStructureChanged();
+      _syncStateSlice();
+
+      if (_persistenceCoordinator.enabled) {
+        if (updatedTrack != null) {
+          await databaseRepository.replaceTrackPaths({
+            retargetResult.originalTrackPath ?? oldTrackPath: updatedTrack,
+          });
+          tracksReplacedInDb = true;
+        } else if (retargetedEntries.isNotEmpty) {
+          await databaseRepository.commitLibraryBatch(
+            tracks: const [],
+            entries: retargetedEntries,
+            catalogSettings: const {},
+            removedEntryPaths: retargetResult.removedEntryPathsByLibrary,
+          );
+          batchCommittedInDb = true;
+        }
+        await _persistenceCoordinator.saveExclusions();
+      }
+    } catch (_) {
+      final physicalRestored = rollbackPhysical == null
+          ? true
+          : await rollbackPhysical();
+      final dbFullyCommitted =
+          !_persistenceCoordinator.enabled ||
+          (updatedTrack != null
+              ? tracksReplacedInDb
+              : (retargetedEntries.isEmpty || batchCommittedInDb));
+      if (physicalRestored || !dbFullyCommitted || !memoryRetargeted) {
+        await _rollbackSingleTrack(
+          oldTrackPath: oldTrackPath,
+          newTrackPath: newTrackPath,
+          oldDisplayName: oldDisplayName,
+          normalizedOldTimeKey: normalizedOldTimeKey,
+          normalizedNewTimeKey: normalizedNewTimeKey,
+          timeSegmentsRetargeted: timeSegmentsRetargeted,
+          memoryRetargeted: memoryRetargeted,
+          tracksReplacedInDb: tracksReplacedInDb,
+          batchCommittedInDb: batchCommittedInDb,
+          originalTrack: originalTrackForRollback,
+          updatedTrack: updatedTrack,
+          previousEntries: previousEntries,
+          retargetedEntries: retargetedEntries,
         );
       }
-      await _persistenceCoordinator.saveExclusions();
+      rethrow;
     }
   }
 
+  Future<void> _rollbackLibraryFolder({
+    required String oldFolderPath,
+    required String newFolderPath,
+    required String oldFolderName,
+    required String libraryRootPath,
+    required bool coverSelectionRetargeted,
+    required bool timeSegmentsRetargeted,
+    required AudioDetail? previousParentDetail,
+    required bool memoryRetargeted,
+    required bool tracksReplacedInDb,
+    required bool batchCommittedInDb,
+    required Map<String, MusicTrack> retargetedTracks,
+    required Map<String, MusicTrack> previousTracksByOldPath,
+    required List<LibraryEntry> previousEntries,
+    required List<LibraryEntry> retargetedEntries,
+  }) async {
+    if (batchCommittedInDb && _persistenceCoordinator.enabled) {
+      try {
+        final removedByRoot = <String, List<String>>{};
+        for (final entry in retargetedEntries) {
+          removedByRoot
+              .putIfAbsent(entry.libraryPath, () => <String>[])
+              .add(entry.path);
+        }
+        await databaseRepository.commitLibraryBatch(
+          tracks: const <MusicTrack>[],
+          entries: previousEntries,
+          catalogSettings: const <String, String>{},
+          removedEntryPaths: removedByRoot,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_folder_rollback_entries_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (tracksReplacedInDb && _persistenceCoordinator.enabled) {
+      try {
+        final reverseReplacements = <String, MusicTrack>{};
+        for (final entry in retargetedTracks.entries) {
+          final original = previousTracksByOldPath[entry.key];
+          if (original != null) {
+            reverseReplacements[entry.value.path] = original;
+          }
+        }
+        if (reverseReplacements.isNotEmpty) {
+          await databaseRepository.replaceTrackPaths(reverseReplacements);
+        }
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_folder_rollback_tracks_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (memoryRetargeted) {
+      final currentLibraryRoot = PathMatcher.equalsNormalized(
+        libraryRootPath,
+        oldFolderPath,
+      )
+          ? newFolderPath
+          : libraryRootPath;
+      _service.retargetLibraryFolder(
+        newFolderPath,
+        oldFolderPath,
+        oldFolderName,
+        libraryRootPath: currentLibraryRoot,
+      );
+    }
+    if (previousParentDetail != null) {
+      try {
+        final restored = await detailCacheService.save(previousParentDetail);
+        snapshotCacheService.markDetailChanged(restored.detail);
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_folder_rollback_parent_detail_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (timeSegmentsRetargeted) {
+      try {
+        await databaseRepository.retargetTimeSegmentLabelsWithinPath(
+          oldRoot: newFolderPath,
+          newRoot: oldFolderPath,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_folder_rollback_time_segments_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (coverSelectionRetargeted) {
+      try {
+        await _coverArtwork().retargetFolderCoverSelection(
+          newFolderPath,
+          oldFolderPath,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_folder_rollback_cover_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (memoryRetargeted || coverSelectionRetargeted) {
+      _coverArtwork().invalidateFolders([oldFolderPath, newFolderPath]);
+      snapshotCacheService.markStructureChanged();
+      _syncStateSlice();
+    }
+  }
+
+  Future<void> _rollbackSingleTrack({
+    required String oldTrackPath,
+    required String newTrackPath,
+    required String oldDisplayName,
+    required String normalizedOldTimeKey,
+    required String normalizedNewTimeKey,
+    required bool timeSegmentsRetargeted,
+    required bool memoryRetargeted,
+    required bool tracksReplacedInDb,
+    required bool batchCommittedInDb,
+    required MusicTrack? originalTrack,
+    required MusicTrack? updatedTrack,
+    required List<LibraryEntry> previousEntries,
+    required List<LibraryEntry> retargetedEntries,
+  }) async {
+    if (batchCommittedInDb && _persistenceCoordinator.enabled) {
+      try {
+        final removedByRoot = <String, List<String>>{};
+        for (final entry in retargetedEntries) {
+          removedByRoot
+              .putIfAbsent(entry.libraryPath, () => <String>[])
+              .add(entry.path);
+        }
+        await databaseRepository.commitLibraryBatch(
+          tracks: const <MusicTrack>[],
+          entries: previousEntries,
+          catalogSettings: const <String, String>{},
+          removedEntryPaths: removedByRoot,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_track_rollback_entries_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (tracksReplacedInDb &&
+        _persistenceCoordinator.enabled &&
+        originalTrack != null &&
+        updatedTrack != null) {
+      try {
+        await databaseRepository.replaceTrackPaths({
+          updatedTrack.path: originalTrack,
+        });
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_track_rollback_track_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (memoryRetargeted) {
+      final result = _service.retargetSingleTrack(
+        newTrackPath,
+        oldTrackPath,
+        oldDisplayName,
+      );
+      final artwork = _coverArtwork();
+      artwork.invalidateFolders([oldTrackPath, newTrackPath]);
+      if (result.updatedTrack case final track?) {
+        artwork.invalidateCatalogTracks([track]);
+      }
+      snapshotCacheService.markStructureChanged();
+      _syncStateSlice();
+    }
+    if (timeSegmentsRetargeted) {
+      try {
+        await databaseRepository.retargetTimeSegmentLabels(
+          oldTrackKey: normalizedNewTimeKey,
+          newTrackKey: normalizedOldTimeKey,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'library_track_rollback_time_segments_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
   String? _retargetNullablePath(String? value, String oldRoot, String newRoot) {
     if (value == null || !PathMatcher.isWithinOrEqual(value, oldRoot)) {
       return value;

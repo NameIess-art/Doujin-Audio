@@ -1074,7 +1074,10 @@ void main() {
 
       expect(sourceRow, findsNothing);
       expect(find.byKey(const ValueKey('app_dialog_surface')), findsOneWidget);
-      expect(find.text(i18n.tr('remote_source_empty')), findsOneWidget);
+      expect(
+        find.text(i18n.tr('remote_sources_none_configured')),
+        findsOneWidget,
+      );
       expect(controller.selectedSource, isNull);
       expect(AppPreferences.getStringSync(sourcesKey), storedSources);
       expect(

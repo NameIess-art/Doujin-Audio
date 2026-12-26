@@ -694,6 +694,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(resizeRequests.last, 184);
 
+      final frameBorderBox = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey<String>('floating_player_frame_border')),
+      );
+      expect(frameBorderBox.position, DecorationPosition.foreground);
+      final frameDecoration = frameBorderBox.decoration as BoxDecoration;
+      final frameBorder = frameDecoration.border! as Border;
+      expect(frameBorder.top.width, 1.5);
+      expect(frameBorder.top.color.a, greaterThanOrEqualTo(0.4));
+      expect(frameDecoration.borderRadius, BorderRadius.circular(22));
+
       expect(tester.getTopLeft(find.text('solo')).dx, closeTo(60, 1));
 
       final volumeButton = find.widgetWithIcon(

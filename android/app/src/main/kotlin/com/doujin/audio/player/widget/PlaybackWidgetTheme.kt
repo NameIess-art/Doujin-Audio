@@ -84,7 +84,39 @@ internal object PlaybackWidgetTheme {
         PlaybackWidget.refresh(appContext, PlaybackWidget.controller()?.widgetState)
     }
 
-    fun apply(context: Context, views: RemoteViews, cover: Map<String, Int>?) {
+    fun apply(context: Context, views: RemoteViews, cover: Map<String, Int>?, hasArtwork: Boolean = false) {
+        fun applyArtworkInk() {
+            val ink = context.getColor(R.color.widget_ink)
+            val inkMuted = context.getColor(R.color.widget_ink_muted)
+            views.setTextColor(R.id.widget_title, ink)
+            views.setTextColor(R.id.widget_subtitle, inkMuted)
+            if (Build.VERSION.SDK_INT >= 31) {
+                val inkTint = ColorStateList.valueOf(ink)
+                views.setColorStateList(R.id.widget_previous, "setImageTintList", inkTint)
+                views.setColorStateList(R.id.widget_next, "setImageTintList", inkTint)
+            } else {
+                views.setInt(R.id.widget_previous, "setColorFilter", ink)
+                views.setInt(R.id.widget_next, "setColorFilter", ink)
+            }
+        }
+        fun applyDefaultSurfaceInk() {
+            if (Build.VERSION.SDK_INT >= 31) {
+                views.setColor(R.id.widget_title, "setTextColor", R.color.widget_title)
+                views.setColor(R.id.widget_subtitle, "setTextColor", R.color.widget_subtitle)
+                views.setColorStateList(R.id.widget_previous, "setImageTintList", R.color.widget_title)
+                views.setColorStateList(R.id.widget_next, "setImageTintList", R.color.widget_title)
+            } else {
+                val titleColor = context.getColor(R.color.widget_title)
+                val subtitleColor = context.getColor(R.color.widget_subtitle)
+                views.setTextColor(R.id.widget_title, titleColor)
+                views.setTextColor(R.id.widget_subtitle, subtitleColor)
+                views.setInt(R.id.widget_previous, "setColorFilter", titleColor)
+                views.setInt(R.id.widget_next, "setColorFilter", titleColor)
+            }
+        }
+        if (hasArtwork) {
+            applyArtworkInk()
+        }
         val appContext = context.applicationContext ?: context
         val cached = cachedTheme?.takeIf { it.owner === appContext }
         val mode: String
@@ -94,10 +126,18 @@ internal object PlaybackWidgetTheme {
             colors = cover ?: cached.palette
         } else {
             val saved = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).all
-            mode = saved["mode"] as? String ?: return
+            val savedMode = saved["mode"] as? String
+            if (savedMode == null) {
+                if (!hasArtwork) applyDefaultSurfaceInk()
+                return
+            }
+            mode = savedMode
             colors = cover ?: saved
         }
-        if (requiredKeys.any { colors[it] !is Int }) return
+        if (requiredKeys.any { colors[it] !is Int }) {
+            if (!hasArtwork) applyDefaultSurfaceInk()
+            return
+        }
         val dark = mode == "dark" || (mode == "system" && isNight(context))
         fun applyRole(id: Int, role: String) {
             val dayColor = colors["light$role"] as? Int
@@ -105,6 +145,37 @@ internal object PlaybackWidgetTheme {
             if (dayColor == null || nightColor == null) return
             if (Build.VERSION.SDK_INT >= 31 && mode == "system") {
                 views.setColorInt(id, "setColorFilter", dayColor, nightColor)
+            } else {
+                views.setInt(id, "setColorFilter", if (dark) nightColor else dayColor)
+            }
+        }
+        fun applyTextRole(id: Int, role: String) {
+            val dayColor = colors["light$role"] as? Int ?: return
+            val nightColor = colors["dark$role"] as? Int ?: return
+            if (Build.VERSION.SDK_INT >= 31 && mode == "system") {
+                views.setColorInt(id, "setTextColor", dayColor, nightColor)
+            } else {
+                views.setTextColor(id, if (dark) nightColor else dayColor)
+            }
+        }
+        fun applyIconTintRole(id: Int, role: String) {
+            val dayColor = colors["light$role"] as? Int ?: return
+            val nightColor = colors["dark$role"] as? Int ?: return
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (mode == "system") {
+                    views.setColorStateList(
+                        id,
+                        "setImageTintList",
+                        ColorStateList.valueOf(dayColor),
+                        ColorStateList.valueOf(nightColor)
+                    )
+                } else {
+                    views.setColorStateList(
+                        id,
+                        "setImageTintList",
+                        ColorStateList.valueOf(if (dark) nightColor else dayColor)
+                    )
+                }
             } else {
                 views.setInt(id, "setColorFilter", if (dark) nightColor else dayColor)
             }
@@ -140,5 +211,11 @@ internal object PlaybackWidgetTheme {
         applyRole(R.id.widget_art_placeholder_icon, "Primary")
         applyRole(R.id.widget_toggle_background, "Primary")
         applyRole(R.id.widget_toggle, "OnPrimary")
+        if (!hasArtwork) {
+            applyTextRole(R.id.widget_title, "Title")
+            applyTextRole(R.id.widget_subtitle, "Subtitle")
+            applyIconTintRole(R.id.widget_previous, "Title")
+            applyIconTintRole(R.id.widget_next, "Title")
+        }
     }
 }

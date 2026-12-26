@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../ui/color_contrast.dart';
@@ -135,11 +137,15 @@ class SwipeRevealActionPane extends StatelessWidget {
               children: [
                 Icon(Icons.swipe_left_rounded, size: 14, color: onColor),
                 const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: onColor,
-                    fontWeight: FontWeight.w800,
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: onColor,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],
@@ -161,44 +167,69 @@ class SwipeRevealActionPane extends StatelessWidget {
       ),
     );
 
-    final buttonsContent = showVertical
-        ? SizedBox(
-            width: width - 20,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = 4.0;
-                final available =
-                    (constraints.maxHeight - gap * (actions.length - 1)) /
-                    actions.length;
-                final size = available.clamp(38.0, 48.0);
-                return Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (var index = 0; index < actions.length; index++) ...[
-                      if (index > 0) const SizedBox(height: gap),
-                      button(actions[index], size),
-                    ],
-                  ],
-                );
-              },
-            ),
-          )
-        : LayoutBuilder(
-            builder: (context, constraints) {
-              final size = constraints.maxHeight.isFinite
-                  ? (constraints.maxHeight - 12).clamp(40.0, 54.0)
-                  : 54.0;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var index = 0; index < actions.length; index++) ...[
-                    if (index > 0) const SizedBox(width: 8),
-                    button(actions[index], size),
-                  ],
+    final buttonsContent = LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 4.0;
+        final maxHeight = constraints.maxHeight;
+        final minVerticalHeight =
+            actions.length * 38.0 + gap * (actions.length - 1);
+        // Short cards (< 96dp tall -> inner maxHeight < 80dp) or stacks whose
+        // 38dp buttons exceed available height switch to a horizontal row so
+        // the Column never overflows vertically.
+        final useVertical =
+            showVertical &&
+            (!maxHeight.isFinite ||
+                (maxHeight >= 80.0 && maxHeight >= minVerticalHeight));
+        if (useVertical) {
+          final available = maxHeight.isFinite
+              ? (maxHeight - gap * (actions.length - 1)) / actions.length
+              : 48.0;
+          final size = available.clamp(38.0, 48.0);
+          return SizedBox(
+            width: math.max(size, width - 20),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var index = 0; index < actions.length; index++) ...[
+                  if (index > 0) const SizedBox(height: gap),
+                  button(actions[index], size),
                 ],
-              );
-            },
+              ],
+            ),
           );
+        }
+        final horizontalGap = showVertical ? 6.0 : 8.0;
+        final verticalMargin = showVertical ? 4.0 : 12.0;
+        final rawHeight = maxHeight.isFinite
+            ? math.max(0.0, maxHeight - verticalMargin)
+            : 54.0;
+        final minButtonSize = showVertical ? 28.0 : 40.0;
+        final maxButtonSize = showVertical ? 44.0 : 54.0;
+        final heightBound = rawHeight >= minButtonSize
+            ? rawHeight.clamp(minButtonSize, maxButtonSize)
+            : rawHeight;
+        final maxWidth = constraints.maxWidth;
+        final size = maxWidth.isFinite && actions.isNotEmpty
+            ? math.min(
+                heightBound,
+                math.max(
+                  0.0,
+                  (maxWidth - horizontalGap * (actions.length - 1)) /
+                      actions.length,
+                ),
+              )
+            : heightBound;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < actions.length; index++) ...[
+              if (index > 0) SizedBox(width: horizontalGap),
+              button(actions[index], size),
+            ],
+          ],
+        );
+      },
+    );
 
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -337,7 +368,7 @@ class SwipeRevealActionButton extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
-    final iconSize = (size * 0.48).clamp(18.0, 26.0);
+    final iconSize = math.min(size, (size * 0.48).clamp(16.0, 26.0));
     final effectiveIcon = iconWidget != null
         ? IconTheme.merge(
             data: IconThemeData(size: iconSize, color: foregroundColor),

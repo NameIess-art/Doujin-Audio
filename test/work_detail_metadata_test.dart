@@ -340,7 +340,12 @@ void main() {
         final beforePress = await _pixel(tester, capture, inside);
         await pointer.down(inside);
         await tester.pump(const Duration(milliseconds: 200));
-        expect(await _pixel(tester, capture, inside), isNot(beforePress));
+        // Primary mouse clicks open the parent work card rather than the chip
+        // context menu, so Windows retains hover without flashing press ink.
+        expect(
+          await _pixel(tester, capture, inside),
+          isWindows ? beforePress : isNot(beforePress),
+        );
         expect(await _pixel(tester, capture, outside), outsideBefore);
 
         await pointer.cancel();

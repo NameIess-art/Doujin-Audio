@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
-import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:flutter/foundation.dart';
@@ -159,11 +158,10 @@ void main() {
     tester,
   ) async {
     final lightBase = _base(Brightness.light);
-    final readableOrange = appReadableAccentColor(
+    final readableOrange = createPlaybackQueueSessionDetailTheme(
+      lightBase,
       Colors.orange,
-      lightBase.colorScheme.surface,
-      minContrast: 3.5,
-    );
+    ).colorScheme.primary;
     for (final (queue, expected) in [
       (null, lightBase.colorScheme.primary),
       (Colors.orange.toARGB32(), readableOrange),
@@ -693,11 +691,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       _theme(tester).colorScheme.primary,
-      appReadableAccentColor(
+      createPlaybackQueueSessionDetailTheme(
+        _base(Brightness.light),
         Colors.orange,
-        _base(Brightness.light).colorScheme.surface,
-        minContrast: 3.5,
-      ),
+      ).colorScheme.primary,
     );
     expect(tester.takeException(), isNull);
   });
@@ -833,4 +830,73 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'cover and queue detail themes satisfy dual-baseline contrast on pure white and black covers',
+    (tester) async {
+      final whiteCover = await _cover(tester, Colors.white);
+      final blackCover = await _cover(tester, Colors.black);
+      for (final brightness in Brightness.values) {
+        final isDark = brightness == Brightness.dark;
+        for (final highContrast in [false, true]) {
+          final minPrimary = highContrast ? 4.5 : 3.5;
+          final minOn = highContrast ? 7.0 : 4.5;
+          final baseAlpha = highContrast ? 0.88 : (isDark ? 0.80 : 0.82);
+          for (final file in [whiteCover, blackCover]) {
+            final scheme = (await tester.runAsync(
+              () => sessionDetailCoverScheme(
+                path: file.path,
+                revision: (scope: 'dual-baseline', epoch: 0, revision: 0),
+                brightness: brightness,
+                pureBlack: false,
+                highContrast: highContrast,
+              ),
+            ))!;
+            final worstBg = Color.alphaBlend(
+              scheme.surface.withValues(alpha: baseAlpha),
+              isDark ? Colors.white : Colors.black,
+            );
+            expect(
+              _contrast(scheme.primary, scheme.surface),
+              greaterThanOrEqualTo(minPrimary),
+            );
+            expect(
+              _contrast(scheme.primary, worstBg),
+              greaterThanOrEqualTo(minPrimary),
+            );
+            expect(
+              _contrast(scheme.primary, scheme.onPrimary),
+              greaterThanOrEqualTo(minOn),
+            );
+            expect(
+              _contrast(scheme.primaryContainer, scheme.onPrimaryContainer),
+              greaterThanOrEqualTo(minOn),
+            );
+          }
+          final queueTheme = createPlaybackQueueSessionDetailTheme(
+            _base(brightness),
+            isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF5F5F5),
+            highContrast: highContrast,
+          );
+          final qScheme = queueTheme.colorScheme;
+          final worstBg = Color.alphaBlend(
+            qScheme.surface.withValues(alpha: baseAlpha),
+            isDark ? Colors.white : Colors.black,
+          );
+          expect(
+            _contrast(qScheme.primary, qScheme.surface),
+            greaterThanOrEqualTo(minPrimary),
+          );
+          expect(
+            _contrast(qScheme.primary, worstBg),
+            greaterThanOrEqualTo(minPrimary),
+          );
+          expect(
+            _contrast(qScheme.primary, qScheme.onPrimary),
+            greaterThanOrEqualTo(minOn),
+          );
+        }
+      }
+    },
+  );
 }

@@ -54,6 +54,7 @@ class SubtitleOverlayService : Service() {
     private var appliedContent: List<SubtitleOverlayEntry>? = null
     private var currentCornerRadiusPx: Float = 0f
     private var snapAnimator: ValueAnimator? = null
+    private var dragSafeArea: DisplaySafeArea? = null
     private var dragLayoutUpdatePending = false
     private val applyPendingDragLayout = Runnable {
         dragLayoutUpdatePending = false
@@ -109,11 +110,13 @@ class SubtitleOverlayService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        dragSafeArea = null
         val view = subtitleTextView ?: return
-        view.maxWidth = maxOverlayWidthPx()
-        appliedContent?.let { renderContent(view, it) }
-        val (measuredW, measuredH) = measureOverlaySize(view)
-        clampParamsToDisplayBounds(view, measuredW, measuredH)
+        val area = displaySafeArea()
+        view.maxWidth = maxOverlayWidthPx(area)
+        appliedContent?.let { renderContent(view, it, area) }
+        val (measuredW, measuredH) = measureOverlaySize(view, area)
+        clampParamsToDisplayBounds(view, measuredW, measuredH, area)
         updateOverlayLayout(view)
     }
 
@@ -155,15 +158,16 @@ class SubtitleOverlayService : Service() {
         )
     }
 
-    private fun maxOverlayWidthPx(): Int {
-        val area = displaySafeArea()
+    private fun maxOverlayWidthPx(area: DisplaySafeArea = displaySafeArea()): Int {
         val usableWidth = (area.width - area.insetLeft - area.insetRight).coerceAtLeast(0)
         return (usableWidth - dpInt(32f)).coerceAtLeast(dpInt(160f))
     }
 
-    private fun measureOverlaySize(view: TextView): Pair<Int, Int> {
-        val area = displaySafeArea()
-        val maxW = maxOverlayWidthPx()
+    private fun measureOverlaySize(
+        view: TextView,
+        area: DisplaySafeArea = displaySafeArea()
+    ): Pair<Int, Int> {
+        val maxW = maxOverlayWidthPx(area)
         val widthSpec = if (params.width > 0) {
             View.MeasureSpec.makeMeasureSpec(minOf(params.width, maxW), View.MeasureSpec.EXACTLY)
         } else {
@@ -178,8 +182,12 @@ class SubtitleOverlayService : Service() {
         return view.measuredWidth to view.measuredHeight
     }
 
-    private fun clampParamsToDisplayBounds(view: View, measuredW: Int = 0, measuredH: Int = 0) {
-        val area = displaySafeArea()
+    private fun clampParamsToDisplayBounds(
+        view: View,
+        measuredW: Int = 0,
+        measuredH: Int = 0,
+        area: DisplaySafeArea = displaySafeArea()
+    ) {
         val viewW = measuredW.takeIf { it > 0 } ?: view.width.takeIf { it > 0 } ?: dpInt(INITIAL_WIDTH_DP)
         val viewH = measuredH.takeIf { it > 0 } ?: view.height.takeIf { it > 0 } ?: dpInt(48f)
         val marginX = dpInt(12f)
@@ -243,10 +251,11 @@ class SubtitleOverlayService : Service() {
         params.y = posPrefs.getInt(KEY_OVERLAY_Y, dpInt(100f))
         params.x = posPrefs.getInt(KEY_OVERLAY_X, 0)
 
+        val initialArea = displaySafeArea()
         currentCornerRadiusPx = dp(16f * 0.9f)
         val textView = TextView(this).apply {
             minLines = 1
-            maxWidth = maxOverlayWidthPx()
+            maxWidth = maxOverlayWidthPx(initialArea)
             alpha = 0f
             fontFeatureSettings = "'tnum'"
             setTextColor(Color.WHITE)
@@ -265,7 +274,7 @@ class SubtitleOverlayService : Service() {
             }
             background = shape
         }
-        clampParamsToDisplayBounds(textView)
+        clampParamsToDisplayBounds(textView, area = initialArea)
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         val snapThresholdPx = dpInt(24f)
@@ -286,6 +295,7 @@ class SubtitleOverlayService : Service() {
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
                         dragging = false
+                        dragSafeArea = displaySafeArea()
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -301,7 +311,8 @@ class SubtitleOverlayService : Service() {
                         }
                         params.x = initialX + dx.toInt()
                         params.y = initialY - dy.toInt()
-                        clampParamsToDisplayBounds(v)
+                        val safeArea = dragSafeArea ?: displaySafeArea().also { dragSafeArea = it }
+                        clampParamsToDisplayBounds(v, area = safeArea)
                         if (subtitleTextView === textView && !dragLayoutUpdatePending) {
                             dragLayoutUpdatePending = true
                             textView.postOnAnimation(applyPendingDragLayout)
@@ -309,6 +320,7 @@ class SubtitleOverlayService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragSafeArea = null
                         if (dragLayoutUpdatePending) {
                             dragLayoutUpdatePending = false
                             textView.removeCallbacks(applyPendingDragLayout)
@@ -400,9 +412,10 @@ class SubtitleOverlayService : Service() {
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
             }
-            renderContent(view, content)
-            val (measuredW, measuredH) = measureOverlaySize(view)
-            clampParamsToDisplayBounds(view, measuredW, measuredH)
+            val area = displaySafeArea()
+            renderContent(view, content, area)
+            val (measuredW, measuredH) = measureOverlaySize(view, area)
+            clampParamsToDisplayBounds(view, measuredW, measuredH, area)
             if (params.width != previousWidth ||
                 params.height != previousHeight ||
                 params.x != previousX ||
@@ -415,9 +428,53 @@ class SubtitleOverlayService : Service() {
         }
     }
 
-    private fun renderContent(view: TextView, content: List<SubtitleOverlayEntry>) {
+    private fun renderContent(
+        view: TextView,
+        content: List<SubtitleOverlayEntry>,
+        area: DisplaySafeArea = displaySafeArea()
+    ) {
+        val cleanedSources = Array<String?>(content.size) { index ->
+            content[index].source?.trimEnd(' ', '\t', ':', '\uFF1A')?.takeIf { it.isNotEmpty() }
+        }
+        val hasAnySource = cleanedSources.any { it != null }
+        if (!hasAnySource) {
+            var singleText: String? = null
+            var nonEmptyCount = 0
+            for (entry in content) {
+                if (entry.text.isEmpty()) continue
+                nonEmptyCount++
+                if (nonEmptyCount == 1) {
+                    singleText = entry.text
+                } else {
+                    break
+                }
+            }
+            if (nonEmptyCount == 0) {
+                view.text = ""
+                return
+            }
+            if (nonEmptyCount == 1) {
+                view.text = singleText
+                return
+            }
+            val spacingPx = dpInt(GROUP_SPACING_DP)
+            view.text = SpannableStringBuilder().apply {
+                for (entry in content) {
+                    if (entry.text.isEmpty()) continue
+                    if (isNotEmpty()) {
+                        append('\n')
+                        val start = length
+                        append('\n')
+                        setSpan(GroupSpacing(spacingPx), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    append(entry.text)
+                }
+            }
+            return
+        }
+
         val labelPaint = TextPaint(view.paint).apply { textSize *= SOURCE_SIZE_RATIO }
-        val maxViewWidth = maxOverlayWidthPx()
+        val maxViewWidth = maxOverlayWidthPx(area)
         val width = if (params.width > 0) minOf(params.width, maxViewWidth) else maxViewWidth
         val textWidth = (width - view.paddingLeft - view.paddingRight).coerceAtLeast(0).toFloat()
         val sourceInsetPx = if (currentCornerRadiusPx > view.paddingLeft) {
@@ -425,7 +482,6 @@ class SubtitleOverlayService : Service() {
         } else {
             0
         }
-        val area = displaySafeArea()
         val usableScreenWidth = (area.width - area.insetLeft - area.insetRight).coerceAtLeast(0)
         val screenCapWidth = (usableScreenWidth * 0.70f - view.paddingLeft - view.paddingRight).coerceAtLeast(0f)
         val maxBodyLineWidth = content.asSequence()
@@ -445,9 +501,11 @@ class SubtitleOverlayService : Service() {
             val alpha = (Color.alpha(baseColor) * 0.75f).toInt().coerceIn(0, 255)
             Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
         }
+        val spacingPx = dpInt(GROUP_SPACING_DP)
         view.text = SpannableStringBuilder().apply {
-            for ((text, source) in content) {
-                val cleanedSource = source?.trimEnd(' ', '\t', ':', '\uFF1A')?.takeIf { it.isNotEmpty() }
+            for (index in content.indices) {
+                val text = content[index].text
+                val cleanedSource = cleanedSources[index]
                 val label = cleanedSource?.let {
                     TextUtils.ellipsize(it, labelPaint, sourceMaxWidth, TextUtils.TruncateAt.END)
                 }
@@ -457,7 +515,7 @@ class SubtitleOverlayService : Service() {
                     append('\n')
                     val start = length
                     append('\n')
-                    setSpan(GroupSpacing(dpInt(GROUP_SPACING_DP)), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(GroupSpacing(spacingPx), start, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 if (label != null && hasLabel) {
                     val start = length
@@ -562,11 +620,12 @@ class SubtitleOverlayService : Service() {
             view.setShadowLayer(dp(4f), 0f, dp(2f), Color.parseColor("#80000000"))
             appliedStyle = nextStyle
             appliedContent?.let { content ->
-                renderContent(view, content)
+                val area = displaySafeArea()
+                renderContent(view, content, area)
                 val previousX = params.x
                 val previousY = params.y
-                val (measuredW, measuredH) = measureOverlaySize(view)
-                clampParamsToDisplayBounds(view, measuredW, measuredH)
+                val (measuredW, measuredH) = measureOverlaySize(view, area)
+                clampParamsToDisplayBounds(view, measuredW, measuredH, area)
                 if (params.x != previousX || params.y != previousY) {
                     updateOverlayLayout(view)
                 }
@@ -579,6 +638,7 @@ class SubtitleOverlayService : Service() {
         snapAnimator = null
         appliedStyle = null
         appliedContent = null
+        dragSafeArea = null
         dragLayoutUpdatePending = false
         val view = subtitleTextView
         subtitleTextView = null

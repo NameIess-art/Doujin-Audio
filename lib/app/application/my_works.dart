@@ -38,22 +38,24 @@ class MyWork {
   List<String> get voices =>
       local?.voiceActors ?? review?.voiceActors ?? const [];
   String get circle => local?.circleName ?? review?.circleName ?? '';
-  bool matches(int kind, AsmrTag tag) {
+  bool matches(int kind, AsmrTag tag, {Set<String>? normalizedAliases}) {
     if (kind == 0 &&
         tag.onlineId != null &&
         review?.tagIds.contains(tag.onlineId) == true) {
       return true;
     }
-    final names = switch (kind) {
-      0 => tags,
-      1 => voices,
-      _ => [circle],
-    };
-    return names.any(
-      (n) => tag.aliases.any(
-        (alias) => normalizeAsmrTag(alias) == normalizeAsmrTag(n),
-      ),
-    );
+    final aliases =
+        normalizedAliases ??
+        {for (final alias in tag.aliases) normalizeAsmrTag(alias)};
+    if (aliases.isEmpty) return false;
+    if (kind == 2) {
+      return aliases.contains(normalizeAsmrTag(circle));
+    }
+    final names = kind == 0 ? tags : voices;
+    for (final name in names) {
+      if (aliases.contains(normalizeAsmrTag(name))) return true;
+    }
+    return false;
   }
 }
 
@@ -69,7 +71,9 @@ List<MyWork> personalWorks(LibraryFacade library, List<AsmrWork> reviewed) {
     final entry = MyWork(work, local: detail);
     final old = items[entry.key];
     if (old?.local != null && old!.updated >= entry.updated) continue;
-    items[entry.key] = MyWork(work, local: detail, review: old?.review);
+    items[entry.key] = old?.review == null
+        ? entry
+        : MyWork(work, local: detail, review: old!.review);
   }
   return items.values.toList(growable: false);
 }

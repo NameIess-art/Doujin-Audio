@@ -78,19 +78,35 @@ final appInteractionEffectsControllerProvider =
 
 final libraryHeaderUiProvider = Provider<LibraryHeaderState>((ref) {
   final serviceState = ref.watch(libraryFacadeProvider).state;
-  final state = ref.watch(libraryStateProvider).value ?? serviceState;
+  final libraryTrackCount = ref.watch(
+    libraryStateProvider.select((state) => state.value?.libraryTrackCount),
+  );
+  final watchedFolderCount = ref.watch(
+    libraryStateProvider.select((state) => state.value?.watchedFolderCount),
+  );
+  final watchedLibraryCount = ref.watch(
+    libraryStateProvider.select((state) => state.value?.watchedLibraryCount),
+  );
+  final isInitialized = ref.watch(
+    libraryStateProvider.select((state) => state.value?.isInitialized),
+  );
+  final isScanning = ref.watch(
+    libraryStateProvider.select((state) => state.value?.isScanning),
+  );
   final refreshOperation = ref.watch(
     uiOperationForScopeProvider(UiOperationScope.libraryRefresh),
   );
   final libraryState = LibraryState(
-    libraryTrackCount: state.libraryTrackCount,
-    watchedFolderCount: state.watchedFolderCount,
-    watchedLibraryCount: state.watchedLibraryCount,
-    isInitialized: state.isInitialized,
+    libraryTrackCount: libraryTrackCount ?? serviceState.libraryTrackCount,
+    watchedFolderCount: watchedFolderCount ?? serviceState.watchedFolderCount,
+    watchedLibraryCount:
+        watchedLibraryCount ?? serviceState.watchedLibraryCount,
+    isInitialized: isInitialized ?? serviceState.isInitialized,
   );
   return libraryHeaderStateFromSlice(
     libraryState,
-    isRefreshing: refreshOperation.isBusy || state.isScanning,
+    isRefreshing:
+        refreshOperation.isBusy || (isScanning ?? serviceState.isScanning),
     operationProgress: refreshOperation.progress,
     operationError: refreshOperation.error,
   );
@@ -103,7 +119,24 @@ final libraryListUiProvider = Provider<LibraryListState>((ref) {
       (_) => (facade.hasPreparedWorkIndex, facade.preparedWorkNodeRevision),
     ),
   );
-  final state = ref.watch(libraryStateProvider).value ?? facade.state;
+  final watchedFolderCount = ref.watch(
+    libraryStateProvider.select((state) => state.value?.watchedFolderCount),
+  );
+  final watchedLibraryCount = ref.watch(
+    libraryStateProvider.select((state) => state.value?.watchedLibraryCount),
+  );
+  final isScanning = ref.watch(
+    libraryStateProvider.select((state) => state.value?.isScanning),
+  );
+  final isBackgroundScanning = ref.watch(
+    libraryStateProvider.select((state) => state.value?.isBackgroundScanning),
+  );
+  final treeSnapshotRevision = ref.watch(
+    libraryStateProvider.select((state) => state.value?.treeSnapshotRevision),
+  );
+  final isInitialized = ref.watch(
+    libraryStateProvider.select((state) => state.value?.isInitialized),
+  );
   final refreshOperation = ref.watch(
     uiOperationForScopeProvider(UiOperationScope.libraryRefresh),
   );
@@ -112,15 +145,22 @@ final libraryListUiProvider = Provider<LibraryListState>((ref) {
         ? facade.preparedWorkNodes
         : facade.libraryCards,
     watchedLibraries: facade.watchedLibraries,
-    watchedFolderCount: state.watchedFolderCount,
-    watchedLibraryCount: state.watchedLibraryCount,
-    isScanning: state.isScanning && !state.isBackgroundScanning,
-    isBackgroundScanning: state.isBackgroundScanning,
+    watchedFolderCount: watchedFolderCount ?? facade.state.watchedFolderCount,
+    watchedLibraryCount:
+        watchedLibraryCount ?? facade.state.watchedLibraryCount,
+    isScanning:
+        (isScanning ?? facade.state.isScanning) &&
+        !(isBackgroundScanning ?? facade.state.isBackgroundScanning),
+    isBackgroundScanning:
+        isBackgroundScanning ?? facade.state.isBackgroundScanning,
     structureRevision: facade.hasPreparedWorkIndex
         ? facade.structureRevision
-        : state.treeSnapshotRevision,
-    isInitialized: facade.hasPreparedWorkIndex || state.isInitialized,
-    isRefreshing: refreshOperation.isBusy || state.isScanning,
+        : (treeSnapshotRevision ?? facade.state.treeSnapshotRevision),
+    isInitialized:
+        facade.hasPreparedWorkIndex ||
+        (isInitialized ?? facade.state.isInitialized),
+    isRefreshing:
+        refreshOperation.isBusy || (isScanning ?? facade.state.isScanning),
     operationProgress: refreshOperation.progress,
     operationError: refreshOperation.error,
   );
@@ -809,16 +849,10 @@ final coreRuntimeReadyProvider = Provider<bool>((ref) {
   return libraryReady && playbackReady && timerReady && settingsReady;
 });
 
-final mainOverlayUiProvider = Provider<MainOverlayUiState>((ref) {
+final _mainOverlaySessionsProvider = Provider<PlaybackSessionOverlayList>((
+  ref,
+) {
   final playback = ref.watch(playbackFacadeProvider);
-  final playbackState =
-      ref.watch(playbackStateProvider).value ?? playback.aggregateState;
-  final fallbackSettings = ref.watch(settingsRepositoryProvider).slice.state;
-  final startupReady = ref.watch(
-    settingsStateProvider.select(
-      (s) => s.value?.isInitialized ?? fallbackSettings.isInitialized,
-    ),
-  );
   final sessions =
       ref.watch(
         playbackCatalogProvider.select(
@@ -826,13 +860,41 @@ final mainOverlayUiProvider = Provider<MainOverlayUiState>((ref) {
         ),
       ) ??
       playback.catalogState.nowPlayingSessions;
-  final overlaySessions = PlaybackSessionOverlayList(sessions);
+  return PlaybackSessionOverlayList(sessions);
+});
+
+final mainOverlayUiProvider = Provider<MainOverlayUiState>((ref) {
+  final playback = ref.watch(playbackFacadeProvider);
+  final playingSessionCount = ref.watch(
+    playbackStateProvider.select((state) => state.value?.playingSessionCount),
+  );
+  final hasPlayingAudioSession = ref.watch(
+    playbackStateProvider.select(
+      (state) => state.value?.hasPlayingAudioSession,
+    ),
+  );
+  final activeSessionCount = ref.watch(
+    playbackStateProvider.select((state) => state.value?.sessionCount),
+  );
+  final isInitialized = ref.watch(
+    playbackStateProvider.select((state) => state.value?.isInitialized),
+  );
+  final fallbackSettings = ref.watch(settingsRepositoryProvider).slice.state;
+  final startupReady = ref.watch(
+    settingsStateProvider.select(
+      (s) => s.value?.isInitialized ?? fallbackSettings.isInitialized,
+    ),
+  );
+  final overlaySessions = ref.watch(_mainOverlaySessionsProvider);
+  final fallbackState = playback.aggregateState;
   return MainOverlayUiState(
     overlaySessions: overlaySessions,
-    playingSessionCount: playbackState.playingSessionCount,
-    hasPlayingAudioSession: playback.hasPlayingAudioSession,
-    activeSessionCount: playbackState.sessionCount,
-    isInitialized: playbackState.isInitialized,
+    playingSessionCount:
+        playingSessionCount ?? fallbackState.playingSessionCount,
+    hasPlayingAudioSession:
+        hasPlayingAudioSession ?? playback.hasPlayingAudioSession,
+    activeSessionCount: activeSessionCount ?? fallbackState.sessionCount,
+    isInitialized: isInitialized ?? fallbackState.isInitialized,
     startupReady: startupReady,
   );
 });

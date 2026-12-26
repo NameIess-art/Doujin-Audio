@@ -1179,13 +1179,16 @@ class _MyPageState extends ConsumerState<MyPage>
         final works = ref.watch(_myWorksProvider).works;
         final source = _onlinePicks((legacySearchElements(tag.name), 0));
         final remote = ref.watch(source);
+        final normalizedAliases = {
+          for (final alias in tag.aliases) normalizeAsmrTag(alias),
+        };
         final matches = <String, MyWork>{};
-        for (final entry in [
-          ...works,
-          for (final online in remote.value ?? const <AsmrWork>[])
-            MyWork(CollectionWork.online(online), review: online),
-        ]) {
-          if (entry.matches(type.index, tag) &&
+        void collectMatching(MyWork entry) {
+          if (entry.matches(
+                type.index,
+                tag,
+                normalizedAliases: normalizedAliases,
+              ) &&
               (controller?.allowsLocalInterests(
                     entry.tags,
                     entry.voices,
@@ -1195,7 +1198,16 @@ class _MyPageState extends ConsumerState<MyPage>
             matches.putIfAbsent(entry.key, () => entry);
           }
         }
-        tiles = matches.values.toList();
+
+        for (final entry in works) {
+          collectMatching(entry);
+        }
+        for (final online in remote.value ?? const <AsmrWork>[]) {
+          collectMatching(
+            MyWork(CollectionWork.online(online), review: online),
+          );
+        }
+        tiles = matches.values.toList(growable: false);
         final state = interests[type]!;
         final loading = state.isLoading || remote.isLoading;
         showEmpty = !loading && !state.hasError && !remote.hasError;

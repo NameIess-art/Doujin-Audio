@@ -122,7 +122,8 @@ class SubtitleWindow {
   std::vector<uint8_t> shadow_blur_a_;
   std::vector<uint8_t> shadow_blur_b_;
   std::vector<uint32_t> shadow_col_sums_;
-  bool background_dirty_ = true, content_dirty_ = true, fitting_text_ = false;
+  bool background_dirty_ = true, content_dirty_ = true;
+  bool layout_dirty_ = true, fitting_text_ = false;
   bool dpi_changing_ = false, resizing_ = false;
   bool in_size_move_ = false;
   bool hovered_ = false, surface_uploaded_ = false, placement_dirty_ = false;

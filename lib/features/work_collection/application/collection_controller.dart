@@ -262,16 +262,30 @@ class CollectionController extends ChangeNotifier {
     for (final entry in names.entries) {
       final list = members[entry.key] ?? [];
       list.sort((a, b) => compareByTime(a.id, b.id, a.created, b.created));
-      result.add(
-        WorkGroup(
-          entry.key,
-          entry.value,
-          updated[entry.key]!,
-          List.unmodifiable(list),
-        ),
-      );
+      final nextUpdated = updated[entry.key]!;
+      final previous = _groupsById[entry.key];
+      if (previous != null &&
+          _sameWorkGroup(previous, entry.value, nextUpdated, list)) {
+        result.add(previous);
+      } else {
+        result.add(
+          WorkGroup(
+            entry.key,
+            entry.value,
+            nextUpdated,
+            List.unmodifiable(list),
+          ),
+        );
+      }
     }
     result.sort((a, b) => compareByTime(a.id, b.id, a.updated, b.updated));
+    final unchanged =
+        ready &&
+        error == null &&
+        _sameGroupList(groups, result) &&
+        mapEquals(_localIds, localIds) &&
+        _sameBoundMap(_bound, resolved);
+    if (unchanged) return;
     groups = List.unmodifiable(result);
     _groupsById = {for (final group in result) group.id: group};
     _localIds = localIds;
@@ -279,6 +293,65 @@ class CollectionController extends ChangeNotifier {
     ready = true;
     error = null;
     notifyListeners();
+  }
+
+  static bool _sameCollectionWork(CollectionWork a, CollectionWork b) =>
+      identical(a, b) ||
+      (a.id == b.id &&
+          a.title == b.title &&
+          a.code == b.code &&
+          a.cover == b.cover &&
+          a.target == b.target &&
+          identical(a.online, b.online) &&
+          identical(a.lan, b.lan) &&
+          a.isRemote == b.isRemote &&
+          a.origin == b.origin);
+
+  static bool _sameWorkGroup(
+    WorkGroup previous,
+    String name,
+    int updated,
+    List<Member> items,
+  ) {
+    if (previous.name != name ||
+        previous.updated != updated ||
+        previous.items.length != items.length) {
+      return false;
+    }
+    for (var i = 0; i < items.length; i++) {
+      final a = previous.items[i];
+      final b = items[i];
+      if (a.id != b.id ||
+          a.created != b.created ||
+          !_sameCollectionWork(a.work, b.work)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _sameGroupList(List<WorkGroup> a, List<WorkGroup> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameBoundMap(
+    Map<String, _BoundWork> a,
+    Map<String, _BoundWork> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      final other = b[entry.key];
+      if (other == null ||
+          !_sameCollectionWork(entry.value.reference, other.reference) ||
+          !_sameCollectionWork(entry.value.work, other.work)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // Serialize edits with incoming sync notifications and publish committed rows only.

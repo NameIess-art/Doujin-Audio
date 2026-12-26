@@ -609,8 +609,12 @@ class PlaybackSession {
     lastKnownPosition = position;
     if (durationChanged) duration = nextDuration;
     bufferedPosition = buffered;
-    if (positionChanged) _positionController.add(position);
-    if (durationChanged) _durationController.add(duration);
+    if (positionChanged && _positionController.hasListener) {
+      _positionController.add(position);
+    }
+    if (durationChanged && _durationController.hasListener) {
+      _durationController.add(duration);
+    }
     _publishProgress();
   }
 
@@ -644,7 +648,9 @@ class PlaybackSession {
   void setOptimisticPosition(Duration position) {
     if (isDisposed) return;
     lastKnownPosition = position;
-    _positionController.add(position);
+    if (_positionController.hasListener) {
+      _positionController.add(position);
+    }
     _publishProgress(isDiscontinuous: true);
   }
 
@@ -673,7 +679,9 @@ class PlaybackSession {
     if (isDisposed) return;
     if (duration == nextDuration) return;
     duration = nextDuration;
-    _durationController.add(duration);
+    if (_durationController.hasListener) {
+      _durationController.add(duration);
+    }
     _publishProgress();
   }
 
@@ -681,9 +689,13 @@ class PlaybackSession {
     if (isDisposed) return;
     _playbackError = null;
     lastKnownPosition = position;
-    _positionController.add(position);
+    if (_positionController.hasListener) {
+      _positionController.add(position);
+    }
     duration = null;
-    _durationController.add(null);
+    if (_durationController.hasListener) {
+      _durationController.add(null);
+    }
     bufferedPosition = Duration.zero;
     _publishProgress();
   }

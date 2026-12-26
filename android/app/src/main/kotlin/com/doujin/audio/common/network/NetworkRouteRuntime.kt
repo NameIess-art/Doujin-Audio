@@ -49,6 +49,7 @@ internal class NetworkRouteRuntime private constructor(context: Context) : Call.
     private val mirror = AtomicFile(File(context.noBackupFilesDir, "native_network_route"))
     private var route: NetworkRoute? = null
     private var client: OkHttpClient? = null
+    private var cachedSecretKey: SecretKey? = null
 
     @Synchronized
     fun apply(value: NetworkRoute) {
@@ -117,12 +118,15 @@ internal class NetworkRouteRuntime private constructor(context: Context) : Call.
     }
 
     private fun key(): SecretKey {
+        cachedSecretKey?.let { return it }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        val existing = store.getKey(KEY_ALIAS, null) as? SecretKey
+        val resolved = existing ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
+        cachedSecretKey = resolved
+        return resolved
     }
 
     companion object {

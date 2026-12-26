@@ -671,7 +671,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
 
   Widget _buildGroupsHeader(
     BuildContext context,
-    CollectionController? state,
+    bool isReady,
     List<WorkGroup> groups,
   ) {
     final cs = Theme.of(context).colorScheme;
@@ -680,7 +680,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         key: const ValueKey('collection_add_group_button'),
         tooltip: lang.tr('collection_new'),
         icon: const Icon(Icons.add_rounded),
-        onPressed: state?.ready == true
+        onPressed: isReady
             ? () => unawaited(editGroupName(context, ref))
             : null,
       ),
@@ -690,7 +690,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
         key: const ValueKey('collection_group_sort_button'),
         tooltip: lang.tr('sort_by'),
         icon: const Icon(Icons.sort_rounded),
-        onPressed: state?.ready == true ? _pickGroupSort : null,
+        onPressed: isReady ? _pickGroupSort : null,
       ),
     );
     final topRow = Row(
@@ -724,14 +724,36 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
-    ref.listen(undoableRemovalStateProvider, _handleGroupRemovalChanged);
-    final state = ref.watch(collectionControllerProvider);
+    final groupId = widget.groupId;
+    final detail = groupId != null;
+    if (!detail) {
+      ref.listen(undoableRemovalStateProvider, _handleGroupRemovalChanged);
+    }
+    final hasController = ref.watch(
+      collectionControllerProvider.select((c) => c != null),
+    );
+    final isReady = ref.watch(
+      collectionControllerProvider.select((c) => c?.ready ?? false),
+    );
+    final error = ref.watch(
+      collectionControllerProvider.select((c) => c?.error),
+    );
+    final current = detail
+        ? ref.watch(
+            collectionControllerProvider.select((c) => c?.group(groupId)),
+          )
+        : null;
+    final sourceGroups = detail
+        ? null
+        : ref.watch(collectionControllerProvider.select((c) => c?.groups));
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (state != null &&
-        state.ready &&
-        !identical(_knownGroups, state.groups)) {
-      _knownGroups = state.groups;
-      final allGroupIds = {for (final g in state.groups) g.id};
+    if (!detail &&
+        hasController &&
+        isReady &&
+        sourceGroups != null &&
+        !identical(_knownGroups, sourceGroups)) {
+      _knownGroups = sourceGroups;
+      final allGroupIds = {for (final g in sourceGroups) g.id};
       _removingGroupIds.addAll(
         ref
             .read(undoableRemovalStateProvider)
@@ -751,11 +773,8 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       _appearingGroupIds.retainWhere(allGroupIds.contains);
     }
     if (disableAnimations) _appearingGroupIds.clear();
-    final current = state?.group(widget.groupId ?? '');
-    final detail = widget.groupId != null;
     final singleRow =
-        detail &&
-        (current == null || state?.ready != true || state?.error != null);
+        detail && (current == null || !isReady || error != null);
     final topInset = AppPageHeaderMetrics.contentTopInset(
       context,
       contentHeight: singleRow
@@ -768,9 +787,8 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
           MobileOverlayInset.of(context),
         ) +
         AppSpacing.md;
-    final sourceGroups = state?.groups;
     final List<WorkGroup> groups;
-    if (sourceGroups == null || widget.groupId != null) {
+    if (sourceGroups == null || detail) {
       groups = const <WorkGroup>[];
     } else if (_query.isEmpty &&
         _sort.criterion == 'collection_recent' &&
@@ -875,9 +893,9 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
               ],
             ),
           )
-        : _buildGroupsHeader(context, state, activeGroups);
+        : _buildGroupsHeader(context, isReady, activeGroups);
 
-    if (state == null || state.error != null) {
+    if (!hasController || error != null) {
       return scaffold(
         Padding(
           padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
@@ -886,14 +904,16 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
             title: lang.tr('operation_failed_retry'),
             actionLabel: lang.tr('retry'),
             actionIcon: Icons.refresh_rounded,
-            onAction: state?.retry,
+            onAction: hasController
+                ? () => ref.read(collectionControllerProvider)?.retry()
+                : null,
           ),
         ),
         defaultHeader,
         null,
       );
     }
-    if (!state.ready) {
+    if (!isReady) {
       return scaffold(
         LibrarySkeletonListView(
           topInset: topInset,

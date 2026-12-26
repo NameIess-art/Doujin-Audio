@@ -71,11 +71,18 @@ class SubtitleTrack {
     return SubtitleTrack._withOffset(this, newOffset);
   }
 
-  int? timelineCueIndexAt(Duration position) {
+  int? timelineCueIndexAt(Duration position) =>
+      timelineCueWindowAt(position)?.index;
+
+  ({int index, Duration? validStart, Duration? validEnd})? timelineCueWindowAt(
+    Duration position,
+  ) {
     final ordered = _timeIndex.cues;
     if (ordered.isEmpty) return null;
     final effectivePosition = position - offset;
-    if (effectivePosition < ordered.first.start) return 0;
+    if (effectivePosition < ordered.first.start) {
+      return (index: 0, validStart: null, validEnd: ordered.first.start);
+    }
 
     var low = 0;
     var high = ordered.length - 1;
@@ -89,7 +96,14 @@ class SubtitleTrack {
         high = mid - 1;
       }
     }
-    return result;
+    final nextStart = result + 1 < ordered.length
+        ? ordered[result + 1].start
+        : null;
+    return (
+      index: result,
+      validStart: result == 0 ? null : ordered[result].start,
+      validEnd: nextStart,
+    );
   }
 
   bool hasSameCueTimings(List<SubtitleCue> edited) {
@@ -103,11 +117,29 @@ class SubtitleTrack {
     return true;
   }
 
-  SubtitleCue? cueAt(Duration position, {bool persistent = false}) {
-    if (cues.isEmpty) return null;
-    final effectivePosition = position - offset;
-    if (effectivePosition < Duration.zero) return null;
+  SubtitleCue? cueAt(Duration position, {bool persistent = false}) =>
+      cueWindowAt(position, persistent: persistent).cue;
+
+  /// Resolves the active cue at [position] together with the half-open
+  /// `[validStart, validEnd)` window in effective track time (`position - offset`)
+  /// during which the resolved cue is guaranteed not to change.
+  ({SubtitleCue? cue, Duration? validStart, Duration? validEnd}) cueWindowAt(
+    Duration position, {
+    bool persistent = false,
+  }) {
     final timeOrderedCues = _timeIndex.cues;
+    if (timeOrderedCues.isEmpty) {
+      return (cue: null, validStart: null, validEnd: null);
+    }
+    final effectivePosition = position - offset;
+    if (effectivePosition < Duration.zero) {
+      final firstStart = timeOrderedCues.first.start;
+      return (
+        cue: null,
+        validStart: null,
+        validEnd: firstStart > Duration.zero ? firstStart : Duration.zero,
+      );
+    }
     var low = 0;
     var high = timeOrderedCues.length - 1;
     var result = -1;
@@ -121,16 +153,41 @@ class SubtitleTrack {
       }
     }
 
-    if (result < 0) return null;
-    if (persistent) return timeOrderedCues[result];
+    if (result < 0) {
+      return (
+        cue: null,
+        validStart: null,
+        validEnd: timeOrderedCues.first.start,
+      );
+    }
+    final nextStart = result + 1 < timeOrderedCues.length
+        ? timeOrderedCues[result + 1].start
+        : null;
+    if (persistent) {
+      final cue = timeOrderedCues[result];
+      return (
+        cue: cue,
+        validStart: cue.start > Duration.zero ? cue.start : Duration.zero,
+        validEnd: nextStart,
+      );
+    }
 
     // An expired short cue cannot exclude an earlier, longer overlapping cue.
     for (var index = result; index >= 0; index--) {
       if (_timeIndex.latestEnds[index] <= effectivePosition) break;
       final cue = timeOrderedCues[index];
-      if (cue.contains(effectivePosition)) return cue;
+      if (cue.contains(effectivePosition)) {
+        final validStart = index == result
+            ? (cue.start > Duration.zero ? cue.start : Duration.zero)
+            : effectivePosition;
+        final validEnd = nextStart != null && nextStart < cue.end
+            ? nextStart
+            : cue.end;
+        return (cue: cue, validStart: validStart, validEnd: validEnd);
+      }
     }
-    return null;
+    // Every cue at or before [result] has already ended at [effectivePosition].
+    return (cue: null, validStart: effectivePosition, validEnd: nextStart);
   }
 }
 

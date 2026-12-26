@@ -275,7 +275,19 @@ open class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private data class SyncedAppTheme(
+        val preset: String,
+        val themeMode: String,
+        val pureBlack: Boolean,
+        val dark: Boolean,
+    )
+
+    private var lastSyncedAppTheme: SyncedAppTheme? = null
+
     private fun syncAppTheme(preset: String, themeMode: String, pureBlack: Boolean) {
+        val next = SyncedAppTheme(preset, themeMode, pureBlack, isDarkTheme(themeMode))
+        if (lastSyncedAppTheme == next) return
+        lastSyncedAppTheme = next
         getSharedPreferences(STARTUP_THEME_PREFS, MODE_PRIVATE)
             .edit()
             .putString(KEY_STARTUP_PRESET, preset)

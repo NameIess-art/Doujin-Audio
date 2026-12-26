@@ -228,6 +228,10 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
   );
   SubtitleTrack? _subtitleTrack;
   SubtitleTrack? _subtitleAwaitingFirstFrame;
+  SubtitleTrack? _cachedTimelineTrack;
+  int? _cachedTimelineIndex;
+  Duration? _cachedTimelineStart;
+  Duration? _cachedTimelineEnd;
   String? _loadedPath;
   bool _tickerModeEnabled = true;
   int _loadGeneration = 0;
@@ -437,8 +441,36 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
     _playbackSubtitleIndexNotifier.value = nextIndex;
   }
 
-  int? _timelineSubtitleIndexAt(SubtitleTrack? track, Duration position) =>
-      track?.timelineCueIndexAt(position);
+  int? _timelineSubtitleIndexAt(SubtitleTrack? track, Duration position) {
+    if (track == null) {
+      _cachedTimelineTrack = null;
+      _cachedTimelineIndex = null;
+      _cachedTimelineStart = null;
+      _cachedTimelineEnd = null;
+      return null;
+    }
+    final effectivePosition = position - track.offset;
+    if (identical(track, _cachedTimelineTrack) &&
+        _cachedTimelineIndex != null &&
+        (_cachedTimelineStart == null ||
+            effectivePosition >= _cachedTimelineStart!) &&
+        (_cachedTimelineEnd == null ||
+            effectivePosition < _cachedTimelineEnd!)) {
+      return _cachedTimelineIndex;
+    }
+    final resolved = track.timelineCueWindowAt(position);
+    _cachedTimelineTrack = track;
+    if (resolved == null) {
+      _cachedTimelineIndex = null;
+      _cachedTimelineStart = null;
+      _cachedTimelineEnd = null;
+      return null;
+    }
+    _cachedTimelineIndex = resolved.index;
+    _cachedTimelineStart = resolved.validStart;
+    _cachedTimelineEnd = resolved.validEnd;
+    return resolved.index;
+  }
 
   @override
   Widget build(BuildContext context) {

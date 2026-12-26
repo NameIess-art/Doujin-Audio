@@ -138,6 +138,90 @@ Dialogue: 0,0:00:10.00,0:00:12.00,Default,,0,0,0,,Second line tie
       final track = SubtitleTrack(sourcePath: 'empty.srt', cues: const []);
       expect(track.timelineCues, isEmpty);
       expect(track.timelineCueIndexAt(const Duration(seconds: 1)), isNull);
+      expect(track.timelineCueWindowAt(const Duration(seconds: 1)), isNull);
     });
+
+    test(
+      'cueWindowAt and timelineCueWindowAt match exact lookup across overlaps, ties, gaps, and offsets',
+      () {
+        final base = SubtitleTrack(
+          sourcePath: 'complex.srt',
+          cues: const [
+            SubtitleCue(
+              start: Duration(seconds: 2),
+              end: Duration(seconds: 10),
+              text: 'Long overlapping cue',
+            ),
+            SubtitleCue(
+              start: Duration(seconds: 4),
+              end: Duration(seconds: 6),
+              text: 'Short inner cue',
+            ),
+            SubtitleCue(
+              start: Duration(seconds: 12),
+              end: Duration(seconds: 14),
+              text: 'Tie A',
+            ),
+            SubtitleCue(
+              start: Duration(seconds: 12),
+              end: Duration(seconds: 15),
+              text: 'Tie B',
+            ),
+          ],
+        );
+
+        for (final track in [base, base.withOffset(const Duration(seconds: 3))]) {
+          for (final persistent in [false, true]) {
+            for (var ms = 0; ms <= 20000; ms += 250) {
+              final pos = Duration(milliseconds: ms);
+              final window = track.cueWindowAt(pos, persistent: persistent);
+              final effective = pos - track.offset;
+              if (window.validStart != null) {
+                expect(effective >= window.validStart!, isTrue);
+              }
+              if (window.validEnd != null) {
+                expect(effective < window.validEnd!, isTrue);
+              }
+              // Every point inside the returned window must resolve to the exact same cue.
+              final checkEnd = window.validEnd ?? const Duration(seconds: 20);
+              final checkStart = window.validStart ?? const Duration(seconds: -5);
+              for (
+                var probeMs = checkStart.inMilliseconds;
+                probeMs < checkEnd.inMilliseconds;
+                probeMs += 250
+              ) {
+                final probePos = Duration(milliseconds: probeMs) + track.offset;
+                expect(
+                  track.cueAt(probePos, persistent: persistent),
+                  same(window.cue),
+                );
+              }
+            }
+          }
+
+          for (var ms = 0; ms <= 20000; ms += 250) {
+            final pos = Duration(milliseconds: ms);
+            final window = track.timelineCueWindowAt(pos)!;
+            final effective = pos - track.offset;
+            if (window.validStart != null) {
+              expect(effective >= window.validStart!, isTrue);
+            }
+            if (window.validEnd != null) {
+              expect(effective < window.validEnd!, isTrue);
+            }
+            final checkEnd = window.validEnd ?? const Duration(seconds: 20);
+            final checkStart = window.validStart ?? const Duration(seconds: -5);
+            for (
+              var probeMs = checkStart.inMilliseconds;
+              probeMs < checkEnd.inMilliseconds;
+              probeMs += 250
+            ) {
+              final probePos = Duration(milliseconds: probeMs) + track.offset;
+              expect(track.timelineCueIndexAt(probePos), window.index);
+            }
+          }
+        }
+      },
+    );
   });
 }

@@ -230,12 +230,13 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     LibraryFacade library,
     PlaybackSubtitleService subtitles,
   ) {
+    final hasLocalWorks = group != null && group.localCount > 0;
     final scope = (
       group,
       hidden,
       library,
-      library.structureRevision,
-      library.detailCacheService.revision,
+      hasLocalWorks ? library.structureRevision : null,
+      hasLocalWorks ? library.detailCacheService.revision : null,
     );
     if (_scope != scope) {
       _scope = scope;
@@ -536,11 +537,15 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     final library = ref.read(libraryFacadeProvider);
     final subtitles = ref.watch(playbackSubtitleServiceProvider);
     _observeSubtitleService(subtitles);
-    ref.watch(libraryListUiProvider.select((state) => state.structureRevision));
-    ref.watch(libraryDetailRevisionProvider);
     final group = ref.watch(
       collectionControllerProvider.select((c) => c?.group(widget.groupId)),
     );
+    if (group?.localCount case final count? when count > 0) {
+      ref.watch(
+        libraryListUiProvider.select((state) => state.structureRevision),
+      );
+      ref.watch(libraryDetailRevisionProvider);
+    }
     final hiddenIds = ref.watch(
       undoableRemovalStateProvider.select(
         (removals) => _CollectionHiddenIds({

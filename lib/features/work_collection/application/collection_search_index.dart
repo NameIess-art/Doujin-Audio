@@ -10,6 +10,21 @@ import 'collection_controller.dart';
 
 typedef CollectionSuggestions = ({List<String> voices, List<String> tags});
 
+const _isolateSearchThreshold = 128;
+
+List<int> _matchNormalizedSearchEntries(
+  ({List<String> normalized, List<String> all, List<String> any}) input,
+) {
+  final matches = <int>[];
+  final terms = (all: input.all, any: input.any);
+  for (var index = 0; index < input.normalized.length; index++) {
+    if (matchesNormalizedSearchText(input.normalized[index], terms)) {
+      matches.add(index);
+    }
+  }
+  return matches;
+}
+
 CollectionSuggestions _sortTerms((Map<String, int>, Map<String, int>) counts) {
   List<String> ranked(Map<String, int> terms) =>
       terms.keys.toList(growable: false)..sort((a, b) {
@@ -85,17 +100,39 @@ final class CollectionSearchIndex {
     final matches = <CollectionWork>[];
     final textOnly = filters == emptySearchFilters;
     final slice = Stopwatch()..start();
-    for (final work in _works) {
-      if (slice.elapsedMicroseconds >= 1000) {
-        await Future<void>.delayed(Duration.zero);
-        if (!isCurrent()) return null;
-        slice.reset();
+    final works = _works.toList(growable: false);
+    if (textOnly && lowerTerms.all.isEmpty && lowerTerms.any.isEmpty) {
+      matches.addAll(works);
+    } else if (textOnly && works.length >= _isolateSearchThreshold) {
+      final normalized = <String>[];
+      for (final work in works) {
+        normalized.add(_normalizedText(work));
+        if (slice.elapsedMicroseconds >= 1000) {
+          await Future<void>.delayed(Duration.zero);
+          if (!isCurrent()) return null;
+          slice.reset();
+        }
       }
-      final cached = textOnly ? _normalized[work.id] : null;
-      if (cached != null
-          ? matchesNormalizedSearchText(cached, lowerTerms)
-          : _matchesWork(work, lowerTerms, filters)) {
-        matches.add(work);
+      final matchingIndices = await compute(_matchNormalizedSearchEntries, (
+        normalized: normalized,
+        all: lowerTerms.all,
+        any: lowerTerms.any,
+      ));
+      if (!isCurrent()) return null;
+      matches.addAll(matchingIndices.map((index) => works[index]));
+    } else {
+      for (final work in works) {
+        if (slice.elapsedMicroseconds >= 1000) {
+          await Future<void>.delayed(Duration.zero);
+          if (!isCurrent()) return null;
+          slice.reset();
+        }
+        final cached = textOnly ? _normalized[work.id] : null;
+        if (cached != null
+            ? matchesNormalizedSearchText(cached, lowerTerms)
+            : _matchesWork(work, lowerTerms, filters)) {
+          matches.add(work);
+        }
       }
     }
     final expected = filters.hasSubtitle;
@@ -245,7 +282,7 @@ final class CollectionSearchIndex {
 
     if ((lowerTerms.all.isNotEmpty || lowerTerms.any.isNotEmpty) &&
         !matchesNormalizedSearchText(
-          _normalized[work.id] ??= normalizeSearchText(texts()),
+          _normalizedText(work, texts),
           lowerTerms,
         )) {
       return false;
@@ -263,5 +300,54 @@ final class CollectionSearchIndex {
       duration: duration,
       releaseDate: releaseDate,
     );
+  }
+
+  String _normalizedText(
+    CollectionWork work, [
+    List<String> Function()? texts,
+  ]) => _normalized[work.id] ??= normalizeSearchText(
+    (texts ?? _textsForWork(work))(),
+  );
+
+  List<String> Function() _textsForWork(CollectionWork work) {
+    if (work.online case final online?) {
+      return () => [
+        online.title,
+        online.workCode,
+        online.circleName,
+        ...online.voiceActors,
+        ...online.tags,
+        online.reviewText,
+      ];
+    }
+    if (work.lan case final peer?) {
+      return () => [
+        peer.title,
+        peer.folderName,
+        peer.rjCode,
+        peer.circleName,
+        ...peer.voiceActors,
+        ...peer.tags,
+        peer.reviewText,
+      ];
+    }
+    if (work.target case final target?) {
+      final prepared = library.resolvedPreparedWork(target);
+      final detail = prepared?.detail ?? library.resolvedAudioDetail(target);
+      return () => [
+        work.title,
+        work.folderName,
+        work.code,
+        if (detail != null) ...[
+          detail.workTitle,
+          detail.rjCode,
+          detail.circleName,
+          ...detail.voiceActors,
+          ...detail.tags,
+          detail.reviewText,
+        ],
+      ];
+    }
+    return () => [work.title, work.code];
   }
 }

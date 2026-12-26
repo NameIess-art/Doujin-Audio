@@ -1964,7 +1964,8 @@ class PlaybackSubtitleService extends ChangeNotifier {
         (_cachedWindowEnd == null || effectivePosition < _cachedWindowEnd!)) {
       return _cachedTextValue;
     }
-    final cue = track.cueAt(position, persistent: persistent);
+    final resolved = track.cueWindowAt(position, persistent: persistent);
+    final cue = resolved.cue;
     final sameTrackAndCue =
         identical(track, _cachedTextTrack) &&
         persistent == _cachedTextPersistent &&
@@ -1976,60 +1977,10 @@ class PlaybackSubtitleService extends ChangeNotifier {
       final text = cue?.text.trim();
       _cachedTextValue = text == null || text.isEmpty ? null : text;
     }
-    _updateCachedCueWindow(track, position, effectivePosition, cue, persistent);
-    return _cachedTextValue;
-  }
-
-  void _updateCachedCueWindow(
-    SubtitleTrack track,
-    Duration position,
-    Duration effectivePosition,
-    SubtitleCue? cue,
-    bool persistent,
-  ) {
-    final ordered = track.timelineCues;
-    if (ordered.isEmpty) {
-      _cachedWindowValid = true;
-      _cachedWindowStart = null;
-      _cachedWindowEnd = null;
-      return;
-    }
-    if (effectivePosition < Duration.zero) {
-      _cachedWindowValid = true;
-      _cachedWindowStart = null;
-      _cachedWindowEnd = Duration.zero;
-      return;
-    }
-    if (effectivePosition < ordered.first.start) {
-      _cachedWindowValid = true;
-      _cachedWindowStart = Duration.zero;
-      _cachedWindowEnd = ordered.first.start;
-      return;
-    }
-    final idx = track.timelineCueIndexAt(position);
-    if (idx == null) {
-      _cachedWindowValid = false;
-      return;
-    }
-    final nextStart = idx + 1 < ordered.length ? ordered[idx + 1].start : null;
     _cachedWindowValid = true;
-    if (persistent) {
-      _cachedWindowStart = ordered[idx].start;
-      _cachedWindowEnd = nextStart;
-      return;
-    }
-    if (cue == null) {
-      // Every cue at or before idx has already ended at effectivePosition.
-      _cachedWindowStart = effectivePosition;
-      _cachedWindowEnd = nextStart;
-      return;
-    }
-    _cachedWindowStart = identical(cue, ordered[idx])
-        ? cue.start
-        : effectivePosition;
-    _cachedWindowEnd = nextStart != null && nextStart < cue.end
-        ? nextStart
-        : cue.end;
+    _cachedWindowStart = resolved.validStart;
+    _cachedWindowEnd = resolved.validEnd;
+    return _cachedTextValue;
   }
 
   void clear() {

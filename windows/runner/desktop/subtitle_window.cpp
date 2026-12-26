@@ -348,6 +348,7 @@ void SubtitleWindow::Show(bool visible) {
     ClearStripCache();
     background_dirty_ = true;
     content_dirty_ = true;
+    layout_dirty_ = false;
     painted_text_bounds_ = {};
   }
 }
@@ -364,10 +365,10 @@ void SubtitleWindow::Update(std::vector<Entry> entries) {
   measured_text_width_ = 0;
   measured_source_width_ = 0;
   content_dirty_ = true;
+  layout_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
   SyncHitTesting();
-  FitText();
-  PresentNow();
+  InvalidateRect(window_, nullptr, FALSE);
 }
 void SubtitleWindow::Style(const flutter::EncodableMap& style) {
   // Validate the whole numeric patch before mutating state or converting to
@@ -411,12 +412,12 @@ void SubtitleWindow::Style(const flutter::EncodableMap& style) {
     has_fitted_cue_ = false;
     measured_text_width_ = 0;
     measured_source_width_ = 0;
+    layout_dirty_ = true;
   }
   background_dirty_ = background_dirty_ || background_changed;
   content_dirty_ = true;
   if (!window_ || !IsWindowVisible(window_)) return;
-  if (layout_changed) FitText();
-  PresentNow();
+  InvalidateRect(window_, nullptr, FALSE);
 }
 void SubtitleWindow::CancelResizePaintTimer() {
   if (resize_paint_timer_) KillTimer(window_, kResizePaintTimer);
@@ -505,6 +506,7 @@ void SubtitleWindow::FitText() {
   }
   if (has_cues_) has_fitted_cue_ = true;
   fitting_text_ = false;
+  layout_dirty_ = false;
 }
 
 int SubtitleWindow::MeasureText(HDC dc, int width, int source_width, UINT dpi) {
@@ -1349,6 +1351,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->has_fitted_cue_ = false;
     self->background_dirty_ = true;
     self->content_dirty_ = true;
+    self->layout_dirty_ = true;
     self->measured_text_width_ = 0;
     self->measured_source_width_ = 0;
     if (IsWindowVisible(hwnd)) {
@@ -1361,6 +1364,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->has_fitted_cue_ = false;
     self->background_dirty_ = true;
     self->content_dirty_ = true;
+    self->layout_dirty_ = true;
     self->measured_text_width_ = 0;
     self->measured_source_width_ = 0;
     self->dpi_changing_ = true;
@@ -1392,7 +1396,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     self->content_dirty_ = true;
     if (IsWindowVisible(hwnd) && !self->dpi_changing_) {
       if (!self->resizing_) self->FitText();
-      InvalidateRect(hwnd, nullptr, FALSE);
+      if (!self->fitting_text_) InvalidateRect(hwnd, nullptr, FALSE);
     }
   }
   if (message == WM_TIMER && wp == kResizePaintTimer) {
@@ -1402,6 +1406,10 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
     return 0;
   }
   if (message == WM_PAINT) {
+    if (IsWindowVisible(hwnd) && self->layout_dirty_ && !self->resizing_ &&
+        !(self->resizing_ && self->resize_paint_timer_)) {
+      self->FitText();
+    }
     PAINTSTRUCT ps;
     HDC screen = BeginPaint(hwnd, &ps);
     if (IsWindowVisible(hwnd)) {

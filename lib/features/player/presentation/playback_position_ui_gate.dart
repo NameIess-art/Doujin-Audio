@@ -449,6 +449,9 @@ class SubtitleTextCache {
   SubtitleCue? _cue;
   String? _text;
   bool _persistent = false;
+  bool _windowValid = false;
+  Duration? _windowStart;
+  Duration? _windowEnd;
 
   String? resolve({
     required String trackPath,
@@ -456,16 +459,32 @@ class SubtitleTextCache {
     required SubtitleTrack? track,
     bool persistent = false,
   }) {
-    if (_trackPath != trackPath ||
-        !identical(_track, track) ||
-        _persistent != persistent) {
+    final sameContext =
+        _trackPath == trackPath &&
+        identical(_track, track) &&
+        _persistent == persistent;
+    if (!sameContext) {
       _trackPath = trackPath;
       _track = track;
       _persistent = persistent;
       _cue = null;
       _text = null;
+      _windowValid = false;
+      _windowStart = null;
+      _windowEnd = null;
     }
-    final nextCue = track?.cueAt(position, persistent: persistent);
+    if (track == null) return null;
+    final effectivePosition = position - track.offset;
+    if (_windowValid &&
+        (_windowStart == null || effectivePosition >= _windowStart!) &&
+        (_windowEnd == null || effectivePosition < _windowEnd!)) {
+      return _text;
+    }
+    final resolved = track.cueWindowAt(position, persistent: persistent);
+    _windowValid = true;
+    _windowStart = resolved.validStart;
+    _windowEnd = resolved.validEnd;
+    final nextCue = resolved.cue;
     if (identical(nextCue, _cue)) {
       return _text;
     }
@@ -481,5 +500,8 @@ class SubtitleTextCache {
     _cue = null;
     _text = null;
     _persistent = false;
+    _windowValid = false;
+    _windowStart = null;
+    _windowEnd = null;
   }
 }

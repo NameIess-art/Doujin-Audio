@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../media/time_text_formatters.dart';
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
+import 'library_like_cards.dart' show WorkCardThemeScope;
 
 class DurationOverlay extends StatelessWidget {
   const DurationOverlay({super.key, required this.duration});
@@ -24,15 +25,15 @@ class CoverOverlayLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppDesignTokens.of(context);
+    final highContrast =
+        WorkCardThemeScope.maybeOf(context)?.highContrast ??
+        AppDesignTokens.of(context).highContrast;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: tokens.highContrast ? 0.9 : 0.68),
+        color: Colors.black.withValues(alpha: highContrast ? 0.9 : 0.68),
         borderRadius: BorderRadius.circular(AppRadius.micro),
         border: Border.all(
-          color: Colors.white.withValues(
-            alpha: tokens.highContrast ? 0.45 : 0.14,
-          ),
+          color: Colors.white.withValues(alpha: highContrast ? 0.45 : 0.14),
           width: 0,
         ),
       ),

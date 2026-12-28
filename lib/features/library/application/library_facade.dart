@@ -484,6 +484,10 @@ final class LibraryFacade
       _preparedWorks.resolvedPreparedWork(target);
   Stream<LibraryWorkRecord?> watchPreparedWork(AudioDetailTarget target) =>
       _preparedWorks.watchPreparedWork(target);
+  void Function() listenPreparedWork(
+    AudioDetailTarget target,
+    void Function(LibraryWorkRecord?) onChanged,
+  ) => _preparedWorks.listenPreparedWork(target, onChanged);
   Future<List<LibraryWorkRecord>> loadPreparedWorkCards({
     int offset = 0,
     int? limit,
@@ -739,8 +743,24 @@ final class LibraryFacade
 
   void flushMetadataUpdates() => _metadataCoordinator.flushMetadataUpdates();
 
-  bool isLibraryTrack(String trackPath) =>
-      _mutationCoordinator.libraryRootForTrack(trackPath) != null;
+  bool isLibraryTrack(String trackPath) {
+    if (_service.watchedLibraries.isEmpty) return false;
+    final track = _service.trackByPath(trackPath);
+    if (track == null) return false;
+    final directRoot = _service.mostSpecificWatchedLibrary(track.path);
+    if (directRoot != null &&
+        PathMatcher.isWithinOrEqual(track.path, directRoot)) {
+      return true;
+    }
+    if (track.groupKey.isNotEmpty) {
+      final groupRoot = _service.mostSpecificWatchedLibrary(track.groupKey);
+      if (groupRoot != null &&
+          PathMatcher.isWithinOrEqual(track.groupKey, groupRoot)) {
+        return true;
+      }
+    }
+    return _mutationCoordinator.libraryRootForTrack(trackPath) != null;
+  }
 
   void setInteractionPaused(bool paused) {
     if (_interactionPaused == paused) return;

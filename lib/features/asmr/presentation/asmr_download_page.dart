@@ -568,12 +568,62 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final stacked = constraints.maxWidth < 360 ||
-                      MediaQuery.textScalerOf(context).scale(14) >= 14 * 1.35;
+                  final selectAllLabel = i18n.tr(
+                    allState == true ? 'deselect_all' : 'select_all',
+                  );
+                  final selectedSummaryLabel = i18n.tr(
+                    'asmr_download_summary_selected',
+                    {'count': summary.leafCount, 'size': sizeLabel},
+                  );
+                  final actionLabel = i18n.tr(
+                    hasActiveTask
+                        ? 'asmr_download_view_task'
+                        : 'asmr_download_action',
+                  );
+                  final selectAllStyle = theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  );
+                  final selectedSummaryStyle = theme.textTheme.bodySmall
+                      ?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      );
+                  final actionTextStyle = theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  );
+                  final textDirection = Directionality.of(context);
+                  final textScaler = MediaQuery.textScalerOf(context);
+                  final locale = Localizations.maybeLocaleOf(context);
+                  double measureText(String text, TextStyle? style) =>
+                      TextPainter.computeWidth(
+                        text: TextSpan(text: text, style: style),
+                        textDirection: textDirection,
+                        textScaler: textScaler,
+                        locale: locale,
+                        maxLines: 1,
+                      );
+                  final controlsTextWidth = math.max(
+                    measureText(selectAllLabel, selectAllStyle),
+                    measureText(selectedSummaryLabel, selectedSummaryStyle),
+                  );
+                  final checkboxWidth = isAndroid ? 48.0 : 36.0;
+                  // Checkbox + gap + inkwell horizontal padding + measured label.
+                  final requiredControlsWidth =
+                      checkboxWidth + 4.0 + 8.0 + controlsTextWidth;
+                  // Button horizontal padding (32) + icon (18) + gap (8) + text.
+                  final requiredActionWidth = math.max(
+                    88.0,
+                    measureText(actionLabel, actionTextStyle) + 58.0,
+                  );
+                  final stacked =
+                      requiredControlsWidth + 12.0 + requiredActionWidth >
+                      constraints.maxWidth;
                   final controls = Row(
                     children: [
                       SizedBox.square(
-                        dimension: isAndroid ? 48 : 36,
+                        dimension: checkboxWidth,
                         child: Checkbox(
                           key: const ValueKey<String>(
                             'asmr_download_select_all_checkbox',
@@ -615,32 +665,19 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  i18n.tr(
-                                    allState == true
-                                        ? 'deselect_all'
-                                        : 'select_all',
-                                  ),
-                                  style: theme.textTheme.labelMedium
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: cs.onSurface,
-                                      ),
+                                  selectAllLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: selectAllStyle,
                                 ),
                                 Text(
-                                  i18n.tr('asmr_download_summary_selected', {
-                                    'count': summary.leafCount,
-                                    'size': sizeLabel,
-                                  }),
+                                  selectedSummaryLabel,
                                   key: const ValueKey<String>(
                                     'asmr_download_bottom_summary',
                                   ),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: selectedSummaryStyle,
                                 ),
                               ],
                             ),
@@ -655,11 +692,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                     icon: hasActiveTask
                         ? Icons.downloading_rounded
                         : Icons.download_rounded,
-                    label: i18n.tr(
-                      hasActiveTask
-                          ? 'asmr_download_view_task'
-                          : 'asmr_download_action',
-                    ),
+                    label: actionLabel,
                     isLoading: !hasActiveTask && _starting,
                     onPressed: hasActiveTask
                         ? _openDownloadTasks

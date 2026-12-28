@@ -11,6 +11,8 @@ import 'package:doujin_audio/features/library/application/cover_artwork_cache_se
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/presentation/library_card_artwork.dart';
 import 'package:doujin_audio/features/library/presentation/library_cover_ui_controller.dart';
+import 'package:doujin_audio/features/library/presentation/library_providers.dart';
+import 'package:doujin_audio/features/library/presentation/remote_source_sheets.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_media_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +21,116 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_runtime_test_fixture.dart';
 
 void main() {
+  test(
+    'admission and ordering share one priority sample per candidate',
+    () async {
+      final scheduler = WarmupScheduler()..setPaused(true);
+      var samples = 0;
+      final admitted = <int>[];
+      scheduler.schedule(
+        key: 'cover',
+        priority: 0,
+        priorityResolver: () => ++samples,
+        canStart: (priority) {
+          admitted.add(priority);
+          return true;
+        },
+        generation: scheduler.currentGeneration,
+        task: () async {},
+      );
+      scheduler.setPaused(false);
+      await scheduler.idle;
+      expect(admitted, [1]);
+      expect(samples, 1);
+    },
+  );
+
+  testWidgets('remote card replaces its Future when the cache changes', (
+    tester,
+  ) async {
+    final first = _RecordingCovers();
+    final second = _RecordingCovers();
+    final a = AppRuntimeWidgetTestFixture(coverArtworkCacheService: first);
+    final b = AppRuntimeWidgetTestFixture(coverArtworkCacheService: second);
+    addTearDown(a.dispose);
+    addTearDown(b.dispose);
+    Widget card(AppRuntimeWidgetTestFixture fixture) => ProviderScope(
+      overrides: [libraryFacadeProvider.overrideWithValue(fixture.library)],
+      child: const MaterialApp(
+        home: RemoteWorkCardCover(url: 'https://cover/same', cacheWidth: 128),
+      ),
+    );
+    Future<String?> request() => tester
+        .widget<AsyncRemoteCoverImage>(find.byType(AsyncRemoteCoverImage))
+        .future;
+    await tester.pumpWidget(card(a));
+    final initial = request();
+    final state = tester.state(find.byType(RemoteWorkCardCover));
+    await tester.pumpWidget(card(a));
+    expect(request(), same(initial));
+    await tester.pumpWidget(card(b));
+    expect(tester.state(find.byType(RemoteWorkCardCover)), same(state));
+    expect(request(), isNot(same(initial)));
+    first.release.complete();
+    second.release.complete();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('idle lookahead cannot enqueue uncached cover discovery', (
+    tester,
+  ) async {
+    final cache = _RecordingCovers()..release.complete();
+    final fixture = AppRuntimeWidgetTestFixture(
+      coverArtworkCacheService: cache,
+    );
+    final covers = LibraryCoverUiController(library: fixture.library);
+    final scroll = ScrollController();
+    final indices = <int>[];
+    addTearDown(fixture.dispose);
+    addTearDown(covers.dispose);
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            covers.updateBrowsePrefetch(
+              owner: scroll,
+              context: context,
+              scrollController: scroll,
+              source: scroll,
+              itemCount: 100,
+              columnCount: 1,
+              topPadding: 0,
+              rowExtent: 100,
+              cacheWidth: 128,
+              coverAt: (index) async {
+                indices.add(index);
+                await Future<void>.value();
+                return covers.deferredFolderCover('/folder/$index');
+              },
+              isActive: () => true,
+            );
+            return ListView.builder(
+              controller: scroll,
+              itemExtent: 100,
+              itemCount: 100,
+              itemBuilder: (_, index) => Text('$index'),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 160));
+    await tester.pumpAndSettle();
+    expect(indices, isNotEmpty);
+    expect(cache.requests, isEmpty);
+    final visible = covers.deferredFolderCover('/folder/${indices.first}');
+    await tester.pumpAndSettle();
+    await visible;
+    expect(cache.requests, ['folder:${indices.first}']);
+  });
+
   testWidgets('masonry prefetch follows painted cards in both directions', (
     tester,
   ) async {
@@ -150,6 +262,16 @@ void main() {
       scroll.jumpTo(300);
       await tester.pump(const Duration(milliseconds: 160));
       expect(requests, [2, 1, 0]);
+      requests.clear();
+      final drag = scroll.position.drag(DragStartDetails(), () {});
+      drag.update(DragUpdateDetails(
+        delta: const Offset(0, -30),
+        primaryDelta: -30,
+        globalPosition: Offset.zero,
+      ));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(requests, [7]);
+      drag.end(DragEndDetails(primaryVelocity: 0));
       await tester.pumpWidget(const SizedBox.shrink());
       covers.cancelBrowsePrefetch(owner);
       expect(tester.takeException(), isNull);
@@ -1262,7 +1384,7 @@ class _CountingScheduler extends WarmupScheduler {
     required String key,
     required int priority,
     int Function()? priorityResolver,
-    bool Function()? canStart,
+    bool Function(int priority)? canStart,
     required int generation,
     void Function()? onDiscard,
     required Future<void> Function() task,

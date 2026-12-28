@@ -63,6 +63,7 @@ final class LibraryPreparedWorks {
   final _preparedContentChanges = StreamController<int>.broadcast();
   final _recordListeners =
       <String, Set<MultiStreamController<LibraryWorkRecord?>>>{};
+  final _recordCallbacks = <String, Set<_PreparedWorkSubscription>>{};
   StreamSubscription<int>? _workIndexSubscription;
   StreamSubscription<int>? _workIndexContentSubscription;
   int _preparedNodeRevision = -1;
@@ -111,15 +112,61 @@ final class LibraryPreparedWorks {
         events.addSync(resolvedPreparedWork(target));
       });
 
+  void Function() listenPreparedWork(
+    AudioDetailTarget target,
+    void Function(LibraryWorkRecord?) onChanged,
+  ) {
+    if (_disposed) return () {};
+    final key = AudioLibraryDetailKey.forTarget(target);
+    final subscription = _PreparedWorkSubscription(onChanged);
+    final callbacks = _recordCallbacks.putIfAbsent(key, () => {});
+    callbacks.add(subscription);
+    return () {
+      if (!subscription.active) return;
+      subscription.active = false;
+      final group = _recordCallbacks[key];
+      if (group == null) return;
+      group.remove(subscription);
+      if (group.isEmpty) _recordCallbacks.remove(key);
+    };
+  }
+
   void _publishPreparedRecords(Iterable<String>? keys) {
     if (_disposed) return;
     final available = hasPreparedWorkIndex;
-    for (final key in keys ?? _recordListeners.keys) {
+    final Iterable<String> targetKeys =
+        keys ??
+        (_recordCallbacks.isEmpty
+            ? _recordListeners.keys.toList(growable: false)
+            : _recordListeners.isEmpty
+            ? _recordCallbacks.keys.toList(growable: false)
+            : <String>{
+                ..._recordListeners.keys,
+                ..._recordCallbacks.keys,
+              }.toList(growable: false));
+    for (final key in targetKeys) {
       final listeners = _recordListeners[key];
-      if (listeners == null) continue;
+      final callbacks = _recordCallbacks[key];
+      if (listeners == null && callbacks == null) continue;
       final record = available ? _workIndex?.resolvedByKey(key) : null;
-      for (final listener in listeners) {
-        listener.add(record);
+      if (listeners != null) {
+        for (final listener in listeners.toList(growable: false)) {
+          listener.add(record);
+        }
+      }
+      if (callbacks != null) {
+        for (final subscription in callbacks.toList(growable: false)) {
+          if (!subscription.active) continue;
+          try {
+            subscription.onChanged(record);
+          } catch (error, stackTrace) {
+            AppLogService.warning(
+              'prepared_work_listener_failed key=$key',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+        }
       }
     }
   }
@@ -549,9 +596,22 @@ final class LibraryPreparedWorks {
     unawaited(_preparedContentChanges.close());
     final listeners = _recordListeners.values.expand((group) => group).toList();
     _recordListeners.clear();
+    for (final group in _recordCallbacks.values) {
+      for (final subscription in group) {
+        subscription.active = false;
+      }
+    }
+    _recordCallbacks.clear();
     for (final listener in listeners) {
       unawaited(listener.close());
     }
     await _preparationTexts?.dispose();
   }
+}
+
+final class _PreparedWorkSubscription {
+  _PreparedWorkSubscription(this.onChanged);
+
+  final void Function(LibraryWorkRecord?) onChanged;
+  bool active = true;
 }

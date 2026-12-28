@@ -14,10 +14,32 @@ final LinkedHashMap<ImageProvider<Object>, _RetainedCover> _retainedCovers =
     LinkedHashMap<ImageProvider<Object>, _RetainedCover>();
 final _providersBySource = <(String, double), Set<ImageProvider<Object>>>{};
 final Map<String, int> _coverPathRevisions = <String, int>{};
+final _revisionListeners = <String, Set<VoidCallback>>{};
 int _retainedCoverBytes = 0;
 
+// Cache immutable strings only. Revisions must be read live after a repair.
+final _coverPaths = <String, _CoverPath>{};
+
+final class _CoverPath {
+  _CoverPath(this.path);
+  final String path;
+  late final normalized = PathMatcher.normalize(path);
+  late final key = PathMatcher.equivalenceKey(path);
+}
+
+_CoverPath _coverPath(String path) {
+  final cached = _coverPaths[path];
+  if (cached != null) return cached;
+  if (_coverPaths.length >= 512) _coverPaths.remove(_coverPaths.keys.first);
+  return _coverPaths[path] = _CoverPath(path);
+}
+
+String normalizedCoverPath(String path) => _coverPath(path).normalized;
+
 int coverPathRevision(String path) =>
-    path.isEmpty ? 0 : (_coverPathRevisions[PathMatcher.equivalenceKey(path)] ?? 0);
+    path.isEmpty || _coverPathRevisions.isEmpty
+    ? 0
+    : (_coverPathRevisions[_coverPath(path).key] ?? 0);
 
 void configureRetainedCoverBudget({
   required int maximumSize,
@@ -34,6 +56,10 @@ void retainCoverImage(
   ImageStream? stream,
   ImageInfo? info,
 }) {
+  if (!isCurrentCoverImage(provider)) {
+    unawaited(provider.evict(configuration: configuration));
+    return;
+  }
   final retained = _retainedCovers.remove(provider);
   if (retained != null) {
     _retainedCovers[provider] = retained;
@@ -124,6 +150,9 @@ void retainCoverImage(
   );
 }
 
+bool hasRetainedCoverImage(ImageProvider<Object> provider) =>
+    _retainedCovers[provider]?.handle != null;
+
 void restoreRetainedCoverImage(ImageProvider<Object> provider) {
   final cover = _retainedCovers[provider];
   final key = cover?.key;
@@ -131,12 +160,14 @@ void restoreRetainedCoverImage(ImageProvider<Object> provider) {
   if (cover?.handle == null || key == null || completer == null) return;
   // ImageCache's live index disappears when its last listener is removed. Put
   // the retained completer back under the original key before Image resolves.
-  PaintingBinding.instance.imageCache.putIfAbsent(key, () => completer);
+  final cache = PaintingBinding.instance.imageCache;
+  if (!cache.containsKey(key)) cache.putIfAbsent(key, () => completer);
 }
 
 ({ImageProvider<Object> provider, bool isAdequate})? retainedCoverImageFor(
   ImageProvider<Object> requested,
 ) {
+  if (!isCurrentCoverImage(requested)) return null;
   if (_retainedCovers[requested]?.handle != null) {
     return (provider: requested, isAdequate: true);
   }
@@ -149,7 +180,7 @@ void restoreRetainedCoverImage(ImageProvider<Object> provider) {
   var selectedIsAdequate = false;
   for (final provider in candidates) {
     final cover = _retainedCovers[provider]!;
-    if (cover.handle == null) continue;
+    if (cover.handle == null || !isCurrentCoverImage(provider)) continue;
     final adequate = _isRetainedCoverAdequate(
       provider: provider,
       cover: cover,
@@ -172,6 +203,73 @@ void restoreRetainedCoverImage(ImageProvider<Object> provider) {
       : (provider: selected, isAdequate: selectedIsAdequate);
 }
 
+class _RevisionedFileImage extends FileImage {
+  const _RevisionedFileImage(super.file, {required this.revision, super.scale});
+
+  final int revision;
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) return false;
+    return other is _RevisionedFileImage &&
+        other.file.path == file.path &&
+        other.scale == scale &&
+        other.revision == revision;
+  }
+
+  @override
+  int get hashCode => Object.hash(file.path, scale, revision);
+}
+
+FileImage coverFileImage(String path, {int? revision}) {
+  final file = File(normalizedCoverPath(path));
+  final current = revision ?? coverPathRevision(path);
+  return current == 0
+      ? FileImage(file)
+      : _RevisionedFileImage(file, revision: current);
+}
+
+/// Watch only the matching path, including aliases and all decode sizes.
+VoidCallback? watchCoverRevision(
+  ImageProvider<Object> provider,
+  VoidCallback onRepair,
+) {
+  final source = _fileSource(provider);
+  if (source == null) return null;
+  final key = _coverPath(source.file.path).key;
+  final listeners = _revisionListeners.putIfAbsent(key, () => {});
+  listeners.add(onRepair);
+  return () {
+    listeners.remove(onRepair);
+    if (listeners.isEmpty) _revisionListeners.remove(key);
+  };
+}
+
+ImageProvider<Object> currentCoverImage(ImageProvider<Object> provider) {
+  if (isCurrentCoverImage(provider)) return provider;
+  final source = _fileSource(provider)!;
+  final fresh = _RevisionedFileImage(
+    source.file,
+    scale: source.scale,
+    revision: coverPathRevision(source.file.path),
+  );
+  if (provider is! ResizeImage) return fresh;
+  return ResizeImage(
+    fresh,
+    width: provider.width,
+    height: provider.height,
+    policy: provider.policy,
+    allowUpscaling: provider.allowUpscaling,
+  );
+}
+
+bool isCurrentCoverImage(ImageProvider<Object> provider) {
+  final source = _fileSource(provider);
+  if (source == null) return true;
+  final revision = source is _RevisionedFileImage ? source.revision : 0;
+  return revision == coverPathRevision(source.file.path);
+}
+
 FileImage? _fileSource(ImageProvider<Object> provider) {
   if (provider is FileImage) return provider;
   if (provider is ResizeImage && provider.imageProvider is FileImage) {
@@ -184,7 +282,7 @@ FileImage? _fileSource(ImageProvider<Object> provider) {
   final source = _fileSource(provider);
   return source == null
       ? null
-      : (PathMatcher.equivalenceKey(source.file.path), source.scale);
+      : (_coverPath(source.file.path).key, source.scale);
 }
 
 void releaseRetainedCoverImages() {
@@ -202,7 +300,7 @@ void releaseRetainedCoverImage(ImageProvider<Object> provider) {
 /// repairs.
 void releaseRetainedCoverImagesForPath(String path) {
   if (path.isEmpty) return;
-  final normalizedKey = PathMatcher.equivalenceKey(path);
+  final normalizedKey = _coverPath(path).key;
   _coverPathRevisions[normalizedKey] =
       (_coverPathRevisions[normalizedKey] ?? 0) + 1;
   final matchingSources = _providersBySource.keys
@@ -232,8 +330,14 @@ void releaseRetainedCoverImagesForPath(String path) {
   // Evict a bare FileImage entry if it was cached without retention metadata.
   if (imageCache != null) {
     unawaited(
-      FileImage(File(PathMatcher.normalize(path))).evict(cache: imageCache),
+      FileImage(File(normalizedCoverPath(path))).evict(cache: imageCache),
     );
+  }
+  final listeners = _revisionListeners[normalizedKey];
+  if (listeners != null) {
+    for (final notify in listeners.toList(growable: false)) {
+      notify();
+    }
   }
 }
 

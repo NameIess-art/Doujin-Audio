@@ -41,7 +41,10 @@ final class LibraryCoverUiController {
   bool _interactionPaused;
   bool _disposed = false;
 
-  /// The list supplies source snapshots; no offscreen card needs to be mounted.
+  static final _snapshotOnly = Object();
+
+  /// [coverAt] must read prepared or already resolved paths only. A missing
+  /// snapshot is a miss, never a request to discover artwork offscreen.
   void updateBrowsePrefetch({
     required Object owner,
     required BuildContext context,
@@ -148,7 +151,8 @@ final class LibraryCoverUiController {
     if (_disposed ||
         _interactionPaused ||
         request.position?.hasContentDimensions != true ||
-        request.position?.isScrollingNotifier.value != false ||
+        (!request.preparedThumbnails &&
+            request.position!.isScrollingNotifier.value) ||
         !identical(_browsePrefetches[owner], request) ||
         !request.context.mounted ||
         !request.tickerMode.value.enabled ||
@@ -162,6 +166,20 @@ final class LibraryCoverUiController {
     if (!_canPrefetch(owner, request) ||
         request.timer != null ||
         request.completedGeneration == request.generation) {
+      return;
+    }
+    if (request.position!.isScrollingNotifier.value) {
+      // Only prepared snapshots can be read during motion. Coalesce pointer
+      // updates and wait for masonry layout before selecting the next row.
+      if (request.frameScheduled || request.running) return;
+      request.frameScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        request.frameScheduled = false;
+        if (!request.running &&
+            request.position?.isScrollingNotifier.value == true) {
+          unawaited(_runBrowsePrefetch(owner, request));
+        }
+      });
       return;
     }
     request.timer = Timer(const Duration(milliseconds: 160), () {
@@ -222,28 +240,40 @@ final class LibraryCoverUiController {
     }
     final start = request.direction > 0 ? last + 1 : first - 1;
     final visibleCount = last - first + 1;
-    final count = request.preparedThumbnails
+    final count = position.isScrollingNotifier.value
+        ? request.columnCount.clamp(1, 4)
+        : request.preparedThumbnails
         ? (visibleCount * 3).clamp(24, 48)
         : visibleCount.clamp(0, 24);
     const configuration = ImageConfiguration.empty;
     final cacheWidth = request.cacheWidth;
     final coverAt = request.coverAt;
+    // Keep the restriction local to this callback, including async continuations.
+    // Visible cards may submit discovery while a snapshot is being awaited.
+    final snapshotZone = request.preparedThumbnails
+        ? Zone.current
+        : Zone.current.fork(zoneValues: {_snapshotOnly: true});
     request.running = true;
     try {
       for (var step = 0; step < count && isCurrent(); step++) {
         final index = start + step * request.direction;
         if (index < 0 || index >= request.itemCount) break;
         try {
-          final future = coverAt(index);
+          final future = snapshotZone.runUnary(coverAt, index);
           if (future == null) continue;
           final path = await future;
           if (!isCurrent()) break;
           if (path == null || path.isEmpty) continue;
           final provider = resizeFileImageIfNeeded(
             path: path,
+            revision: coverPathRevision(path),
             cacheWidth: cacheWidth,
             useDefaultCacheWidth: false,
           );
+          if (position.isScrollingNotifier.value &&
+              hasMountedBrowseThumbnail(position, provider)) {
+            continue;
+          }
           if (retainedCoverImageFor(provider)?.isAdequate == true) continue;
           await warmBrowseThumbnail(
             provider,
@@ -365,6 +395,7 @@ final class LibraryCoverUiController {
   }) {
     if (_disposed) return Future<String?>.value();
     if (cached != null) return cached;
+    if (Zone.current[_snapshotOnly] == true) return SynchronousFuture(null);
     final request = _deferredLookups.putIfAbsent(
       key,
       () => _DeferredCoverLookup(lookup),
@@ -651,6 +682,7 @@ final class _BrowseCoverPrefetch {
   int completedGeneration = -1;
   bool running = false;
   bool attachScheduled = false;
+  bool frameScheduled = false;
   bool suspended = false;
   Timer? timer;
 

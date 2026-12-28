@@ -4,6 +4,7 @@ import '../../work_collection/presentation/collection_play_actions.dart';
 import '../../work_collection/presentation/collection_actions.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show SynchronousFuture, ValueListenable, compute, listEquals, setEquals;
@@ -1289,7 +1290,11 @@ class RemoteWorkCardTile extends ConsumerWidget {
         renderScope?.coverResolution ?? ref.watch(coverImageResolutionProvider);
     final double devicePixelRatio =
         renderScope?.devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
-    final cs = Theme.of(context).colorScheme;
+    final labels = renderScope?.labels;
+    final themeScope = WorkCardThemeScope.readOf(context);
+    final cs = themeScope?.colorScheme ?? Theme.of(context).colorScheme;
+    final platform = themeScope?.platform ?? Theme.of(context).platform;
+    final coverBorderColor = themeScope?.coverBorderColor;
     final coverUrl = work.coverUrl;
     final status = WorkListenStatus.tryFromWireValue(work.listenStatus);
     final duration = Duration(milliseconds: work.durationMs);
@@ -1306,13 +1311,21 @@ class RemoteWorkCardTile extends ConsumerWidget {
         devicePixelRatio: devicePixelRatio,
         resolution: resolution,
       );
+      final fallbackIconSize = math.min(coverWidth, coverHeight);
       final Widget rawCover;
       if (coverUrl == null || coverUrl.isEmpty) {
-        rawCover = const CoverFallbackArtwork();
+        rawCover = CoverFallbackArtwork(
+          iconSize: fallbackIconSize,
+          primaryColor: cs.primary,
+          devicePixelRatio: devicePixelRatio,
+        );
       } else {
         rawCover = RemoteWorkCardCover(
           url: coverUrl,
           cacheWidth: coverCacheWidth,
+          fallbackIconSize: fallbackIconSize,
+          fallbackPrimaryColor: cs.primary,
+          devicePixelRatio: devicePixelRatio,
         );
       }
 
@@ -1329,6 +1342,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
                 clipBehavior: Clip.hardEdge,
                 showShadow: false,
                 showBorder: true,
+                borderColor: coverBorderColor,
                 borderRadius: BorderRadius.circular(
                   LibraryLikeCardMetrics.coverRadius,
                 ),
@@ -1341,7 +1355,9 @@ class RemoteWorkCardTile extends ConsumerWidget {
                 top: 4,
                 child: WorkListenStatusBadge(
                   status: status,
-                  label: i18n.tr(workListenStatusTranslationKey(status)),
+                  label:
+                      labels?.listenStatusLabel(status) ??
+                      i18n.tr(workListenStatusTranslationKey(status)),
                 ),
               ),
             if (duration > Duration.zero)
@@ -1373,8 +1389,8 @@ class RemoteWorkCardTile extends ConsumerWidget {
 
     final actions = LibraryLikeCardActions(
       compact: displayMode == WorkLibraryDisplayMode.grid,
-      addLabel: i18n.tr('add'),
-      playLabel: i18n.tr('play'),
+      addLabel: labels?.add ?? i18n.tr('add'),
+      playLabel: labels?.play ?? i18n.tr('play'),
       onAdd: isSelectionMode || isOffline
           ? null
           : () => unawaited(
@@ -1404,13 +1420,14 @@ class RemoteWorkCardTile extends ConsumerWidget {
         userRating: work.userRating,
         hasReviewNote: work.hasReviewNote,
       ),
-      voiceActorLabel: i18n.tr('card_info_voice_actors'),
-      circleLabel: i18n.tr('library_category_circles'),
-      tagsLabel: i18n.tr('library_category_tags'),
-      releaseDateLabel: i18n.tr('card_info_release_date'),
-      ratingLabel: i18n.tr('card_info_rating'),
-      userRatingLabel: i18n.tr('work_user_rating'),
-      reviewNoteLabel: i18n.tr('work_review_note'),
+      voiceActorLabel: labels?.voiceActors ?? i18n.tr('card_info_voice_actors'),
+      circleLabel: labels?.circles ?? i18n.tr('library_category_circles'),
+      tagsLabel: labels?.tags ?? i18n.tr('library_category_tags'),
+      releaseDateLabel:
+          labels?.releaseDate ?? i18n.tr('card_info_release_date'),
+      ratingLabel: labels?.rating ?? i18n.tr('card_info_rating'),
+      userRatingLabel: labels?.userRating ?? i18n.tr('work_user_rating'),
+      reviewNoteLabel: labels?.reviewNote ?? i18n.tr('work_review_note'),
       elementBuilder: isOffline ? null : ElementActionMenu.workCard,
       displayMode: displayMode,
       gridContentWidth: gridContentWidth,
@@ -1426,8 +1443,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
         lightweight: true,
         canRequestFocus:
             !isOffline &&
-            (isSelectionMode ||
-                Theme.of(context).platform == TargetPlatform.windows),
+            (isSelectionMode || platform == TargetPlatform.windows),
         onLongPress: isOffline ? null : onLongPress,
         onTap: isOffline
             ? null
@@ -1453,8 +1469,8 @@ class RemoteWorkCardTile extends ConsumerWidget {
       swipeEnabled: false,
       enabled: !isSelectionMode && !isOffline,
       closedColor: cs.surface,
-      actionLabel: i18n.tr('remove'),
-      removeTooltip: i18n.tr('remove_audio_folder'),
+      actionLabel: labels?.remove ?? i18n.tr('remove'),
+      removeTooltip: labels?.removeAudioFolder ?? i18n.tr('remove_audio_folder'),
       onRemove: () => stageRemoteWorkRemoval(context, ref, work),
       child: tile,
     );
@@ -2022,10 +2038,16 @@ class RemoteWorkCardCover extends ConsumerStatefulWidget {
     super.key,
     required this.url,
     required this.cacheWidth,
+    this.fallbackIconSize,
+    this.fallbackPrimaryColor,
+    this.devicePixelRatio,
   });
 
   final String url;
   final int? cacheWidth;
+  final double? fallbackIconSize;
+  final Color? fallbackPrimaryColor;
+  final double? devicePixelRatio;
 
   @override
   ConsumerState<RemoteWorkCardCover> createState() =>
@@ -2056,9 +2078,9 @@ class _RemoteWorkCardCoverState extends ConsumerState<RemoteWorkCardCover> {
 
   @override
   Widget build(BuildContext context) {
-    final libraryFacade = ref.read(libraryFacadeProvider);
+    final libraryFacade = ref.watch(libraryFacadeProvider);
     final cache = libraryFacade.coverArtworkCacheService;
-    final coverUi = ref.read(libraryCoverUiControllerProvider);
+    final coverUi = ref.watch(libraryCoverUiControllerProvider);
     return ValueListenableBuilder<int>(
       valueListenable: _listenableFor(cache, cache.scopeNotifier, widget.url),
       builder: (context, revisionToken, _) {
@@ -2067,6 +2089,7 @@ class _RemoteWorkCardCoverState extends ConsumerState<RemoteWorkCardCover> {
           widget.url,
         );
         final requestKey = (
+          ObjectKey(cache),
           widget.url,
           resolvedPath,
           coverRevision,
@@ -2079,16 +2102,18 @@ class _RemoteWorkCardCoverState extends ConsumerState<RemoteWorkCardCover> {
               : coverUi.deferredRemoteCover(widget.url, context: context);
         }
         return AsyncRemoteCoverImage(
-          key: ValueKey<String>(
-            'remote_card_cover_${widget.url}_$coverRevision',
-          ),
+          key: ValueKey((ObjectKey(cache), widget.url, coverRevision)),
           url: widget.url,
           initialPath: resolvedPath,
           future: _future!,
           retryFutureBuilder: () =>
               coverUi.deferredRemoteCover(widget.url, context: context),
           onImageError: cache.reportArtworkReadFailure,
-          fallbackBuilder: (_) => const CoverFallbackArtwork(),
+          fallbackBuilder: (_) => CoverFallbackArtwork(
+            iconSize: widget.fallbackIconSize,
+            primaryColor: widget.fallbackPrimaryColor,
+            devicePixelRatio: widget.devicePixelRatio,
+          ),
           cacheWidth: widget.cacheWidth,
           useDefaultCacheWidth: false,
           deferLoadDuringInteraction: true,

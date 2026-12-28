@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../media/music_track.dart' show MusicTrack;
 import '../media/cover_image_resolution.dart';
-import '../media/path_matcher.dart';
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import '../ui/visual_settings_providers.dart';
@@ -45,8 +43,7 @@ int get _maxBrowseDecodeStartsPerFrame =>
 @visibleForTesting
 Future<void> get browseThumbnailDecodesIdle => _browseDecodes.idle;
 
-/// Visible thumbnails reserve a decode slot while an idle prefetch completes.
-/// Both share one decode start per frame.
+/// Prefetch uses one separate slot and shares the visible frame budget.
 Future<void> warmBrowseThumbnail(
   ImageProvider<Object> provider,
   ImageConfiguration configuration, {
@@ -55,6 +52,7 @@ Future<void> warmBrowseThumbnail(
   int priority = 1000,
   bool prefetch = false,
 }) {
+  if (!isCurrentCoverImage(provider)) return Future<void>.value();
   final request = (
     priority: prefetch
         ? _browsePrefetchPriority
@@ -97,8 +95,6 @@ class _BrowseThumbnailLoad {
   final requesters =
       <bool Function(), ({int priority, bool Function()? isQueuedEligible})>{};
 
-  bool get active => requesters.keys.any((requester) => requester());
-
   // Avoid O(N^2) viewport matrix traversals during queue priority scans;
   // full viewport visibility is re-checked right before decoding starts.
   int get queuedPriority {
@@ -112,25 +108,24 @@ class _BrowseThumbnailLoad {
     return best;
   }
 
-  bool get _hasActiveVisibleRequester => requesters.entries.any(
-    (entry) => entry.value.priority < _browsePrefetchPriority && entry.key(),
-  );
-
-  bool get _canStart {
-    if (queuedPriority < _browsePrefetchPriority &&
-        _hasActiveVisibleRequester) {
+  bool _canStart(int priority) {
+    // Let stale tasks drain even while all visible slots are occupied.
+    if (priority == _inactiveBrowsePriority) return true;
+    if (priority < _browsePrefetchPriority) {
       return _visibleBrowseDecodeCount < _maxVisibleBrowseDecodes;
     }
     return _prefetchBrowseDecodeCount == 0 && _visibleBrowseDecodeCount == 0;
   }
 
   Future<void> enqueue() async {
-    while (active) {
+    while (true) {
+      final priority = queuedPriority;
+      if (priority == _inactiveBrowsePriority) break;
       final admitted = _browseDecodes.schedule(
         key: 'browse_decode_$id',
-        priority: queuedPriority,
+        priority: priority,
         priorityResolver: () => queuedPriority,
-        canStart: () => _canStart,
+        canStart: _canStart,
         generation: _browseDecodes.currentGeneration,
         onDiscard: finish,
         task: decode,
@@ -148,16 +143,16 @@ class _BrowseThumbnailLoad {
 
   Future<void> decode() async {
     final scheduler = SchedulerBinding.instance;
-    final usesVisibleSlot = _hasActiveVisibleRequester;
+    final priority = queuedPriority;
+    if (priority == _inactiveBrowsePriority) return finish();
+    final usesVisibleSlot = priority < _browsePrefetchPriority;
     if (usesVisibleSlot) {
       _visibleBrowseDecodeCount++;
     } else {
       _prefetchBrowseDecodeCount++;
     }
-    ImageStream? stream;
-    ImageStreamListener? listener;
+    VoidCallback? stopWatching;
     try {
-      if (!usesVisibleSlot && !active) return;
       if (!identical(_browseDecodeZone, Zone.current)) {
         _browseDecodeZone = Zone.current;
         _browseDecodeFrameStamp = null;
@@ -171,7 +166,7 @@ class _BrowseThumbnailLoad {
       // (2 on mobile, 4 on Windows) so grids populate smoothly without stalling
       // one-by-one across 20+ frames.
       while (true) {
-        if (!active) return;
+        if (queuedPriority == _inactiveBrowsePriority) return;
         final currentStamp = scheduler.currentSystemFrameTimeStamp;
         if (_browseDecodeFrameStamp != currentStamp) {
           _browseDecodeFrameStamp = currentStamp;
@@ -184,31 +179,63 @@ class _BrowseThumbnailLoad {
         }
         await _waitForNextBrowseDecodeFrame(scheduler);
       }
-      if (usesVisibleSlot && _browseDecodes.activeCount > 1
-          ? !_hasActiveVisibleRequester
-          : !active) {
+      // Only the selected load may walk render transforms. A visible owner
+      // can join an already admitted prefetch while it waits for vsync.
+      final visible = requesters.entries.any(
+        (entry) =>
+            entry.value.priority < _browsePrefetchPriority && entry.key(),
+      );
+      if (!visible) {
+        if (usesVisibleSlot || _visibleBrowseDecodeCount > 0) return;
+        final nearby = requesters.entries.any(
+          (entry) =>
+              entry.value.priority == _browsePrefetchPriority && entry.key(),
+        );
+        if (!nearby) return;
+      }
+      if (!isCurrentCoverImage(provider)) return;
+      if (hasRetainedCoverImage(provider)) {
+        restoreRetainedCoverImage(provider);
         return;
       }
       _browseDecodeStartsThisFrame++;
       final ready = Completer<void>();
-      restoreRetainedCoverImage(provider);
-      stream = provider.resolve(configuration);
+      stopWatching = watchCoverRevision(provider, () {
+        unawaited(provider.evict(configuration: configuration));
+        if (!ready.isCompleted) ready.complete();
+      });
+      // A repair frees the slot immediately. Keep listening until the first
+      // result so a late one-frame decoder does not complete into a disposed stream.
+      final stream = provider.resolve(configuration);
+      late final ImageStreamListener listener;
       listener = ImageStreamListener(
         (info, _) {
-          retainCoverImage(provider, configuration, stream: stream, info: info);
-          info.dispose();
+          try {
+            retainCoverImage(
+              provider,
+              configuration,
+              stream: stream,
+              info: info,
+            );
+          } finally {
+            info.dispose();
+            stream.removeListener(listener);
+          }
           if (!ready.isCompleted) ready.complete();
         },
         onError: (Object error, StackTrace? stack) {
+          stream.removeListener(listener);
           if (!ready.isCompleted) ready.completeError(error, stack);
         },
       );
       stream.addListener(listener);
       await ready.future;
     } catch (error, stack) {
-      if (!result.isCompleted) result.completeError(error, stack);
+      if (!result.isCompleted && isCurrentCoverImage(provider)) {
+        result.completeError(error, stack);
+      }
     } finally {
-      if (stream != null && listener != null) stream.removeListener(listener);
+      stopWatching?.call();
       if (usesVisibleSlot) {
         _visibleBrowseDecodeCount--;
       } else {
@@ -939,7 +966,6 @@ class RetryingFileImage extends StatelessWidget {
         cacheHeight: cacheHeight,
         resizePolicy: resizePolicy,
         useDefaultCacheWidth: false,
-        revision: gaplessAcrossRetryKey ? revision : null,
       ),
       fallbackBuilder: fallbackBuilder,
       loadingBuilder: loadingBuilder,
@@ -1039,6 +1065,17 @@ class RetryingImage extends StatefulWidget {
 
 final _browseDecodeViewports = Expando<_BrowseDecodeViewport>();
 
+// During a drag the mounted cards already choose the nearest file by geometry.
+// Idle lookahead can still fill the cache extent before the first gesture.
+bool hasMountedBrowseThumbnail(
+  ScrollPosition position,
+  ImageProvider<Object> provider,
+) =>
+    _browseDecodeViewports[position]?._pending.any(
+      (state) => state._requestedProvider == provider,
+    ) ??
+    false;
+
 /// A lazy viewport can mount many cold cards before any of them is visible.
 /// Read their geometry together after layout and listen only while work waits.
 class _BrowseDecodeViewport {
@@ -1054,9 +1091,13 @@ class _BrowseDecodeViewport {
   final _sweepPending = <_RetryingImageState>{};
   bool _scheduled = false;
   double? _lastEvaluatedPixels;
+  double? _previousPixels;
+  bool? _increasing;
+  bool _warming = false;
 
   void add(_RetryingImageState state) {
     if (_pending.add(state) && _pending.length == 1) {
+      _previousPixels = position.hasPixels ? position.pixels : null;
       position.addListener(_handleScroll);
       position.isScrollingNotifier.addListener(_handleScrollActivity);
     }
@@ -1070,18 +1111,28 @@ class _BrowseDecodeViewport {
       position.removeListener(_handleScroll);
       position.isScrollingNotifier.removeListener(_handleScrollActivity);
       _lastEvaluatedPixels = null;
+      _increasing = null;
     }
   }
 
   void _handleScroll() {
     if (_pending.isEmpty) return;
     final currentPixels = position.hasPixels ? position.pixels : null;
-    final lastPixels = _lastEvaluatedPixels;
-    if (_sweepPending.isEmpty &&
+    final previous = _previousPixels;
+    _previousPixels = currentPixels;
+    if (previous != null &&
         currentPixels != null &&
-        lastPixels != null &&
-        (currentPixels - lastPixels).abs() < _scrollRecheckThreshold) {
-      return;
+        previous != currentPixels) {
+      _increasing = currentPixels > previous;
+    }
+    final lastPixels = _lastEvaluatedPixels;
+    if (currentPixels != null && lastPixels != null) {
+      final delta = (currentPixels - lastPixels).abs();
+      if (position.isScrollingNotifier.value) {
+        if (delta < _scrollRecheckThreshold) return;
+      } else if (delta < 0.01) {
+        return;
+      }
     }
     _sweepPending.addAll(_pending);
     schedule();
@@ -1090,9 +1141,8 @@ class _BrowseDecodeViewport {
   void _handleScrollActivity() {
     // A row can enter the viewport on the last few pixels of a fling, below
     // the normal distance threshold.
-    if (!position.isScrollingNotifier.value &&
-        position.hasPixels &&
-        (position.pixels != _lastEvaluatedPixels || _sweepPending.isNotEmpty)) {
+    // Earlier batches may have sampled a different offset from the last one.
+    if (!position.isScrollingNotifier.value && position.hasPixels) {
       _sweepPending.addAll(_pending);
       schedule();
     }
@@ -1104,8 +1154,8 @@ class _BrowseDecodeViewport {
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
-      _lastEvaluatedPixels = position.hasPixels ? position.pixels : null;
       if (_sweepPending.isEmpty) return;
+      _lastEvaluatedPixels = position.hasPixels ? position.pixels : null;
       final batch = <_RetryingImageState>[];
       for (final state in _sweepPending) {
         if (!state._canStartLoad) continue;
@@ -1117,11 +1167,24 @@ class _BrowseDecodeViewport {
         _sweepPending.remove(state);
       }
       RenderBox? sharedViewport;
+      _RetryingImageState? nearest;
+      var distance = double.infinity;
       for (final state in batch) {
         if (!_pending.contains(state)) continue;
         sharedViewport = state._startBrowseDecode(
           cachedViewport: sharedViewport,
         );
+        if (!_warming &&
+            position.isScrollingNotifier.value &&
+            state._aheadDistance < distance &&
+            state._canWarmNearby) {
+          nearest = state;
+          distance = state._aheadDistance;
+        }
+      }
+      if (nearest != null) {
+        _warming = true;
+        unawaited(nearest._warmNearby().whenComplete(() => _warming = false));
       }
       if (_sweepPending.isNotEmpty) {
         schedule(requestFrame: true);
@@ -1144,11 +1207,16 @@ class _RetryingImageState extends State<RetryingImage> {
   Object? _cacheCheckKey;
   ImageProvider<Object>? _requestedProvider;
   Object? _requestedProviderKey;
+  VoidCallback? _stopWatchingRevision;
   ImageProvider<Object>? _resolvedProvider;
   ImageProvider<Object>? _retainedProvider;
   ImageProvider<Object>? _previewProvider;
   bool _hasDisplayedFrame = false;
   bool _startedWithPlaceholder = false;
+  bool _skipBrowseFade = false;
+  double _aheadDistance = double.infinity;
+  double _visibleFrom = double.negativeInfinity;
+  double _visibleUntil = double.infinity;
   ValueListenable<bool>? _fastScrolling;
   ValueListenable<TickerModeData>? _tickerMode;
   ScrollPosition? _scrollPosition;
@@ -1241,19 +1309,9 @@ class _RetryingImageState extends State<RetryingImage> {
   void didUpdateWidget(covariant RetryingImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.retryKey != widget.retryKey) {
-      final keepLiveFrame = widget.gaplessAcrossRetryKey && _hasDisplayedFrame;
-      _retryTimer?.cancel();
-      _retryTimer = null;
-      _interaction.cancelCommit(_retryCommitKey);
-      _interaction.cancelCommit(_loadCommitKey);
-      _retryAttempt = 0;
-      _loadEnabled = keepLiveFrame || _canLoadImmediately;
-      _resetDecode();
-      _hasCheckedBuildCache = false;
-      _stopWatchingDecodeViewport();
-      _previewProvider = null;
-      _hasDisplayedFrame = keepLiveFrame;
-      _startedWithPlaceholder = false;
+      _resetRequest(
+        keepLiveFrame: widget.gaplessAcrossRetryKey && _hasDisplayedFrame,
+      );
     } else if (oldWidget.retainInImageCache != widget.retainInImageCache) {
       _resolvedProvider = null;
       _retainedProvider = null;
@@ -1266,6 +1324,8 @@ class _RetryingImageState extends State<RetryingImage> {
   }
 
   void _resetDecode() {
+    _stopWatchingRevision?.call();
+    _stopWatchingRevision = null;
     _cacheCheckKey = null;
     _requestedProvider = null;
     _requestedProviderKey = null;
@@ -1276,13 +1336,39 @@ class _RetryingImageState extends State<RetryingImage> {
     _decodeError = null;
   }
 
+  void _onCoverRepair() {
+    final old = _requestedProvider;
+    if (old == null || isCurrentCoverImage(old)) return;
+    unawaited(old.evict());
+    _gaplessImageEpoch++;
+    _resetRequest(keepLiveFrame: false);
+    setState(() {});
+  }
+
+  void _resetRequest({required bool keepLiveFrame}) {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _interaction.cancelCommit(_retryCommitKey);
+    _interaction.cancelCommit(_loadCommitKey);
+    _stopWatchingDecodeViewport();
+    _resetDecode();
+    _retryAttempt = 0;
+    _loadEnabled = keepLiveFrame || _canLoadImmediately;
+    _previewProvider = null;
+    _hasDisplayedFrame = keepLiveFrame;
+    _hasCheckedBuildCache = false;
+    _startedWithPlaceholder = false;
+    _skipBrowseFade = false;
+  }
+
   ImageProvider<Object> _resolveRequestedProvider() {
     final key = (widget.retryKey, _retryAttempt);
     final cached = _requestedProvider;
     if (cached != null && _requestedProviderKey == key) {
       return cached;
     }
-    final built = widget.imageProviderBuilder();
+    final built = currentCoverImage(widget.imageProviderBuilder());
+    _stopWatchingRevision = watchCoverRevision(built, _onCoverRepair);
     _requestedProvider = built;
     _requestedProviderKey = key;
     return built;
@@ -1290,6 +1376,7 @@ class _RetryingImageState extends State<RetryingImage> {
 
   @override
   void dispose() {
+    _stopWatchingRevision?.call();
     _retryTimer?.cancel();
     _retryTimer = null;
     _interaction.cancelCommit(_retryCommitKey);
@@ -1338,13 +1425,42 @@ class _RetryingImageState extends State<RetryingImage> {
       final ancestor = RenderAbstractViewport.maybeOf(box);
       viewport = ancestor is RenderBox ? ancestor as RenderBox : null;
     }
-    if (viewport == null || !viewport.hasSize) return (-2000, viewport);
+    if (viewport == null || !viewport.hasSize) {
+      _visibleFrom = double.negativeInfinity;
+      _visibleUntil = double.infinity;
+      return (-2000, viewport);
+    }
     final bounds = MatrixUtils.transformRect(
       box.getTransformTo(viewport),
       Offset.zero & box.size,
     );
     final viewportBounds = viewport.paintBounds;
-    final priority = bounds.overlaps(viewportBounds)
+    final visible = bounds.overlaps(viewportBounds);
+    final position = _decodeViewport?.position;
+    if (position != null && position.hasPixels) {
+      // Project the overlap interval onto scroll pixels. Queue scans can
+      // reject rows that have left either edge without walking the tree.
+      final vertical = position.axis == Axis.vertical;
+      final reversed = axisDirectionIsReversed(position.axisDirection);
+      final before = vertical
+          ? viewportBounds.top - bounds.bottom
+          : viewportBounds.left - bounds.right;
+      final after = vertical
+          ? bounds.top - viewportBounds.bottom
+          : bounds.left - viewportBounds.right;
+      _visibleFrom = position.pixels + (reversed ? before : after);
+      _visibleUntil = position.pixels - (reversed ? after : before);
+      final increasing = _decodeViewport?._increasing;
+      if (!visible && increasing != null) {
+        final gap = increasing
+            ? _visibleFrom - position.pixels
+            : position.pixels - _visibleUntil;
+        if (gap >= 0 && gap < position.viewportDimension / 2) {
+          _aheadDistance = gap;
+        }
+      }
+    }
+    final priority = visible
         ? -2000 +
               ((bounds.center - viewportBounds.center).distance *
                       1000 /
@@ -1357,8 +1473,41 @@ class _RetryingImageState extends State<RetryingImage> {
 
   int? _visiblePriority() => _visiblePriorityWithViewport().$1;
 
+  bool get _canWarmNearby {
+    final provider = _resolveRequestedProvider();
+    final source = provider is ResizeImage ? provider.imageProvider : provider;
+    return source is FileImage &&
+        retainedCoverImageFor(provider)?.isAdequate != true;
+  }
+
+  Future<void> _warmNearby() async {
+    final provider = _resolveRequestedProvider();
+    final token = _decodeToken;
+    final viewport = _decodeViewport!;
+    final direction = viewport._increasing;
+    // Leave the card watching the viewport so it can promote this same load.
+    await warmBrowseThumbnail(
+      provider,
+      ImageConfiguration.empty,
+      prefetch: true,
+      isActive: () =>
+          mounted &&
+          identical(token, _decodeToken) &&
+          _canStartLoad &&
+          identical(viewport, _decodeViewport) &&
+          viewport.position.isScrollingNotifier.value &&
+          direction == viewport._increasing &&
+          (direction == true
+              ? viewport.position.pixels <= _visibleFrom
+              : viewport.position.pixels >= _visibleUntil),
+    ).catchError((Object _) {
+      // A visible request owns error reporting and retries.
+    });
+  }
+
   void _scheduleBrowseDecode() {
     if (_decodeQueued || _admissionScheduled || _decodeError != null) return;
+    if (!isCurrentCoverImage(_resolveRequestedProvider())) return;
     final position = _scrollPosition;
     if (position != null) {
       final viewport = _decodeViewport ??= _browseDecodeViewports[position] ??=
@@ -1391,6 +1540,7 @@ class _RetryingImageState extends State<RetryingImage> {
   }
 
   RenderBox? _startBrowseDecode({RenderBox? cachedViewport}) {
+    _aheadDistance = double.infinity;
     if (!mounted ||
         _loadEnabled ||
         _decodeQueued ||
@@ -1402,6 +1552,7 @@ class _RetryingImageState extends State<RetryingImage> {
       cachedViewport: cachedViewport,
     );
     if (priority == null) return resolvedViewport;
+    final position = _scrollPosition;
     _stopWatchingDecodeViewport();
     final token = _decodeToken;
     final provider = _resolveRequestedProvider();
@@ -1414,7 +1565,13 @@ class _RetryingImageState extends State<RetryingImage> {
       _configurationFor(context, provider),
       priority: priority,
       isQueuedEligible: () =>
-          mounted && identical(token, _decodeToken) && _canStartLoad,
+          mounted &&
+          identical(token, _decodeToken) &&
+          _canStartLoad &&
+          (position == null ||
+              (identical(position, _scrollPosition) &&
+                  position.pixels > _visibleFrom &&
+                  position.pixels < _visibleUntil)),
       isActive: () =>
           mounted &&
           identical(token, _decodeToken) &&
@@ -1429,9 +1586,9 @@ class _RetryingImageState extends State<RetryingImage> {
           _decodeQueued = false;
           // A request may have been discarded while its row left the view.
           _cacheCheckKey = null;
-          if (widget.retainInImageCache &&
-              retainedCoverImageFor(provider)?.isAdequate == true) {
+          if (widget.retainInImageCache && hasRetainedCoverImage(provider)) {
             _loadEnabled = true;
+            _resolvedProvider = provider;
           }
           setState(() {});
           if (!_loadEnabled) _scheduleLoadWhenAllowed();
@@ -1451,18 +1608,20 @@ class _RetryingImageState extends State<RetryingImage> {
     BuildContext context,
     ImageProvider<Object> provider,
   ) {
+    if (!isCurrentCoverImage(provider)) return null;
     final checkKey = (widget.retryKey, _retryAttempt);
     if (_cacheCheckKey == checkKey) return null;
     _cacheCheckKey = checkKey;
 
-    if (widget.retainInImageCache) {
-      restoreRetainedCoverImage(provider);
-    }
     final configuration = _configurationFor(context, provider);
     var callbackIsSynchronous = true;
     var cachedSynchronously = false;
     unawaited(
       provider.obtainKey(configuration).then<void>((key) {
+        if (!isCurrentCoverImage(provider)) {
+          PaintingBinding.instance.imageCache.evict(key);
+          return;
+        }
         final status = PaintingBinding.instance.imageCache.statusForKey(key);
         // A pending decode is tracked too, but has no pixels ready to reuse.
         final hasDecodedImage = !status.pending && status.tracked;
@@ -1541,10 +1700,14 @@ class _RetryingImageState extends State<RetryingImage> {
     Widget content, {
     required bool loading,
   }) => PlaceholderContentTransition(
+    key: ValueKey(_gaplessImageEpoch),
     // The decoder has already produced a frame before mounting Image.
     // Keep this host through admission so cold images can still fade in;
     // cached cards start at the final opacity without replaying the fade.
     showPlaceholder: loading,
+    duration: _skipBrowseFade
+        ? Duration.zero
+        : kPlaceholderContentTransitionDuration,
     protectInteraction: false,
     excludeFocus: false,
     placeholder: _loadingArtwork(context),
@@ -1565,7 +1728,9 @@ class _RetryingImageState extends State<RetryingImage> {
       }
       _scheduleRetry(failed);
       final preview = resolvedFrameBuilder == null ? _previewProvider : null;
-      if (preview == null || (!decode && preview == failed)) {
+      if (preview == null ||
+          !isCurrentCoverImage(preview) ||
+          (!decode && preview == failed)) {
         return widget.fallbackBuilder(context);
       }
       if (!decode) restoreRetainedCoverImage(preview);
@@ -1584,9 +1749,7 @@ class _RetryingImageState extends State<RetryingImage> {
     if (_decodeError != null) {
       return showContent(onFailure(context, requested, decode: true));
     }
-    ImageProvider<Object>? provider = _loadEnabled && _hasDisplayedFrame
-        ? _resolvedProvider
-        : null;
+    ImageProvider<Object>? provider = _loadEnabled ? _resolvedProvider : null;
     if (!_loadEnabled) provider = _cachedProviderForBuild(context, requested);
     if (provider == null && widget.retainInImageCache && _retryAttempt == 0) {
       final retained = retainedCoverImageFor(requested);
@@ -1603,6 +1766,12 @@ class _RetryingImageState extends State<RetryingImage> {
     }
     _hasCheckedBuildCache = true;
     if (_loadEnabled) {
+      if (widget.browseThumbnail &&
+          !_hasDisplayedFrame &&
+          (_scrollPosition?.isScrollingNotifier.value == true ||
+              ScrollActivityGate.isScrollingWithoutDependencyOf(context))) {
+        _skipBrowseFade = true;
+      }
       _interaction.cancelCommit(_loadCommitKey);
       _detachDeferredListeners();
     } else {
@@ -1617,16 +1786,24 @@ class _RetryingImageState extends State<RetryingImage> {
       }
       return _loadingArtwork(context);
     }
-    final imageProvider = provider ?? requested;
+    final imageProvider = provider != null && isCurrentCoverImage(provider)
+        ? provider
+        : requested;
     final isResolvedProvider = _loadEnabled;
     if (isResolvedProvider) _resolvedProvider = imageProvider;
     if (widget.retainInImageCache &&
         !identical(_retainedProvider, imageProvider)) {
       restoreRetainedCoverImage(imageProvider);
+      if (_startedWithPlaceholder && hasRetainedCoverImage(imageProvider)) {
+        _retainedProvider = imageProvider;
+      }
     }
     final image = _image(
       imageProvider,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (!isCurrentCoverImage(imageProvider)) {
+          return _loadingArtwork(context);
+        }
         if (wasSynchronouslyLoaded || frame != null) {
           _hasDisplayedFrame = true;
           if (widget.retainInImageCache &&
@@ -1668,7 +1845,7 @@ class _RetryingImageState extends State<RetryingImage> {
     key: ValueKey(
       widget.gaplessAcrossRetryKey
           ? 'gapless#$_gaplessImageEpoch'
-          : '${widget.retryKey}#$_retryAttempt',
+          : '${widget.retryKey}#$_retryAttempt#$_gaplessImageEpoch',
     ),
     image: provider,
     fit: widget.fit ?? BoxFit.cover,
@@ -1682,25 +1859,6 @@ class _RetryingImageState extends State<RetryingImage> {
   );
 }
 
-@immutable
-class _RevisionedFileImage extends FileImage {
-  const _RevisionedFileImage(super.file, {required this.revision});
-
-  final int revision;
-
-  @override
-  bool operator ==(Object other) {
-    if (other.runtimeType != runtimeType) return false;
-    return other is _RevisionedFileImage &&
-        other.file.path == file.path &&
-        other.scale == scale &&
-        other.revision == revision;
-  }
-
-  @override
-  int get hashCode => Object.hash(file.path, scale, revision);
-}
-
 ImageProvider<Object> resizeFileImageIfNeeded({
   required String path,
   int? cacheWidth,
@@ -1710,10 +1868,7 @@ ImageProvider<Object> resizeFileImageIfNeeded({
   bool allowUnboundedOriginal = false,
   int? revision,
 }) {
-  final file = File(PathMatcher.normalize(path));
-  final provider = revision != null && revision > 0
-      ? _RevisionedFileImage(file, revision: revision)
-      : FileImage(file);
+  final provider = coverFileImage(path, revision: revision);
   final width =
       cacheWidth ??
       (useDefaultCacheWidth

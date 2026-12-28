@@ -69,7 +69,7 @@ class WarmupScheduler {
     required String key,
     required int priority,
     int Function()? priorityResolver,
-    bool Function()? canStart,
+    bool Function(int priority)? canStart,
     required int generation,
     void Function()? onDiscard,
     required Future<void> Function() task,
@@ -155,8 +155,8 @@ class WarmupScheduler {
       var nextPriority = 0;
       for (var index = 0; index < _pending.length; index++) {
         final candidate = _pending[index];
-        if (candidate.canStart?.call() == false) continue;
         final priority = candidate.effectivePriority;
+        if (candidate.canStart?.call(priority) == false) continue;
         if (nextIndex == -1 || priority < nextPriority) {
           nextIndex = index;
           nextPriority = priority;
@@ -224,7 +224,7 @@ class _QueuedWarmupTask {
   final String key;
   final int priority;
   final int Function()? priorityResolver;
-  final bool Function()? canStart;
+  final bool Function(int priority)? canStart;
   final int generation;
   final void Function()? onDiscard;
   final Future<void> Function() task;

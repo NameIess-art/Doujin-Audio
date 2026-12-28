@@ -79,12 +79,22 @@ class LibrarySearchAllResults extends ConsumerStatefulWidget {
       _LibrarySearchAllResultsState();
 }
 
-typedef _SearchKey = (int, int, String, SearchFilters, int, int, int);
+typedef _SearchKey = ({
+  LibraryFacade facade,
+  int structureRevision,
+  int detailRevision,
+  String query,
+  SearchFilters filters,
+  int subtitleRevision,
+  int queryRevision,
+  int preparedContentRevision,
+});
 
 class _LibrarySearchAllResultsState
     extends ConsumerState<LibrarySearchAllResults> {
   late final _searchCommitKey = 'library_search_page_${identityHashCode(this)}';
 
+  LibraryFacade? _activeFacade;
   LibrarySearchIndex? _ownedSearchIndex;
   LibrarySearchIndex get _searchIndex =>
       widget.searchIndex ?? (_ownedSearchIndex ??= LibrarySearchIndex());
@@ -96,16 +106,34 @@ class _LibrarySearchAllResultsState
   int get _effectiveSubtitleRevision =>
       widget.filters.hasSubtitle == null ? 0 : widget.subtitleRevision;
 
-  _SearchKey get _searchKey => (
-    widget.structureRevision,
-    widget.detailRevision,
-    widget.query,
-    widget.filters,
-    _effectiveSubtitleRevision,
-    widget.queryRevision,
-    ref.read(libraryFacadeProvider).preparedWorkContentRevision,
+  _SearchKey _searchKeyFor(LibraryFacade libraryFacade) => (
+    facade: libraryFacade,
+    structureRevision: widget.structureRevision,
+    detailRevision: widget.detailRevision,
+    query: widget.query,
+    filters: widget.filters,
+    subtitleRevision: _effectiveSubtitleRevision,
+    queryRevision: widget.queryRevision,
+    preparedContentRevision: libraryFacade.preparedWorkContentRevision,
   );
-  final _rowOffsets = LibraryRowOffsets();
+  LibraryRowOffsets _rowOffsets = LibraryRowOffsets();
+
+  void _syncActiveFacade(LibraryFacade libraryFacade) {
+    if (identical(_activeFacade, libraryFacade)) return;
+    final previous = _activeFacade;
+    _activeFacade = libraryFacade;
+    if (previous == null) return;
+    UiInteractionCoordinator.instance.cancelCommit(_searchCommitKey);
+    _visibleSearchResult = null;
+    _visibleSearchKey = null;
+    _pendingSearch = null;
+    _visibleSearchErrorKey = null;
+    _folderExpansionOverrides.clear();
+    _overrideVisibleRows = null;
+    _rowOffsets = LibraryRowOffsets();
+    _ownedSearchIndex?.dispose();
+    _ownedSearchIndex = null;
+  }
   int _layoutColumns = 1;
   final Map<String, bool> _folderExpansionOverrides = <String, bool>{};
   List<LibrarySearchRow>? _overrideVisibleRows;
@@ -197,10 +225,16 @@ class _LibrarySearchAllResultsState
         ? resolvedCategorySnapshot
         : null;
     final filters = widget.filters;
-    final requestKey = _searchKey;
+    final requestKey = _searchKeyFor(libraryFacade);
+    final facadeId = identityHashCode(libraryFacade);
+    final subtitleCacheRevision = Object.hash(facadeId, structureRevision);
     final searchRevision = libraryFacade.hasPreparedWorkIndex
-        ? Object.hash(structureRevision, requestKey.$7)
-        : structureRevision;
+        ? Object.hash(
+            facadeId,
+            structureRevision,
+            requestKey.preparedContentRevision,
+          )
+        : subtitleCacheRevision;
     if (_visibleSearchKey == requestKey) return;
     if (_pendingSearch?.key == requestKey) return;
     if (_visibleSearchErrorKey == requestKey) return;
@@ -212,13 +246,16 @@ class _LibrarySearchAllResultsState
     final availabilityRevision = subtitles?.availabilityRevision;
     final token = Object();
     _pendingSearch = (key: requestKey, token: token);
-    bool isCurrentRequest() =>
-        mounted &&
-        _searchKey == requestKey &&
-        subtitles?.availabilityRevision == availabilityRevision &&
-        libraryFacade.structureRevision == structureRevision &&
-        libraryFacade.detailCacheService.revision == detailRevision &&
-        identical(_pendingSearch?.token, token);
+    bool isCurrentRequest() {
+      if (!mounted || !identical(_activeFacade, libraryFacade)) return false;
+      final currentFacade = ref.read(libraryFacadeProvider);
+      if (!identical(currentFacade, libraryFacade)) return false;
+      return _searchKeyFor(currentFacade) == requestKey &&
+          subtitles?.availabilityRevision == availabilityRevision &&
+          libraryFacade.structureRevision == structureRevision &&
+          libraryFacade.detailCacheService.revision == detailRevision &&
+          identical(_pendingSearch?.token, token);
+    }
     final searchFuture = () async {
       final cached = _searchIndex.cachedResult(
         query: query,
@@ -296,10 +333,10 @@ class _LibrarySearchAllResultsState
           isActive: isCurrentRequest,
           checkTracks: subtitles.localSubtitleAvailabilityProbe(),
           workSubtitleCache: _searchIndex.workSubtitleCacheForRevision(
-            structureRevision,
+            subtitleCacheRevision,
           ),
           trackSubtitleCache: _searchIndex.trackSubtitleCacheForRevision(
-            structureRevision,
+            subtitleCacheRevision,
           ),
         );
         if (filtered == null || !isCurrentRequest()) return null;
@@ -381,7 +418,8 @@ class _LibrarySearchAllResultsState
     ref.watch(appLanguageStateProvider);
     ref.watch(preparedLibraryContentRevisionProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final libraryFacade = ref.read(libraryFacadeProvider);
+    final libraryFacade = ref.watch(libraryFacadeProvider);
+    _syncActiveFacade(libraryFacade);
     final structureRevision = widget.structureRevision;
     final detailRevision = widget.detailRevision;
     final topPadding = widget.topPadding;
@@ -391,14 +429,15 @@ class _LibrarySearchAllResultsState
       structureRevision: structureRevision,
       detailRevision: detailRevision,
     );
-    final hasCurrentResult = _visibleSearchKey == _searchKey;
-    final hasCurrentError = _visibleSearchErrorKey == _searchKey;
+    final currentSearchKey = _searchKeyFor(libraryFacade);
+    final hasCurrentResult = _visibleSearchKey == currentSearchKey;
+    final hasCurrentError = _visibleSearchErrorKey == currentSearchKey;
     // Keep mounted rows while the next query is filtered; the first load still
     // uses a skeleton, and a failed new query keeps the existing error behavior.
     final result =
         hasCurrentError &&
-            (_visibleSearchKey?.$3 != widget.query ||
-                _visibleSearchKey?.$4 != widget.filters)
+            (_visibleSearchKey?.query != widget.query ||
+                _visibleSearchKey?.filters != widget.filters)
         ? null
         : _visibleSearchResult;
     final hasActiveFilters = widget.filters != emptySearchFilters;
@@ -443,7 +482,7 @@ class _LibrarySearchAllResultsState
       final fixedExtents =
           !useMasonryGrid && libraryTileExtentsAreFixed(context);
       final highlightQuery = searchElementHighlight(
-        _visibleSearchKey?.$3 ?? '',
+        _visibleSearchKey?.query ?? '',
       );
       Widget buildSearchItem(int itemIndex, {double? gridContentWidth}) {
         final item = visibleItems[itemIndex];
@@ -487,6 +526,7 @@ class _LibrarySearchAllResultsState
               : AudioDetailTarget.singleAudioFile(node.path);
           treeItem = PreparedLibraryCardScope.forTarget(
             target: target,
+            facade: libraryFacade,
             child: treeItem,
           );
         }

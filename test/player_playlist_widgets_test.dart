@@ -4888,7 +4888,13 @@ void main() {
     await tester.tap(saveEqualizerPresetButton);
     await tester.pumpAndSettle();
     final presetForm = find.byType(AppEditPanelForm);
-    expect(tester.getSize(presetForm).height, 228);
+    final presetScrollable = tester.state<ScrollableState>(
+      find
+          .descendant(of: presetForm, matching: find.byType(Scrollable))
+          .first,
+    );
+    expect(presetScrollable.position.maxScrollExtent, 0);
+    expect(tester.getSize(presetForm).height, inInclusiveRange(188, 224));
     await tester.enterText(
       find.descendant(of: presetForm, matching: find.byType(TextField)),
       '  My saved preset  ',
@@ -5211,7 +5217,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       final timeForm = find.byType(AppEditPanelForm);
-      expect(tester.getSize(timeForm).height, 228);
+      final timeScrollable = tester.state<ScrollableState>(
+        find
+            .descendant(of: timeForm, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(timeScrollable.position.maxScrollExtent, 0);
+      expect(tester.getSize(timeForm).height, inInclusiveRange(188, 224));
       final timeInput = find.descendant(
         of: timeForm,
         matching: find.byType(TextField),

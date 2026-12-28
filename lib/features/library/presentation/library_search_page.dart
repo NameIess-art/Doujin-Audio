@@ -46,7 +46,7 @@ class LibrarySearchPage extends ConsumerStatefulWidget {
   ConsumerState<LibrarySearchPage> createState() => _LibrarySearchPageState();
 }
 
-typedef _SelectionTreeKey = (int, SearchFilters, int, int, int);
+typedef _SelectionTreeKey = (LibraryFacade, int, SearchFilters, int, int, int);
 final _remoteSuggestionsProvider = FutureProvider.autoDispose
     .family<({List<String> voices, List<String> tags}), String>((
       ref,
@@ -170,7 +170,20 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     subtitles.addListener(_handleSubtitlesChanged);
   }
 
+  LibraryFacade? _observedFacade;
+
+  void _syncObservedFacade(LibraryFacade library) {
+    if (identical(_observedFacade, library)) return;
+    final previous = _observedFacade;
+    _observedFacade = library;
+    if (previous == null) return;
+    _searchSelection = null;
+    _selectedLibraryPaths = <String>{};
+    _isSelectionMode = false;
+  }
+
   _SelectionTreeKey _selectionKey(LibraryFacade library) => (
+    library,
     _queryRevision,
     _draft.filters,
     library.structureRevision,
@@ -403,7 +416,8 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final libraryFacade = ref.read(libraryFacadeProvider);
+    final libraryFacade = ref.watch(libraryFacadeProvider);
+    _syncObservedFacade(libraryFacade);
     _observeSubtitleService(ref.watch(playbackSubtitleServiceProvider));
     ref.watch(libraryListUiProvider.select((state) => state.structureRevision));
     ref.watch(libraryDetailRevisionProvider);

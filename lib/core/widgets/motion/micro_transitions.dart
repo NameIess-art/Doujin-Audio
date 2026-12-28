@@ -31,6 +31,7 @@ class AppDeferredFade extends StatefulWidget {
 
 class _AppDeferredFadeState extends State<AppDeferredFade>
     with SingleTickerProviderStateMixin {
+  late final _contentKey = GlobalKey();
   late bool _visible;
   late bool _retained;
   AnimationController? _controller;
@@ -38,6 +39,7 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
   CurvedAnimation? _scaleCurveAnimation;
   Animation<double>? _scale;
   bool _delayComplete = true;
+  bool _finishingScale = false;
   bool _disableAnimations = false;
   Timer? _timer;
 
@@ -92,6 +94,15 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
         MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled;
     if (_disableAnimations) {
+      if (_controller?.isAnimating == true &&
+          widget.visible &&
+          widget.beginScale != 1) {
+        // Snap the existing transform to its endpoint before removing it.
+        _finishingScale = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _finishingScale = false);
+        });
+      }
       _timer?.cancel();
       _delayComplete = true;
       _visible = widget.visible;
@@ -192,7 +203,9 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
   }
 
   void _handleFadeStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && !_visible && _retained) {
+    if (status == AnimationStatus.completed && _visible) {
+      setState(() {});
+    } else if (status == AnimationStatus.dismissed && !_visible && _retained) {
       setState(() => _retained = false);
     }
   }
@@ -209,29 +222,56 @@ class _AppDeferredFadeState extends State<AppDeferredFade>
   @override
   Widget build(BuildContext context) {
     if (!_retained) return const SizedBox.shrink();
-    final opacity =
-        _opacity ??
-        (_visible ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation);
-    final scale = _scale ?? kAlwaysCompleteAnimation;
-    final animated = AppFadeTransition(
-      opacity: opacity,
-      child: widget.beginScale == 1
-          ? widget.child
-          : AppInteractionEffects.of(context).buildScaleTransition(
-              scale: scale,
-              child: widget.child,
-            ),
+    final settled =
+        _visible && (_controller == null || _controller!.isCompleted);
+    // Moving through the optional scale wrapper must preserve descendant State.
+    final content = KeyedSubtree(key: _contentKey, child: widget.child);
+    final animated = _DeferredFadeTransition(
+      opacity: settled ? kAlwaysCompleteAnimation : _opacity!,
+      child: (settled && !_finishingScale) || widget.beginScale == 1
+          ? content
+          : AppInteractionEffects.of(
+              context,
+            ).buildScaleTransition(scale: _scale!, child: content),
     );
     return IgnorePointer(
       ignoring: !widget.visible,
       child: ExcludeFocus(
         excluding: !widget.visible,
-        child: ExcludeSemantics(
-          excluding: !widget.visible,
-          child: RepaintBoundary(child: animated),
-        ),
+        child: ExcludeSemantics(excluding: !widget.visible, child: animated),
       ),
     );
+  }
+}
+
+class _DeferredFadeTransition extends AppFadeTransition {
+  const _DeferredFadeTransition({required super.opacity, required super.child});
+
+  @override
+  RenderAnimatedOpacity createRenderObject(BuildContext context) {
+    // Windows uses the aligned layer even at alpha 255 to snap physical pixels.
+    if (Theme.of(context).platform == TargetPlatform.windows) {
+      return super.createRenderObject(context);
+    }
+    return _RenderDeferredOpacity(opacity: opacity);
+  }
+}
+
+class _RenderDeferredOpacity extends RenderAnimatedOpacity {
+  _RenderDeferredOpacity({required super.opacity});
+
+  @override
+  bool get isRepaintBoundary =>
+      super.isRepaintBoundary && opacity != kAlwaysCompleteAnimation;
+
+  @override
+  set opacity(Animation<double> value) {
+    final wasBoundary = isRepaintBoundary;
+    super.opacity = value;
+    if (wasBoundary != isRepaintBoundary) {
+      markNeedsCompositingBitsUpdate();
+      markNeedsPaint();
+    }
   }
 }
 

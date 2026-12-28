@@ -1795,7 +1795,7 @@ void main() {
   );
 
   testWidgets(
-    'windows hover pause clears when app becomes inactive and stays synced across pauses',
+    'Windows hover cannot block undo expiry or queued feedback',
     (tester) async {
       final service = UndoableRemovalService();
       addTearDown(service.dispose);
@@ -1839,15 +1839,23 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: center);
-      await tester.pump(const Duration(seconds: 6));
+      showAppSnackBar(tester.element(find.text('Remove')), 'Saved');
+      await tester.pump(const Duration(seconds: 2));
       expect(commits, 0);
-      expect(find.byType(AppFeedbackSurface), findsOneWidget);
+      expect(find.text('Undo (3s)'), findsOneWidget);
+      expect(find.text('Saved'), findsNothing);
 
-      // App losing focus clears stale hover pause even without a pointer exit.
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      final undoFocus = Focus.of(tester.element(find.text('Undo (3s)')));
+      undoFocus.requestFocus();
       await tester.pump();
-      await tester.pump(kUndoableRemovalFeedbackDuration);
+      expect(undoFocus.hasFocus, isTrue);
+      await tester.pump(const Duration(seconds: 3));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(commits, 1);
+      expect(find.text('Saved'), findsOneWidget);
+      await mouse.moveTo(tester.getCenter(find.byType(AppFeedbackSurface)));
+      await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(commits, 1);
       expect(find.byType(AppFeedbackSurface), findsNothing);

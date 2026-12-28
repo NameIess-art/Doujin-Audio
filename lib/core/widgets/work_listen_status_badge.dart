@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../media/audio_detail.dart';
 import '../ui/app_design_tokens.dart';
-import '../ui/color_contrast.dart';
 import 'duration_overlay.dart';
+import 'library_like_cards.dart'
+    show WorkCardThemeScope, resolveWorkListenStatusDotColor;
 
 String workListenStatusTranslationKey(WorkListenStatus status) =>
     switch (status) {
@@ -34,18 +35,18 @@ class WorkListenStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final accent = switch (status) {
-      WorkListenStatus.marked => tokens.warning,
-      WorkListenStatus.listening => cs.primary,
-      WorkListenStatus.listened => tokens.success,
-      WorkListenStatus.replay => cs.tertiary,
-      WorkListenStatus.postponed => cs.onSurfaceVariant,
-    };
+    final scope = WorkCardThemeScope.maybeOf(context);
+    final dotColor = scope?.listenStatusDotColor(status);
+    if (dotColor != null) {
+      return CoverOverlayLabel(label: label, dotColor: dotColor);
+    }
     return CoverOverlayLabel(
       label: label,
-      dotColor: appReadableAccentColor(accent, Colors.black),
+      dotColor: resolveWorkListenStatusDotColor(
+        status,
+        colorScheme: Theme.of(context).colorScheme,
+        tokens: AppDesignTokens.of(context),
+      ),
     );
   }
 }

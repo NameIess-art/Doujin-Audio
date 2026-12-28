@@ -318,7 +318,7 @@ class CollectionWorkTile extends ConsumerWidget {
             ? renderScope.workNameDisplay
             : ref.watch(workNameDisplayProvider),
       );
-      final library = ref.read(libraryFacadeProvider);
+      final library = ref.watch(libraryFacadeProvider);
       final prepared = library.resolvedPreparedWork(target);
       final detail = library.supportsPreparedWorkIndex
           ? null
@@ -368,6 +368,7 @@ class CollectionWorkTile extends ConsumerWidget {
       content = library.supportsPreparedWorkIndex
           ? PreparedLibraryCardScope.forTarget(
               target: target,
+              facade: library,
               child: localContent,
             )
           : prepared != null

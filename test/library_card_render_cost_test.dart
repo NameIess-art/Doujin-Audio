@@ -2,8 +2,13 @@ import 'dart:ui' show Tristate;
 
 import 'support/test_helpers.dart';
 import 'package:doujin_audio/app/presentation/element_action_menu.dart';
+import 'package:doujin_audio/core/media/audio_detail.dart';
+import 'package:doujin_audio/core/ui/app_design_tokens.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
+import 'package:doujin_audio/core/widgets/duration_overlay.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
+import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
+import 'package:doujin_audio/core/widgets/work_listen_status_badge.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -388,4 +393,244 @@ void main() {
       variant: TargetPlatformVariant({platform}),
     );
   }
+
+  testWidgets(
+    'card tooltips attach scroll listeners lazily on hover and detach on exit',
+    (tester) async {
+      late ValueNotifier<bool> scrolling;
+      final content = LibraryLikeWorkCardContent(
+        title: 'Tooltip listener laziness',
+        lines: _lines,
+        trailingActions: LibraryLikeCardActions(
+          addLabel: 'Add',
+          playLabel: 'Play',
+          onAdd: () {},
+          onPlay: () {},
+        ),
+        coverBuilder: (width) => SizedBox(width: width, height: 90),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(useMaterial3: true),
+          home: Material(
+            child: ScrollActivityGate(
+              child: Builder(
+                builder: (context) {
+                  scrolling =
+                      ScrollActivityGate.scrollingListenableOf(context)!
+                          as ValueNotifier<bool>;
+                  return Center(child: SizedBox(width: 420, child: content));
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      // Resting cards must not register scroll listeners for unhovered tooltips.
+      expect(debugLazyCardTooltipScrollListenerCount, 0);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      await mouse.moveTo(tester.getCenter(find.byTooltip('Voice')));
+      await tester.pump();
+      expect(debugLazyCardTooltipScrollListenerCount, 1);
+
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Voice'), findsOneWidget);
+
+      // Starting scroll dismisses the visible tooltip.
+      scrolling.value = true;
+      await tester.pump();
+      expect(find.text('Voice'), findsNothing);
+      scrolling.value = false;
+      await tester.pump();
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(debugLazyCardTooltipScrollListenerCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'card tooltip updates live message and clears scroll listener when message becomes empty',
+    (tester) async {
+      final label = ValueNotifier<String>('Initial tip');
+      addTearDown(label.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(useMaterial3: true),
+          home: Material(
+            child: ScrollActivityGate(
+              child: Center(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: label,
+                  builder: (_, current, _) => SizedBox(
+                    width: 420,
+                    child: LibraryLikeWorkCardContent(
+                      title: 'Dynamic tooltip',
+                      lines: [
+                        LibraryLikeInfoLineData(
+                          current,
+                          'Actor',
+                          icon: Icons.record_voice_over,
+                        ),
+                      ],
+                      coverBuilder: (width) =>
+                          SizedBox(width: width, height: 90),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      await mouse.moveTo(tester.getCenter(find.byTooltip('Initial tip')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Initial tip'), findsOneWidget);
+      expect(debugLazyCardTooltipScrollListenerCount, 1);
+
+      // Language/label change updates visible overlay text immediately.
+      label.value = 'Updated tip';
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Updated tip'), findsOneWidget);
+      expect(find.text('Initial tip'), findsNothing);
+
+      // Clearing message while hovered removes overlay and detaches listener.
+      label.value = '';
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Updated tip'), findsNothing);
+      expect(debugLazyCardTooltipScrollListenerCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'grid card single tag skips Wrap and badges follow WorkCardThemeScope updates',
+    (tester) async {
+      final themeState = ValueNotifier<({Brightness brightness, Color seed})>((
+        brightness: Brightness.light,
+        seed: Colors.blue,
+      ));
+      addTearDown(themeState.dispose);
+      const retainedBadges = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DurationOverlay(duration: Duration(minutes: 12)),
+          WorkListenStatusBadge(
+            status: WorkListenStatus.listening,
+            label: 'Listening',
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        ValueListenableBuilder<({Brightness brightness, Color seed})>(
+          valueListenable: themeState,
+          builder: (_, state, _) {
+            final tokens = state.brightness == Brightness.dark
+                ? AppDesignTokens.highContrastDark
+                : AppDesignTokens.light;
+            return MaterialApp(
+              theme: ThemeData(
+                useMaterial3: true,
+                colorScheme: ColorScheme.fromSeed(
+                  seedColor: state.seed,
+                  brightness: state.brightness,
+                ),
+                extensions: [tokens],
+              ),
+              home: Builder(
+                builder: (context) => WorkCardThemeScope.provide(
+                  context,
+                  child: Material(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 240,
+                          child: LibraryLikeSingleAudioGridCardContent(
+                            title: 'Single tag grid work',
+                            contentWidth: 224,
+                            metadata: LibraryLikeInfoMetadata(
+                              tags: const ['ASMR'],
+                              rating: 4.8,
+                              releaseDate: DateTime(2026, 5),
+                            ),
+                            voiceActorLabel: 'Voice',
+                            circleLabel: 'Circle',
+                            tagsLabel: 'Tags',
+                            releaseDateLabel: 'Release',
+                            ratingLabel: 'Rating',
+                          ),
+                        ),
+                        retainedBadges,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      expect(find.byType(Wrap), findsNothing);
+      expect(find.text('#ASMR', findRichText: true), findsOneWidget);
+
+      Color readStatusDotColor() {
+        final badgeFinder = find.byType(WorkListenStatusBadge);
+        final dotBox = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: badgeFinder,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((dec) => dec.shape == BoxShape.circle);
+        return dotBox.color!;
+      }
+
+      BoxBorder? readOverlayBorder() {
+        final durationFinder = find.byType(DurationOverlay);
+        final pill = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: durationFinder,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((dec) => dec.borderRadius != null);
+        return pill.border;
+      }
+
+      final initialDotColor = readStatusDotColor();
+      final initialBorder = readOverlayBorder();
+
+      themeState.value = (
+        brightness: Brightness.dark,
+        seed: Colors.deepOrange,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Listening'), findsOneWidget);
+      expect(readStatusDotColor(), isNot(equals(initialDotColor)));
+      expect(readOverlayBorder(), isNot(equals(initialBorder)));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

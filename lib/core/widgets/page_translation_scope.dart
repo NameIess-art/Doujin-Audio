@@ -470,6 +470,15 @@ class WorkPageTranslationBuilder extends StatelessWidget {
   final List<String> texts;
   final Widget Function(BuildContext, String Function(String), bool) builder;
 
+  /// Checks whether page translation is active and registers a dependency on
+  /// the enclosing translation scope so cards can skip text segmentation and
+  /// list allocations while translation is disabled.
+  static bool isEnabledOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_WorkTranslationScope>()
+          ?.enabled ??
+      false;
+
   @override
   Widget build(BuildContext context) {
     final scope = context

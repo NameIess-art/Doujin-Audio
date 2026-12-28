@@ -11,12 +11,18 @@ import 'unified_popup_menu.dart';
 
 export 'app_dialog.dart' show AppEditPanelHeader;
 
-const double _singleFieldPanelHeight = 228;
+const double _windowsSingleFieldPanelHeight = 200;
+const double _androidSingleFieldPanelHeight = 216;
+
+double _singleFieldPanelHeightFor(BuildContext context) =>
+    Theme.of(context).platform == TargetPlatform.windows
+    ? _windowsSingleFieldPanelHeight
+    : _androidSingleFieldPanelHeight;
 
 Future<T?> showAppInputPanel<T>({
   required BuildContext context,
   required AppEditPanelHeader header,
-  double? preferredHeight = _singleFieldPanelHeight,
+  double? preferredHeight,
   double maxWidth = AppModalWidth.compact,
   Key? surfaceKey,
   required Widget Function(BuildContext context, double? height) builder,
@@ -114,7 +120,10 @@ class AppEditPanel extends StatelessWidget {
             .clamp(0.0, height);
         final usableHeight = (height - keyboardHeight).clamp(0.0, anchorHeight);
         final editHeight = anchorHeight.clamp(0.0, preferredHeight);
-        final inputHeight = usableHeight.clamp(0.0, _singleFieldPanelHeight);
+        final inputHeight = usableHeight.clamp(
+          0.0,
+          _singleFieldPanelHeightFor(context),
+        );
         final editTop = (anchorHeight - editHeight) / 2;
         final top = editingInput
             ? editTop.clamp(0.0, usableHeight - inputHeight)
@@ -301,7 +310,7 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
   Widget build(BuildContext context) {
     const padding = EdgeInsets.all(AppSpacing.lg);
     const headerGap = AppSpacing.md;
-    const footerGap = AppSpacing.lg;
+    const footerGap = AppSpacing.md;
     final actions = AppBottomSheetActions(
       cancelLabel: widget.cancelLabel,
       confirmLabel: widget.submitLabel,
@@ -319,7 +328,7 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
           final hasBoundedHeight = constraints.hasBoundedHeight;
           // On very short viewports (such as landscape mobile + IME), scroll
           // header, field, and action buttons together to avoid overflow.
-          if (hasBoundedHeight && constraints.maxHeight < 208) {
+          if (hasBoundedHeight && constraints.maxHeight < 188) {
             return SingleChildScrollView(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.lg,

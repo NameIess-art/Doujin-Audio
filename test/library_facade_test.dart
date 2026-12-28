@@ -902,6 +902,96 @@ void main() {
     expect(repository.catalogCommitCount, 0);
   });
 
+  test('isLibraryTrack matches watched roots accurately across Windows and POSIX edge cases', () async {
+    final service = LibraryService();
+    final library = LibraryFacade.create(
+      databaseRepository: _CountingTestPersistenceRepository(
+        AppDatabase.test(db),
+      ),
+      service: service,
+      jsonDocumentStore: TestJsonDocumentStore(),
+    );
+    addTearDown(library.dispose);
+
+    const winRoot = r'C:\Audio\Library';
+    const posixRoot = '/storage/music/album';
+    final winTrack = _track(
+      'c:/audio/library/Work 1/track.mp3',
+      'track.mp3',
+      group: 'c:/audio/library/Work 1',
+      title: 'Work 1',
+    );
+    final posixInside = _track(
+      '/storage/music/album/track.mp3',
+      'track.mp3',
+      group: '/storage/music/album',
+      title: 'album',
+    );
+    final posixBackslashSibling = _track(
+      r'/storage/music/album\track.mp3',
+      r'album\track.mp3',
+      group: '/storage/music',
+      title: 'music',
+      single: true,
+    );
+    final posixPrefixSibling = _track(
+      '/storage/music/album_extra/track.mp3',
+      'track.mp3',
+      group: '/storage/music/album_extra',
+      title: 'album_extra',
+    );
+    const safRoot =
+        'content://com.android.externalstorage.documents/tree/primary%3AAudio';
+    final safMappedTrack = _track(
+      'content://com.android.externalstorage.documents/document/primary%3AExternal%2Ftrack.mp3',
+      'track.mp3',
+      group: 'content://com.android.externalstorage.documents/document/primary%3AExternal',
+      title: 'External',
+      single: true,
+    );
+    final safUnmappedTrack = _track(
+      'content://com.android.externalstorage.documents/document/primary%3AUnrelated%2Ftrack.mp3',
+      'track.mp3',
+      group: 'content://com.android.externalstorage.documents/document/primary%3AUnrelated',
+      title: 'Unrelated',
+      single: true,
+    );
+    service
+      ..addWatchedLibrary(winRoot)
+      ..addWatchedLibrary(posixRoot)
+      ..addWatchedLibrary(safRoot)
+      ..addTracks([
+        winTrack,
+        posixInside,
+        posixBackslashSibling,
+        posixPrefixSibling,
+        safMappedTrack,
+        safUnmappedTrack,
+      ], persist: false);
+    service.replaceLibraryEntries([
+      LibraryEntry(
+        libraryPath: safRoot,
+        path: safMappedTrack.path,
+        kind: LibraryEntryKind.track,
+        state: LibraryEntryState.active,
+        displayName: safMappedTrack.displayName,
+        groupKey: safMappedTrack.groupKey,
+        isSingle: true,
+      ),
+    ]);
+
+    expect(library.isLibraryTrack(winTrack.path), isTrue);
+    expect(library.isLibraryTrack(posixInside.path), isTrue);
+    expect(library.isLibraryTrack(posixPrefixSibling.path), isFalse);
+    expect(
+      library.isLibraryTrack(posixBackslashSibling.path),
+      Platform.isWindows ? isTrue : isFalse,
+    );
+    expect(library.isLibraryTrack(safMappedTrack.path), isTrue);
+    expect(library.isLibraryTrack(safUnmappedTrack.path), isFalse);
+    expect(library.isLibraryTrack('/untracked/missing.mp3'), isFalse);
+  });
+
   test('folder rename writes only the changed catalog lists once', () async {
     await runtimeGraph.runtime.dispose();
     final root = await createTempTestDir('catalog_rename_');

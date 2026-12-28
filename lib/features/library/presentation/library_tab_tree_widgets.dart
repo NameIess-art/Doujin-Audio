@@ -374,9 +374,10 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           context,
           listen: false,
         ).read(appLanguageProviderInstanceProvider);
-    final cs =
-        WorkCardThemeScope.readOf(context)?.colorScheme ??
-        Theme.of(context).colorScheme;
+    final themeScope = WorkCardThemeScope.readOf(context);
+    final cs = themeScope?.colorScheme ?? Theme.of(context).colorScheme;
+    final platform = themeScope?.platform ?? Theme.of(context).platform;
+    final labels = renderScope?.labels;
     final folder = _loadedFolder ?? widget.folder;
     final isRootFolder = folder.depth == 0;
     final isPinned =
@@ -400,10 +401,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
 
     final Widget content;
     if (isRootFolder) {
-      final selection = LibraryBatchSelection.fromNode(folder);
       final canPlay =
           !widget.isSelectionMode &&
-          (selection.firstTrack != null || folder.totalTrackCount > 0);
+          (folder.firstTrack != null || folder.totalTrackCount > 0);
       final actions = LibraryLikeCardActions(
         compact: widget.displayMode == WorkLibraryDisplayMode.grid,
         onAdd: canPlay
@@ -411,7 +411,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                 runLibraryCardAction(
                   context: context,
                   ref: ref,
-                  selection: selection,
+                  selection: LibraryBatchSelection.fromNode(folder),
                   temporary: false,
                 ),
               )
@@ -421,13 +421,13 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                 runLibraryCardAction(
                   context: context,
                   ref: ref,
-                  selection: selection,
+                  selection: LibraryBatchSelection.fromNode(folder),
                   temporary: true,
                 ),
               )
             : null,
-        addLabel: i18n.tr('add'),
-        playLabel: i18n.tr('play'),
+        addLabel: labels?.add ?? i18n.tr('add'),
+        playLabel: labels?.play ?? i18n.tr('play'),
       );
       final showSearchExpandToggle =
           widget.onFolderExpansionChanged != null &&
@@ -650,7 +650,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       );
     }
 
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
+    final isWindows = platform == TargetPlatform.windows;
     final folderShape = isRootFolder
         ? cardShape
         : RoundedRectangleBorder(borderRadius: folderRadius);
@@ -705,8 +705,8 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
       swipeEnabled: false,
       enabled: !widget.isSelectionMode,
       closedColor: cs.surface,
-      actionLabel: i18n.tr('remove'),
-      removeTooltip: i18n.tr('remove_audio_folder'),
+      actionLabel: labels?.remove ?? i18n.tr('remove'),
+      removeTooltip: labels?.removeAudioFolder ?? i18n.tr('remove_audio_folder'),
       onRemove: () => _removeFolder(context),
       onWillReveal: isRootFolder
           ? null
@@ -803,14 +803,14 @@ class _TrackNodeWidget extends ConsumerWidget {
         ).read(appLanguageProviderInstanceProvider);
     final library = ref.read(libraryFacadeProvider);
     final playback = ref.read(playbackFacadeProvider);
-    final cs =
-        WorkCardThemeScope.readOf(context)?.colorScheme ??
-        Theme.of(context).colorScheme;
+    final themeScope = WorkCardThemeScope.readOf(context);
+    final cs = themeScope?.colorScheme ?? Theme.of(context).colorScheme;
+    final platform = themeScope?.platform ?? Theme.of(context).platform;
+    final labels = renderScope?.labels;
     final track = trackNode.track;
     final removalLabel = i18n.tr(
       library.isLibraryTrack(track.path) ? 'exclude' : 'remove',
     );
-    final nameParts = textTranslationText(track.displayName, fileName: true);
     final isPinned =
         track.isSingle &&
         (this.isPinned ??
@@ -877,8 +877,8 @@ class _TrackNodeWidget extends ConsumerWidget {
       compact: displayMode == WorkLibraryDisplayMode.grid,
       onAdd: isSelectionMode ? null : () => unawaited(addTrackToPlaylist()),
       onPlay: isSelectionMode ? null : () => unawaited(playSingleTrack()),
-      addLabel: i18n.tr('add'),
-      playLabel: i18n.tr('play'),
+      addLabel: labels?.add ?? i18n.tr('add'),
+      playLabel: labels?.play ?? i18n.tr('play'),
     );
 
     Widget buildSingleTrackCard(bool useFeaturedCard) {
@@ -910,8 +910,7 @@ class _TrackNodeWidget extends ConsumerWidget {
           child: AppEntryInkWell(
             customBorder: cardShape,
             canRequestFocus:
-                isSelectionMode ||
-                Theme.of(context).platform == TargetPlatform.windows,
+                isSelectionMode || platform == TargetPlatform.windows,
             onLongPress: onLongPress,
             onTap: isSelectionMode
                 ? onToggleSelect
@@ -992,8 +991,7 @@ class _TrackNodeWidget extends ConsumerWidget {
           child: AppEntryInkWell(
             customBorder: cardShape,
             canRequestFocus:
-                isSelectionMode ||
-                Theme.of(context).platform == TargetPlatform.windows,
+                isSelectionMode || platform == TargetPlatform.windows,
             lightweight: true,
             onLongPress: onLongPress,
             onTap: isSelectionMode
@@ -1018,16 +1016,9 @@ class _TrackNodeWidget extends ConsumerWidget {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
-                      child: WorkPageTranslationBuilder(
-                        texts: [nameParts.source],
-                        builder: (context, translate, _) => SearchHighlightedText(
-                          text:
-                              '${translate(nameParts.source)}${nameParts.suffix}',
-                          terms: searchQuery.trim().isEmpty
-                              ? null
-                              : extractSearchTerms(searchQuery),
-                          maxLines: 1,
-                          style:
+                      child: Builder(
+                        builder: (context) {
+                          final trackTextStyle =
                               Theme.of(context).textTheme.bodyMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 13,
@@ -1035,8 +1026,36 @@ class _TrackNodeWidget extends ConsumerWidget {
                                     ? cs.primary
                                     : cs.onSurface,
                               ) ??
-                              const TextStyle(),
-                        ),
+                              const TextStyle();
+                          final searchTerms = searchQuery.trim().isEmpty
+                              ? null
+                              : extractSearchTerms(searchQuery);
+                          if (!WorkPageTranslationBuilder.isEnabledOf(
+                            context,
+                          )) {
+                            return SearchHighlightedText(
+                              text: track.displayName,
+                              terms: searchTerms,
+                              maxLines: 1,
+                              style: trackTextStyle,
+                            );
+                          }
+                          final nameParts = textTranslationText(
+                            track.displayName,
+                            fileName: true,
+                          );
+                          return WorkPageTranslationBuilder(
+                            texts: [nameParts.source],
+                            builder: (context, translate, _) =>
+                                SearchHighlightedText(
+                                  text:
+                                      '${translate(nameParts.source)}${nameParts.suffix}',
+                                  terms: searchTerms,
+                                  maxLines: 1,
+                                  style: trackTextStyle,
+                                ),
+                          );
+                        },
                       ),
                     ),
                   ],

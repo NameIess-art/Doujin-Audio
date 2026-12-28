@@ -664,6 +664,57 @@ void main() {
   );
 
   testWidgets(
+    'deep reversals preserve measured positions and visible anchors',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomScrollView(
+            controller: controller,
+            cacheExtent: 120,
+            slivers: [
+              SliverMasonryGrid.builder(
+                crossAxisCount: 3,
+                mainAxisSpacing: 8,
+                estimatedItemExtent: 150,
+                itemCount: 50000,
+                itemBuilder: (_, i) => SizedBox(
+                  key: ValueKey<int>(i),
+                  height: 65 + (i * 71 % 210).toDouble(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.jumpTo(800000);
+      await tester.pump();
+      final grid = tester.renderObject<RenderSliverMasonryGrid>(
+        find.byType(SliverMasonryGrid),
+      );
+      final origin = controller.offset;
+      final anchor = grid.visibleItemRange!.last;
+      final original = grid.scrollOffsetForIndex(anchor)!;
+      for (var cycle = 0; cycle < 3; cycle++) {
+        for (final direction in [-1, 1]) {
+          for (var step = 0; step < 40; step++) {
+            final range = grid.visibleItemRange!;
+            final index = (range.first + range.last) ~/ 2;
+            final before = grid.scrollOffsetForIndex(index)!;
+            controller.jumpTo(controller.offset + 155 * direction);
+            await tester.pump();
+            expect(grid.scrollOffsetForIndex(index), closeTo(before, 0.01));
+            expect(grid.scrollOffsetForIndex(anchor), closeTo(original, 0.01));
+          }
+        }
+        expect(controller.offset, closeTo(origin, 0.01));
+        expect(find.byKey(ValueKey<int>(anchor)), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
     'scrolling back down after upward-anchored scroll keeps all columns filled without gaps',
     (tester) async {
       final controller = ScrollController();

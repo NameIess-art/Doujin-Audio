@@ -146,6 +146,386 @@ void main() {
 
   tearDown(UiInteractionCoordinator.instance.resetForTest);
 
+  test(
+    'memoized file paths preserve platform equivalence and live revisions',
+    () {
+      const path = r'C:\Music\专辑\Cover.PNG';
+      const alias = 'c:/music/专辑/cover.png';
+      final revision = coverPathRevision(path);
+      expect(normalizedCoverPath(path), path);
+      expect(coverPathRevision(alias), revision);
+      releaseRetainedCoverImagesForPath(alias);
+      expect(coverPathRevision(path), revision + 1);
+      const android = '/storage/emulated/0/Cover.PNG';
+      final original = coverPathRevision(android);
+      releaseRetainedCoverImagesForPath(android.toLowerCase());
+      expect(coverPathRevision(android), original);
+    },
+  );
+
+  testWidgets(
+    'repair invalidates queued and in-flight sizes across path aliases',
+    (tester) async {
+      addTearDown(releaseRetainedCoverImages);
+      addTearDown(() => _clearImageCache());
+      final platform = defaultTargetPlatform.name;
+      final path = 'C:/Covers/race-$platform.PNG';
+      final alias = path.toLowerCase().replaceAll('/', '\\');
+      final limit = defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
+      final sources = List.generate(
+        limit + 1,
+        (_) => _ControlledImageProvider(),
+      );
+      final providers = [
+        for (var i = 0; i < sources.length; i++)
+          ResizeImage(
+            _ControlledFileImage(File(path), sources[i]),
+            width: 8 + i,
+          ),
+      ];
+      final pending = [
+        for (final provider in providers)
+          warmBrowseThumbnail(
+            provider,
+            ImageConfiguration.empty,
+            isActive: () => true,
+          ),
+      ];
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(sources.map((s) => s.loadCount), [...List.filled(limit, 1), 0]);
+      releaseRetainedCoverImagesForPath(alias);
+      final repaired = resizeFileImageIfNeeded(path: path, cacheWidth: 4);
+      for (final source in sources.take(limit)) {
+        source.complete(await _createTestImage(12));
+      }
+      await tester.pumpAndSettle();
+      await Future.wait(pending);
+      expect(sources.last.loadCount, 0);
+      expect(providers.any(hasRetainedCoverImage), isFalse);
+      expect(retainedCoverImageFor(repaired), isNull);
+      expect(isCurrentCoverImage(repaired), isTrue);
+      expect(isCurrentCoverImage(providers.first), isFalse);
+      for (final gapless in [false, true]) {
+        await tester.pumpWidget(
+          _coverFrame(
+            TickerMode(
+              enabled: false,
+              child: RetryingFileImage(
+                path: path,
+                cacheWidth: 4,
+                browseThumbnail: true,
+                gaplessAcrossRetryKey: gapless,
+                fallbackBuilder: (_) => const SizedBox(),
+              ),
+            ),
+          ),
+        );
+        final retry = tester.widget<RetryingImage>(find.byType(RetryingImage));
+        expect(retry.imageProviderBuilder(), repaired);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'mounted sizes replace pending and displayed pixels on path repair',
+    (tester) async {
+      addTearDown(releaseRetainedCoverImages);
+      addTearDown(() => _clearImageCache());
+      final windows = defaultTargetPlatform == TargetPlatform.windows;
+      final path = windows
+          ? r'C:\Music\Mounted\Cover.PNG'
+          : '/storage/emulated/0/Mounted/Cover.PNG';
+      final alias = windows ? 'c:/music/mounted/cover.png' : path;
+      final cache = PaintingBinding.instance.imageCache;
+      const widths = [32, 64];
+      Future<Map<Object, Completer<ImageInfo>>> seed() async {
+        final sources = <Object, Completer<ImageInfo>>{};
+        for (final width in widths) {
+          final provider = resizeFileImageIfNeeded(
+            path: path,
+            cacheWidth: width,
+          );
+          final key = await provider.obtainKey(ImageConfiguration.empty);
+          final source = sources[key] = Completer<ImageInfo>();
+          cache.putIfAbsent(
+            key,
+            () => OneFrameImageStreamCompleter(source.future),
+          );
+        }
+        return sources;
+      }
+
+      final old = await seed();
+      await tester.pumpWidget(
+        _coverFrame(
+          Row(
+            children: [
+              for (final width in widths)
+                Expanded(
+                  child: RetryingFileImage(
+                    path: path,
+                    cacheWidth: width,
+                    browseThumbnail: true,
+                    gaplessAcrossRetryKey: true,
+                    fallbackBuilder: (_) => const SizedBox(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final cards = find.byType(RetryingImage);
+      final states = tester.stateList(cards).toList();
+      expect(states, hasLength(2));
+      expect(old.keys.every((key) => cache.statusForKey(key).pending), isTrue);
+
+      Future<void> repair(int size) async {
+        releaseRetainedCoverImagesForPath(alias);
+        final fresh = await seed();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          tester
+              .widgetList<RawImage>(find.byType(RawImage))
+              .where((image) => image.image != null),
+          isEmpty,
+        );
+        for (final source in fresh.values) {
+          source.complete(ImageInfo(image: await _createTestImage(size)));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.stateList(cards), states);
+        expect(
+          tester
+              .widgetList<RawImage>(find.byType(RawImage))
+              .map((image) => image.image?.width),
+          [size, size],
+        );
+      }
+
+      await repair(17);
+      for (final source in old.values) {
+        source.complete(ImageInfo(image: await _createTestImage(5)));
+      }
+      await tester.pumpAndSettle();
+      expect(old.keys.any((key) => cache.statusForKey(key).tracked), isFalse);
+      expect(
+        tester
+            .widgetList<RawImage>(find.byType(RawImage))
+            .map((image) => image.image?.width),
+        [17, 17],
+      );
+      await repair(23);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'settled badge sheds scale and preserves its child on reversal',
+    (tester) async {
+      Widget badge(bool visible) => MaterialApp(
+        home: AppDeferredFade(
+          visible: visible,
+          beginScale: 0.86,
+          child: StatefulBuilder(builder: (_, _) => const Text('badge')),
+        ),
+      );
+      final host = find.byType(AppDeferredFade);
+      Finder inside(Finder matching) =>
+          find.descendant(of: host, matching: matching);
+      await tester.pumpWidget(badge(true));
+      final state = tester.state(inside(find.byType(StatefulBuilder)));
+      void checkSettled() {
+        expect(inside(find.byType(ScaleTransition)), findsNothing);
+        expect(inside(find.byType(RepaintBoundary)), findsNothing);
+        final render = tester.renderObject<RenderAnimatedOpacity>(
+          inside(find.bySubtype<FadeTransition>()),
+        );
+        expect(
+          render.isRepaintBoundary,
+          defaultTargetPlatform == TargetPlatform.windows,
+        );
+        expect(tester.state(inside(find.byType(StatefulBuilder))), same(state));
+      }
+
+      checkSettled();
+      await tester.pumpWidget(badge(false));
+      await tester.pump(kAppFadeDuration ~/ 2);
+      expect(tester.state(inside(find.byType(StatefulBuilder))), same(state));
+      await tester.pumpWidget(badge(true));
+      await tester.pumpAndSettle();
+      checkSettled();
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'prefetch shares frame budget and leaves visible slots free',
+    (tester) async {
+      final limit = defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
+      final ahead = _ControlledImageProvider();
+      final visible = List.generate(limit, (_) => _ControlledImageProvider());
+      addTearDown(releaseRetainedCoverImages);
+      addTearDown(() => _clearImageCache());
+      final prefetch = warmBrowseThumbnail(
+        ahead,
+        ImageConfiguration.empty,
+        isActive: () => true,
+        prefetch: true,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(ahead.loadCount, 1);
+      final requests = [
+        for (final provider in visible)
+          warmBrowseThumbnail(
+            provider,
+            ImageConfiguration.empty,
+            isActive: () => true,
+          ),
+      ];
+      int started() => visible.where((p) => p.loadCount > 0).length;
+      expect(started(), limit - 1);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(started(), limit);
+      for (final provider in [...visible, ahead]) {
+        provider.complete(await _createTestImage());
+      }
+      await tester.pumpAndSettle();
+      await Future.wait([prefetch, ...requests]);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets('queue scans only check geometry at decode admission', (
+    tester,
+  ) async {
+    final limit = defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
+    final providers = List.generate(72, (_) => _ControlledImageProvider());
+    var checks = 0;
+    var eligible = true;
+    addTearDown(releaseRetainedCoverImages);
+    addTearDown(() => _clearImageCache());
+    final requests = [
+      for (final provider in providers)
+        warmBrowseThumbnail(
+          provider,
+          ImageConfiguration.empty,
+          isQueuedEligible: () => eligible,
+          isActive: () {
+            checks++;
+            return eligible;
+          },
+        ),
+    ];
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(checks, limit);
+    expect(providers.where((p) => p.loadCount > 0), hasLength(limit));
+    eligible = false;
+    final replacement = _ControlledImageProvider();
+    final next = warmBrowseThumbnail(
+      replacement,
+      ImageConfiguration.empty,
+      isActive: () => true,
+    );
+    for (final provider in providers.take(limit)) {
+      provider.complete(await _createTestImage());
+    }
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(replacement.loadCount, 1);
+    expect(checks, limit);
+    replacement.complete(await _createTestImage());
+    await tester.pumpAndSettle();
+    await Future.wait([...requests, next]);
+  }, variant: kBothPlatforms);
+
+  testWidgets(
+    'only the nearest known file ahead warms during a drag',
+    (tester) async {
+      final scroll = ScrollController();
+      final near = _ControlledImageProvider();
+      final far = _ControlledImageProvider();
+      addTearDown(scroll.dispose);
+      addTearDown(releaseRetainedCoverImages);
+      addTearDown(() => _clearImageCache());
+      Widget card(_ControlledImageProvider provider) => SizedBox(
+        height: 20,
+        child: RetryingImage(
+          retryKey: provider,
+          browseThumbnail: true,
+          retainInImageCache: true,
+          imageProviderBuilder: () => _ControlledFileImage(
+            File('/known/${identityHashCode(provider)}.png'),
+            provider,
+          ),
+          fallbackBuilder: (_) => const SizedBox(),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              height: 100,
+              child: ListView(
+                controller: scroll,
+                padding: EdgeInsets.zero,
+                cacheExtent: 200,
+                children: [
+                  const SizedBox(height: 140),
+                  card(near),
+                  card(far),
+                  const SizedBox(height: 300),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(near.loadCount, 0);
+      final drag = scroll.position.drag(DragStartDetails(), () {});
+      drag.update(
+        DragUpdateDetails(
+          delta: const Offset(0, -30),
+          primaryDelta: -30,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(near.loadCount, 1);
+      expect(far.loadCount, 0);
+      near.complete(await _createTestImage());
+      await tester.pump();
+      drag.update(
+        DragUpdateDetails(
+          delta: const Offset(0, -25),
+          primaryDelta: -25,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump();
+      expect(near.loadCount, 1);
+      expect(find.byType(RawImage), findsOneWidget);
+      final host = find.ancestor(
+        of: find.byType(RawImage),
+        matching: find.byType(PlaceholderContentTransition),
+      );
+      expect(
+        tester.widget<PlaceholderContentTransition>(host).duration,
+        Duration.zero,
+      );
+      expect(far.loadCount, 1);
+      far.complete(await _createTestImage());
+      drag.end(DragEndDetails(primaryVelocity: 0));
+      await tester.pumpAndSettle();
+    },
+    variant: kBothPlatforms,
+  );
+
   testWidgets(
     'cold initial covers enter decoding one per frame before first scroll',
     (tester) async {
@@ -1428,6 +1808,129 @@ void main() {
     expect(find.text('saved.image'), findsOneWidget);
     expect(find.text('fallback'), findsNothing);
   });
+
+  testWidgets(
+    'a final small drag rescans earlier batches of mounted covers',
+    (tester) async {
+      final scroll = ScrollController();
+      final sources = List.generate(30, (_) => _ControlledImageProvider());
+      addTearDown(scroll.dispose);
+      addTearDown(() => _clearImageCache());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              height: 100,
+              width: 120,
+              child: SingleChildScrollView(
+                controller: scroll,
+                physics: const ClampingScrollPhysics(),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 104),
+                    for (final source in sources)
+                      SizedBox(
+                        height: 4,
+                        width: 100,
+                        child: RetryingImage(
+                          retryKey: source,
+                          imageProviderBuilder: () => source,
+                          fallbackBuilder: (_) => const SizedBox(),
+                          browseThumbnail: true,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(RetryingImage), findsNWidgets(30));
+      final drag = scroll.position.drag(DragStartDetails(), () {});
+      drag.update(
+        DragUpdateDetails(
+          delta: const Offset(0, -12),
+          primaryDelta: -12,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scroll.offset, 12);
+      expect(sources.every((source) => source.loadCount == 0), isTrue);
+      drag.end(DragEndDetails(primaryVelocity: 0));
+      await tester.pumpAndSettle();
+      expect(sources.map((source) => source.loadCount), [
+        1,
+        1,
+        ...List.filled(28, 0),
+      ]);
+      for (final source in sources.take(2)) {
+        source.complete(await _createTestImage());
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(RawImage), findsNWidgets(2));
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'a stationary small jumpTo rescans earlier batches of mounted covers',
+    (tester) async {
+      final scroll = ScrollController();
+      final sources = List.generate(30, (_) => _ControlledImageProvider());
+      addTearDown(scroll.dispose);
+      addTearDown(() => _clearImageCache());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              height: 100,
+              width: 120,
+              child: SingleChildScrollView(
+                controller: scroll,
+                physics: const ClampingScrollPhysics(),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 104),
+                    for (final source in sources)
+                      SizedBox(
+                        height: 4,
+                        width: 100,
+                        child: RetryingImage(
+                          retryKey: source,
+                          imageProviderBuilder: () => source,
+                          fallbackBuilder: (_) => const SizedBox(),
+                          browseThumbnail: true,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(RetryingImage), findsNWidgets(30));
+      expect(scroll.position.isScrollingNotifier.value, isFalse);
+      scroll.jumpTo(12);
+      expect(scroll.position.isScrollingNotifier.value, isFalse);
+      await tester.pumpAndSettle();
+      expect(sources.map((source) => source.loadCount), [
+        1,
+        1,
+        ...List.filled(28, 0),
+      ]);
+      for (final source in sources.take(2)) {
+        source.complete(await _createTestImage());
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(RawImage), findsNWidgets(2));
+    },
+    variant: kBothPlatforms,
+  );
 
   testWidgets('a cover entering in the last few scroll pixels loads at rest', (
     tester,

@@ -2861,7 +2861,13 @@ void main() {
       await tester.tap(find.text(fixture.languageProvider.tr('rename')));
       await _settleDetail(tester);
       final renameForm = find.byType(AppEditPanelForm);
-      expect(tester.getSize(renameForm).height, 228);
+      final renameScrollable = tester.state<ScrollableState>(
+        find
+            .descendant(of: renameForm, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(renameScrollable.position.maxScrollExtent, 0);
+      expect(tester.getSize(renameForm).height, inInclusiveRange(188, 224));
       final nameInput = find.descendant(
         of: renameForm,
         matching: find.byType(TextField),

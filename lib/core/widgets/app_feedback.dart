@@ -982,14 +982,10 @@ _ActiveFeedback _insertFeedback(
                               ),
                             );
                         if (isWindows) {
-                          return MouseRegion(
-                            onEnter: (_) => onPauseChanged(true),
-                            onExit: (_) => onPauseChanged(false),
-                            child: Dismissible(
-                              key: ValueKey<Object>(currentData.dismissKey),
-                              direction: DismissDirection.none,
-                              child: surfaceCard,
-                            ),
+                          return Dismissible(
+                            key: ValueKey<Object>(currentData.dismissKey),
+                            direction: DismissDirection.none,
+                            child: surfaceCard,
                           );
                         }
                         return Dismissible(
@@ -1129,6 +1125,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _accessibleNavigation = MediaQuery.accessibleNavigationOf(context);
+    _handleFocusPauseChanged(_focusNode.hasFocus);
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     _handleAnimationStatus(_controller.status);
     if (!_tickerModeEnabled && _dismissing) {
@@ -1158,15 +1155,8 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) return;
-    // Release transient hover/focus pause when the window loses focus so a
-    // missed exit event cannot freeze the undo window indefinitely.
-    if (!_accessibleNavigation && _focusNode.hasFocus) {
-      _focusNode.unfocus();
-    }
-    _updatePausedState(
-      drag: false,
-      focus: _accessibleNavigation ? null : false,
-    );
+    // A backgrounded app may never receive the end of a touch drag.
+    _updatePausedState(drag: false);
   }
 
   void _startDuration(Duration? duration, bool showCountdown) {
@@ -1183,9 +1173,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     final totalSeconds = (duration.inMilliseconds / 1000).ceil();
     _totalSeconds = totalSeconds > 0 ? totalSeconds : 1;
     _remainingSeconds = _totalSeconds;
-    if (!_focusNode.hasFocus) {
-      _pausedByFocus = false;
-    }
+    _pausedByFocus = _accessibleNavigation && _focusNode.hasFocus;
     if (!_isPaused) {
       _scheduleActiveTimers(duration, showCountdown);
     }
@@ -1273,12 +1261,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   void _handlePauseChanged(bool paused) => _updatePausedState(drag: paused);
 
   void _handleFocusPauseChanged(bool hasFocus) {
-    final allowFocusPause =
-        hasFocus &&
-        (_accessibleNavigation ||
-            FocusManager.instance.highlightMode ==
-                FocusHighlightMode.traditional);
-    _updatePausedState(focus: allowFocusPause);
+    _updatePausedState(focus: _accessibleNavigation && hasFocus);
   }
 
   void resetDuration(Duration? duration, bool showCountdown) {

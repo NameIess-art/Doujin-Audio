@@ -9,6 +9,7 @@ import '../../../app/presentation/browse_page_scroll.dart';
 import '../../../app/presentation/app_presentation_providers.dart';
 
 import '../../../app/localization/app_language_provider.dart';
+import '../application/library_facade.dart';
 import '../domain/library_node.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/path_matcher.dart';
@@ -769,10 +770,39 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
     _expandedCardPaths.removeAll(removedPaths);
   }
 
+  Future<String?>? _browsePrefetchCoverAt({
+    required LibraryFacade library,
+    required List<VisibleLibraryItem> visibleItems,
+    required bool preparedThumbnails,
+    required int index,
+  }) {
+    final item = visibleItems[index];
+    if (item.depth != 0) return null;
+    if (preparedThumbnails) {
+      if (!library.hasPreparedWorkIndex) return null;
+      final target = item.node is FolderNode
+          ? AudioDetailTarget.libraryRootFolder(item.node.path)
+          : AudioDetailTarget.singleAudioFile(item.node.path);
+      return SynchronousFuture<String?>(
+        library.resolvedPreparedWork(target)?.thumbnailPath,
+      );
+    }
+    // Offscreen prefetch only consumes already-resolved paths; disk artwork
+    // discovery stays restricted to mounted visible cover requests.
+    final resolvedPath = switch (item.node) {
+      FolderNode(:final path) => library.resolvedCoverPathForFolder(path),
+      TrackNode(:final track) when track.isSingle && !track.isVideo =>
+        library.resolvedCoverPathForTrack(track),
+      _ => null,
+    };
+    if (resolvedPath == null) return null;
+    return SynchronousFuture<String?>(resolvedPath);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final librarySupportsPrepared =
-        ref.read(libraryFacadeProvider).supportsPreparedWorkIndex;
+    final libraryFacade = ref.watch(libraryFacadeProvider);
+    final librarySupportsPrepared = libraryFacade.supportsPreparedWorkIndex;
     final language =
         ref.watch(appLanguageStateProvider).value?.language ??
         widget.i18n.language;
@@ -913,6 +943,7 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             : AudioDetailTarget.singleAudioFile(node.path);
         treeItem = PreparedLibraryCardScope.forTarget(
           target: target,
+          facade: libraryFacade,
           child: treeItem,
         );
       }
@@ -979,13 +1010,14 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
             topPadding: widget.topPadding,
             masonryGridKey: _masonryGridKey,
           );
-          final library = ref.read(libraryFacadeProvider);
+          final library = libraryFacade;
+          final preparedThumbnails = library.hasPreparedWorkIndex;
           _coverUi!.updateBrowsePrefetch(
             owner: this,
             context: context,
             scrollController: widget.scrollController,
             source: visibleItems,
-            preparedThumbnails: library.hasPreparedWorkIndex,
+            preparedThumbnails: preparedThumbnails,
             itemCount: visibleItems.length,
             columnCount: columnCount,
             topPadding: widget.topPadding,
@@ -995,26 +1027,12 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
               devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
               resolution: coverResolution,
             ),
-            coverAt: (index) {
-              final item = visibleItems[index];
-              if (item.depth != 0) return null;
-              if (library.hasPreparedWorkIndex) {
-                final target = item.node is FolderNode
-                    ? AudioDetailTarget.libraryRootFolder(item.node.path)
-                    : AudioDetailTarget.singleAudioFile(item.node.path);
-                return SynchronousFuture(
-                  library.resolvedPreparedWork(target)?.thumbnailPath,
-                );
-              }
-              return switch (item.node) {
-                FolderNode(:final path) => library.coverPathFutureForFolder(
-                  path,
-                ),
-                TrackNode(:final track) when track.isSingle && !track.isVideo =>
-                  library.coverPathFutureForTrack(track),
-                _ => null,
-              };
-            },
+            coverAt: (index) => _browsePrefetchCoverAt(
+              library: library,
+              visibleItems: visibleItems,
+              preparedThumbnails: preparedThumbnails,
+              index: index,
+            ),
             isActive: () =>
                 mounted && _tickerModeEnabled && _route?.isCurrent != false,
           );
@@ -1105,13 +1123,14 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
           );
         }
         if (useFixedExtent || rowOffsets != null) {
-          final library = ref.read(libraryFacadeProvider);
+          final library = libraryFacade;
+          final preparedThumbnails = library.hasPreparedWorkIndex;
           _coverUi!.updateBrowsePrefetch(
             owner: this,
             context: context,
             scrollController: widget.scrollController,
             source: visibleItems,
-            preparedThumbnails: library.hasPreparedWorkIndex,
+            preparedThumbnails: preparedThumbnails,
             itemCount: visibleItems.length,
             columnCount: columnCount,
             topPadding: widget.topPadding,
@@ -1124,26 +1143,12 @@ class _LibraryTreeListState extends ConsumerState<LibraryTreeList>
               devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
               resolution: coverResolution,
             ),
-            coverAt: (index) {
-              final item = visibleItems[index];
-              if (item.depth != 0) return null;
-              if (library.hasPreparedWorkIndex) {
-                final target = item.node is FolderNode
-                    ? AudioDetailTarget.libraryRootFolder(item.node.path)
-                    : AudioDetailTarget.singleAudioFile(item.node.path);
-                return SynchronousFuture(
-                  library.resolvedPreparedWork(target)?.thumbnailPath,
-                );
-              }
-              return switch (item.node) {
-                FolderNode(:final path) => library.coverPathFutureForFolder(
-                  path,
-                ),
-                TrackNode(:final track) when track.isSingle && !track.isVideo =>
-                  library.coverPathFutureForTrack(track),
-                _ => null,
-              };
-            },
+            coverAt: (index) => _browsePrefetchCoverAt(
+              library: library,
+              visibleItems: visibleItems,
+              preparedThumbnails: preparedThumbnails,
+              index: index,
+            ),
             isActive: () =>
                 mounted && _tickerModeEnabled && _route?.isCurrent != false,
           );

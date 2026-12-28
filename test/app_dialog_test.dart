@@ -2112,11 +2112,21 @@ void main() {
 
       await tester.tap(find.text('Open input'));
       await tester.pumpAndSettle();
+      final inputScrollable = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(AppEditPanelForm),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(inputScrollable.position.maxScrollExtent, 0);
 
       await tester.enterText(find.byType(TextField), '999');
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
       expect(find.text('Enter 0-150'), findsOneWidget);
+      expect(inputScrollable.position.maxScrollExtent, 0);
       expect(parsed, isNull);
 
       await tester.enterText(find.byType(TextField), '80');

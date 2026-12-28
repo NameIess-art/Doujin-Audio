@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'app_buttons.dart';
@@ -12,6 +13,8 @@ import 'app_tap_highlight.dart';
 import 'interaction_effects.dart';
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
+import '../ui/color_contrast.dart';
+import '../media/audio_detail.dart' show WorkListenStatus;
 import '../media/time_text_formatters.dart';
 import '../translation/text_translation_service.dart';
 import '../ui/visual_settings_providers.dart' show WorkLibraryDisplayMode;
@@ -832,6 +835,21 @@ List<_LibraryLikeElement> _libraryLikeTagElements(
 /// Shares card-level theme and text environment so scrolling metadata elements
 /// avoid redundant `Theme.of`, `DefaultTextStyle.of`, `MediaQuery`, and
 /// `Directionality` dependency registrations on every tag and badge.
+Color resolveWorkListenStatusDotColor(
+  WorkListenStatus status, {
+  required ColorScheme colorScheme,
+  required AppDesignTokens tokens,
+}) {
+  final accent = switch (status) {
+    WorkListenStatus.marked => tokens.warning,
+    WorkListenStatus.listening => colorScheme.primary,
+    WorkListenStatus.listened => tokens.success,
+    WorkListenStatus.replay => colorScheme.tertiary,
+    WorkListenStatus.postponed => colorScheme.onSurfaceVariant,
+  };
+  return appReadableAccentColor(accent, Colors.black);
+}
+
 class WorkCardThemeScope extends InheritedWidget {
   WorkCardThemeScope({
     super.key,
@@ -901,6 +919,13 @@ class WorkCardThemeScope extends InheritedWidget {
 
   _CardTextContext? get _textContext => _cachedTextContext;
 
+  bool? get highContrast => _cachedTextContext?.highContrast;
+
+  Color? get coverBorderColor => _cachedTextContext?.coverBorderColor;
+
+  Color? listenStatusDotColor(WorkListenStatus status) =>
+      _cachedTextContext?.listenStatusDotColor(status);
+
   @override
   bool updateShouldNotify(WorkCardThemeScope oldWidget) =>
       platform != oldWidget.platform ||
@@ -957,8 +982,26 @@ class _CardTextContext {
 
   late final bool isWindows = theme.platform == TargetPlatform.windows;
   late final ColorScheme colorScheme = theme.colorScheme;
-  late final bool highContrast =
-      theme.extension<AppDesignTokens>()?.highContrast ?? false;
+  late final AppDesignTokens? designTokens = theme.extension<AppDesignTokens>();
+  late final bool highContrast = designTokens?.highContrast ?? false;
+  late final Color? coverBorderColor = designTokens == null
+      ? null
+      : appOverlayBorderColor(colorScheme, designTokens!);
+  final Map<WorkListenStatus, Color> _listenStatusDotColors =
+      <WorkListenStatus, Color>{};
+
+  Color? listenStatusDotColor(WorkListenStatus status) {
+    final tokens = designTokens;
+    if (tokens == null) return null;
+    return _listenStatusDotColors.putIfAbsent(
+      status,
+      () => resolveWorkListenStatusDotColor(
+        status,
+        colorScheme: colorScheme,
+        tokens: tokens,
+      ),
+    );
+  }
 
   late final TextStyle listTitleStyle = theme.textTheme.titleMedium!.copyWith(
     fontWeight: isWindows ? null : FontWeight.w800,
@@ -3286,58 +3329,73 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
   final double? gridContentWidth;
   final LibraryLikeElementBuilder? elementBuilder;
 
+  Widget _buildCard({
+    required String resolvedTitle,
+    required LibraryLikeInfoMetadata resolvedMetadata,
+    String Function(String)? translateTag,
+  }) {
+    if (displayMode == WorkLibraryDisplayMode.grid) {
+      return LibraryLikeSingleAudioGridCardContent(
+        title: resolvedTitle,
+        metadata: resolvedMetadata,
+        voiceActorLabel: voiceActorLabel,
+        circleLabel: circleLabel,
+        tagsLabel: tagsLabel,
+        releaseDateLabel: releaseDateLabel,
+        ratingLabel: ratingLabel,
+        userRatingLabel: userRatingLabel,
+        reviewNoteLabel: reviewNoteLabel,
+        listSeparator: listSeparator,
+        loading: loading,
+        coverBuilder: coverBuilder,
+        accentColor: accentColor,
+        trailingActions: trailingActions,
+        translateTag: translateTag,
+        elementBuilder: elementBuilder,
+        contentWidth: gridContentWidth,
+      );
+    }
+    return LibraryLikeWorkCardContent(
+      title: resolvedTitle,
+      lines: buildLibraryLikeInfoLines(
+        metadata: resolvedMetadata,
+        voiceActorLabel: voiceActorLabel,
+        circleLabel: circleLabel,
+        tagsLabel: tagsLabel,
+        releaseDateLabel: releaseDateLabel,
+        ratingLabel: ratingLabel,
+        userRatingLabel: userRatingLabel,
+        reviewNoteLabel: reviewNoteLabel,
+        listSeparator: listSeparator,
+        tagSeparator: tagSeparator,
+        translateTag: translateTag,
+      ),
+      coverBuilder: coverBuilder,
+      accentColor: accentColor,
+      trailingActions: trailingActions,
+      elementBuilder: elementBuilder,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final resolvedMetadata = loading
+        ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
+        : metadata;
+    if (!WorkPageTranslationBuilder.isEnabledOf(context)) {
+      return _buildCard(
+        resolvedTitle: title,
+        resolvedMetadata: resolvedMetadata,
+      );
+    }
     final parts = textTranslationText(title, fileName: titleFileName);
     return WorkPageTranslationBuilder(
       texts: [parts.source, if (!loading) ...metadata.tags],
-      builder: (context, translate, _) {
-        final translatedTitle = '${translate(parts.source)}${parts.suffix}';
-        final resolvedMetadata = loading
-            ? LibraryLikeInfoMetadata(workCode: metadata.workCode)
-            : metadata;
-        if (displayMode == WorkLibraryDisplayMode.grid) {
-          return LibraryLikeSingleAudioGridCardContent(
-            title: translatedTitle,
-            metadata: resolvedMetadata,
-            voiceActorLabel: voiceActorLabel,
-            circleLabel: circleLabel,
-            tagsLabel: tagsLabel,
-            releaseDateLabel: releaseDateLabel,
-            ratingLabel: ratingLabel,
-            userRatingLabel: userRatingLabel,
-            reviewNoteLabel: reviewNoteLabel,
-            listSeparator: listSeparator,
-            loading: loading,
-            coverBuilder: coverBuilder,
-            accentColor: accentColor,
-            trailingActions: trailingActions,
-            translateTag: translate,
-            elementBuilder: elementBuilder,
-            contentWidth: gridContentWidth,
-          );
-        }
-        return LibraryLikeWorkCardContent(
-          title: translatedTitle,
-          lines: buildLibraryLikeInfoLines(
-            metadata: resolvedMetadata,
-            voiceActorLabel: voiceActorLabel,
-            circleLabel: circleLabel,
-            tagsLabel: tagsLabel,
-            releaseDateLabel: releaseDateLabel,
-            ratingLabel: ratingLabel,
-            userRatingLabel: userRatingLabel,
-            reviewNoteLabel: reviewNoteLabel,
-            listSeparator: listSeparator,
-            tagSeparator: tagSeparator,
-            translateTag: translate,
-          ),
-          coverBuilder: coverBuilder,
-          accentColor: accentColor,
-          trailingActions: trailingActions,
-          elementBuilder: elementBuilder,
-        );
-      },
+      builder: (context, translate, _) => _buildCard(
+        resolvedTitle: '${translate(parts.source)}${parts.suffix}',
+        resolvedMetadata: resolvedMetadata,
+        translateTag: translate,
+      ),
     );
   }
 }
@@ -3649,27 +3707,45 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                 buildGridIconBox(tagsLabel, Icons.local_offer_rounded),
                 const SizedBox(width: 5),
                 Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 2,
-                    children: [
-                      for (final tag in tags)
-                        _libraryLikeElement(
-                          elementBuilder,
-                          tag.value,
-                          _libraryLikeText(
-                            tag.text,
-                            style: tagStyle,
-                            hasSearchTerms: hasSearchTerms,
-                            textContext: textContext,
-                            maxLines: null,
-                            softWrap: true,
-                            overflow: TextOverflow.visible,
+                  child: tags.length == 1
+                      ? Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _libraryLikeElement(
+                            elementBuilder,
+                            tags.first.value,
+                            _libraryLikeText(
+                              tags.first.text,
+                              style: tagStyle,
+                              hasSearchTerms: hasSearchTerms,
+                              textContext: textContext,
+                              maxLines: null,
+                              softWrap: true,
+                              overflow: TextOverflow.visible,
+                            ),
+                            kind: LibraryLikeElementKind.tag,
                           ),
-                          kind: LibraryLikeElementKind.tag,
+                        )
+                      : Wrap(
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: [
+                            for (final tag in tags)
+                              _libraryLikeElement(
+                                elementBuilder,
+                                tag.value,
+                                _libraryLikeText(
+                                  tag.text,
+                                  style: tagStyle,
+                                  hasSearchTerms: hasSearchTerms,
+                                  textContext: textContext,
+                                  maxLines: null,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                ),
+                                kind: LibraryLikeElementKind.tag,
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -3690,66 +3766,72 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             const SizedBox(height: 6),
             Builder(
               builder: (_) {
-                final leftFooterItems = Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (ratingText.isNotEmpty)
-                      ...buildLeftFooterItem(
-                        leadingGap: false,
-                        tooltip: ratingLabel,
-                        icon: Icons.star_rounded,
-                        color: footerColor,
-                        value: ratingText,
-                        textStyle: footerStyle,
-                      ),
-                    if (hasUserRating)
-                      ...buildLeftFooterItem(
-                        leadingGap: ratingText.isNotEmpty,
-                        tooltip: userRatingLabel ?? ratingLabel,
-                        icon: Icons.star_rounded,
-                        color: resolvedAccent,
-                        value: '${metadata.userRating}',
-                        textStyle: highlightFooterStyle,
-                      ),
-                    if (hasReviewNote)
-                      ...buildLeftFooterItem(
-                        leadingGap: ratingText.isNotEmpty || hasUserRating,
-                        tooltip: reviewNoteLabel ?? '',
-                        icon: Icons.notes_rounded,
-                        color: resolvedAccent,
-                      ),
-                    if (durationText.isNotEmpty)
-                      ...buildLeftFooterItem(
-                        leadingGap:
-                            ratingText.isNotEmpty ||
-                            hasUserRating ||
-                            hasReviewNote,
-                        tooltip: durationLabel ?? '',
-                        icon: Icons.schedule_rounded,
-                        color: footerColor,
-                        value: durationText,
-                        textStyle: footerStyle,
-                        searchable: false,
-                        wrapElement: false,
-                      ),
-                  ],
-                );
-                final releaseDateWidget = _LazyCardTooltip(
-                  message: releaseDateLabel,
-                  textDirection: textDirection,
-                  child: _libraryLikeElement(
-                    elementBuilder,
-                    releaseDateText,
-                    _libraryLikeText(
-                      releaseDateText,
-                      hasSearchTerms: hasSearchTerms,
-                      textContext: textContext,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: footerStyle,
-                    ),
-                  ),
-                );
+                final leftFooterItems = hasFooter && hasLeftFooter
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (ratingText.isNotEmpty)
+                            ...buildLeftFooterItem(
+                              leadingGap: false,
+                              tooltip: ratingLabel,
+                              icon: Icons.star_rounded,
+                              color: footerColor,
+                              value: ratingText,
+                              textStyle: footerStyle,
+                            ),
+                          if (hasUserRating)
+                            ...buildLeftFooterItem(
+                              leadingGap: ratingText.isNotEmpty,
+                              tooltip: userRatingLabel ?? ratingLabel,
+                              icon: Icons.star_rounded,
+                              color: resolvedAccent,
+                              value: '${metadata.userRating}',
+                              textStyle: highlightFooterStyle,
+                            ),
+                          if (hasReviewNote)
+                            ...buildLeftFooterItem(
+                              leadingGap:
+                                  ratingText.isNotEmpty || hasUserRating,
+                              tooltip: reviewNoteLabel ?? '',
+                              icon: Icons.notes_rounded,
+                              color: resolvedAccent,
+                            ),
+                          if (durationText.isNotEmpty)
+                            ...buildLeftFooterItem(
+                              leadingGap:
+                                  ratingText.isNotEmpty ||
+                                  hasUserRating ||
+                                  hasReviewNote,
+                              tooltip: durationLabel ?? '',
+                              icon: Icons.schedule_rounded,
+                              color: footerColor,
+                              value: durationText,
+                              textStyle: footerStyle,
+                              searchable: false,
+                              wrapElement: false,
+                            ),
+                        ],
+                      )
+                    : null;
+                final releaseDateWidget =
+                    hasFooter && releaseDateText.isNotEmpty
+                    ? _LazyCardTooltip(
+                        message: releaseDateLabel,
+                        textDirection: textDirection,
+                        child: _libraryLikeElement(
+                          elementBuilder,
+                          releaseDateText,
+                          _libraryLikeText(
+                            releaseDateText,
+                            hasSearchTerms: hasSearchTerms,
+                            textContext: textContext,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: footerStyle,
+                          ),
+                        ),
+                      )
+                    : null;
                 final actionsWidget = trailingActions == null
                     ? null
                     : textContext.isWindows
@@ -3761,9 +3843,8 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                         child: trailingActions!,
                       );
                 final stackFooter =
-                    hasFooter &&
-                    hasLeftFooter &&
-                    releaseDateText.isNotEmpty &&
+                    leftFooterItems != null &&
+                    releaseDateWidget != null &&
                     cardWidth > 0 &&
                     (cardWidth < 130 ||
                         (textContext.textScaler.scale(11) > 13.5 &&
@@ -3803,38 +3884,51 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                     ],
                   );
                 }
+                final roomyFooter =
+                    cardWidth >= 180 && textContext.textScaler.scale(11) <= 12;
+                final skipLeftFittedBox =
+                    roomyFooter &&
+                    leftFooterItemCount <= 1 &&
+                    durationText.isEmpty;
+                final skipDateFittedBox =
+                    roomyFooter && leftFooterItemCount <= 1;
                 return Row(
                   children: [
-                    if (hasFooter && hasLeftFooter)
+                    if (leftFooterItems != null)
                       Expanded(
-                        flex: releaseDateText.isNotEmpty
+                        flex: releaseDateWidget != null
                             ? (leftFooterItemCount > 1 ? 5 : 2)
                             : 1,
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: leftFooterItems,
-                          ),
+                          child: skipLeftFittedBox
+                              ? leftFooterItems
+                              : FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: leftFooterItems,
+                                ),
                         ),
                       )
                     else
                       const Spacer(),
-                    if (hasFooter &&
-                        hasLeftFooter &&
-                        releaseDateText.isNotEmpty)
+                    if (leftFooterItems != null && releaseDateWidget != null)
                       const SizedBox(width: 6),
-                    if (hasFooter && releaseDateText.isNotEmpty)
+                    if (releaseDateWidget != null)
                       Expanded(
-                        flex: hasLeftFooter
+                        flex: leftFooterItems != null
                             ? (leftFooterItemCount > 1 ? 4 : 3)
                             : 2,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerRight,
-                          child: releaseDateWidget,
-                        ),
+                        child: skipDateFittedBox
+                            ? Align(
+                                alignment: Alignment.centerRight,
+                                child: releaseDateWidget,
+                              )
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: releaseDateWidget,
+                              ),
                       ),
                     if (actionsWidget != null) ...[
                       if (hasFooter) const SizedBox(width: 4),
@@ -4225,9 +4319,13 @@ class _LazyCardTooltip extends Tooltip {
   State<Tooltip> createState() => _LazyCardTooltipState();
 }
 
+@visibleForTesting
+int debugLazyCardTooltipScrollListenerCount = 0;
+
 class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   Timer? _showTimer;
   OverlayEntry? _entry;
+  bool _entryRebuildScheduled = false;
   bool _hovered = false;
   ValueListenable<bool>? _scrolling;
 
@@ -4237,23 +4335,68 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
     if (_scrolling?.value == true) {
       _cancelTimers();
       _removeEntry();
+      if (!_hovered) {
+        _detachScrollListener();
+      }
+    }
+  }
+
+  void _attachScrollListener() {
+    final nextScrolling = ScrollActivityGate.scrollingListenableOf(context);
+    if (identical(_scrolling, nextScrolling)) return;
+    if (_scrolling != null) {
+      _scrolling!.removeListener(_handleScrollingChanged);
+      assert(() {
+        debugLazyCardTooltipScrollListenerCount--;
+        return true;
+      }());
+    }
+    _scrolling = nextScrolling;
+    if (nextScrolling != null) {
+      nextScrolling.addListener(_handleScrollingChanged);
+      assert(() {
+        debugLazyCardTooltipScrollListenerCount++;
+        return true;
+      }());
     }
   }
 
   void _detachScrollListener() {
-    _scrolling?.removeListener(_handleScrollingChanged);
+    final current = _scrolling;
+    if (current == null) return;
+    current.removeListener(_handleScrollingChanged);
     _scrolling = null;
+    assert(() {
+      debugLazyCardTooltipScrollListenerCount--;
+      return true;
+    }());
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final nextScrolling = ScrollActivityGate.scrollingListenableOf(context);
-    if (!identical(_scrolling, nextScrolling)) {
-      _scrolling?.removeListener(_handleScrollingChanged);
-      _scrolling = nextScrolling;
-      nextScrolling?.addListener(_handleScrollingChanged);
+    if (_hovered || _entry != null || _scrolling != null) {
+      _attachScrollListener();
     }
+    _markEntryNeedsBuild();
+  }
+
+  void _markEntryNeedsBuild() {
+    final entry = _entry;
+    if (entry == null) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_entryRebuildScheduled) return;
+      _entryRebuildScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _entryRebuildScheduled = false;
+        if (mounted && identical(_entry, entry)) {
+          entry.markNeedsBuild();
+        }
+      });
+      return;
+    }
+    entry.markNeedsBuild();
   }
 
   void _cancelTimers() {
@@ -4262,13 +4405,21 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   }
 
   void _removeEntry() {
+    _entryRebuildScheduled = false;
     final entry = _entry;
     if (entry == null) return;
     _entry = null;
-    if (entry.mounted) {
-      entry.remove();
+    entry
+      ..remove()
+      ..dispose();
+  }
+
+  void _handlePointerDown() {
+    _cancelTimers();
+    _removeEntry();
+    if (!_hovered) {
+      _detachScrollListener();
     }
-    entry.dispose();
   }
 
   void _handleHoverChanged(bool hovered) {
@@ -4277,20 +4428,25 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
     if (!hovered) {
       _cancelTimers();
       _removeEntry();
+      _detachScrollListener();
       return;
     }
-    if (!mounted ||
-        _message.isEmpty ||
-        ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
+    if (!mounted || _message.isEmpty) {
       return;
     }
+    if (ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
+      return;
+    }
+    _attachScrollListener();
     _cancelTimers();
     final wait =
         TooltipTheme.of(context).waitDuration ??
         const Duration(milliseconds: 600);
     _showTimer = Timer(wait, () {
       _showTimer = null;
-      if (mounted && _hovered) {
+      if (mounted &&
+          _hovered &&
+          !ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
         _showOverlay();
       }
     });
@@ -4314,61 +4470,63 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
       box.size.center(Offset.zero),
       ancestor: overlayBox,
     );
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tooltipTheme = TooltipTheme.of(context);
-    final decoration =
-        tooltipTheme.decoration ??
-        BoxDecoration(
-          color: cs.inverseSurface.withValues(alpha: 0.94),
-          borderRadius: AppRadius.borderSmall,
-        );
-    final textStyle =
-        tooltipTheme.textStyle ??
-        theme.textTheme.bodyMedium?.copyWith(
-          color: cs.onInverseSurface,
-          fontSize: 12,
-        );
-    final padding =
-        tooltipTheme.padding ??
-        const EdgeInsets.symmetric(horizontal: 10, vertical: 6);
-    final verticalOffset = tooltipTheme.verticalOffset ?? 20.0;
-    final preferBelow = tooltipTheme.preferBelow ?? true;
-    final margin = (tooltipTheme.margin ?? const EdgeInsets.all(8)).resolve(
-      Directionality.of(context),
-    );
-    final constraints =
-        tooltipTheme.constraints ?? const BoxConstraints(minHeight: 24);
-    final message = _message;
 
     final entry = OverlayEntry(
-      builder: (_) => Positioned.fill(
-        child: IgnorePointer(
-          child: ExcludeSemantics(
-            child: CustomSingleChildLayout(
-              delegate: _LazyTooltipPositionDelegate(
-                target: target,
-                verticalOffset: verticalOffset,
-                preferBelow: preferBelow,
-                margin: margin.horizontal / 2,
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: ConstrainedBox(
-                  constraints: constraints,
-                  child: DecoratedBox(
-                    decoration: decoration,
-                    child: Padding(
-                      padding: padding,
-                      child: Text(message, style: textStyle),
+      builder: (_) {
+        if (!mounted || _message.isEmpty) return const SizedBox.shrink();
+        final theme = Theme.of(context);
+        final cs = theme.colorScheme;
+        final tooltipTheme = TooltipTheme.of(context);
+        final decoration =
+            tooltipTheme.decoration ??
+            BoxDecoration(
+              color: cs.inverseSurface.withValues(alpha: 0.94),
+              borderRadius: AppRadius.borderSmall,
+            );
+        final textStyle =
+            tooltipTheme.textStyle ??
+            theme.textTheme.bodyMedium?.copyWith(
+              color: cs.onInverseSurface,
+              fontSize: 12,
+            );
+        final padding =
+            tooltipTheme.padding ??
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+        final verticalOffset = tooltipTheme.verticalOffset ?? 20.0;
+        final preferBelow = tooltipTheme.preferBelow ?? true;
+        final margin = (tooltipTheme.margin ?? const EdgeInsets.all(8)).resolve(
+          Directionality.of(context),
+        );
+        final constraints =
+            tooltipTheme.constraints ?? const BoxConstraints(minHeight: 24);
+        return Positioned.fill(
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: CustomSingleChildLayout(
+                delegate: _LazyTooltipPositionDelegate(
+                  target: target,
+                  verticalOffset: verticalOffset,
+                  preferBelow: preferBelow,
+                  margin: margin.horizontal / 2,
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ConstrainedBox(
+                    constraints: constraints,
+                    child: DecoratedBox(
+                      decoration: decoration,
+                      child: Padding(
+                        padding: padding,
+                        child: Text(_message, style: textStyle),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
     _entry = entry;
     overlay.insert(entry);
@@ -4377,12 +4535,14 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   @override
   void didUpdateWidget(covariant _LazyCardTooltip oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message != widget.message && _entry != null) {
+    if (oldWidget.message != widget.message) {
       if (_message.isEmpty) {
+        _hovered = false;
         _cancelTimers();
         _removeEntry();
+        _detachScrollListener();
       } else {
-        _entry!.markNeedsBuild();
+        _markEntryNeedsBuild();
       }
     }
   }
@@ -4407,22 +4567,16 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) {
-        _cancelTimers();
-        _removeEntry();
-      },
-      child: _LazyTooltipTrigger(
-        message: _message,
-        includeSemantics: widget._includeSemantics,
-        textDirection:
-            widget.textDirection ??
-            Directionality.maybeOf(context) ??
-            TextDirection.ltr,
-        onHoverChanged: _handleHoverChanged,
-        child: widget.child,
-      ),
+    return _LazyTooltipTrigger(
+      message: _message,
+      includeSemantics: widget._includeSemantics,
+      textDirection:
+          widget.textDirection ??
+          Directionality.maybeOf(context) ??
+          TextDirection.ltr,
+      onHoverChanged: _handleHoverChanged,
+      onPointerDown: _handlePointerDown,
+      child: widget.child,
     );
   }
 }
@@ -4433,6 +4587,7 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
     required this.includeSemantics,
     required this.textDirection,
     required this.onHoverChanged,
+    required this.onPointerDown,
     super.child,
   });
 
@@ -4440,6 +4595,7 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
   final bool includeSemantics;
   final TextDirection textDirection;
   final ValueChanged<bool> onHoverChanged;
+  final VoidCallback onPointerDown;
 
   @override
   _RenderLazyTooltipTrigger createRenderObject(BuildContext context) =>
@@ -4448,6 +4604,7 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
         includeSemantics: includeSemantics,
         textDirection: textDirection,
         onHoverChanged: onHoverChanged,
+        onPointerDown: onPointerDown,
       );
 
   @override
@@ -4460,6 +4617,7 @@ class _LazyTooltipTrigger extends SingleChildRenderObjectWidget {
       includeSemantics: includeSemantics,
       textDirection: textDirection,
       onHoverChanged: onHoverChanged,
+      onPointerDown: onPointerDown,
     );
   }
 }
@@ -4471,21 +4629,25 @@ class _RenderLazyTooltipTrigger extends RenderProxyBox
     required bool includeSemantics,
     required TextDirection textDirection,
     required ValueChanged<bool> onHoverChanged,
+    required VoidCallback onPointerDown,
   }) : _message = message,
        _includeSemantics = includeSemantics,
        _textDirection = textDirection,
-       _onHoverChanged = onHoverChanged;
+       _onHoverChanged = onHoverChanged,
+       _onPointerDown = onPointerDown;
 
   String _message;
   bool _includeSemantics;
   TextDirection _textDirection;
   ValueChanged<bool> _onHoverChanged;
+  VoidCallback _onPointerDown;
 
   void update({
     required String message,
     required bool includeSemantics,
     required TextDirection textDirection,
     required ValueChanged<bool> onHoverChanged,
+    required VoidCallback onPointerDown,
   }) {
     final semanticsChanged =
         _message != message ||
@@ -4495,6 +4657,7 @@ class _RenderLazyTooltipTrigger extends RenderProxyBox
     _includeSemantics = includeSemantics;
     _textDirection = textDirection;
     _onHoverChanged = onHoverChanged;
+    _onPointerDown = onPointerDown;
     if (semanticsChanged) {
       markNeedsSemanticsUpdate();
     }
@@ -4520,6 +4683,13 @@ class _RenderLazyTooltipTrigger extends RenderProxyBox
 
   @override
   bool hitTestSelf(Offset position) => _message.isNotEmpty;
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerDownEvent && _message.isNotEmpty) {
+      _onPointerDown();
+    }
+  }
 
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {

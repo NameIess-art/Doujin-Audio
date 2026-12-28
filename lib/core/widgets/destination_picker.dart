@@ -57,40 +57,48 @@ class DestinationPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final inDialog =
         centered || Theme.of(context).platform == TargetPlatform.windows;
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!inDialog)
-          Padding(
-            padding: AppBottomSheet.headerPadding,
-            child: AppBottomSheetHeader(icon: icon, title: title),
-          ),
-        if (emptyLabel case final label?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              0,
-              AppSpacing.lg,
-              AppSpacing.xs,
+    final content = LayoutBuilder(
+      builder: (context, constraints) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!inDialog)
+            Padding(
+              padding: AppBottomSheet.headerPadding,
+              child: AppBottomSheetHeader(icon: icon, title: title),
             ),
-            child: Text(label),
-          ),
-        Padding(
-          padding: AppBottomSheet.horizontalPadding,
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: createButton,
-          ),
-        ),
-        Flexible(child: list),
-        if (!inDialog)
-          Padding(
-            padding: AppBottomSheet.horizontalPadding.copyWith(
-              top: AppSpacing.sm,
+          if (emptyLabel case final label?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.xs,
+              ),
+              child: Text(label),
             ),
-            child: actions,
+          Padding(
+            padding: AppBottomSheet.horizontalPadding,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: createButton,
+            ),
           ),
-      ],
+          if (constraints.hasBoundedHeight)
+            Flexible(child: list)
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: list,
+            ),
+          if (!inDialog)
+            Padding(
+              padding: AppBottomSheet.horizontalPadding.copyWith(
+                top: AppSpacing.sm,
+              ),
+              child: actions,
+            ),
+        ],
+      ),
     );
     if (inDialog) {
       return AppDialog(

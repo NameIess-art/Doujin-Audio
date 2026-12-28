@@ -201,6 +201,13 @@ class _ProjectionController extends RemoteLibraryController {
   _ProjectionController({required super.syncService});
 
   final catalogs = <String, List<RemoteLibraryWork>>{};
+  bool failPlayback = false;
+
+  @override
+  Future<bool> playWork(RemoteLibraryWork work) async {
+    if (failPlayback) throw StateError('Playback failed');
+    return false;
+  }
 
   @override
   List<RemoteLibraryWork> worksFor(String sourceId) => catalogs[sourceId] ?? const [];
@@ -419,6 +426,41 @@ void main() {
     RemoteSourceHeaderRegistry.instance.clear();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
+    }
+  });
+
+  testWidgets('remote play reports empty tracks and playback failures', (tester) async {
+    final sync = CrossPlatformSyncService();
+    final controller = _ProjectionController(syncService: sync);
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(sync.dispose);
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(
+      fixture.build(
+        Scaffold(
+          body: RemoteWorkCardTile(
+            isOffline: false,
+            work: RemoteLibraryWork(
+              sourceId: 'test',
+              workId: 'empty',
+              title: 'No tracks',
+              circleName: '',
+              rjCode: '',
+            ),
+          ),
+        ),
+        overrides: [remoteLibraryControllerProvider.overrideWith((_) => controller)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final key in ['no_audio_found', 'operation_failed_retry']) {
+      controller.failPlayback = key == 'operation_failed_retry';
+      tester.widget<LibraryLikeCardActions>(find.byType(LibraryLikeCardActions)).onPlay!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text(fixture.languageProvider.tr(key)), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
     }
   });
 

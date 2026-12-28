@@ -154,6 +154,12 @@ const Map<String, String> appLanguageEn = {
   'my_history_deleted': 'History entry deleted',
   'my_no_interests': 'Interest tags appear with playback',
   'my_search_tags': 'Search tags',
+  'my_catalog_incomplete': 'Full tag list not loaded',
+  'my_catalog_error': 'Tags failed to load',
+  'my_voice_catalog_incomplete': 'Full voice actor list not loaded',
+  'my_voice_catalog_error': 'Voice actors failed to load',
+  'my_circle_catalog_incomplete': 'Full circle list not loaded',
+  'my_circle_catalog_error': 'Circles failed to load',
   'my_work_unavailable': 'Work source unavailable',
   'sidebar_expand': 'Expand sidebar',
   'sidebar_collapse': 'Collapse sidebar',
@@ -786,7 +792,8 @@ const Map<String, String> appLanguageEn = {
   'current_version_label': 'Current: {version}',
   'update_available_subtitle': 'Update available: {version}',
   'download_update': 'Download update',
-  'update_download_background': 'Download in background',
+  'update_cancel_download': 'Cancel download',
+  'update_download_cancelled': 'Update download canceled.',
   'downloading_update': 'Downloading update: {percent}%',
   'no_updates_available': 'Up to date',
   'update_no_compatible_release': 'No compatible stable release',
@@ -799,7 +806,10 @@ const Map<String, String> appLanguageEn = {
   'update_download_failed':
       'Update download failed. Check connection and retry.',
   'update_download_failed_next_step':
-      'Download or SHA-256 check incomplete. Retry or download from GitHub Releases.',
+      'Update download incomplete. Retry or download from GitHub Releases.',
+  'update_checksum_failed': 'Update verification failed',
+  'update_checksum_failed_next_step':
+      'SHA-256 verification failed; install blocked. Retry or download from GitHub Releases.',
   'update_install_preparing_title': 'Preparing install',
   'update_install_preparing_message':
       'Version {version} downloaded and SHA-256 verified. The app may restart itself to update. File: {path}',

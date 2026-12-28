@@ -148,7 +148,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
                     estimatedTotalBytes: task.estimatedTotalBytes,
                     retryAttempt: highestRetryAttempt(task),
                     automaticFileRetryCount: task.automaticFileRetryCount,
-                    completedFiles: task.completedFiles,
+                    processedFiles: task.completedFiles + task.skippedFiles,
                     totalFiles: task.totalFiles,
                     failedFiles: task.failedFiles,
                     errorMessage: task.error,
@@ -217,7 +217,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
     required this.estimatedTotalBytes,
     required this.retryAttempt,
     required this.automaticFileRetryCount,
-    required this.completedFiles,
+    required this.processedFiles,
     required this.totalFiles,
     this.failedFiles = 0,
     this.errorMessage,
@@ -232,7 +232,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
   final int? estimatedTotalBytes;
   final int? retryAttempt;
   final int automaticFileRetryCount;
-  final int completedFiles;
+  final int processedFiles;
   final int totalFiles;
   final int failedFiles;
   final String? errorMessage;
@@ -352,7 +352,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
                       ),
                     if (totalFiles > 1)
                       Text(
-                        '$completedFiles / $totalFiles',
+                        '$processedFiles / $totalFiles',
                         style: progressStyle?.copyWith(
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),

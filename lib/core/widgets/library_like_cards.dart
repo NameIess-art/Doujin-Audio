@@ -679,7 +679,19 @@ class LibraryLikeInfoMetadata {
   final Duration? duration;
 }
 
+String _defaultListSeparator(BuildContext? context) {
+  final language = context == null
+      ? null
+      : Localizations.maybeLocaleOf(context)?.languageCode;
+  return switch (language) {
+    'en' => ', ',
+    'ja' => '\u3001',
+    _ => '\uFF0C',
+  };
+}
+
 List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
+  BuildContext? context,
   required LibraryLikeInfoMetadata metadata,
   required String voiceActorLabel,
   required String circleLabel,
@@ -689,12 +701,13 @@ List<LibraryLikeInfoLineData> buildLibraryLikeInfoLines({
   String? userRatingLabel,
   String? reviewNoteLabel,
   String? durationLabel,
-  String listSeparator = '\uFF0C',
+  String? listSeparator,
   String tagSeparator = kLibraryLikeTagSeparator,
   String Function(String)? translateTag,
 }) {
   final result = <LibraryLikeInfoLineData>[];
   if (metadata.voiceActors.isNotEmpty) {
+    listSeparator ??= _defaultListSeparator(context);
     final actors = _normalizeLibraryLikeList(metadata.voiceActors);
     result.add(
       LibraryLikeInfoLineData(
@@ -3221,7 +3234,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
     this.userRatingLabel,
     this.reviewNoteLabel,
     required this.coverBuilder,
-    this.listSeparator = '\uFF0C',
+    this.listSeparator,
     this.tagSeparator = kLibraryLikeTagSeparator,
     this.loading = false,
     this.accentColor,
@@ -3241,7 +3254,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
   final String ratingLabel;
   final String? userRatingLabel;
   final String? reviewNoteLabel;
-  final String listSeparator;
+  final String? listSeparator;
   final String tagSeparator;
   final bool loading;
   final Widget? trailingActions;
@@ -3251,7 +3264,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
   final double? gridContentWidth;
   final LibraryLikeElementBuilder? elementBuilder;
 
-  Widget _buildCard({
+  Widget _buildCard(BuildContext context, {
     required String resolvedTitle,
     required LibraryLikeInfoMetadata resolvedMetadata,
     String Function(String)? translateTag,
@@ -3280,6 +3293,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
     return LibraryLikeWorkCardContent(
       title: resolvedTitle,
       lines: buildLibraryLikeInfoLines(
+        context: context,
         metadata: resolvedMetadata,
         voiceActorLabel: voiceActorLabel,
         circleLabel: circleLabel,
@@ -3306,6 +3320,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
         : metadata;
     if (!WorkPageTranslationBuilder.isEnabledOf(context)) {
       return _buildCard(
+        context,
         resolvedTitle: title,
         resolvedMetadata: resolvedMetadata,
       );
@@ -3314,6 +3329,7 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
     return WorkPageTranslationBuilder(
       texts: [parts.source, if (!loading) ...metadata.tags],
       builder: (context, translate, _) => _buildCard(
+        context,
         resolvedTitle: '${translate(parts.source)}${parts.suffix}',
         resolvedMetadata: resolvedMetadata,
         translateTag: translate,
@@ -3335,7 +3351,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
     this.userRatingLabel,
     this.reviewNoteLabel,
     this.durationLabel,
-    this.listSeparator = '\uFF0C',
+    this.listSeparator,
     this.loading = false,
     this.coverBuilder,
     this.accentColor,
@@ -3356,7 +3372,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
   final String? userRatingLabel;
   final String? reviewNoteLabel;
   final String? durationLabel;
-  final String listSeparator;
+  final String? listSeparator;
   final bool loading;
   final Widget Function(double coverWidth)? coverBuilder;
   final Color? accentColor;
@@ -3374,6 +3390,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
     final cs = textContext.colorScheme;
     final textDirection = textContext.textDirection;
     final resolvedAccent = accentColor ?? cs.primary;
+    final separator = listSeparator ?? _defaultListSeparator(context);
     final titleStyle = textContext.gridTitleStyle;
     final infoStyle = textContext.gridInfoStyle;
     final tagStyle = textContext.gridTagStyle;
@@ -3595,7 +3612,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                 Expanded(
                   child: elementBuilder == null
                       ? _libraryLikeText(
-                          voiceActors.join(listSeparator),
+                          voiceActors.join(separator),
                           style: infoStyle,
                           hasSearchTerms: hasSearchTerms,
                           textContext: textContext,
@@ -3609,7 +3626,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                             for (final actor in voiceActors)
                               (text: actor, value: actor),
                           ],
-                          separator: listSeparator,
+                          separator: separator,
                           elementBuilder: elementBuilder!,
                           style: infoStyle,
                           hasSearchTerms: hasSearchTerms,
@@ -4235,14 +4252,43 @@ class _LazyCardTooltip extends Tooltip {
 @visibleForTesting
 int debugLazyCardTooltipScrollListenerCount = 0;
 
-class _LazyCardTooltipState extends State<_LazyCardTooltip> {
+class _LazyCardTooltipState extends State<_LazyCardTooltip>
+    with WidgetsBindingObserver {
   Timer? _showTimer;
   OverlayEntry? _entry;
   bool _entryRebuildScheduled = false;
   bool _hovered = false;
+  bool _observingLifecycle = false;
   ValueListenable<bool>? _scrolling;
 
   String get _message => widget.message ?? '';
+
+  void _attachLifecycleObserver() {
+    if (_observingLifecycle) return;
+    _observingLifecycle = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _detachLifecycleObserver() {
+    if (!_observingLifecycle) return;
+    _observingLifecycle = false;
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _dismissAll();
+    }
+  }
+
+  void _dismissAll() {
+    _hovered = false;
+    _cancelTimers();
+    _removeEntry();
+    _detachScrollListener();
+    _detachLifecycleObserver();
+  }
 
   void _handleScrollingChanged() {
     if (_scrolling?.value == true) {
@@ -4289,6 +4335,14 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_hovered || _entry != null || _scrolling != null) {
+      final inactive =
+          !TooltipVisibility.of(context) ||
+          !TickerMode.valuesOf(context).enabled ||
+          ModalRoute.isCurrentOf(context) == false;
+      if (inactive) {
+        _dismissAll();
+        return;
+      }
       _attachScrollListener();
     }
     _markEntryNeedsBuild();
@@ -4342,15 +4396,22 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
       _cancelTimers();
       _removeEntry();
       _detachScrollListener();
+      _detachLifecycleObserver();
       return;
     }
-    if (!mounted || _message.isEmpty) {
+    if (!mounted ||
+        _message.isEmpty ||
+        !TooltipVisibility.of(context) ||
+        !TickerMode.valuesOf(context).enabled ||
+        ModalRoute.isCurrentOf(context) == false) {
+      _hovered = false;
       return;
     }
     if (ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
       return;
     }
     _attachScrollListener();
+    _attachLifecycleObserver();
     _cancelTimers();
     final wait =
         TooltipTheme.of(context).waitDuration ??
@@ -4359,6 +4420,9 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
       _showTimer = null;
       if (mounted &&
           _hovered &&
+          TooltipVisibility.of(context) &&
+          TickerMode.valuesOf(context).enabled &&
+          ModalRoute.isCurrentOf(context) != false &&
           !ScrollActivityGate.isScrollingWithoutDependencyOf(context)) {
         _showOverlay();
       }
@@ -4462,19 +4526,13 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip> {
 
   @override
   void deactivate() {
-    _hovered = false;
-    _detachScrollListener();
-    _cancelTimers();
-    _removeEntry();
+    _dismissAll();
     super.deactivate();
   }
 
   @override
   void dispose() {
-    _hovered = false;
-    _detachScrollListener();
-    _cancelTimers();
-    _removeEntry();
+    _dismissAll();
     super.dispose();
   }
 
@@ -4629,8 +4687,11 @@ class _LazyTooltipPositionDelegate extends SingleChildLayoutDelegate {
   final double margin;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final maxWidth = math.max(0.0, constraints.maxWidth - margin * 2);
+    final maxHeight = math.max(0.0, constraints.maxHeight - margin * 2);
+    return BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight);
+  }
 
   @override
   Offset getPositionForChild(Size size, Size childSize) => positionDependentBox(

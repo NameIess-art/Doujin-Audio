@@ -240,7 +240,8 @@ class GlobalShortcuts extends ConsumerWidget {
     if (focusContext?.findAncestorStateOfType<EditableTextState>() != null) {
       return KeyEventResult.ignored;
     }
-    final toggle = !isRepeat && !alt && key == LogicalKeyboardKey.space;
+    final toggle =
+        !isRepeat && !control && !alt && key == LogicalKeyboardKey.space;
     final skip =
         !isRepeat &&
         control &&
@@ -260,11 +261,10 @@ class GlobalShortcuts extends ConsumerWidget {
     if (!toggle && !skip && !seek && !volume) {
       return KeyEventResult.ignored;
     }
-    final isPlainShortcut = !control && !alt;
-    if (isPlainShortcut && _hasModalOrMenuActive(context, focusContext)) {
+    if (_hasModalOrMenuActive(context, focusContext)) {
       return KeyEventResult.ignored;
     }
-    if (toggle && !control && focusContext != null) {
+    if (toggle && focusContext != null) {
       final action = Actions.maybeFind<ActivateIntent>(focusContext);
       if (action != null) {
         // Let Material's normal space shortcut activate the focused control.
@@ -467,7 +467,7 @@ class GlobalShortcuts extends ConsumerWidget {
                       const SizedBox(height: 4),
                       table([
                         for (final (keys, action) in [
-                          ('Space / Ctrl + Space', 'toggle'),
+                          ('Space', 'toggle'),
                           ('Ctrl + ← / →', 'skip'),
                           ('← / →', 'seek'),
                           ('↑ / ↓', 'volume'),

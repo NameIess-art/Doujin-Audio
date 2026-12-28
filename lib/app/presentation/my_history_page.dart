@@ -273,9 +273,6 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
               error: error,
               stackTrace: stack,
             );
-            if (mounted) {
-              showAppSnackBar(context, i18n.tr('operation_failed_retry'));
-            }
             rethrow;
           }
         },
@@ -284,6 +281,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
       batchMessage: (count) => i18n.tr('items_removed_count', {'count': count}),
       undoLabel: i18n.tr('undo'),
       failureMessage: i18n.tr('removal_failed'),
+      undoFailureMessage: i18n.tr('operation_failed_retry'),
     );
   }
 

@@ -288,6 +288,9 @@ void main() {
 
       expect(session.nextUnconfirmedFoundIndexFrom(0), 2);
       expect(session.nextUnconfirmedFoundIndexFrom(2), 0);
+      expect(session.nextUnconfirmedFoundIndexFrom(2, skippedIndices: {0}), isNull);
+      expect(session.nextUnconfirmedFoundIndexFrom(0, skippedIndices: {2}), isNull);
+      expect(session.reviewableIndexFrom(2, -1), 1);
       session.confirm(2, metadata: metadata('003'), saveCover: false);
       expect(session.nextUnconfirmedFoundIndexFrom(0), isNull);
     },

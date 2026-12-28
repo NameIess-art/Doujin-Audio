@@ -44,6 +44,39 @@ void main() {
     );
   }
 
+  test('empty subtrees never participate in selection', () {
+    final empty = folder('Empty', 'Empty');
+    final emptyOnly = AsmrDownloadSelectionModel([empty]);
+    emptyOnly.toggleAll(true);
+    expect(emptyOnly.allSelectionState, isFalse);
+    expect(emptyOnly.selectedDownloadRoots(), isEmpty);
+
+    final model = AsmrDownloadSelectionModel([
+      empty,
+      folder('Disc', 'Disc', children: [
+        folder('Extras', 'Disc/Extras', children: [
+          folder('Empty', 'Disc/Extras/Empty'),
+        ]),
+        file('A.mp3', 'Disc/A.mp3'),
+        file('B.wav', 'Disc/B.wav'),
+      ]),
+    ]);
+    model.togglePath('Disc/Extras', true);
+    expect(model.allSelectionState, isFalse);
+    model.togglePath('Disc/A.mp3', true);
+    expect(model.allSelectionState, isNull);
+    model.toggleGroup(AsmrDownloadFileGroup.wav);
+    expect(model.stateForPath('Disc'), isTrue);
+    expect(model.allSelectionState, isTrue);
+    model.toggleAll(false);
+    model.toggleAll(true);
+    expect(model.stateForPath('Empty'), isFalse);
+    expect(model.stateForPath('Disc/Extras'), isFalse);
+    expect(model.stateForPath('Disc/Extras/Empty'), isFalse);
+    expect(model.selectedLeafCount(), 2);
+    expect(model.selectedDownloadRoots().single.relativePath, 'Disc');
+  });
+
   test(
     'large prepared works retain an editable selection and size summary',
     () async {
@@ -180,7 +213,7 @@ void main() {
       model.togglePath('Disc 1', true);
       expect(model.stateForPath('Disc 1'), true);
       expect(model.stateForPath('Disc 1/Track 1.mp3'), true);
-      expect(model.stateForPath('Disc 1/Bonus'), true);
+      expect(model.stateForPath('Disc 1/Bonus'), false);
       expect(model.selectedLeafCount(), 2);
       expect(
         model.selectedDownloadRoots().map((node) => node.relativePath),
@@ -193,7 +226,7 @@ void main() {
       expect(model.stateForPath('Disc 1/Track 2.mp3'), true);
       expect(
         model.selectedDownloadRoots().map((node) => node.relativePath),
-        equals(<String>['Disc 1/Track 2.mp3', 'Disc 1/Bonus']),
+        equals(<String>['Disc 1/Track 2.mp3']),
       );
     },
   );

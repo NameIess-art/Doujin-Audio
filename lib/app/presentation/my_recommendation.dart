@@ -131,48 +131,38 @@ class _RecommendationState extends ConsumerState<_Recommendation>
     final work = _pick?.work;
     final content = Builder(
       builder: (context) => Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          AppSpacing.xs,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: AppLoadingTitle(
-                    loading: _busy,
-                    child: Text(
-                      i18n.tr('my_random'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+            _MyModuleHeader(
+              titleTopInset: AppSpacing.md,
+              title: AppLoadingTitle(
+                loading: _busy,
+                child: Text(
+                  i18n.tr('my_random'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                Builder(
-                  builder: (context) {
-                    final isAndroid =
-                        Theme.of(context).platform == TargetPlatform.android;
-                    return IconButton(
-                      style: appIconButtonStyle(
-                        IconButton.styleFrom(
-                          fixedSize: Size.square(isAndroid ? 48 : 44),
-                          minimumSize: Size.square(isAndroid ? 48 : 44),
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: isAndroid
-                              ? MaterialTapTargetSize.padded
-                              : MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                      tooltip: i18n.tr('my_refresh'),
-                      onPressed: _busy ? null : _choose,
-                      icon: const Icon(Icons.refresh_rounded, size: 20),
-                    );
-                  },
+              ),
+              trailing: IconButton(
+                style: appCompactIconButtonStyle(
+                  size: 32,
+                  iconSize: AppControlMetrics.buttonIconSize,
                 ),
-              ],
+                tooltip: i18n.tr('my_refresh'),
+                onPressed: _busy ? null : _choose,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
             ),
             Flexible(
               child: Center(
@@ -194,11 +184,16 @@ class _RecommendationState extends ConsumerState<_Recommendation>
       ),
     );
     return Card(
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.none,
       margin: const EdgeInsets.only(bottom: 16),
-      child: work == null
-          ? content
-          : _RecommendationBanner(work: work, child: content),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusCard,
+        ),
+        child: work == null
+            ? content
+            : _RecommendationBanner(work: work, child: content),
+      ),
     );
   }
 }
@@ -217,7 +212,7 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
     final tokens = AppDesignTokens.of(context);
     final isWindows = theme.platform == TargetPlatform.windows;
     final secondaryButtonExtent = isWindows ? 40.0 : 48.0;
-    const primaryButtonExtent = 52.0;
+    final primaryButtonExtent = isWindows ? 44.0 : 48.0;
     final textScaler = MediaQuery.textScalerOf(context);
     double lineHeight(
       TextStyle? style,
@@ -498,6 +493,7 @@ class _RecommendationBannerState extends ConsumerState<_RecommendationBanner> {
             requestKey: request,
             coverPathFuture: _cover,
             initialCoverPath: path,
+            isolateLayers: false,
             onImageError: cache.reportArtworkReadFailure,
           ),
           Material(type: MaterialType.transparency, child: widget.child),
@@ -648,7 +644,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
     Widget buildControls(double maxWidth) {
       final narrow = maxWidth < 260;
       final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-      final primarySize = narrow ? 44.0 : 52.0;
+      const primarySize = 44.0;
       final secondarySize = narrow
           ? ((maxWidth - primarySize) / 4).clamp(28.0, 36.0)
           : 40.0;

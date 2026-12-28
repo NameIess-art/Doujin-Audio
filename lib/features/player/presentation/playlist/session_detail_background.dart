@@ -19,6 +19,7 @@ class SessionDetailBlurredCoverBackground extends StatefulWidget {
     required this.initialCoverPath,
     this.coverPreview,
     this.onImageError,
+    this.isolateLayers = true,
   });
 
   final bool isDark;
@@ -27,6 +28,7 @@ class SessionDetailBlurredCoverBackground extends StatefulWidget {
   final String? initialCoverPath;
   final ui.Image? coverPreview;
   final ValueChanged<String>? onImageError;
+  final bool isolateLayers;
 
   @override
   State<SessionDetailBlurredCoverBackground> createState() =>
@@ -76,7 +78,8 @@ class _SessionDetailBlurredCoverBackgroundState
     if (oldWidget.isDark != widget.isDark ||
         requestChanged ||
         previewAppearedOrCleared ||
-        oldWidget.onImageError != widget.onImageError) {
+        oldWidget.onImageError != widget.onImageError ||
+        oldWidget.isolateLayers != widget.isolateLayers) {
       _cachedChild = null;
     }
   }
@@ -119,31 +122,38 @@ class _SessionDetailBlurredCoverBackgroundState
 
   Widget _buildBackground(Widget image, {Object? sourceKey}) {
     final isDark = widget.isDark;
+    final surface = SessionDetailBlurredCoverSurface(
+      sigma: isDark ? _darkBlurSigma : _lightBlurSigma,
+      scale: isDark ? 1.12 : 1.08,
+      sourceKey: sourceKey,
+      child: image,
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Render the blur on a downsampled offscreen texture isolated in its
-        // own RepaintBoundary so first-frame rasterization avoids full-screen
-        // large-radius GPU blur and theme color transitions only repaint the veil.
-        RepaintBoundary(
-          key: const ValueKey('session_detail_blurred_cover_layer'),
-          child: ClipRect(
-            child: SessionDetailBlurredCoverSurface(
-              sigma: isDark ? _darkBlurSigma : _lightBlurSigma,
-              scale: isDark ? 1.12 : 1.08,
-              sourceKey: sourceKey,
-              child: image,
-            ),
-          ),
+        if (widget.isolateLayers)
+          // Render the blur on a downsampled offscreen texture isolated in its
+          // own RepaintBoundary so first-frame rasterization avoids full-screen
+          // large-radius GPU blur and theme color transitions only repaint the veil.
+          RepaintBoundary(
+            key: const ValueKey('session_detail_blurred_cover_layer'),
+            child: surface,
+          )
+        else
+          surface,
+        _SessionDetailBackgroundVeil(
+          isDark: isDark,
+          isolateLayer: widget.isolateLayers,
         ),
-        _SessionDetailBackgroundVeil(isDark: isDark),
       ],
     );
   }
 
   Widget _buildPreview(BuildContext context) {
     final preview = widget.coverPreview;
-    if (preview == null) return const _SessionDetailBackgroundVeil();
+    if (preview == null) {
+      return _SessionDetailBackgroundVeil(isolateLayer: widget.isolateLayers);
+    }
     // Keep preview textures in a distinct key namespace from decoded files so
     // a stale route preview can never occupy a revised cover's blur cache slot.
     return _buildBackground(
@@ -472,33 +482,32 @@ class RenderSessionDetailBlurredCover extends RenderProxyBox {
     }
     final blurred = _blurredTexture;
     if (blurred == null) return;
-    final destBounds = offset & size;
-    final scaledWidth = size.width * _scale;
-    final scaledHeight = size.height * _scale;
-    final scaledDest = Rect.fromLTWH(
-      offset.dx + (size.width - scaledWidth) / 2,
-      offset.dy + (size.height - scaledHeight) / 2,
-      scaledWidth,
-      scaledHeight,
+    // Zoom via source-rect cropping so the draw quad stays strictly inside
+    // `offset & size` without an oversized scaled rect + clipRect that can
+    // produce 1px bottom seams under fractional scroll offsets or rounded clips.
+    final imageSize = Size(blurred.width.toDouble(), blurred.height.toDouble());
+    final fitted = applyBoxFit(BoxFit.cover, imageSize, size);
+    final effectiveScale = math.max(1.0, _scale);
+    final srcSize = Size(
+      fitted.source.width / effectiveScale,
+      fitted.source.height / effectiveScale,
     );
-    final canvas = context.canvas;
-    canvas.save();
-    canvas.clipRect(destBounds);
-    paintImage(
-      canvas: canvas,
-      rect: scaledDest,
-      image: blurred,
-      fit: BoxFit.cover,
+    final srcRect = Alignment.center.inscribe(srcSize, Offset.zero & imageSize);
+    context.canvas.drawImageRect(
+      blurred,
+      srcRect,
+      offset & size,
+      Paint()..filterQuality = FilterQuality.low,
     );
-    canvas.restore();
   }
 }
 
 class _SessionDetailBackgroundVeil extends StatelessWidget {
-  const _SessionDetailBackgroundVeil({this.isDark});
+  const _SessionDetailBackgroundVeil({this.isDark, this.isolateLayer = true});
 
   // Without artwork the surface is opaque, with no gradient over it.
   final bool? isDark;
+  final bool isolateLayer;
 
   @override
   Widget build(BuildContext context) {
@@ -509,16 +518,15 @@ class _SessionDetailBackgroundVeil extends StatelessWidget {
     final color =
         SessionDetailTheme.surfaceOf(context) ??
         AlwaysStoppedAnimation<Color?>(Theme.of(context).colorScheme.surface);
-    return RepaintBoundary(
-      child: CustomPaint(
-        painter: _SurfacePainter(
-          color,
-          isDark,
-          pureBlack: pureBlack,
-          highContrast: highContrast,
-        ),
+    final paint = CustomPaint(
+      painter: _SurfacePainter(
+        color,
+        isDark,
+        pureBlack: pureBlack,
+        highContrast: highContrast,
       ),
     );
+    return isolateLayer ? RepaintBoundary(child: paint) : paint;
   }
 }
 

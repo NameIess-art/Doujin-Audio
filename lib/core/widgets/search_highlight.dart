@@ -96,8 +96,13 @@ class SearchHighlightedText extends StatelessWidget {
         overflow: overflow,
       );
     }
+    final resolvedStyle = DefaultTextStyle.of(context).style.merge(style);
     final highlightedText = RichText(
-      text: TextSpan(style: style, children: _buildSpans(context, ranges)),
+      text: TextSpan(
+        style: resolvedStyle,
+        children: _buildSpans(context, ranges),
+      ),
+      locale: Localizations.maybeLocaleOf(context),
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: maxLines,
       softWrap: softWrap ?? true,

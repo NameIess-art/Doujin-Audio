@@ -127,6 +127,11 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
     super.dispose();
   }
 
+  void _resetPassword() {
+    _passwordController.clear();
+    _obscurePassword = true;
+  }
+
   Future<void> _login() async {
     if (_submitting) {
       return;
@@ -145,6 +150,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       if (!mounted) {
         return;
       }
+      _resetPassword();
       if (_reloginMode) {
         setState(() => _reloginMode = false);
       }
@@ -267,6 +273,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       if (!mounted) {
         return;
       }
+      _resetPassword();
       showAppSnackBar(
         context,
         ref.read(appLanguageProviderInstanceProvider).tr('asmr_logout_success'),
@@ -296,6 +303,12 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    ref.listen(asmrAuthStateProvider, (previous, next) {
+      if (previous?.value?.isLoggedIn == true &&
+          next.value?.isLoggedIn == false) {
+        _resetPassword();
+      }
+    });
     final authState =
         ref.watch(asmrAuthStateProvider).value ??
         const AsmrAuthViewState(
@@ -454,7 +467,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                   ? null
                   : () {
                       _accountController.text = authState.userName;
-                      _passwordController.clear();
+                      _resetPassword();
                       setState(() => _reloginMode = true);
                     },
             )

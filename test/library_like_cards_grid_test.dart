@@ -11,12 +11,64 @@ import 'package:doujin_audio/features/library/domain/library_node.dart';
 import 'package:doujin_audio/features/library/presentation/library_tree_list.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 import 'support/asmr_controller_test_fixture.dart';
 
 void main() {
+  testWidgets('work cards follow locale changes in list and grid views', (
+    tester,
+  ) async {
+    for (final entry in const {'en': ', ', 'ja': '、', 'zh': '，'}.entries) {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: Locale(entry.key),
+          supportedLocales: const [Locale('en'), Locale('ja'), Locale('zh')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Column(
+              children: [
+                for (final mode in [
+                  WorkLibraryDisplayMode.list,
+                  WorkLibraryDisplayMode.grid,
+                ])
+                  LibraryLikeMetadataWorkCardContent(
+                    title: 'Work',
+                    metadata: const LibraryLikeInfoMetadata(
+                      voiceActors: ['Alice', 'Bob'],
+                    ),
+                    voiceActorLabel: 'VA',
+                    circleLabel: 'Circle',
+                    tagsLabel: 'Tags',
+                    releaseDateLabel: 'Date',
+                    ratingLabel: 'Rating',
+                    displayMode: mode,
+                    coverBuilder: (_) => const SizedBox(height: 80),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final expected = 'Alice${entry.value}Bob';
+      final list = tester.widget<LibraryLikeWorkCardContent>(
+        find.byType(LibraryLikeWorkCardContent),
+      );
+      expect(list.lines.first.text, expected);
+      expect(list.lines.first.separator, entry.value);
+      expect(
+        find.descendant(
+          of: find.byType(LibraryLikeSingleAudioGridCardContent),
+          matching: find.text(expected),
+        ),
+        findsOneWidget,
+      );
+    }
+  });
+
   test('responsiveLibraryGridColumnCount and cardColumnCount adapt with ultrawide caps', () {
     expect(responsiveLibraryGridColumnCount(320), 2);
     expect(responsiveLibraryGridColumnCount(400), 2);
@@ -245,7 +297,7 @@ void main() {
       final titleRect = tester.getRect(titleFinder);
       final circleRect = tester.getRect(circleFinder);
       final rjRect = tester.getRect(rjFinder);
-      final vaRect = tester.getRect(find.text('VA Alpha，VA Beta'));
+      final vaRect = tester.getRect(find.text('VA Alpha, VA Beta'));
       final firstTagRect = tester.getRect(find.text('#TagOne'));
       final lastTagRect = tester.getRect(find.text('#TagSeven'));
       final ratingRect = tester.getRect(ratingFinder);

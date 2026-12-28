@@ -743,9 +743,26 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
             collectionControllerProvider.select((c) => c?.group(groupId)),
           )
         : null;
-    final sourceGroups = detail
+    final allGroups = detail
         ? null
         : ref.watch(collectionControllerProvider.select((c) => c?.groups));
+    var sourceGroups = allGroups;
+    if (allGroups != null) {
+      final removals = ref.watch(undoableRemovalStateProvider);
+      if (removals.hiddenKeys.any(
+        (key) => key.namespace == _collectionMemberRemovalNamespace,
+      )) {
+        sourceGroups = allGroups.map((group) {
+          final items = removals.filterVisible(
+            group.items,
+            (item) => _memberRemovalKey(group.id, item.work.id),
+          );
+          return items.length == group.items.length
+              ? group
+              : WorkGroup(group.id, group.name, group.updated, items);
+        }).toList(growable: false);
+      }
+    }
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (!detail &&
         hasController &&

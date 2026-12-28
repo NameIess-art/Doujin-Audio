@@ -1724,4 +1724,54 @@ void main() {
     },
     variant: kAndroidPlatform,
   );
+
+  testWidgets(
+    'Android header expanded overflow does not steal taps from additionalChild below',
+    (tester) async {
+      var leadingTaps = 0;
+      var childTaps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                const SizedBox.expand(),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TopPageHeader(
+                    useSafeAreaTop: false,
+                    leading: HeaderFloatingButton(
+                      child: IconButton(
+                        onPressed: () => leadingTaps++,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                      ),
+                    ),
+                    title: 'Header',
+                    additionalChild: SizedBox(
+                      height: 36,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => childTaps++,
+                        child: const Center(child: Text('Extra bar')),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final leadingRect = tester.getRect(find.byType(HeaderFloatingButton));
+      // Tap 2dp below the leading button, directly inside additionalChild's top edge.
+      await tester.tapAt(leadingRect.bottomCenter + const Offset(0, 2));
+      await tester.pumpAndSettle();
+      expect(childTaps, 1);
+      expect(leadingTaps, 0);
+    },
+    variant: kAndroidPlatform,
+  );
 }

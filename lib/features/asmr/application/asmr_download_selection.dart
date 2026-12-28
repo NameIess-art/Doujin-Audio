@@ -80,14 +80,17 @@ class AsmrDownloadSelectionModel {
   int get totalLeafCount =>
       rootNodes.fold<int>(0, (sum, node) => sum + node.totalLeafCount);
 
-  bool? get allSelectionState {
-    if (rootNodes.isEmpty) return false;
-    if (rootNodes.length == 1) return rootNodes.single.checkboxValue;
-    if (rootNodes.every((node) => node.selected)) return true;
-    if (rootNodes.any((node) => node.selected || node.indeterminate)) {
-      return null;
+  bool? get allSelectionState => _selectionState(rootNodes);
+
+  bool? _selectionState(List<AsmrDownloadSelectionNode> nodes) {
+    bool? selected;
+    for (final node in nodes) {
+      if (node.totalLeafCount == 0) continue;
+      if (node.indeterminate) return null;
+      selected ??= node.selected;
+      if (selected != node.selected) return null;
     }
-    return false;
+    return selected ?? false;
   }
 
   void toggleAll(bool? nextValue) {
@@ -103,7 +106,7 @@ class AsmrDownloadSelectionModel {
 
   void togglePath(String path, bool? nextValue) {
     final node = _nodesByPath[path];
-    if (node == null) return;
+    if (node == null || node.totalLeafCount == 0) return;
     final shouldSelect = nextValue ?? !node.selected;
     _cachedSummary = null;
     _setSubtree(node, shouldSelect);
@@ -204,6 +207,7 @@ class AsmrDownloadSelectionModel {
   }
 
   void _setSubtree(AsmrDownloadSelectionNode node, bool selected) {
+    if (node.totalLeafCount == 0) return;
     node.selected = selected;
     node.indeterminate = false;
     for (final child in node.children) {
@@ -223,6 +227,7 @@ class AsmrDownloadSelectionModel {
     Set<AsmrDownloadSelectionNode> files,
     bool selected,
   ) {
+    if (node.totalLeafCount == 0) return false;
     if (node.children.isEmpty) {
       if (!files.contains(node) || node.selected == selected) return false;
       node.selected = selected;
@@ -238,14 +243,9 @@ class AsmrDownloadSelectionModel {
   }
 
   void _rebuildNodeState(AsmrDownloadSelectionNode node) {
-    if (node.children.isEmpty) {
-      node.indeterminate = false;
-      return;
-    }
-    node.selected = node.children.every((child) => child.selected);
-    node.indeterminate =
-        !node.selected &&
-        node.children.any((child) => child.selected || child.indeterminate);
+    final state = _selectionState(node.children);
+    node.selected = state == true;
+    node.indeterminate = state == null;
   }
 
   void _collectSelectedRoots(

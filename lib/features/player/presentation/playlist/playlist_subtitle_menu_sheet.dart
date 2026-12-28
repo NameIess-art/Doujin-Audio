@@ -67,6 +67,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
   final GlobalKey _menuKey = GlobalKey();
   bool _importing = false;
   bool _importingSubtitleFile = false;
+  bool _transcribingEntry = false;
   String? _checkingModelKey;
   List<WorkTextFile>? _scriptFiles;
   List<({String sourcePath, String name})>? _subtitleFiles;
@@ -783,15 +784,17 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
   Future<void> _transcribeAudio(PlaybackSubtitleService subtitles) async {
     if (_importing ||
         _subtitleBusy ||
+        _transcribingEntry ||
         _checkingModelKey != null ||
         subtitles.generationJob?.status == SubtitleGenerationStatus.running) {
       return;
     }
     final trackPath = _currentTrackPath;
     final sessionId = widget.session.id;
+    _transcribingEntry = true;
     try {
       final primary = await subtitles.transcriptionSubtitleTarget(trackPath);
-      if (!mounted) return;
+      if (!mounted || _currentTrackPath != trackPath) return;
       if (primary.sourcePath != null) {
         final i18n = ref.read(appLanguageProviderInstanceProvider);
         final confirmed = await showConfirmActionDialog(
@@ -802,7 +805,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
           confirmLabel: i18n.tr('subtitle_import_overwrite'),
           isDestructive: false,
         );
-        if (!confirmed || !mounted) return;
+        if (!confirmed || !mounted || _currentTrackPath != trackPath) return;
       }
       final asrSpecs = subtitles.activeAsrModel.bundleSpecs;
       if (!await _confirmModelsDownload(
@@ -813,7 +816,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
       )) {
         return;
       }
-      if (!mounted) return;
+      if (!mounted || _currentTrackPath != trackPath) return;
       final downloadingInBackground = subtitles.modelStore
           .bundleSnapshot(asrSpecs)
           .active;
@@ -834,6 +837,8 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
         stackTrace: stackTrace,
       );
       _showTaskFailure();
+    } finally {
+      _transcribingEntry = false;
     }
   }
 
@@ -849,7 +854,9 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     try {
       status = await store.bundleStatus(specs);
     } finally {
-      if (mounted) setState(() => _checkingModelKey = null);
+      if (mounted) {
+        setState(() => _checkingModelKey = null);
+      }
     }
     if (!mounted) return false;
     if (status.ready) return true;

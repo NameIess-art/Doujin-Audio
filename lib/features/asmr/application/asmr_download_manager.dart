@@ -235,21 +235,30 @@ class AsmrDownloadManager {
     return pending;
   }
 
-  Future<void> cancelTask(String workId, {bool deleteDownloaded = true}) =>
-      _runTaskRemoval(
-        workId,
-        () => _cancelTask(workId, deleteDownloaded: deleteDownloaded),
-      );
+  Future<void> cancelTask(
+    String workId, {
+    bool deleteDownloaded = true,
+    Object? expectedInstanceId,
+  }) => _runTaskRemoval(
+    workId,
+    () => _cancelTask(
+      workId,
+      deleteDownloaded: deleteDownloaded,
+      expectedInstanceId: expectedInstanceId,
+    ),
+  );
 
   Future<void> _cancelTask(
     String workId, {
     required bool deleteDownloaded,
+    required Object? expectedInstanceId,
   }) async {
     if (_disposed || _shutdownFuture != null) return;
     await initialize();
     if (_disposed || _shutdownFuture != null) return;
     final task = _store[workId];
-    if (task == null) {
+    if (task == null ||
+        (expectedInstanceId != null && task.instanceId != expectedInstanceId)) {
       return;
     }
 
@@ -291,10 +300,10 @@ class AsmrDownloadManager {
         _outputs.createdOutputPaths[task.work.workKey] ?? const {},
       );
 
-  Future<void> deleteTask(String workId) =>
-      _runTaskRemoval(workId, () => _deleteTask(workId));
+  Future<void> deleteTask(String workId, {Object? expectedInstanceId}) =>
+      _runTaskRemoval(workId, () => _deleteTask(workId, expectedInstanceId));
 
-  Future<void> _deleteTask(String workId) async {
+  Future<void> _deleteTask(String workId, Object? expectedInstanceId) async {
     if (_disposed || _shutdownFuture != null) return;
     if (!_initialized) await initialize();
     while (!_disposed && _shutdownFuture == null) {
@@ -303,7 +312,13 @@ class AsmrDownloadManager {
       await starting;
     }
     if (_disposed || _shutdownFuture != null) return;
-    if (_store[workId] == null || !_startingTasks.add(workId)) return;
+    final current = _store[workId];
+    if (current == null ||
+        (expectedInstanceId != null &&
+            current.instanceId != expectedInstanceId) ||
+        !_startingTasks.add(workId)) {
+      return;
+    }
     try {
       // An already-issued commit can still create output while interruption
       // drains. Keep its ownership until every deletion has succeeded.
@@ -351,12 +366,15 @@ class AsmrDownloadManager {
     }
   }
 
-  Future<void> pauseTask(String workId) async {
+  Future<void> pauseTask(String workId, {Object? expectedInstanceId}) async {
     if (_disposed || _shutdownFuture != null) return;
     await initialize();
     if (_disposed || _shutdownFuture != null) return;
     final task = _store[workId];
     if (task == null) return;
+    if (expectedInstanceId != null && task.instanceId != expectedInstanceId) {
+      return;
+    }
 
     if (_activeTasks.contains(workId)) {
       _transfers.pause(workId);
@@ -498,7 +516,7 @@ class AsmrDownloadManager {
           }
           if (existingTask.status == AsmrDownloadTaskStatus.paused ||
               existingTask.status == AsmrDownloadTaskStatus.failed) {
-            await _enqueueExistingTask(existingTask);
+            await _enqueueExistingTask(existingTask, newInstance: true);
             return;
           }
         }
@@ -888,12 +906,14 @@ class AsmrDownloadManager {
       !_startingTasks.contains(workId) &&
       !_taskRemovals.containsKey(workId);
 
-  Future<void> resumeTask(String workId) async {
+  Future<void> resumeTask(String workId, {Object? expectedInstanceId}) async {
     if (!_canScheduleTask(workId)) return;
     await initialize();
     while (_canScheduleTask(workId)) {
       final task = _store[workId];
       if (task == null ||
+          (expectedInstanceId != null &&
+              task.instanceId != expectedInstanceId) ||
           (task.status != AsmrDownloadTaskStatus.paused &&
               task.status != AsmrDownloadTaskStatus.failed)) {
         return;
@@ -952,10 +972,14 @@ class AsmrDownloadManager {
     return true;
   }
 
-  Future<void> _enqueueExistingTask(AsmrDownloadTaskSnapshot task) async {
+  Future<void> _enqueueExistingTask(
+    AsmrDownloadTaskSnapshot task, {
+    bool newInstance = false,
+  }) async {
     final workId = task.work.workKey;
 
     _store[workId] = task.copyWith(
+      newInstance: newInstance,
       status: AsmrDownloadTaskStatus.idle,
       message: 'queued',
     );

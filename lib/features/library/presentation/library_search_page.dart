@@ -31,6 +31,7 @@ import '../domain/library_node.dart';
 import '../domain/remote_media_source.dart';
 import 'library_card_artwork.dart' show LibraryCardRenderScope;
 import 'library_providers.dart';
+import 'library_removal_feedback.dart';
 import 'library_search_all_results.dart';
 import 'library_tab_empty_scan.dart';
 import 'library_tab_ui_helpers.dart';
@@ -425,6 +426,16 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       remoteLibraryControllerProvider.select((c) => c.selectedSource),
     );
     final isRemote = selectedRemoteSource != null;
+    if (_isSelectionMode && !isRemote) {
+      final removals = ref.watch(undoableRemovalStateProvider);
+      if (removals.hiddenKeys.isNotEmpty) {
+        _selectedLibraryPaths = _selectedLibraryPaths.difference({
+          for (final key in removals.hiddenKeys)
+            if (key.namespace == 'library') key.id,
+        });
+        if (_selectedLibraryPaths.isEmpty) _isSelectionMode = false;
+      }
+    }
     _updateResultsHeader(selectedRemoteSource?.id);
     final effectiveSelectionMode = _isSelectionMode;
     final structureRevision = libraryFacade.structureRevision;
@@ -812,7 +823,10 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
           ),
         )
         .toSet();
-    final selectionTree = _currentSearchTree;
+    final selectionTree = ref.watch(undoableRemovalStateProvider).filterVisible(
+      _currentSearchTree,
+      (node) => libraryRemovalKey(node.path),
+    );
     final selectableNodes = selectionTree
         .where(isSelectableLibraryNode)
         .toList(growable: false);

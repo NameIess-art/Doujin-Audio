@@ -537,6 +537,7 @@ Future<bool> showUndoableRemovalFeedback(
   required String Function(int count) batchMessage,
   required String undoLabel,
   required String failureMessage,
+  String? undoFailureMessage,
   IconData icon = Icons.delete_outline_rounded,
   OverlayState? overlay,
 }) async {
@@ -560,6 +561,7 @@ Future<bool> showUndoableRemovalFeedback(
       batchMessage: batchMessage,
       undoLabel: undoLabel,
       failureMessage: failureMessage,
+      undoFailureMessage: undoFailureMessage,
       icon: icon,
     );
     return true;
@@ -573,6 +575,7 @@ Future<bool> showUndoableRemovalFeedback(
       batchMessage: batchMessage,
       undoLabel: undoLabel,
       failureMessage: failureMessage,
+      undoFailureMessage: undoFailureMessage,
       icon: icon,
     );
     return true;
@@ -609,14 +612,15 @@ void _showPendingUndoableRemovalOnOverlay(
   required String Function(int count) batchMessage,
   required String undoLabel,
   required String failureMessage,
+  String? undoFailureMessage,
   IconData icon = Icons.delete_outline_rounded,
 }) {
   final count = service.state.pendingCount;
   if (count == 0) return;
   final fallbackOverlay = _resolveFallbackOverlay(context, explicitOverlay);
-  void showFailure() => _showDestructiveFailureFeedback(
+  void showFailure([String? customMessage]) => _showDestructiveFailureFeedback(
     context,
-    failureMessage,
+    customMessage ?? failureMessage,
     explicitOverlay: explicitOverlay,
     fallbackOverlay: fallbackOverlay,
   );
@@ -643,7 +647,7 @@ void _showPendingUndoableRemovalOnOverlay(
       actionLabel: undoLabel,
       onAction: () => unawaited(
         service.undoPending().then((failures) {
-          if (failures > 0) showFailure();
+          if (failures > 0) showFailure(undoFailureMessage);
         }),
       ),
       showCountdown: true,

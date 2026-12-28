@@ -243,6 +243,7 @@ class AppUpdateFlow {
     unawaited(
       showAppDialog<void>(
         context: context,
+        barrierDismissible: false,
         onDismissReady: (dismiss) {
           if (downloadFinished) {
             WidgetsBinding.instance.addPostFrameCallback((_) => dismiss());
@@ -250,50 +251,55 @@ class AppUpdateFlow {
           }
           dismissProgress = dismiss;
         },
-        builder: (dialogContext) => StreamBuilder<UiOperationScope>(
-          stream: progressChanges,
-          builder: (context, _) {
-            final progress = operations
-                .operationFor(UiOperationScope.settingsUpdate)
-                .progress;
-            return AppDialog(
-              icon: Icons.download_rounded,
-              title: i18n.tr('downloading_update', {
-                'percent': progress == null
-                    ? '--'
-                    : '${(progress * 100).round()}',
-              }),
-              scrollable: true,
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 12,
-                children: [
-                  AppLoadingTitle(
-                    loading: progress == null,
-                    child: Text(
-                      info.assetName?.trim() ?? '',
-                      style: Theme.of(context).textTheme.bodySmall,
+        builder: (dialogContext) => PopScope<void>(
+          canPop: false,
+          child: StreamBuilder<UiOperationScope>(
+            stream: progressChanges,
+            builder: (context, _) {
+              final progress = operations
+                  .operationFor(UiOperationScope.settingsUpdate)
+                  .progress;
+              return AppDialog(
+                icon: Icons.download_rounded,
+                title: i18n.tr('downloading_update', {
+                  'percent': progress == null
+                      ? '--'
+                      : '${(progress * 100).round()}',
+                }),
+                scrollable: true,
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 12,
+                  children: [
+                    AppLoadingTitle(
+                      loading: progress == null,
+                      child: Text(
+                        info.assetName?.trim() ?? '',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
-                  ),
-                  LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(
-                      AppDesignTokens.of(dialogContext).radiusCapsule,
+                    LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(dialogContext).radiusCapsule,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              actions: AppDialogActions(
-                children: [
-                  AppSecondaryButton(
-                    label: i18n.tr('update_download_background'),
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                  ),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+                actions: AppDialogActions(
+                  children: [
+                    AppSecondaryButton(
+                      label: i18n.tr('update_cancel_download'),
+                      onPressed: () {
+                        if (!downloadFinished) _updateService.cancelDownload();
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -314,7 +320,18 @@ class AppUpdateFlow {
             downloadFinished = true;
             dismissProgress?.call();
           });
+    } on AppUpdateDownloadCancelledException {
+      operations.clear(UiOperationScope.settingsUpdate);
+      if (context.mounted) {
+        showAppSnackBar(
+          context,
+          i18n.tr('update_download_cancelled'),
+          duration: const Duration(seconds: 3),
+        );
+      }
+      return;
     } catch (error, stackTrace) {
+      final checksumFailed = error is AppUpdateChecksumException;
       AppLogService.error(
         'update_download_or_verification_failed',
         error: error,
@@ -327,8 +344,14 @@ class AppUpdateFlow {
       operations.clear(UiOperationScope.settingsUpdate);
       showAppSnackBar(
         context,
-        i18n.tr('update_download_failed_next_step'),
-        title: i18n.tr('update_download_failed'),
+        i18n.tr(
+          checksumFailed
+              ? 'update_checksum_failed_next_step'
+              : 'update_download_failed_next_step',
+        ),
+        title: i18n.tr(
+          checksumFailed ? 'update_checksum_failed' : 'update_download_failed',
+        ),
         tone: AppFeedbackTone.destructive,
         icon: Icons.error_outline_rounded,
         duration: const Duration(seconds: 8),

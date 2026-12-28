@@ -1084,4 +1084,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('00:00:03.500'), findsOneWidget);
   });
+
+  testWidgets(
+    'tapping delete snackbar undo after header undo and edit does not duplicate cue',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final service = _RecordingSubtitleService(const [
+        SubtitleCue(
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 3),
+          text: 'Only cue',
+        ),
+      ]);
+      await _showEditor(tester, service);
+
+      // Delete cue via swipe reveal action.
+      final cueFinder = find.text('Only cue');
+      expect(cueFinder, findsOneWidget);
+      await tester.drag(cueFinder, const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete_outline_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Only cue'), findsNothing);
+
+      // Restore via header Undo while the delete snackbar is still active.
+      await tester.tap(find.byKey(const ValueKey('subtitle_undo_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Only cue'), findsOneWidget);
+
+      // Edit the restored cue so its object identity changes.
+      await tester.tap(find.byKey(const ValueKey('subtitle_time_0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('subtitle_time_end_+0.5s')));
+      await tester.pump();
+      await _tapInputSave(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('00:00:03.500'), findsOneWidget);
+
+      // Tapping Undo on the still-visible snackbar must be a no-op and not duplicate.
+      final snackbarUndo = find.descendant(
+        of: find.byType(TextButton),
+        matching: find.textContaining('撤销'),
+      );
+      expect(snackbarUndo, findsOneWidget);
+      await tester.tap(snackbarUndo);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Only cue'), findsOneWidget);
+    },
+  );
 }

@@ -956,8 +956,9 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     if (controller == null) return;
     clearAsmrUnavailableNotice(controller);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final category = _selectedCategory;
     final beforeIds = controller
-        .filteredWorksFor(_selectedCategory)
+        .filteredWorksFor(category)
         .map((work) => work.workKey)
         .toList(growable: false);
 
@@ -970,14 +971,14 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
       );
     }
 
-    await _runCategoryRefresh(_selectedCategory);
+    await _runCategoryRefresh(category);
 
-    if (!mounted) {
+    if (!mounted || _selectedCategory != category) {
       return;
     }
 
     final refreshError = controller
-        .categoryViewState(_selectedCategory)
+        .categoryViewState(category)
         .operationError;
     if (refreshError != null) {
       if (shouldShowAsmrUnavailableFeedback(refreshError)) {
@@ -986,9 +987,11 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
           context: context,
           i18n: i18n,
           error: refreshError,
-          onRetry: () => unawaited(
-            _refreshCategoryWithFeedback(showSnackbar: showSnackbar),
-          ),
+          onRetry: () {
+            if (mounted && _selectedCategory == category) {
+              unawaited(_refreshCategoryWithFeedback(showSnackbar: showSnackbar));
+            }
+          },
         );
         return;
       }
@@ -1002,7 +1005,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
     }
 
     final afterIds = controller
-        .filteredWorksFor(_selectedCategory)
+        .filteredWorksFor(category)
         .map((work) => work.workKey)
         .toList(growable: false);
     final hasUpdates = !listEquals(beforeIds, afterIds);

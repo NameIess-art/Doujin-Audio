@@ -4,6 +4,7 @@ import 'package:doujin_audio/app/application/app_runtime_lifecycle.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
+import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
@@ -38,6 +39,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(manager.startedAt, r'D:\作品 库');
     expect(manager.pickerCalls, 0);
+  });
+
+  testWidgets('pending removal disables starting the same work until undo', (
+    tester,
+  ) async {
+    await _openReadyDownload(tester);
+    final context = tester.element(find.byType(AsmrDownloadPage));
+    final service = ProviderScope.containerOf(context, listen: false)
+        .read(undoableRemovalServiceProvider);
+    final work = tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!;
+    await service.stage(
+      UndoableRemovalAction(
+        key: UndoableRemovalKey('asmr_download', work.workKey),
+        commit: () {},
+        undo: () {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<InkWell>(_downloadStartButton()).onTap, isNull);
+    await service.undoPending();
+    await tester.pumpAndSettle();
+    expect(tester.widget<InkWell>(_downloadStartButton()).onTap, isNotNull);
   });
 
   testWidgets('active task action wraps on a narrow Japanese screen', (
@@ -221,6 +244,12 @@ void main() {
         );
         await tester.tap(_downloadStartButton());
         await tester.pump();
+        final tree = find.byType(AsmrDownloadSelectionList);
+        final boxes = find.descendant(of: tree, matching: find.byType(Checkbox));
+        expect(boxes, findsWidgets);
+        for (final box in tester.widgetList<Checkbox>(boxes)) {
+          expect(box.onChanged, isNull);
+        }
         manager.destinationCheck.complete(true);
         await tester.pumpAndSettle();
         expect(

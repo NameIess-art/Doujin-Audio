@@ -21,6 +21,9 @@ import 'package:doujin_audio/features/work_collection/domain/collection_work.dar
 import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 
 import 'package:doujin_audio/app/presentation/item_actions.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
@@ -372,13 +375,18 @@ void main() {
       final placeholder = _byKey('my-banner-placeholder');
       final refresh = find.byTooltip(tr('my_refresh'));
       final banner = find.ancestor(of: refresh, matching: find.byType(Card));
+      final bannerTitle = find.text(tr('my_random'));
+      expect(tester.getSize(refresh), const Size.square(32));
       expect(
-        tester.getSize(refresh),
-        Size.square(
-          Theme.of(tester.element(refresh)).platform == TargetPlatform.android
-              ? 48
-              : 44,
+        tester.getRect(bannerTitle).top - tester.getRect(banner).top,
+        closeTo(
+          tester.getRect(bannerTitle).left - tester.getRect(banner).left,
+          0.1,
         ),
+      );
+      expect(
+        tester.getCenter(refresh).dy,
+        closeTo(tester.getCenter(bannerTitle).dy, 0.5),
       );
       expect(find.descendant(of: placeholder, matching: find.byType(Slider)), findsNothing);
       expect(find.descendant(of: placeholder, matching: find.byType(IconButton)), findsNothing);
@@ -475,6 +483,22 @@ void main() {
         find.byType(SessionDetailBlurredCoverBackground),
       );
       expect(blur.coverPathFuture, same(palette.coverPathFuture));
+      expect(blur.isolateLayers, isFalse);
+      final bannerCard = tester.widget<Card>(
+        find.ancestor(of: detail, matching: find.byType(Card)).first,
+      );
+      expect(bannerCard.clipBehavior, Clip.none);
+      expect(
+        find.ancestor(of: detail, matching: find.byType(ClipRRect)),
+        findsAtLeastNWidgets(1),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SessionDetailBlurredCoverBackground),
+          matching: find.byType(RepaintBoundary),
+        ),
+        findsNothing,
+      );
       expect(await palette.coverPathFuture, cover.path);
       final base = Theme.of(tester.element(detail)).colorScheme.primary;
       final slider = find.descendant(of: detail, matching: find.byType(Slider));
@@ -486,6 +510,121 @@ void main() {
       await tester.pumpAndSettle();
       expect(primary(), isNot(base));
       expect(SliderTheme.of(tester.element(slider)).activeTrackColor, primary());
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'blurred recommendation card has no bright bottom seam or corner bleed when scrolled',
+    (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final capture = GlobalKey();
+      final cardKey = GlobalKey();
+      final whiteCover = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        canvas.drawRect(
+          const Rect.fromLTWH(0, 0, 64, 64),
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(64, 64);
+        picture.dispose();
+        return image;
+      });
+      addTearDown(() => whiteCover?.dispose());
+
+      for (final dpr in [1.25, 1.5, 2.0, 2.75]) {
+        setTestViewport(tester, const Size(360, 480), dpr: dpr);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(useMaterial3: true).copyWith(
+              scaffoldBackgroundColor: const Color(0xFF101216),
+            ),
+            home: RepaintBoundary(
+              key: capture,
+              child: Scaffold(
+                body: CustomScrollView(
+                  controller: scroll,
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 40.3, 16, 400),
+                      sliver: SliverToBoxAdapter(
+                        child: Card(
+                          key: cardKey,
+                          clipBehavior: Clip.none,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              height: 173.375,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  SessionDetailBlurredCoverBackground(
+                                    isDark: true,
+                                    requestKey: ('white', dpr),
+                                    coverPathFuture: Future<String?>.value(),
+                                    initialCoverPath: null,
+                                    coverPreview: whiteCover,
+                                    isolateLayers: false,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        for (final offset in [0.0, 0.2, 0.4, 1.3, 12.7]) {
+          scroll.jumpTo(offset);
+          await tester.pumpAndSettle();
+          final cardRect = tester.getRect(find.byKey(cardKey));
+          await tester.runAsync(() async {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(capture),
+            );
+            final image = await boundary.toImage(pixelRatio: dpr);
+            try {
+              final bytes = (await image.toByteData())!;
+              int redAt(int x, int y) =>
+                  bytes.getUint8((y * image.width + x) * 4);
+              final centerX = (cardRect.center.dx * dpr).round();
+              final leftCornerX = (cardRect.left * dpr).floor() + 1;
+              final interiorRow = ((cardRect.bottom - 10) * dpr).round();
+              final interiorRed = redAt(centerX, interiorRow);
+              final lastRow = (cardRect.bottom * dpr).ceil() - 1;
+              for (var row = lastRow - 1; row <= lastRow + 1; row++) {
+                expect(
+                  redAt(centerX, row),
+                  lessThanOrEqualTo(interiorRed + 3),
+                  reason:
+                      'Bright bottom seam at DPR $dpr, scroll $offset, row $row',
+                );
+                expect(
+                  redAt(leftCornerX, row),
+                  lessThanOrEqualTo(24),
+                  reason:
+                      'Corner bleed outside rounded card at DPR $dpr, scroll $offset, row $row',
+                );
+              }
+            } finally {
+              image.dispose();
+            }
+          });
+        }
+      }
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1944,13 +2083,31 @@ void main() {
       final right = tester.getRect(find.ancestor(of: chart, matching: find.byType(Card)));
       expect(left.top, closeTo(right.top, .1));
       expect(left.bottom, closeTo(right.bottom, .1));
+      void expectEqualTitleTopAndLeft(Finder titleFinder) {
+        final titleRect = tester.getRect(titleFinder);
+        final cardRect = tester.getRect(
+          find.ancestor(of: titleFinder, matching: find.byType(Card)).first,
+        );
+        expect(
+          titleRect.top - cardRect.top,
+          closeTo(titleRect.left - cardRect.left, 0.1),
+        );
+      }
+
+      expectEqualTitleTopAndLeft(random);
+      expectEqualTitleTopAndLeft(chart);
       expect(tester.getCenter(shortcut).dy, greaterThan(right.bottom));
       await tester.ensureVisible(chart);
       await tester.pumpAndSettle();
+      final interestsHeading = find.text(i18n.tr('my_interests'));
       expect(
-        tester.getCenter(find.text(i18n.tr('my_interests'))).dy,
+        tester.getCenter(interestsHeading).dy,
         greaterThan(tester.getCenter(chart).dy),
       );
+      expectEqualTitleTopAndLeft(interestsHeading);
+      for (final type in MyInterestType.values) {
+        expectEqualTitleTopAndLeft(find.text(i18n.tr(type.titleKey)));
+      }
       final heading = find.text(i18n.tr('my_listening_time'));
       await tester.ensureVisible(heading);
       final headingBounds = tester.getRect(heading);
@@ -2000,6 +2157,7 @@ void main() {
       expect(find.text(i18n.tr('my_no_interests')), findsOneWidget);
       expect(find.text(i18n.tr('my_related')), findsNothing);
       expect(find.text(i18n.tr('my_no_works')), findsNothing);
+      expectEqualTitleTopAndLeft(find.text(i18n.tr('my_interests')));
       await _tapAndWaitForAsync(tester, find.text(i18n.tr('my_add_interest')));
       expect(find.byType(MyTagManagementPage), findsOneWidget);
       await tester.pageBack();

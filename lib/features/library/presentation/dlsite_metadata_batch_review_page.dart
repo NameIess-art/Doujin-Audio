@@ -21,6 +21,7 @@ class DlsiteMetadataBatchReviewPage extends StatefulWidget {
 class _DlsiteMetadataBatchReviewPageState
     extends State<DlsiteMetadataBatchReviewPage> {
   late int _currentIndex = widget.initialIndex;
+  final Set<int> _skippedIndices = {};
   bool _saveCover = true;
 
   DlsiteMetadataBatchItem get _currentItem =>
@@ -38,27 +39,28 @@ class _DlsiteMetadataBatchReviewPageState
     if (result.saveCover != null) _saveCover = result.saveCover!;
     final metadata = result.metadata;
     if (result.isConfirmed && metadata != null) {
+      _skippedIndices.remove(_currentIndex);
       widget.session.confirm(
         _currentIndex,
         metadata: metadata,
         saveCover: result.saveCover ?? false,
       );
+    } else if (result.outcome == DlsiteMetadataReviewOutcome.skipped) {
+      _skippedIndices.add(_currentIndex);
     }
-    final nextIndex =
-        widget.session.nextUnconfirmedFoundIndexFrom(_currentIndex);
-    if (nextIndex == null) {
-      Navigator.of(context).pop();
-      return;
-    }
-    setState(() {
-      _currentIndex = nextIndex;
-    });
+    _advance();
   }
 
   void _excludeCurrent() {
-    final nextIndex =
-        widget.session.nextUnconfirmedFoundIndexFrom(_currentIndex);
     widget.session.toggleExcluded(_currentIndex);
+    _advance();
+  }
+
+  void _advance() {
+    final nextIndex = widget.session.nextUnconfirmedFoundIndexFrom(
+      _currentIndex,
+      skippedIndices: _skippedIndices,
+    );
     if (nextIndex == null) {
       Navigator.of(context).pop();
       return;

@@ -775,6 +775,12 @@ void main() {
       expect(model.stateForPath('one'), isTrue);
       expect(model.stateForPath('two'), isTrue);
       expect(model.selectedLeafCount(), 2);
+      final empty = find.byKey(const ValueKey('asmr_download_node_empty'));
+      final checkbox = tester.widget<Checkbox>(
+        find.descendant(of: empty, matching: find.byType(Checkbox)),
+      );
+      expect(checkbox.onChanged, isNull);
+      expect(checkbox.value, isFalse);
       await tester.tap(find.text('empty'));
       await tester.pumpAndSettle();
       final language = ProviderScope.containerOf(

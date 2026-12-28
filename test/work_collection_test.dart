@@ -8,6 +8,7 @@ import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/selection_checkmark.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
+import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
@@ -875,6 +876,27 @@ void main() {
     );
     final controller = container.read(collectionControllerProvider)!;
     final removalService = fixture.undoableRemovalService;
+
+    Finder count(int value) => find.byWidgetPredicate(
+      (widget) =>
+          widget is LibraryLikeDetailInfoLine &&
+          widget.text == fixture.languageProvider.tr('collection_count', {'count': value}),
+    );
+    expect(count(1), findsOneWidget);
+    final memberWorkId = controller.group(groupId)!.items.single.work.id;
+    await removalService.stage(
+      UndoableRemovalAction(
+        key: UndoableRemovalKey('collection_member', '$groupId:$memberWorkId'),
+        commit: () {},
+        undo: () {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(count(0), findsOneWidget);
+    expect(controller.group(groupId)!.items, hasLength(1));
+    await removalService.undoPending();
+    await tester.pumpAndSettle();
+    expect(count(1), findsOneWidget);
 
     // Groups list uses AnimatedReorder and UndoableRemovalTransition.
     expect(find.byType(AnimatedReorder), findsOneWidget);

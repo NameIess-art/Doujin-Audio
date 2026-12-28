@@ -14,6 +14,7 @@ class AsmrDownloadSelectionList extends StatefulWidget {
   const AsmrDownloadSelectionList({
     super.key,
     required this.selection,
+    this.enabled = true,
     required this.onSelectionChanged,
     this.padding = EdgeInsets.zero,
     this.availableWidth,
@@ -22,6 +23,7 @@ class AsmrDownloadSelectionList extends StatefulWidget {
   });
 
   final AsmrDownloadSelectionModel selection;
+  final bool enabled;
   final VoidCallback onSelectionChanged;
   final EdgeInsetsGeometry padding;
   final double? availableWidth;
@@ -223,6 +225,7 @@ class _AsmrDownloadSelectionListState extends State<AsmrDownloadSelectionList>
                   ? WorkImageEntryThumbnail.size
                   : null,
               selection: widget.selection,
+              enabled: widget.enabled,
               expanded: _expandedPaths.contains(path),
               onToggleExpansion: () => _toggleExpansion(path),
               onSelectionChanged: _handleNodeSelectionChanged,
@@ -273,6 +276,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
     this.availableWidth,
     this.leadingSlotWidth,
     required this.selection,
+    this.enabled = true,
     required this.expanded,
     required this.onToggleExpansion,
     required this.onSelectionChanged,
@@ -283,6 +287,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
   final double? availableWidth;
   final double? leadingSlotWidth;
   final AsmrDownloadSelectionModel selection;
+  final bool enabled;
   final bool expanded;
   final VoidCallback onToggleExpansion;
   final VoidCallback onSelectionChanged;
@@ -299,6 +304,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final value = selection.stateForPath(node.track.relativePath);
     final isFolder = node.track.isFolder;
+    final canSelect = enabled && node.totalLeafCount > 0;
     final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     final row = FileTreeRow(
       title: node.track.title,
@@ -313,7 +319,7 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
       selectionControl: _CompactNodeCheckbox(
         value: isFolder ? value : value == true,
         tristate: isFolder,
-        onChanged: _toggleSelection,
+        onChanged: canSelect ? _toggleSelection : null,
       ),
       leading: asmrDownloadFileLeading(
         context,
@@ -346,9 +352,13 @@ class AsmrDownloadNodeTile extends ConsumerWidget {
           ],
         ],
       ),
-      onTap: isFolder
+      onTap: !enabled
+          ? null
+          : isFolder
           ? onToggleExpansion
-          : () => _toggleSelection(value != true),
+          : canSelect
+          ? () => _toggleSelection(value != true)
+          : null,
     );
     if (!isFolder) return row;
     return Semantics(expanded: expanded, child: row);
@@ -363,7 +373,7 @@ class _CompactNodeCheckbox extends StatelessWidget {
   });
 
   final bool? value;
-  final ValueChanged<bool?> onChanged;
+  final ValueChanged<bool?>? onChanged;
   final bool tristate;
 
   @override

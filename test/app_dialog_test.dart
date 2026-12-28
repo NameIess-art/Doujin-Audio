@@ -12,6 +12,7 @@ import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/app_tap_highlight.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/destination_picker.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
 import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
@@ -2259,6 +2260,69 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.ensureVisible(find.text('Confirm'));
       await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'non-scrollable AppDialog hosting Flexible picker survives < 220px height and fractional padding',
+    (tester) async {
+      tester.view.devicePixelRatio = 2.75;
+      tester.view.physicalSize = const Size(800 * 2.75, 260 * 2.75);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              viewPadding: const EdgeInsets.fromLTRB(24.3, 19.3, 24.3, 19.3),
+              padding: const EdgeInsets.fromLTRB(24.3, 19.3, 24.3, 19.3),
+              viewInsets: const EdgeInsets.only(bottom: 60.7),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAppDialog<void>(
+                  context: context,
+                  builder: (dialogContext) => DestinationPicker(
+                    title: 'Choose destination',
+                    icon: Icons.queue_music_rounded,
+                    centered: true,
+                    createButton: TextButton(
+                      onPressed: () {},
+                      child: const Text('New'),
+                    ),
+                    list: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: 10,
+                      itemBuilder: (_, index) =>
+                          ListTile(title: Text('Item $index')),
+                    ),
+                    actions: AppBottomSheetActions(
+                      cancelLabel: 'Cancel',
+                      confirmLabel: 'Confirm',
+                      onCancel: () => AppMenuHandle.dismissOf(dialogContext),
+                      onConfirm: () => AppMenuHandle.dismissOf(dialogContext),
+                    ),
+                  ),
+                ),
+                child: const Text('Open picker'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Choose destination'), findsOneWidget);
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },

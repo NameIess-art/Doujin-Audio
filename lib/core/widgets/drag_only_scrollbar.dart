@@ -114,7 +114,9 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
   void _handleDragPositionActivityChanged() {
     if (_dragPosition?.isScrollingNotifier.value == false) {
       _setThumbDragging(false);
-      if (_states.remove(WidgetState.dragged) && mounted) {
+      final removedDragged = _states.remove(WidgetState.dragged);
+      final removedHovered = _states.remove(WidgetState.hovered);
+      if ((removedDragged || removedHovered) && mounted) {
         _syncExpandAnimation();
       }
     }
@@ -156,9 +158,43 @@ class _DragOnlyScrollbarState extends RawScrollbarState<DragOnlyScrollbar> {
 
   @override
   void handleThumbPressEnd(Offset localPosition, Velocity velocity) {
-    super.handleThumbPressEnd(localPosition, velocity);
+    // Detach before super so normal thumb release evaluates hover from the
+    // pointer position instead of clearing hovered via the scroll-stop callback.
     _setThumbDragging(false);
-    if (_states.remove(WidgetState.dragged) && mounted) {
+    super.handleThumbPressEnd(localPosition, velocity);
+    var changed = _states.remove(WidgetState.dragged);
+    final box = context.findRenderObject() as RenderBox?;
+    final painterPadding = scrollbarPainter.padding.resolve(
+      _cachedTextDirection,
+    );
+    final edgeInset =
+        (_cachedTextDirection == TextDirection.rtl
+            ? painterPadding.left
+            : painterPadding.right) +
+        scrollbarPainter.crossAxisMargin;
+    final inHoverStrip =
+        box != null &&
+        box.hasSize &&
+        (_cachedTextDirection == TextDirection.rtl
+            ? localPosition.dx <= edgeInset + _hoverStripWidth
+            : localPosition.dx >= box.size.width - edgeInset - _hoverStripWidth);
+    final globalPosition =
+        box != null && box.hasSize ? box.localToGlobal(localPosition) : null;
+    final stillHovered =
+        inHoverStrip &&
+        globalPosition != null &&
+        (isPointerOverScrollbar(
+              globalPosition,
+              PointerDeviceKind.mouse,
+              forHover: true,
+            ) ||
+            isPointerOverThumb(globalPosition, PointerDeviceKind.mouse));
+    if (stillHovered) {
+      changed = _states.add(WidgetState.hovered) || changed;
+    } else {
+      changed = _states.remove(WidgetState.hovered) || changed;
+    }
+    if (changed && mounted) {
       _syncExpandAnimation();
     }
   }

@@ -562,6 +562,9 @@ Future<void> promptAndRemoveAsmrDownloadTask({
 }) async {
   final manager = ref.read(asmrDownloadManagerProvider);
   if (manager == null) return;
+  final initialTask = manager.getTask(workId);
+  if (initialTask == null) return;
+  final expectedInstanceId = initialTask.instanceId;
   final action = await showAsmrDownloadTaskRemovalMenu(
     context,
     title: i18n.tr('asmr_download_remove_task'),
@@ -572,12 +575,17 @@ Future<void> promptAndRemoveAsmrDownloadTask({
   );
   if (!context.mounted || action == null) return;
   final currentTask = manager.getTask(workId);
-  if (currentTask == null) return;
+  if (currentTask == null || currentTask.instanceId != expectedInstanceId) {
+    return;
+  }
   final resumeOnUndo =
       currentTask.isActive || currentTask.status == AsmrDownloadTaskStatus.idle;
   // Pausing drains transfers and persistence. Show undo immediately;
   // both outcomes still wait for that work before changing the task.
-  final pausing = manager.pauseTask(workId);
+  final pausing = manager.pauseTask(
+    workId,
+    expectedInstanceId: expectedInstanceId,
+  );
   pausing.ignore();
   final removeEntry = action == AsmrDownloadTaskRemovalAction.removeEntry;
   final navigator = popOnSchedule ? Navigator.of(context) : null;
@@ -589,16 +597,26 @@ Future<void> promptAndRemoveAsmrDownloadTask({
       commit: () async {
         await pausing;
         if (removeEntry) {
-          await manager.cancelTask(workId, deleteDownloaded: false);
+          await manager.cancelTask(
+            workId,
+            deleteDownloaded: false,
+            expectedInstanceId: currentTask.instanceId,
+          );
         } else {
-          await manager.deleteTask(workId);
+          await manager.deleteTask(
+            workId,
+            expectedInstanceId: currentTask.instanceId,
+          );
         }
       },
       undo: () async {
         await pausing;
         if (resumeOnUndo &&
             manager.getTask(workId)?.status == AsmrDownloadTaskStatus.paused) {
-          await manager.resumeTask(workId);
+          await manager.resumeTask(
+            workId,
+            expectedInstanceId: currentTask.instanceId,
+          );
         }
       },
     ),

@@ -201,4 +201,24 @@ void main() {
     expect(appLanguageJa['search_no_match'], isNotEmpty);
     expect(appLanguageEn['search_no_match'], isNotEmpty);
   });
+
+  test('my catalog status and update cancel/checksum keys exist in every language', () {
+    const requiredKeys = <String>[
+      'my_catalog_incomplete',
+      'my_catalog_error',
+      'my_voice_catalog_incomplete',
+      'my_voice_catalog_error',
+      'my_circle_catalog_incomplete',
+      'my_circle_catalog_error',
+      'update_cancel_download',
+      'update_download_cancelled',
+      'update_checksum_failed',
+      'update_checksum_failed_next_step',
+    ];
+    for (final key in requiredKeys) {
+      expect(appLanguageZh[key], isNotEmpty, reason: 'zh:$key');
+      expect(appLanguageEn[key], isNotEmpty, reason: 'en:$key');
+      expect(appLanguageJa[key], isNotEmpty, reason: 'ja:$key');
+    }
+  });
 }

@@ -625,6 +625,7 @@ class _DlsiteMetadataReviewPageState
       });
       return;
     }
+    final saveCover = _saveCover;
     final edited = metadata.copyWith(
       rjCode: widget.editing
           ? _draftRjCode
@@ -647,7 +648,7 @@ class _DlsiteMetadataReviewPageState
     );
 
     if (!widget.editing && widget.onCompleted != null) {
-      _finish(DlsiteMetadataReviewResult.confirmed(edited, _saveCover));
+      _finish(DlsiteMetadataReviewResult.confirmed(edited, saveCover));
       return;
     }
 
@@ -656,10 +657,10 @@ class _DlsiteMetadataReviewPageState
     });
 
     if (widget.editing) {
-      await _saveEdits(edited);
+      await _saveEdits(edited, saveCover: saveCover);
       return;
     }
-    await _applyDlsiteMetadata(edited);
+    await _applyDlsiteMetadata(edited, saveCover: saveCover);
   }
 
   void _showCurrentWarning(String key) {
@@ -698,7 +699,10 @@ class _DlsiteMetadataReviewPageState
     }
   }
 
-  Future<void> _applyDlsiteMetadata(DlsiteMetadata edited) =>
+  Future<void> _applyDlsiteMetadata(
+    DlsiteMetadata edited, {
+    required bool saveCover,
+  }) =>
       _runSaveFlow(() async {
         if (widget.remoteApplyMetadata != null) {
           final savedDetail = await ref
@@ -709,14 +713,14 @@ class _DlsiteMetadataReviewPageState
                 task: (_) => widget.remoteApplyMetadata!(
                   widget.detail,
                   edited,
-                  saveCover: _saveCover,
+                  saveCover: saveCover,
                 ),
               );
           if (!mounted || readAppRoute(context)?.isCurrent != true) {
             return false;
           }
           return _finish(
-            DlsiteMetadataReviewResult.applied(savedDetail, _saveCover),
+            DlsiteMetadataReviewResult.applied(savedDetail, saveCover),
           );
         }
 
@@ -736,7 +740,7 @@ class _DlsiteMetadataReviewPageState
                   .applyDlsiteMetadata(
                     widget.detail,
                     edited,
-                    saveCover: _saveCover,
+                    saveCover: saveCover,
                     language: language,
                     missingOnly: widget.missingOnly,
                   ),
@@ -746,11 +750,14 @@ class _DlsiteMetadataReviewPageState
           _showCurrentWarning('dlsite_cover_save_failed');
         }
         return _finish(
-          DlsiteMetadataReviewResult.applied(result.detail, _saveCover),
+          DlsiteMetadataReviewResult.applied(result.detail, saveCover),
         );
       });
 
-  Future<void> _saveEdits(DlsiteMetadata edited) => _runSaveFlow(() async {
+  Future<void> _saveEdits(
+    DlsiteMetadata edited, {
+    required bool saveCover,
+  }) => _runSaveFlow(() async {
     final paths = ref.read(audioPathCoordinatorProvider);
     final library = ref.read(libraryFacadeProvider);
     final operations = ref.read(uiOperationServiceProvider);
@@ -773,7 +780,7 @@ class _DlsiteMetadataReviewPageState
       );
       if (!mounted) return false;
       if (readAppRoute(context)?.isCurrent == true) {
-        return _finish(DlsiteMetadataReviewResult.applied(savedDetail, false));
+        return _finish(DlsiteMetadataReviewResult.applied(savedDetail, saveCover));
       }
       _rememberDraft();
       return false;
@@ -814,7 +821,7 @@ class _DlsiteMetadataReviewPageState
         _showCurrentWarning('audio_detail_backup_failed');
       }
       return _finish(
-        DlsiteMetadataReviewResult.applied(saveResult.detail, false),
+        DlsiteMetadataReviewResult.applied(saveResult.detail, saveCover),
       );
     }
     _rememberDraft();
@@ -840,6 +847,8 @@ class _DlsiteMetadataReviewPageState
 
   Future<void> _fetchInfoFromEditor() async {
     if (!widget.editing || _saving || _loading) return;
+    if (_dirty && !await _confirmDiscard()) return;
+    if (!mounted) return;
     final detail = _editingDetail ?? widget.detail;
     final draftRj = _draftRjCode;
     final draftTitle = _titleController.text.trim();
@@ -1348,7 +1357,7 @@ class _DlsiteMetadataReviewPageState
                                     data: AppEntryInkWell.entryTheme(context),
                                     child: SwitchListTile(
                                       value: _saveCover,
-                                      onChanged: (value) {
+                                      onChanged: _saving ? null : (value) {
                                         unawaited(
                                           AppInteractionFeedback.trigger(
                                             AppInteractionFeedbackType

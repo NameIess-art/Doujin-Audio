@@ -635,7 +635,8 @@ void main() {
           totalBytes: 9999999999,
           downloadedBytes: 1024000000,
           totalFiles: 12,
-          completedFiles: 8,
+          completedFiles: 5,
+          skippedFiles: 3,
         );
         await tester.pumpWidget(
           MaterialApp(
@@ -830,12 +831,16 @@ class _FailingRemovalDownloadManager extends AsmrDownloadManager {
   _FailingRemovalDownloadManager() : super(persistTasks: false);
 
   @override
-  Future<void> cancelTask(String workId, {bool deleteDownloaded = true}) async {
+  Future<void> cancelTask(
+    String workId, {
+    bool deleteDownloaded = true,
+    Object? expectedInstanceId,
+  }) async {
     throw StateError('removal failed');
   }
 
   @override
-  Future<void> deleteTask(String workId) async {
+  Future<void> deleteTask(String workId, {Object? expectedInstanceId}) async {
     throw StateError('removal failed');
   }
 }
@@ -851,19 +856,25 @@ class _RecordingResumeDownloadManager extends AsmrDownloadManager {
   var pauseCalls = 0;
 
   @override
-  Future<void> cancelTask(String workId, {bool deleteDownloaded = true}) async {
+  Future<void> cancelTask(
+    String workId, {
+    bool deleteDownloaded = true,
+    Object? expectedInstanceId,
+  }) async {
     expect(deleteDownloaded, isFalse);
     removedEntries.add(workId);
   }
 
   @override
-  Future<void> deleteTask(String workId) async => deletedContents.add(workId);
+  Future<void> deleteTask(String workId, {Object? expectedInstanceId}) async =>
+      deletedContents.add(workId);
 
   @override
-  Future<void> resumeTask(String workId) async => resumedWorkIds.add(workId);
+  Future<void> resumeTask(String workId, {Object? expectedInstanceId}) async =>
+      resumedWorkIds.add(workId);
 
   @override
-  Future<void> pauseTask(String workId) async {
+  Future<void> pauseTask(String workId, {Object? expectedInstanceId}) async {
     pauseCalls++;
     await pauseCompletion;
     final task = getTask(workId);

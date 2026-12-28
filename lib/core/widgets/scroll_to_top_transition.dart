@@ -229,12 +229,19 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
 
   void _endTouchDrag([DragEndDetails? details]) {
     final drag = _touchDrag;
+    final hadPendingPosition = _touchDragPosition != null;
     _touchDrag = null;
     _touchDragPosition = null;
     if (details == null) {
       drag?.cancel();
     } else {
       drag?.end(details);
+    }
+    if (mounted &&
+        hadPendingPosition &&
+        _snapshot == null &&
+        _position == null) {
+      setState(() {});
     }
   }
 
@@ -312,7 +319,10 @@ class ScrollToTopTransitionState extends State<ScrollToTopTransition> {
         fit: StackFit.passthrough,
         children: [
           RepaintBoundary(key: _boundaryKey, child: widget.child),
-          if (image != null || position != null || _touchDrag != null)
+          if (image != null ||
+              position != null ||
+              _touchDrag != null ||
+              _touchDragPosition != null)
             Positioned.fill(
               child: IgnorePointer(
                 ignoring: image == null,

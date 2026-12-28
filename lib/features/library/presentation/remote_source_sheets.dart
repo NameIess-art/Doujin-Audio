@@ -18,6 +18,7 @@ import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../../core/ui/undoable_removal_service.dart';
@@ -42,6 +43,8 @@ import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/lan_discovery_service.dart';
 import '../application/library_sorting.dart';
+import '../application/remote_library_controller.dart'
+    show RemoteWorkPlayOutcome;
 import '../domain/remote_media_source.dart';
 import 'library_card_artwork.dart' show LibraryCardRenderScope;
 import 'library_cover_ui_controller.dart';
@@ -1133,6 +1136,37 @@ Future<void> _downloadRemoteWork(
   );
 }
 
+Future<void> _playRemoteWork(
+  BuildContext context,
+  WidgetRef ref,
+  RemoteLibraryWork work,
+) async {
+  final controller = ref.read(remoteLibraryControllerProvider);
+  final i18n = ref.read(appLanguageProviderInstanceProvider);
+  final beforeEpoch = controller.directPlayEpoch;
+  String? messageKey;
+  try {
+    if (await controller.playWork(work)) return;
+    if (controller.directPlayEpoch > beforeEpoch + 1) return;
+    messageKey = switch (controller.lastPlayWorkOutcome) {
+      RemoteWorkPlayOutcome.started || RemoteWorkPlayOutcome.superseded => null,
+      RemoteWorkPlayOutcome.empty => 'no_audio_found',
+      RemoteWorkPlayOutcome.failed => 'operation_failed_retry',
+    };
+  } catch (error, stack) {
+    if (controller.directPlayEpoch > beforeEpoch + 1) return;
+    AppLogService.warning(
+      'remote_work_playback_failed',
+      error: error,
+      stackTrace: stack,
+    );
+    messageKey = 'operation_failed_retry';
+  }
+  if (messageKey != null && context.mounted) {
+    showAppSnackBar(context, i18n.tr(messageKey), tone: AppFeedbackTone.warning);
+  }
+}
+
 List<ItemCommand> remoteItemActions(
   BuildContext context,
   WidgetRef ref,
@@ -1167,7 +1201,7 @@ List<ItemCommand> remoteItemActions(
     {
       if (ready) ...{
         ItemAction.play: works.length == 1
-            ? () => controller.playWork(first)
+            ? () => _playRemoteWork(context, ref, first)
             : () => playCollection(
                 context,
                 ref,
@@ -1283,7 +1317,6 @@ class RemoteWorkCardTile extends ConsumerWidget {
         );
     final AppLanguageProvider i18n =
         renderScope?.i18n ?? ref.read(appLanguageProviderInstanceProvider);
-    final remoteController = ref.read(remoteLibraryControllerProvider);
     final WorkNameDisplay workNameDisplay =
         renderScope?.workNameDisplay ?? ref.watch(workNameDisplayProvider);
     final CoverImageResolution resolution =
@@ -1403,7 +1436,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
             ),
       onPlay: isSelectionMode || isOffline
           ? null
-          : () => unawaited(remoteController.playWork(work)),
+          : () => unawaited(_playRemoteWork(context, ref, work)),
     );
 
     final metadataContent = LibraryLikeMetadataWorkCardContent(

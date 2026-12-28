@@ -548,43 +548,13 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
   }
 
   Widget _buildYearGrid(BuildContext context, ColorScheme cs) {
-    final years = [for (var y = _lastDate.year; y >= _firstDate.year; y--) y];
-    return SizedBox(
+    return _DatePickerYearGrid(
       key: const ValueKey('app_date_picker_years'),
-      height: 240,
-      child: GridView.builder(
-        padding: EdgeInsets.zero,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisExtent: 40,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 6,
-        ),
-        itemCount: years.length,
-        itemBuilder: (context, index) {
-          final year = years[index];
-          final selected = year == _displayedMonth.year;
-          return Material(
-            color: selected ? cs.primary : Colors.transparent,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: AppEntryInkWell(
-              customBorder: const StadiumBorder(),
-              onTap: () => _selectYear(year),
-              child: Center(
-                child: Text(
-                  '$year',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? cs.onPrimary : cs.onSurface,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ).withWindowsSmoothScroll(),
+      firstYear: _firstDate.year,
+      lastYear: _lastDate.year,
+      selectedYear: _displayedMonth.year,
+      colorScheme: cs,
+      onSelectYear: _selectYear,
     );
   }
 
@@ -753,6 +723,105 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DatePickerYearGrid extends StatefulWidget {
+  const _DatePickerYearGrid({
+    super.key,
+    required this.firstYear,
+    required this.lastYear,
+    required this.selectedYear,
+    required this.colorScheme,
+    required this.onSelectYear,
+  });
+
+  final int firstYear;
+  final int lastYear;
+  final int selectedYear;
+  final ColorScheme colorScheme;
+  final ValueChanged<int> onSelectYear;
+
+  @override
+  State<_DatePickerYearGrid> createState() => _DatePickerYearGridState();
+}
+
+class _DatePickerYearGridState extends State<_DatePickerYearGrid> {
+  static const double _itemExtent = 40.0;
+  static const double _rowSpacing = 6.0;
+  static const double _viewportHeight = 240.0;
+
+  late final ScrollController _scrollController;
+
+  @override
+  void initState() {
+    super.initState();
+    final span = widget.lastYear - widget.firstYear;
+    final yearIndex = (widget.lastYear - widget.selectedYear).clamp(0, span);
+    final totalRows = ((span + 1) + 2) ~/ 3;
+    final totalContentHeight =
+        totalRows * _itemExtent +
+        (totalRows > 0 ? (totalRows - 1) * _rowSpacing : 0.0);
+    final maxOffset = (totalContentHeight - _viewportHeight).clamp(
+      0.0,
+      double.infinity,
+    );
+    final row = yearIndex ~/ 3;
+    final rowTop = row * (_itemExtent + _rowSpacing);
+    final centeredOffset =
+        (rowTop - (_viewportHeight - _itemExtent) / 2).clamp(0.0, maxOffset);
+    _scrollController = ScrollController(initialScrollOffset: centeredOffset);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = widget.colorScheme;
+    final years = [
+      for (var y = widget.lastYear; y >= widget.firstYear; y--) y,
+    ];
+    return SizedBox(
+      height: _viewportHeight,
+      child: GridView.builder(
+        controller: _scrollController,
+        padding: EdgeInsets.zero,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisExtent: _itemExtent,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: _rowSpacing,
+        ),
+        itemCount: years.length,
+        itemBuilder: (context, index) {
+          final year = years[index];
+          final selected = year == widget.selectedYear;
+          return Material(
+            color: selected ? cs.primary : Colors.transparent,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: AppEntryInkWell(
+              customBorder: const StadiumBorder(),
+              onTap: () => widget.onSelectYear(year),
+              child: Center(
+                child: Text(
+                  '$year',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? cs.onPrimary : cs.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ).withWindowsSmoothScroll(),
     );
   }
 }

@@ -1600,17 +1600,25 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   Future<void> _openTextFile(WorkEntryItem item) async {
     Widget viewer(List<WorkTextFile> files) {
       final text = item.textFile;
-      final index = text == null
+      var index = text == null
           ? 0
-          : files.indexWhere(
-              (file) =>
-                  file.relativePath == text.relativePath ||
-                  (widget.isLocal &&
-                      (file.path == text.path || file.name == text.name)),
-            );
+          : files.indexWhere((file) => file.relativePath == text.relativePath);
+      if (index < 0 && text != null && widget.isLocal) {
+        index = files.indexWhere((file) => file.path == text.path);
+        if (index < 0) {
+          final match = files.indexWhere((file) => file.name == text.name);
+          if (match >= 0 &&
+              files.lastIndexWhere((file) => file.name == text.name) == match) {
+            index = match;
+          }
+        }
+      }
+      if (index < 0 && text != null) {
+        return WorkTextViewerPage(files: [text]);
+      }
       return WorkTextViewerPage(
-        files: files.isEmpty && text != null ? [text] : files,
-        initialIndex: math.max(0, index),
+        files: files,
+        initialIndex: index,
       );
     }
 

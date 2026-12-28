@@ -90,6 +90,10 @@ void main() {
       await tester.enterText(fields.last, 'secret');
       await tester.pump();
       expect(tester.widget<AppEditPanelForm>(form).onSubmit, isNotNull);
+      await tester.tap(find.byTooltip(i18n.tr('show_password')));
+      await tester.pump();
+      expect(tester.widget<TextField>(fields.last).obscureText, isFalse);
+      final password = tester.widget<TextField>(fields.last).controller!;
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(controller.loginAttempt, ('  alice  ', 'secret'));
@@ -97,8 +101,19 @@ void main() {
       expect(tester.widget<AppEditPanelForm>(form).onSubmit, isNull);
       expect(tester.widget<TextField>(fields.last).enabled, isFalse);
       controller.login.complete();
-      await tester.pump();
-      expect(tester.widget<AppEditPanelForm>(form).onSubmit, isNotNull);
+      final logout = find.text(i18n.tr('asmr_logout_action'));
+      await pumpUntilFound(tester, logout);
+      expect(password.text, isEmpty);
+      await tester.pumpAndSettle();
+      await tester.tap(logout);
+      await pumpUntilFound(tester, find.text(i18n.tr('asmr_logout_confirm_title')));
+      await tester.pumpAndSettle();
+      await tester.tap(logout);
+      await pumpUntilFound(tester, fields.last);
+      final afterLogout = tester.widget<TextField>(fields.last);
+      expect(afterLogout.controller!.text, isEmpty);
+      expect(afterLogout.obscureText, isTrue);
+      expect(tester.widget<AppEditPanelForm>(form).onSubmit, isNull);
     },
     variant: kBothPlatforms,
   );
@@ -403,8 +418,11 @@ class _LoginPanelAsmrLibraryController
   (String, String)? loginAttempt;
 
   @override
-  AsmrAuthViewState get authViewState => const AsmrAuthViewState(
-    isLoggedIn: false,
+  bool isAsmrAccountLoggedIn = false;
+
+  @override
+  AsmrAuthViewState get authViewState => AsmrAuthViewState(
+    isLoggedIn: isAsmrAccountLoggedIn,
     isRestoring: false,
     userName: '',
     revision: 0,
@@ -413,7 +431,16 @@ class _LoginPanelAsmrLibraryController
   @override
   Future<void> loginAsmrAccount(String name, String password) {
     loginAttempt = (name, password);
-    return login.future;
+    return login.future.then((_) {
+      isAsmrAccountLoggedIn = true;
+      notifyListeners();
+    });
+  }
+
+  @override
+  Future<void> logoutAsmrAccount() async {
+    isAsmrAccountLoggedIn = false;
+    notifyListeners();
   }
 }
 

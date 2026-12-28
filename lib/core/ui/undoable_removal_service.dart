@@ -51,6 +51,20 @@ final class UndoableRemovalState {
 
   bool isHidden(UndoableRemovalKey key) => hiddenKeys.contains(key);
   bool get hasPending => pendingCount > 0;
+
+  /// Returns [items] excluding any entry whose key is currently hidden by a
+  /// staged or committing undoable removal.
+  List<T> filterVisible<T>(
+    Iterable<T> items,
+    UndoableRemovalKey Function(T item) keyOf,
+  ) {
+    if (hiddenKeys.isEmpty) {
+      return items is List<T> ? items : items.toList(growable: false);
+    }
+    return items
+        .where((item) => !hiddenKeys.contains(keyOf(item)))
+        .toList(growable: false);
+  }
 }
 
 typedef _PendingRemoval = ({

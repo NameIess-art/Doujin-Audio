@@ -201,6 +201,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                   widget.draftEnd,
                   widget.loopSegmentId,
                   pageTopInset,
+                  cs,
+                  MediaQuery.textScalerOf(context),
+                  i18n.locale,
                 ),
                 itemBuilder: (context, index) => switch (index) {
                   0 => EqualizerPage(

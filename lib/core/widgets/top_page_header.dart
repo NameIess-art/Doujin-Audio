@@ -1264,6 +1264,8 @@ class HeaderActionPill extends StatelessWidget {
   static Widget _buildAdaptiveIconButton({
     Key? key,
     required Widget icon,
+    Widget? selectedIcon,
+    bool? isSelected,
     required String label,
     required VoidCallback? onPressed,
     required double slotWidth,
@@ -1271,8 +1273,12 @@ class HeaderActionPill extends StatelessWidget {
     required TextStyle labelStyle,
     double iconSize = 20,
     Color? color,
+    Color? disabledColor,
+    FocusNode? focusNode,
     ButtonStyle? style,
   }) {
+    final effectiveIcon =
+        isSelected == true && selectedIcon != null ? selectedIcon : icon;
     final content = showLabel
         ? Padding(
             padding: const EdgeInsets.symmetric(
@@ -1284,7 +1290,7 @@ class HeaderActionPill extends StatelessWidget {
               children: [
                 IconTheme.merge(
                   data: const IconThemeData(size: _labeledIconSize),
-                  child: icon,
+                  child: effectiveIcon,
                 ),
                 const SizedBox(width: _labeledIconGap),
                 Flexible(
@@ -1299,13 +1305,17 @@ class HeaderActionPill extends StatelessWidget {
               ],
             ),
           )
-        : icon;
+        : effectiveIcon;
     return IconButton(
       key: key,
       onPressed: onPressed,
       tooltip: label.isEmpty ? null : label,
+      isSelected: isSelected,
+      selectedIcon: showLabel ? null : selectedIcon,
       iconSize: showLabel ? _labeledIconSize : iconSize,
       color: color,
+      disabledColor: disabledColor,
+      focusNode: focusNode,
       style: style,
       padding: EdgeInsets.zero,
       constraints: BoxConstraints.tightFor(
@@ -1430,24 +1440,67 @@ class HeaderActionPill extends StatelessWidget {
           }
         }
 
+        Widget adaptSlotButton(
+          Widget target, {
+          required double slotWidth,
+          required bool showLabel,
+        }) {
+          if (target is IconButton) {
+            return _buildAdaptiveIconButton(
+              key: target.key,
+              icon: target.icon,
+              selectedIcon: target.selectedIcon,
+              isSelected: target.isSelected,
+              label: target.tooltip ?? '',
+              onPressed: target.onPressed,
+              slotWidth: slotWidth,
+              showLabel: showLabel,
+              labelStyle: labelStyle!,
+              iconSize: target.iconSize ?? 20,
+              color: target.color,
+              disabledColor: target.disabledColor,
+              focusNode: target.focusNode,
+              style: target.style,
+            );
+          }
+          if (target is AppPlaybackTooltip && target.child is IconButton) {
+            final button = target.child as IconButton;
+            return AppPlaybackTooltip(
+              key: target.key,
+              message: target.message,
+              shortcut: target.shortcut,
+              child: _buildAdaptiveIconButton(
+                key: button.key,
+                icon: button.icon,
+                selectedIcon: button.selectedIcon,
+                isSelected: button.isSelected,
+                label: button.tooltip ?? target.message ?? '',
+                onPressed: button.onPressed,
+                slotWidth: slotWidth,
+                showLabel: showLabel,
+                labelStyle: labelStyle!,
+                iconSize: button.iconSize ?? 20,
+                color: button.color,
+                disabledColor: button.disabledColor,
+                focusNode: button.focusNode,
+                style: button.style,
+              ),
+            );
+          }
+          return target;
+        }
+
         Widget buildSlot(int index, Widget child) {
           if (!(forceStandardButtons || _isStandardButton(child))) {
             return child;
           }
           final slotWidth = slotWidths?[index] ?? uniformButtonWidth;
           final showLabel = showLabelList?[index] ?? false;
-          final slotChild = fillExpanded && child is IconButton
-              ? _buildAdaptiveIconButton(
-                  key: child.key,
-                  icon: child.icon,
-                  label: child.tooltip ?? '',
-                  onPressed: child.onPressed,
+          final slotChild = fillExpanded
+              ? adaptSlotButton(
+                  child,
                   slotWidth: slotWidth,
                   showLabel: showLabel,
-                  labelStyle: labelStyle!,
-                  iconSize: child.iconSize ?? 20,
-                  color: child.color,
-                  style: child.style,
                 )
               : child;
           final themedChild = fillExpanded
@@ -2359,8 +2412,28 @@ class _RenderExpandedHeaderHitScope extends RenderProxyBox {
     return true;
   }
 
+  bool _isBareOpaqueBackdrop(Object target) {
+    return target is RenderPointerListener &&
+        target.onPointerDown == null &&
+        target.onPointerMove == null &&
+        target.onPointerUp == null &&
+        target.onPointerCancel == null &&
+        target.onPointerSignal == null &&
+        target.onPointerPanZoomStart == null &&
+        target.onPointerPanZoomUpdate == null &&
+        target.onPointerPanZoomEnd == null;
+  }
+
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (size.contains(position)) {
+      final probe = BoxHitTestResult();
+      if (super.hitTest(probe, position: position) &&
+          probe.path.isNotEmpty &&
+          !_isBareOpaqueBackdrop(probe.path.first.target)) {
+        return super.hitTest(result, position: position);
+      }
+    }
     if (position.dx >= -horizontalOverflow &&
         position.dx <= size.width + horizontalOverflow &&
         position.dy >= -verticalOverflow &&

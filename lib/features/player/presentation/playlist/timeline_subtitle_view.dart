@@ -176,6 +176,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       return;
     }
     if (_focusedIndex == playbackIndex) return;
+    _wheelTargetIndex = null;
     _focusedIndex = playbackIndex;
     final windowReset = !_windowContains(playbackIndex);
     if (windowReset) {
@@ -339,6 +340,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
 
     final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
     if (_focusedIndex == playbackIndex) {
+      _wheelTargetIndex = null;
       setState(() => _isBrowsing = false);
     } else {
       _returnTimer = Timer(_returnDelay, _returnToPlaybackSubtitle);
@@ -490,7 +492,11 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     }
 
     if (fromWheel) {
+      final delta = (_scrollController.offset - targetOffset).abs();
       moveImmediately(() => _scrollController.scrollWheelTo(targetOffset));
+      if (delta < 0.05 || MediaQuery.disableAnimationsOf(context)) {
+        _wheelTargetIndex = null;
+      }
       return;
     }
     final delta = (_scrollController.offset - targetOffset).abs();

@@ -203,7 +203,6 @@ class AsmrWorkCardContent extends ConsumerWidget {
       ref.watch(appLanguageStateProvider);
       i18n = ref.read(appLanguageProviderInstanceProvider);
     }
-    final listSeparator = i18n.language == AppLanguage.en ? ', ' : '\uFF0C';
     return LibraryLikeMetadataWorkCardContent(
       title: work.title,
       metadata: _workMetadata(work),
@@ -214,7 +213,6 @@ class AsmrWorkCardContent extends ConsumerWidget {
       ratingLabel: i18n.tr('card_info_rating'),
       userRatingLabel: i18n.tr('work_user_rating'),
       reviewNoteLabel: i18n.tr('work_review_note'),
-      listSeparator: listSeparator,
       elementBuilder: ElementActionMenu.workCard,
       displayMode: displayMode,
       gridContentWidth: gridContentWidth,

@@ -462,6 +462,7 @@ void main() {
       saveMetadata: false,
     );
     await _waitForFailure(manager);
+    final removedInstance = manager.getTask(_key(1))!.instanceId;
     final original = File(path.join(temp.path, 'Work', 'Good.mp3'));
     final destination = path.join(temp.path, 'New');
     await manager.startDownload(
@@ -476,6 +477,13 @@ void main() {
     expect(manager.getTask(_key(1))?.destinationRoot, destination);
     expect(manager.getTask(_key(1))?.conflictPolicy, AsmrDownloadConflictPolicy.skip);
     expect(manager.getTask(_key(1))?.automaticFileRetryCount, 3);
+    await manager.deleteTask(_key(1), expectedInstanceId: removedInstance);
+    await manager.cancelTask(
+      _key(1),
+      expectedInstanceId: removedInstance,
+      deleteDownloaded: false,
+    );
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.completed);
     expect(await File(path.join(destination, 'Work', 'New.mp3')).readAsBytes(), [7]);
     await manager.deleteTask(_key(1));
     expect(await original.readAsBytes(), [7]);
@@ -1510,7 +1518,7 @@ void main() {
     manager.dispose();
   });
 
-  test('completed task bytes remain in aggregate progress while active', () {
+  test('retained completed tasks do not affect active download progress', () {
     final manager = _manager();
     final startedAt = DateTime(2026);
     manager.debugSetCurrentTaskForTesting(
@@ -1548,7 +1556,7 @@ void main() {
 
     expect(manager.taskIds, [_key(2)]);
     expect(manager.buttonViewState.visible, isTrue);
-    expect(manager.buttonViewState.progress, 0.5);
+    expect(manager.buttonViewState.progress, 0.25);
     expect(manager.taskShellViewState.hasTask, isTrue);
     manager.dispose();
   });
@@ -1614,6 +1622,10 @@ void main() {
 
       expect(manager.taskIds, [_key(1)], reason: '$status');
       expect(manager.buttonViewState.visible, isTrue, reason: '$status');
+      if (status == AsmrDownloadTaskStatus.paused ||
+          status == AsmrDownloadTaskStatus.failed) {
+        expect(manager.buttonViewState.progress, isNull, reason: '$status');
+      }
       expect(manager.taskShellViewState.hasTask, isTrue, reason: '$status');
       manager.dispose();
     }

@@ -111,9 +111,23 @@ void main() {
     }
 
     expect(service.state.pendingCount, 2);
+    expect(
+      service.state.filterVisible(
+        const ['one', 'two', 'three'],
+        (id) => UndoableRemovalKey('test', id),
+      ),
+      const ['three'],
+    );
     expect(await service.undoPending(), 0);
     expect(calls, <String>['undo:two', 'undo:one']);
     expect(service.state.hiddenKeys, isEmpty);
+    expect(
+      service.state.filterVisible(
+        const ['one', 'two', 'three'],
+        (id) => UndoableRemovalKey('test', id),
+      ),
+      const ['one', 'two', 'three'],
+    );
   });
 
   test('commit keeps keys hidden and restores only failed actions', () async {

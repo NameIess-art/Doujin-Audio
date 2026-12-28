@@ -1,6 +1,7 @@
 import 'support/test_helpers.dart';
 import 'package:doujin_audio/core/widgets/page_translation_scope.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
+import 'package:doujin_audio/core/ui/color_contrast.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_header.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -204,7 +205,19 @@ void main() {
         if (mouse != null) {
           await mouse.moveTo(tester.getCenter(title));
           await tester.pumpAndSettle();
-          expect(titleColor(), theme.colorScheme.primary);
+          final hoveredColor = titleColor();
+          expect(
+            hoveredColor,
+            appReadableAccentColor(
+              theme.colorScheme.primary,
+              const Color(0xFF141414),
+              minContrast: 4.5,
+            ),
+          );
+          expect(
+            appColorContrastRatio(hoveredColor!, const Color(0xFF141414)),
+            greaterThanOrEqualTo(4.5),
+          );
           await mouse.moveTo(const Offset(500, 500));
           await tester.pumpAndSettle();
           expect(titleColor(), Colors.white);

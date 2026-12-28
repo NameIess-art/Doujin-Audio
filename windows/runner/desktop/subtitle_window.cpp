@@ -1310,6 +1310,7 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
   }
   if (!self) return DefWindowProc(hwnd, message, wp, lp);
   if (message == WM_NCHITTEST) {
+    if (!self->HasContent()) return HTTRANSPARENT;
     RECT rect; GetWindowRect(hwnd, &rect);
     const int hit_border =
         std::max(4, static_cast<int>(std::lround(8.0 * SafeWindowDpi(hwnd) / 96.0)));

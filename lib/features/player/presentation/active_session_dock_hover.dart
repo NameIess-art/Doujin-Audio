@@ -164,11 +164,13 @@ class _DockHoverState extends State<_DockHover>
     _delay?.cancel();
     _overControls = false;
     _controlsFocused = false;
+    if (!mounted) return;
     _animation.reverse();
   }
 
   void _endSeek() {
     _seeking = false;
+    if (!mounted) return;
     if (!_overCard && !_overControls && !_hasFocus) _update();
   }
 

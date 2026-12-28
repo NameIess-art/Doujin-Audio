@@ -87,13 +87,12 @@ extension _TimerTabBody on _TimerTabState {
 
     Future<void> pickAutoResumeTime() async {
       final picked = await showAutoResumeTimePicker();
-      if (picked != null) {
-        timer.setAutoResume(
-          timerSlice.autoResumeEnabled,
-          picked.hour,
-          picked.minute,
-        );
-      }
+      if (!mounted || picked == null) return;
+      timer.setAutoResume(
+        timer.state.autoResumeEnabled,
+        picked.hour,
+        picked.minute,
+      );
     }
 
     Widget buildReliabilityCard() {
@@ -668,18 +667,7 @@ extension _TimerTabBody on _TimerTabState {
                                                   trailing: const Icon(
                                                     Icons.chevron_right_rounded,
                                                   ),
-                                                  onTap: () async {
-                                                    final picked =
-                                                        await showAutoResumeTimePicker();
-                                                    if (picked != null) {
-                                                      timer.setAutoResume(
-                                                        timerSlice
-                                                            .autoResumeEnabled,
-                                                        picked.hour,
-                                                        picked.minute,
-                                                      );
-                                                    }
-                                                  },
+                                                  onTap: pickAutoResumeTime,
                                                 ),
                                               ],
                                             ),

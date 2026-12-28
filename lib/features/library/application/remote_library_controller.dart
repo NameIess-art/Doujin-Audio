@@ -48,6 +48,8 @@ const String _lanSyncEnabledKey = 'remote_lan_sync_enabled_v1';
 const String _remoteSourcesPrefKey = 'remote_media_sources_v1';
 String _remoteSourceSecretKey(String id) => 'remote_media_source_secret_v1_$id';
 
+enum RemoteWorkPlayOutcome { started, empty, superseded, failed }
+
 class RemoteLibraryController extends ChangeNotifier {
   RemoteLibraryController({
     required CrossPlatformSyncService syncService,
@@ -2034,10 +2036,33 @@ class RemoteLibraryController extends ChangeNotifier {
   PlaybackSessionLauncher get _requirePlaybackLauncher =>
       _playbackLauncher ?? (throw StateError('Playback launcher unavailable'));
 
+  int get directPlayEpoch => _directPlayEpoch;
+  RemoteWorkPlayOutcome _lastPlayWorkOutcome = RemoteWorkPlayOutcome.empty;
+  RemoteWorkPlayOutcome get lastPlayWorkOutcome => _lastPlayWorkOutcome;
+
   Future<bool> playWork(RemoteLibraryWork work) async {
     final launcher = _requirePlaybackLauncher;
-    _directPlayEpoch++;
-    return launcher.playDirect(loadPlayableTracks(work));
+    final epoch = ++_directPlayEpoch;
+    var emptyTracks = false;
+    final started = await launcher.playDirect(
+      loadPlayableTracks(work).then((tracks) {
+        if (epoch != _directPlayEpoch) return const <MusicTrack>[];
+        if (tracks.isEmpty) emptyTracks = true;
+        return tracks;
+      }),
+    );
+    if (started) {
+      _lastPlayWorkOutcome = RemoteWorkPlayOutcome.started;
+      return true;
+    }
+    if (epoch != _directPlayEpoch) {
+      _lastPlayWorkOutcome = RemoteWorkPlayOutcome.superseded;
+      return false;
+    }
+    _lastPlayWorkOutcome = emptyTracks
+        ? RemoteWorkPlayOutcome.empty
+        : RemoteWorkPlayOutcome.failed;
+    return false;
   }
 
   Future<bool> playTrack(RemoteLibraryWork work, RemoteMediaFile target) async {

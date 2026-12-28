@@ -31,6 +31,7 @@ import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_tab.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2661,6 +2662,7 @@ void main() {
   testWidgets(
     'online work cards localize voice actor separator, show subtitle badge, and pass top-right ribbon flag',
     (tester) async {
+      SharedPreferences.setMockInitialValues(const {'app_language': 'en'});
       final work = AsmrWork.fromJson(const {
         'id': 99,
         'title': 'Subtitled work',
@@ -2672,7 +2674,21 @@ void main() {
         ..publishedWorks = [work];
       final fixture = _categoryFixture(controller);
       await fixture.languageProvider.setLanguage(AppLanguage.en);
-      await _pumpCategory(tester, fixture, controller);
+      await _pumpCategory(
+        tester,
+        fixture,
+        controller,
+        ListenableBuilder(
+          listenable: fixture.languageProvider,
+          builder: (context, child) => Localizations.override(
+            context: context,
+            locale: fixture.languageProvider.locale,
+            delegates: GlobalMaterialLocalizations.delegates,
+            child: child,
+          ),
+          child: const AsmrTab(),
+        ),
+      );
       await pumpUntilFound(tester, find.text('Subtitled work'));
       await tester.pumpAndSettle();
 
@@ -2683,17 +2699,19 @@ void main() {
       final cover = tester.widget<AsmrWorkCover>(find.byType(AsmrWorkCover));
       expect(cover.hasTopRightRibbon, isTrue);
       expect(cover.hasSubtitle, isTrue);
-      final content = tester.widget<LibraryLikeMetadataWorkCardContent>(
-        find.byType(LibraryLikeMetadataWorkCardContent),
+      final content = tester.widget<LibraryLikeWorkCardContent>(
+        find.byType(LibraryLikeWorkCardContent),
       );
-      expect(content.listSeparator, ', ');
+      expect(content.lines.first.separator, ', ');
+      expect(content.lines.first.text, 'Alice, Bob');
 
       await fixture.languageProvider.setLanguage(AppLanguage.zh);
       await tester.pumpAndSettle();
-      final zhContent = tester.widget<LibraryLikeMetadataWorkCardContent>(
-        find.byType(LibraryLikeMetadataWorkCardContent),
+      final zhContent = tester.widget<LibraryLikeWorkCardContent>(
+        find.byType(LibraryLikeWorkCardContent),
       );
-      expect(zhContent.listSeparator, '\uFF0C');
+      expect(zhContent.lines.first.separator, '\uFF0C');
+      expect(zhContent.lines.first.text, 'Alice\uFF0CBob');
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: kBothPlatforms,

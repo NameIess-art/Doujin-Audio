@@ -163,6 +163,19 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump(const Duration(milliseconds: 200));
       expect(advances, [('primary', true), ('primary', false)]);
+      unawaited(showDialog<void>(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (_) => const AlertDialog(content: Text('Modal')),
+      ));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(advances, [('primary', true), ('primary', false)]);
+      expect(resumed, ['primary']);
       expect(allowed.value, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -244,7 +257,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump(const Duration(milliseconds: 200));
-      expect(resumed, ['primary']);
+      expect(resumed, isEmpty);
       allowed.value = true;
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -363,7 +376,7 @@ void main() {
   );
 
   testWidgets(
-    'space activates focused button while Ctrl space controls playback',
+    'space activates focused button and Ctrl space leaves playback alone',
     (tester) async {
       var activated = 0;
       await tester.pumpWidget(
@@ -385,7 +398,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      expect(resumed, ['primary']);
+      expect(resumed, isEmpty);
       await tester.pump(const Duration(milliseconds: 200));
     },
     variant: kWindowsPlatform,
@@ -650,7 +663,7 @@ void main() {
         tester.getSize(find.byType(AppGlassSurface)).width,
         closeTo(680, 0.5),
       );
-      final shortcut = tester.getRect(find.text('Space / Ctrl + Space'));
+      final shortcut = tester.getRect(find.text('Space'));
       final action = tester.getRect(
         find.text(language.tr('keyboard_shortcuts_toggle')).first,
       );

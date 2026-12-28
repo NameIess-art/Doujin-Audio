@@ -313,6 +313,99 @@ void main() {
     },
   );
 
+  test('cancel stops a streaming update, removes partial data and allows retry', () async {
+    var attempts = 0;
+    server.listen((request) async {
+      if (request.uri.path == '/checksum') {
+        request.response.write('${sha256.convert(payload)}  $assetName');
+      } else {
+        request.response.contentLength = payload.length;
+        if (++attempts == 1) {
+          request.response.bufferOutput = false;
+          request.response.add(payload.take(4).toList());
+          await request.response.flush();
+          return;
+        }
+        request.response.add(payload);
+      }
+      await request.response.close();
+    });
+    final update = info(checksumPath: 'checksum');
+    final started = Completer<void>();
+    final download = service.downloadUpdate(update, onProgress: (progress) {
+      if (progress != null && progress > 0 && progress < 1) started.complete();
+    });
+    final failure = expectLater(
+      download,
+      throwsA(isA<AppUpdateDownloadCancelledException>()),
+    );
+    try {
+      await started.future.timeout(const Duration(seconds: 5));
+    } finally {
+      service.cancelDownload();
+    }
+    await failure.timeout(const Duration(seconds: 5));
+    expect(Directory('${tempDir.path}/updates').listSync(), isEmpty);
+    final file = await service.downloadUpdate(update, onProgress: (_) {});
+    expect(await file.readAsBytes(), payload);
+  });
+
+  test('malformed and mismatched checksum manifests throw AppUpdateChecksumException', () {
+    expect(
+      () => AppUpdateService.parseExpectedChecksum('not-a-hash', assetName),
+      throwsA(isA<AppUpdateChecksumException>()),
+    );
+    expect(
+      () => AppUpdateService.parseExpectedChecksum(
+        '${sha256.convert(payload)}  other-asset.apk',
+        assetName,
+      ),
+      throwsA(isA<AppUpdateChecksumException>()),
+    );
+  });
+
+  test('cancel rejects concurrent callers and allows queued different-identity download', () async {
+    final firstEntered = Completer<void>();
+    final secondPayload = utf8.encode('second-update-binary');
+    var downloadRequest = 0;
+    server.listen((request) async {
+      if (request.uri.path == '/checksum-1') {
+        request.response.write('${sha256.convert(payload)}  $assetName');
+      } else if (request.uri.path == '/checksum-2') {
+        request.response.write('${sha256.convert(secondPayload)}  next.apk');
+      } else if (++downloadRequest == 1) {
+        request.response.contentLength = payload.length;
+        request.response.bufferOutput = false;
+        request.response.add(payload.take(2).toList());
+        await request.response.flush();
+        if (!firstEntered.isCompleted) firstEntered.complete();
+        return;
+      } else {
+        request.response.contentLength = secondPayload.length;
+        request.response.add(secondPayload);
+      }
+      await request.response.close();
+    });
+    final firstUpdate = info(checksumPath: 'checksum-1');
+    final secondUpdate = info(checksumPath: 'checksum-2', name: 'next.apk');
+    final callerA = service.downloadUpdate(firstUpdate, onProgress: (_) {});
+    final callerB = service.downloadUpdate(firstUpdate, onProgress: (_) {});
+    final queuedNext = service.downloadUpdate(secondUpdate, onProgress: (_) {});
+    final expectA = expectLater(
+      callerA,
+      throwsA(isA<AppUpdateDownloadCancelledException>()),
+    );
+    final expectB = expectLater(
+      callerB,
+      throwsA(isA<AppUpdateDownloadCancelledException>()),
+    );
+    await firstEntered.future.timeout(const Duration(seconds: 5));
+    service.cancelDownload();
+    await Future.wait([expectA, expectB]);
+    final nextFile = await queuedNext.timeout(const Duration(seconds: 5));
+    expect(await nextFile.readAsBytes(), secondPayload);
+  });
+
   test(
     'dispose cancels an active download without retaining partial files',
     () async {
@@ -652,7 +745,7 @@ void main() {
         info(checksumPath: 'checksum'),
         onProgress: progress.add,
       ),
-      throwsFormatException,
+      throwsA(isA<AppUpdateChecksumException>()),
     );
     expect(progress, isNot(contains(1)));
     expect(

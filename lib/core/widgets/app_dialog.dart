@@ -738,8 +738,14 @@ class _AppModalLayoutDelegate extends SingleChildLayoutDelegate {
           ),
         );
     return Offset(
-      position.dx.clamp(available.left, available.right - childSize.width),
-      position.dy.clamp(available.top, available.bottom - childSize.height),
+      position.dx.clamp(
+        available.left,
+        math.max(available.left, available.right - childSize.width),
+      ),
+      position.dy.clamp(
+        available.top,
+        math.max(available.top, available.bottom - childSize.height),
+      ),
     );
   }
 
@@ -1423,6 +1429,8 @@ class _AppDialogState extends State<AppDialog> {
             builder: (context, constraints) {
               // On very short viewports (e.g. landscape mobile with IME),
               // scroll header, body, and actions together so nothing overflows.
+              // Keep a bounded minimum layout height for non-scrollable bodies
+              // that host Flexible/Expanded descendants (such as pickers).
               if (constraints.hasBoundedHeight && constraints.maxHeight < 220) {
                 return Material(
                   type: MaterialType.transparency,
@@ -1430,25 +1438,50 @@ class _AppDialogState extends State<AppDialog> {
                     padding: const EdgeInsets.symmetric(
                       vertical: AppSpacing.sm,
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        header,
-                        const SizedBox(height: AppSpacing.sm),
-                        Padding(
-                          padding: widget.contentPadding,
-                          child: keyedContent,
-                        ),
-                        if (widget.actions != null) ...[
-                          const SizedBox(height: AppSpacing.sm),
-                          Padding(
-                            padding: horizontalPadding,
-                            child: widget.actions!,
+                    child: widget.scrollable
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              header,
+                              const SizedBox(height: AppSpacing.sm),
+                              Padding(
+                                padding: widget.contentPadding,
+                                child: keyedContent,
+                              ),
+                              if (widget.actions != null) ...[
+                                const SizedBox(height: AppSpacing.sm),
+                                Padding(
+                                  padding: horizontalPadding,
+                                  child: widget.actions!,
+                                ),
+                              ],
+                            ],
+                          )
+                        : ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 220),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                header,
+                                const SizedBox(height: AppSpacing.sm),
+                                Flexible(
+                                  child: Padding(
+                                    padding: widget.contentPadding,
+                                    child: keyedContent,
+                                  ),
+                                ),
+                                if (widget.actions != null) ...[
+                                  const SizedBox(height: AppSpacing.sm),
+                                  Padding(
+                                    padding: horizontalPadding,
+                                    child: widget.actions!,
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ],
-                      ],
-                    ),
                   ).withWindowsSmoothScroll(),
                 );
               }

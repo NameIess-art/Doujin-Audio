@@ -1023,7 +1023,10 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     Widget menu = card;
     if (fitContent) {
       menu = useLazyRows
-          ? SizedBox(width: double.infinity, child: card)
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: SizedBox(width: double.infinity, child: card),
+            )
           : IntrinsicWidth(child: card);
     }
     return contextMenu ? _ContextMenuSize(child: menu) : menu;

@@ -50,6 +50,7 @@ class AsmrDownloadTaskSnapshot {
     Set<String> manuallyRetryingFilePaths = const {},
     List<AsmrTrackFile> selectedRoots = const [],
   }) => AsmrDownloadTaskSnapshot._(
+    instanceId: Object(),
     work: work,
     destinationRoot: destinationRoot,
     workFolderName: workFolderName,
@@ -84,6 +85,7 @@ class AsmrDownloadTaskSnapshot {
   );
 
   AsmrDownloadTaskSnapshot._({
+    required this.instanceId,
     required this.work,
     required this.destinationRoot,
     required this.workFolderName,
@@ -147,6 +149,8 @@ class AsmrDownloadTaskSnapshot {
   final int failedFiles;
   final int totalBytes;
   final int downloadedBytes;
+  // Undo callbacks live only in this process. Progress updates retain identity.
+  final Object instanceId;
   final DateTime startedAt;
   final String? currentItemPath;
   final String? coverOutputPath;
@@ -262,6 +266,7 @@ class AsmrDownloadTaskSnapshot {
   }
 
   AsmrDownloadTaskSnapshot copyWith({
+    bool newInstance = false,
     String? workFolderName,
     AsmrDownloadTaskStatus? status,
     AsmrDownloadConflictPolicy? conflictPolicy,
@@ -288,6 +293,7 @@ class AsmrDownloadTaskSnapshot {
     List<AsmrTrackFile>? selectedRoots,
   }) {
     return AsmrDownloadTaskSnapshot._(
+      instanceId: newInstance ? Object() : instanceId,
       work: work,
       destinationRoot: destinationRoot,
       workFolderName: workFolderName ?? this.workFolderName,

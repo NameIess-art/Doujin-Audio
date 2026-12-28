@@ -1009,6 +1009,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
                 : LibraryLikeSingleAudioCardContent(
                     title: resolvedTitle,
                     lines: buildLibraryLikeInfoLines(
+                      context: context,
                       metadata: resolvedMetadata,
                       voiceActorLabel: voiceActorLabel,
                       circleLabel: circleLabel,

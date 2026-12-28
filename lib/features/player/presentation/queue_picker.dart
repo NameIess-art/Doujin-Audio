@@ -204,6 +204,7 @@ Future<void> choosePlaybackQueue(
   );
   final existing = await choice.future;
   if (!creating && existing == null) return;
+  String? createdQueueId;
   try {
     if (!context.mounted || (creating && closed)) return;
     final batch = await prepare();
@@ -215,7 +216,7 @@ Future<void> choosePlaybackQueue(
         existing ??
         (batch.entries.isEmpty
             ? null
-            : playback
+            : createdQueueId = playback
                   .createPlaybackQueue(
                     queueName ??
                         lang.tr('default_playback_queue_name', {
@@ -229,8 +230,13 @@ Future<void> choosePlaybackQueue(
         queue != null &&
         !hidden(id) &&
         await playback.addPlaybackQueueEntries(id, batch.entries);
+    if (!added && createdQueueId != null) {
+      unawaited(playback.removeSession(createdQueueId));
+      createdQueueId = null;
+    }
     if (!context.mounted) return;
     if (added) {
+      createdQueueId = null;
       showAppSnackBar(
         context,
         lang.tr(
@@ -253,6 +259,10 @@ Future<void> choosePlaybackQueue(
       return;
     }
   } catch (error, stack) {
+    if (createdQueueId != null) {
+      unawaited(playback.removeSession(createdQueueId));
+      createdQueueId = null;
+    }
     AppLogService.warning(
       'queue_append_failed',
       error: error,

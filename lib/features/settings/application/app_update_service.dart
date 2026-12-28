@@ -24,6 +24,16 @@ import 'app_update_models.dart';
 
 part 'app_update_github_models.dart';
 
+class AppUpdateChecksumException extends FormatException {
+  const AppUpdateChecksumException([
+    super.message = 'Update checksum verification failed.',
+  ]);
+}
+
+class AppUpdateDownloadCancelledException implements Exception {
+  const AppUpdateDownloadCancelledException();
+}
+
 class AppUpdateService {
   AppUpdateService({
     UpdatePlatformService? platform,
@@ -67,6 +77,8 @@ class AppUpdateService {
   final int _maxDownloadBytes;
   ({String path, String checksum, CachePathLease lease})? _verifiedDownload;
   HttpClient? _downloadClient;
+  bool _downloadCancelled = false;
+  SendPort? _hashCancellation;
   String? _downloadWritePath;
   bool _disposed = false;
   String? _activeDownloadIdentity;
@@ -76,10 +88,26 @@ class AppUpdateService {
   final Map<String, Future<UpdateInstallResult>> _activeInstalls =
       <String, Future<UpdateInstallResult>>{};
 
+  void cancelDownload() {
+    if (_activeDownload == null || _downloadCancelled) return;
+    _downloadCancelled = true;
+    _abortDownload();
+  }
+
+  void _abortDownload() {
+    _hashCancellation?.send(null);
+    _downloadClient?.close(force: true);
+  }
+
+  void _checkDownload() {
+    if (_downloadCancelled) throw const AppUpdateDownloadCancelledException();
+    if (_disposed) throw StateError('Update service has been disposed.');
+  }
+
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _downloadClient?.close(force: true);
+    _abortDownload();
     _verifiedDownload?.lease.release();
     _verifiedDownload = null;
   }
@@ -391,6 +419,7 @@ class AppUpdateService {
       return downloadUpdate(info, onProgress: onProgress);
     }
 
+    _downloadCancelled = false;
     _activeDownloadIdentity = identity;
     _downloadListeners.add(onProgress);
     void broadcast(double? progress) {
@@ -422,7 +451,7 @@ class AppUpdateService {
     required void Function(double? progress) onProgress,
   }) async {
     final tempDir = await _temporaryDirectoryProvider();
-    if (_disposed) throw StateError('Update service has been disposed.');
+    _checkDownload();
     final assetName = info.assetName;
     final assetUrl = info.assetUrl;
     if (assetName == null || assetUrl == null || !info.canDownload) {
@@ -443,6 +472,7 @@ class AppUpdateService {
         ),
       ),
     );
+    _checkDownload();
     final partialFile = File('${file.path}.part');
     final filePath = path.normalize(file.absolute.path);
     final cacheLease = AppCacheService.protectPaths(<String>[
@@ -470,13 +500,14 @@ class AppUpdateService {
         checksumUrl,
         assetName,
       );
+      _checkDownload();
       final verified = _verifiedDownload;
       if (verified?.path == filePath &&
           verified?.checksum == expectedChecksum &&
           await file.exists() &&
-          await _fileChecksum(file.path) == expectedChecksum) {
+          await _downloadChecksum(file.path) == expectedChecksum) {
         onProgress(1);
-        if (_disposed) throw StateError('Update service has been disposed.');
+        _checkDownload();
         final previous = _verifiedDownload;
         _verifiedDownload = (
           path: filePath,
@@ -487,7 +518,7 @@ class AppUpdateService {
         previous?.lease.release();
         return file;
       }
-      if (_disposed) throw StateError('Update service has been disposed.');
+      _checkDownload();
       if (_activeInstalls.containsKey(filePath)) {
         throw StateError('Cannot replace an update while it is installing.');
       }
@@ -498,6 +529,7 @@ class AppUpdateService {
       ownsOutput = true;
       if (await file.exists()) await file.delete();
       if (await partialFile.exists()) await partialFile.delete();
+      _checkDownload();
       final request = await client
           .getUrl(Uri.parse(assetUrl))
           .timeout(_requestTimeout);
@@ -520,6 +552,7 @@ class AppUpdateService {
       try {
         if (total <= 0) onProgress(null);
         await for (final chunk in response.timeout(_downloadIdleTimeout)) {
+          _checkDownload();
           received += chunk.length;
           if (received > _maxDownloadBytes) {
             throw const HttpException(
@@ -541,14 +574,16 @@ class AppUpdateService {
       } finally {
         await sink.close();
       }
-      if (await _fileChecksum(partialFile.path) != expectedChecksum) {
-        throw const FormatException('Update checksum verification failed.');
+      if (await _downloadChecksum(partialFile.path) != expectedChecksum) {
+        throw const AppUpdateChecksumException();
       }
       await partialFile.rename(file.path);
       await file.setLastModified(_clock());
+      _checkDownload();
       await AppCacheService.enforceLimit();
+      _checkDownload();
       onProgress(1);
-      if (_disposed) throw StateError('Update service has been disposed.');
+      _checkDownload();
       final previous = _verifiedDownload;
       // Android hands a FileProvider URI to an external installer and returns
       // before it finishes reading. Keep at most this one verified package until
@@ -582,6 +617,7 @@ class AppUpdateService {
           );
         }
       }
+      if (_downloadCancelled) throw const AppUpdateDownloadCancelledException();
       rethrow;
     } finally {
       client.close(force: true);
@@ -591,9 +627,39 @@ class AppUpdateService {
     }
   }
 
-  static Future<String> _fileChecksum(String filePath) => Isolate.run(() async {
-    final digest = await sha256.bind(File(filePath).openRead()).first;
-    return digest.toString();
+  Future<String> _downloadChecksum(String filePath) async {
+    _checkDownload();
+    final ready = ReceivePort();
+    ready.listen((port) {
+      _hashCancellation = port as SendPort;
+      if (_downloadCancelled || _disposed) _hashCancellation!.send(null);
+    });
+    try {
+      final checksum = await _fileChecksum(filePath, ready.sendPort);
+      _checkDownload();
+      return checksum;
+    } finally {
+      ready.close();
+      _hashCancellation = null;
+    }
+  }
+
+  static Future<String> _fileChecksum(
+    String filePath, [
+    SendPort? ready,
+  ]) => Isolate.run(() async {
+    // Stop reading before cleanup, without interrupting install verification.
+    final cancellation = ready == null ? null : ReceivePort();
+    var cancelled = false;
+    cancellation?.listen((_) => cancelled = true);
+    ready?.send(cancellation!.sendPort);
+    try {
+      final bytes = File(filePath).openRead().takeWhile((_) => !cancelled);
+      final digest = await sha256.bind(bytes).first;
+      return digest.toString();
+    } finally {
+      cancellation?.close();
+    }
   });
 
   Future<String> _downloadExpectedChecksum(
@@ -612,12 +678,17 @@ class AppUpdateService {
     }
     if (response.contentLength > _maxChecksumBytes) {
       await response.listen(null).cancel();
-      throw const FormatException('Update checksum file is too large.');
+      throw const AppUpdateChecksumException(
+        'Update checksum file is too large.',
+      );
     }
     final chunks = BytesBuilder(copy: false);
     await for (final chunk in response.timeout(_downloadIdleTimeout)) {
+      _checkDownload();
       if (chunks.length + chunk.length > _maxChecksumBytes) {
-        throw const FormatException('Update checksum file is too large.');
+        throw const AppUpdateChecksumException(
+          'Update checksum file is too large.',
+        );
       }
       chunks.add(chunk);
     }
@@ -632,12 +703,12 @@ class AppUpdateService {
       r'^([a-fA-F0-9]{64})(?:\s+\*?.+)?$',
     ).firstMatch(trimmed);
     if (match == null) {
-      throw const FormatException('Update checksum file is invalid.');
+      throw const AppUpdateChecksumException('Update checksum file is invalid.');
     }
     final listedName = trimmed.split(RegExp(r'\s+')).skip(1).join(' ');
     if (listedName.isNotEmpty &&
         listedName.replaceFirst('*', '') != assetName) {
-      throw const FormatException(
+      throw const AppUpdateChecksumException(
         'Update checksum does not describe the selected asset.',
       );
     }

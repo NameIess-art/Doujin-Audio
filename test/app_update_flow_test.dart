@@ -21,7 +21,7 @@ class _FakeAppUpdateService extends AppUpdateService {
   final File downloadedFile;
   bool installPermissionGranted = false;
   bool openSettingsResult = true;
-  bool failDownload = false;
+  Object? downloadError;
   bool reportInitialProgress = true;
   Completer<void>? pending;
   int openSettingsCalls = 0;
@@ -45,13 +45,16 @@ class _FakeAppUpdateService extends AppUpdateService {
   }
 
   @override
+  void cancelDownload() {
+    pending!.completeError(const AppUpdateDownloadCancelledException());
+  }
+
+  @override
   Future<File> downloadUpdate(
     AppUpdateInfo info, {
     required void Function(double? progress) onProgress,
   }) async {
-    if (failDownload) {
-      throw StateError('download failed');
-    }
+    if (downloadError case final error?) throw error;
     if (pending != null) {
       if (reportInitialProgress) {
         onProgress(0.42);
@@ -95,9 +98,9 @@ const _availableUpdate = AppUpdateInfo(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final minimize in [true, false]) {
+  for (final cancel in [true, false]) {
     testWidgets(
-      'automatic update shows progress and finishes with minimize=$minimize',
+      'automatic update shows progress and finishes with cancel=$cancel',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(320, 700));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -150,13 +153,29 @@ void main() {
           find.text(language.tr('downloading_update', {'percent': '42'})),
           findsOneWidget,
         );
-        if (minimize) {
-          await tester.tap(
-            find.text(language.tr('update_download_background')),
-          );
+        if (cancel) {
+          await tester.tapAt(const Offset(4, 4));
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(AppDialog), findsOneWidget);
+          await tester.tap(find.text(language.tr('update_cancel_download')));
           await tester.pumpAndSettle();
           expect(find.byType(AppDialog), findsNothing);
-          expect(operations.isBusy(UiOperationScope.settingsUpdate), isTrue);
+          await result;
+          expect(
+            operations.operationFor(UiOperationScope.settingsUpdate).phase,
+            UiOperationPhase.idle,
+          );
+          expect(
+            find.text(language.tr('update_download_cancelled')),
+            findsOneWidget,
+          );
+          expect(
+            find.text(language.tr('update_download_failed')),
+            findsNothing,
+          );
+          expect(service.installCalls, 0);
+          return;
         }
         service.pending!.complete();
         await tester.pumpAndSettle();
@@ -298,76 +317,91 @@ void main() {
     },
   );
 
-  testWidgets(
-    'update download failure floats at the header and clears operation state',
-    (tester) async {
-      final operations = UiOperationService();
-      final permissionController = PermissionActionController();
-      final language = AppLanguageProvider();
-      final file = File('/tmp/internal/update.exe');
-      final service = _FakeAppUpdateService(downloadedFile: file)
-        ..failDownload = true
-        ..installPermissionGranted = true;
-      final flow = AppUpdateFlow(
-        permissionController: permissionController,
-        languageProvider: language,
-        updateService: service,
-        checkLatest: () async => _availableUpdate,
-      );
-      addTearDown(operations.dispose);
-      addTearDown(permissionController.dispose);
-      addTearDown(service.dispose);
-      addTearDown(language.dispose);
-      late BuildContext context;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (value) {
-              context = value;
-              return const Scaffold();
-            },
+  for (final checksum in [false, true]) {
+    testWidgets(
+      'update failure clears operation state and offers retry (checksum=$checksum)',
+      (tester) async {
+        final operations = UiOperationService();
+        final permissionController = PermissionActionController();
+        final language = AppLanguageProvider();
+        final file = File('/tmp/internal/update.exe');
+        final service = _FakeAppUpdateService(downloadedFile: file)
+          ..downloadError = checksum
+              ? const AppUpdateChecksumException()
+              : StateError('download failed')
+          ..installPermissionGranted = true;
+        final flow = AppUpdateFlow(
+          permissionController: permissionController,
+          languageProvider: language,
+          updateService: service,
+          checkLatest: () async => _availableUpdate,
+        );
+        addTearDown(operations.dispose);
+        addTearDown(permissionController.dispose);
+        addTearDown(service.dispose);
+        addTearDown(language.dispose);
+        late BuildContext context;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return const Scaffold();
+              },
+            ),
           ),
-        ),
-      );
+        );
 
-      final flowFuture = flow.checkAndPresent(
-        context: context,
-        operations: operations,
-      );
-      await tester.pumpAndSettle();
+        final flowFuture = flow.checkAndPresent(
+          context: context,
+          operations: operations,
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text(language.tr('open_release_page')));
-      await tester.pump();
-      expect(service.openReleasePageCalls, 1);
+        await tester.tap(find.text(language.tr('open_release_page')));
+        await tester.pump();
+        expect(service.openReleasePageCalls, 1);
 
-      await tester.tap(find.text(language.tr('download_update')));
-      await tester.pumpAndSettle();
-      expect(find.text(language.tr('update_download_failed')), findsOneWidget);
+        await tester.tap(find.text(language.tr('download_update')));
+        await tester.pumpAndSettle();
+        final title = checksum
+            ? 'update_checksum_failed'
+            : 'update_download_failed';
+        expect(find.text(language.tr(title)), findsOneWidget);
+        expect(find.text(language.tr('${title}_next_step')), findsOneWidget);
+        if (checksum) {
+          expect(
+            find.text(language.tr('update_download_failed')),
+            findsNothing,
+          );
+        }
+        expect(service.installCalls, 0);
 
-      final feedback = find.byType(AppFeedbackSurface);
-      expect(feedback, findsOneWidget);
-      expect(tester.getTopLeft(feedback).dy, lessThan(100));
-      expect(find.byType(AppDialog), findsNothing);
-      await flowFuture;
+        final feedback = find.byType(AppFeedbackSurface);
+        expect(feedback, findsOneWidget);
+        expect(tester.getTopLeft(feedback).dy, lessThan(100));
+        expect(find.byType(AppDialog), findsNothing);
+        await flowFuture;
 
-      expect(
-        operations.operationFor(UiOperationScope.settingsUpdate).hasError,
-        isFalse,
-      );
-      expect(
-        operations.operationFor(UiOperationScope.settingsUpdate).phase,
-        UiOperationPhase.idle,
-      );
-      expect(find.text(language.tr('open_release_page')), findsOneWidget);
-      service
-        ..failDownload = false
-        ..installPermissionGranted = true;
-      await tester.tap(find.text(language.tr('retry')));
-      await tester.pumpAndSettle();
-      expect(service.installCalls, 1);
-      expect(find.text(language.tr('update_download_failed')), findsNothing);
-    },
-  );
+        expect(
+          operations.operationFor(UiOperationScope.settingsUpdate).hasError,
+          isFalse,
+        );
+        expect(
+          operations.operationFor(UiOperationScope.settingsUpdate).phase,
+          UiOperationPhase.idle,
+        );
+        expect(find.text(language.tr('open_release_page')), findsOneWidget);
+        service
+          ..downloadError = null
+          ..installPermissionGranted = true;
+        await tester.tap(find.text(language.tr('retry')));
+        await tester.pumpAndSettle();
+        expect(service.installCalls, 1);
+        expect(find.text(language.tr(title)), findsNothing);
+      },
+    );
+  }
 
   testWidgets(
     'nested update progress dialog dismisses cleanly without closing parent dialog',
@@ -423,7 +457,7 @@ void main() {
 
       expect(service.installCalls, 1);
       expect(find.text('Parent dialog'), findsOneWidget);
-      expect(find.text(language.tr('update_download_background')), findsNothing);
+      expect(find.text(language.tr('update_cancel_download')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

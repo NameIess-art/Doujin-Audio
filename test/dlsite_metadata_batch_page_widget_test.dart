@@ -20,6 +20,7 @@ import 'package:doujin_audio/features/library/application/dlsite_metadata_servic
 import 'package:doujin_audio/features/library/application/library_service.dart';
 import 'package:doujin_audio/features/library/domain/audio_library_category.dart';
 import 'package:doujin_audio/features/library/presentation/dlsite_metadata_batch_page.dart';
+import 'package:doujin_audio/features/library/presentation/dlsite_metadata_review_page.dart';
 
 import 'support/app_runtime_test_fixture.dart';
 
@@ -113,6 +114,81 @@ void main() {
     },
     variant: kBothPlatforms,
   );
+
+  testWidgets('cover preference stays fixed during remote submission', (tester) async {
+    final fixture = AppRuntimeWidgetTestFixture(
+      coverArtworkCacheService: CoverArtworkCacheService(
+        libraryService: LibraryService(),
+        remoteCoverDownloader: (_) async => null,
+      ),
+    );
+    addTearDown(fixture.dispose);
+    final pending = Completer<AudioDetail>();
+    final detail = resultEntry('001').detail;
+    bool? submitted;
+    await tester.pumpWidget(
+      fixture.build(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push<DlsiteMetadataReviewResult>(
+              MaterialPageRoute(
+                builder: (_) => DlsiteMetadataReviewPage(
+                  detail: detail,
+                  initialCandidates: [
+                    resultMetadata('001').copyWith(coverUrl: 'https://example.com/001.jpg'),
+                  ],
+                  remoteApplyMetadata: (current, metadata, {required saveCover}) {
+                    submitted = saveCover;
+                    return pending.future;
+                  },
+                ),
+              ),
+            ),
+            child: const Text('Review'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    final cover = find.byType(SwitchListTile);
+    await tester.tap(cover);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
+    await tester.pump();
+    expect(submitted, isFalse);
+    expect(tester.widget<SwitchListTile>(cover).onChanged, isNull);
+    pending.complete(detail);
+    await tester.pumpAndSettle();
+    expect(find.text('Review'), findsOneWidget);
+  });
+
+  testWidgets('skipping every found work ends only the current review pass', (
+    tester,
+  ) async {
+    final fixture = AppRuntimeWidgetTestFixture();
+    addTearDown(fixture.dispose);
+    final session = DlsiteMetadataBatchSession(
+      entries: [resultEntry('001'), resultEntry('002')],
+      lookup: (query) async => [resultMetadata(query.rjCode!.substring(5))],
+    );
+    await tester.pumpWidget(
+      fixture.build(DlsiteMetadataBatchResultsPage(session: session)),
+    );
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('batch_metadata_result_0'));
+    final skip = find.byKey(const ValueKey('dlsite_review_batch_skip'));
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    await tester.tap(skip);
+    await tester.pumpAndSettle();
+    await tester.tap(skip);
+    await tester.pumpAndSettle();
+    expect(first, findsOneWidget);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(skip, findsOneWidget);
+  }, variant: kBothPlatforms);
 
   testWidgets('batch results render lookup status and defer covered updates', (
     tester,

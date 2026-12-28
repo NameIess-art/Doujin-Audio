@@ -3514,6 +3514,15 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('audio_detail_edit_fetch_info')),
         );
+        await _settleDetail(tester);
+        expect(find.text(fixture.languageProvider.tr('metadata_unsaved_title')), findsOneWidget);
+        await tester.tap(find.text(fixture.languageProvider.tr('cancel')));
+        await _settleDetail(tester);
+        expect(tester.widget<TextField>(rjField).controller!.text, '00123456');
+        expect(metadataService.requests, isEmpty);
+        await tester.tap(editFetchButton);
+        await _settleDetail(tester);
+        await tester.tap(find.text(fixture.languageProvider.tr('discard_changes')));
         await _waitForCondition(tester, () => find.text('Fetched work title').evaluate().isEmpty, maxAttempts: 40);
         await _settleDetail(tester);
 

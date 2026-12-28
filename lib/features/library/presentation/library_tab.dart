@@ -908,6 +908,13 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
     final selectedRemoteSource = ref.watch(
       remoteLibraryControllerProvider.select((c) => c.selectedSource),
     );
+    if (_isSelectionMode && selectedRemoteSource == null) {
+      final removals = ref.watch(undoableRemovalStateProvider);
+      for (final key in removals.hiddenKeys) {
+        if (key.namespace == 'library') _selectedLibraryPaths.remove(key.id);
+      }
+      if (_selectedLibraryPaths.isEmpty) _isSelectionMode = false;
+    }
     _renderedLibraryItemCount = remoteSources.length + 1;
     final topTotalHeight = expandedHeaderInset;
     // Remove the extra 96px to make content flush with the bottom dock.
@@ -1028,9 +1035,12 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                         ),
                                       )
                                       .toSet();
-                                  final tree = headerRef.watch(
-                                    librarySortedTreeUiProvider,
-                                  );
+                                  final tree = headerRef
+                                      .watch(undoableRemovalStateProvider)
+                                      .filterVisible(
+                                        headerRef.watch(librarySortedTreeUiProvider),
+                                        (node) => libraryRemovalKey(node.path),
+                                      );
                                   final selectableCount = tree
                                       .where(isSelectableLibraryNode)
                                       .length;

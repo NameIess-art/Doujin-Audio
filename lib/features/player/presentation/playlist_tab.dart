@@ -15,6 +15,7 @@ import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/main_tab_state_mixin.dart';
 import '../../../app/presentation/screen_view_models.dart';
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -150,9 +151,16 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     _selection.value = next;
   }
 
-  void _reconcileSelection(PlaylistStructureState structureState) {
+  void _reconcileSelection(
+    PlaylistStructureState structureState,
+    UndoableRemovalState removalState,
+  ) {
     if (_selectedSessionIds.isEmpty) return;
-    final availableSessionIds = structureState.entries
+    final availableSessionIds = removalState
+        .filterVisible(
+          structureState.entries,
+          (entry) => playbackSessionRemovalKey(entry.id),
+        )
         .map((entry) => entry.id)
         .toSet();
     if (_selectedSessionIds.every(availableSessionIds.contains)) return;
@@ -400,9 +408,15 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
                                       ),
                                     );
                                 final count = selectedIds.length;
-                                final entries = ref
-                                    .watch(playlistStructureUiProvider)
-                                    .entries;
+                                final removalState = ref.watch(
+                                  undoableRemovalStateProvider,
+                                );
+                                final entries = removalState.filterVisible(
+                                  ref
+                                      .watch(playlistStructureUiProvider)
+                                      .entries,
+                                  (entry) => playbackSessionRemovalKey(entry.id),
+                                );
                                 final commands = _addingToQueue
                                     ? const <ItemCommand>[]
                                     : PlaylistBatchActions.actions(
@@ -642,7 +656,14 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     ref.listen(playlistStructureUiProvider, (_, next) {
-      if (mounted && _isActive) _reconcileSelection(next);
+      if (mounted) {
+        _reconcileSelection(next, ref.read(undoableRemovalStateProvider));
+      }
+    });
+    ref.listen(undoableRemovalStateProvider, (_, next) {
+      if (mounted) {
+        _reconcileSelection(ref.read(playlistStructureUiProvider), next);
+      }
     });
     final structureState = ref.watch(playlistStructureUiProvider);
     final visibleEntries = ref.watch(playlistSortedEntriesUiProvider);

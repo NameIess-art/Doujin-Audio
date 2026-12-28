@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../core/media/audio_detail.dart';
+import '../../../core/ui/color_contrast.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -568,12 +569,17 @@ class _WindowsHoverableTitleState extends State<_WindowsHoverableTitle> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final hoverColor = appReadableAccentColor(
+      cs.primary,
+      const Color(0xFF141414),
+      minContrast: 4.5,
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.contextMenu,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: _hovered ? cs.primary : Colors.white),
+        style: TextStyle(color: _hovered ? hoverColor : Colors.white),
         child: widget.child,
       ),
     );

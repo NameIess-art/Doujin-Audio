@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -544,6 +544,8 @@ class _MyPageState extends ConsumerState<MyPage>
       bool loading = false,
       bool insetList = false,
     }) {
+      const titleInset = AppSpacing.md;
+      final side = insetList ? AppSpacing.xs : titleInset;
       final titleLabel = Text(
         title,
         style: titleStyle,
@@ -553,32 +555,15 @@ class _MyPageState extends ConsumerState<MyPage>
       return Card(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(
-          padding: EdgeInsets.all(insetList ? 12 : 16),
+          padding: EdgeInsets.fromLTRB(side, 0, side, side),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 32),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: insetList
-                            ? const EdgeInsetsDirectional.only(start: 8)
-                            : EdgeInsets.zero,
-                        child: AppLoadingTitle(
-                          loading: loading,
-                          child: titleLabel,
-                        ),
-                      ),
-                    ),
-                    if (trailing != null) ...[
-                      const SizedBox(width: 8),
-                      trailing,
-                    ],
-                  ],
-                ),
+              _MyModuleHeader(
+                titleTopInset: titleInset,
+                titleStartInset: titleInset - side,
+                title: AppLoadingTitle(loading: loading, child: titleLabel),
+                trailing: trailing,
               ),
               SizedBox(height: insetList ? 6 : 4),
               child,
@@ -989,83 +974,41 @@ class _MyPageState extends ConsumerState<MyPage>
         loading: state.isLoading,
         insetList: overview,
         trailing: overview
-            ? (cardWidth != null
-                  ? () {
-                      const chevron = Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                      );
-                      final compact =
-                          (cardWidth - 32) * 0.45 <
-                          MediaQuery.textScalerOf(context).scale(104);
-                      if (compact) {
-                        return IconButton(
-                          key: viewAllKey,
-                          tooltip: viewAllLabel,
-                          onPressed: viewAll,
-                          icon: chevron,
-                          style: appCompactIconButtonStyle(
-                            size: AppControlMetrics.compactIconButtonSize,
-                          ),
-                        );
-                      }
-                      return TextButton.icon(
-                        key: viewAllKey,
-                        style: appCompactTextButtonStyle(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                        ),
-                        iconAlignment: IconAlignment.end,
-                        icon: chevron,
-                        label: Text(
-                          viewAllLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onPressed: viewAll,
-                      );
-                    }()
-                  : Flexible(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          const chevron = Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                          );
-                          if (constraints.maxWidth <
-                              MediaQuery.textScalerOf(context).scale(104)) {
-                            return IconButton(
-                              key: viewAllKey,
-                              tooltip: viewAllLabel,
-                              onPressed: viewAll,
-                              icon: chevron,
-                              style: appCompactIconButtonStyle(
-                                size: AppControlMetrics.compactIconButtonSize,
-                              ),
-                            );
-                          }
-                          return TextButton.icon(
-                            key: viewAllKey,
-                            style: appCompactTextButtonStyle(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                            ),
-                            iconAlignment: IconAlignment.end,
-                            icon: chevron,
-                            label: Text(
-                              viewAllLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onPressed: viewAll,
-                          );
-                        },
-                      ),
-                    ))
+            ? () {
+                const chevron = Icon(Icons.chevron_right_rounded, size: 18);
+                final compact =
+                    cardWidth != null &&
+                    (cardWidth - 32) * 0.45 <
+                        MediaQuery.textScalerOf(context).scale(104);
+                if (compact) {
+                  return IconButton(
+                    key: viewAllKey,
+                    tooltip: viewAllLabel,
+                    onPressed: viewAll,
+                    icon: chevron,
+                    style: appCompactIconButtonStyle(
+                      size: AppControlMetrics.compactIconButtonSize,
+                    ),
+                  );
+                }
+                return TextButton.icon(
+                  key: viewAllKey,
+                  style: appCompactTextButtonStyle(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                  ),
+                  iconAlignment: IconAlignment.end,
+                  icon: chevron,
+                  label: Text(
+                    viewAllLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: viewAll,
+                );
+              }()
             : UnifiedPopupMenuButton<bool>(
                 tooltip: i18n.tr('my_manage_interests'),
                 icon: Icons.tune_rounded,
@@ -1147,7 +1090,9 @@ class _MyPageState extends ConsumerState<MyPage>
         LayoutBuilder(
           builder: (context, box) {
             final isThreeColumn = box.maxWidth >= 720;
-            final cardWidth = isThreeColumn ? (box.maxWidth - 32) / 3 : null;
+            final cardWidth = isThreeColumn
+                ? (box.maxWidth - 32) / 3
+                : box.maxWidth;
             final boxes = [
               for (final type in MyInterestType.values)
                 interestBox(type, overview: true, cardWidth: cardWidth),
@@ -1620,3 +1565,237 @@ _ListeningChartSlice _selectListeningChart(
   hasValue: state.hasValue,
   hasError: state.hasError,
 );
+
+/// Positions a module card's title at exact [titleTopInset] from the card top
+/// so title top/start margins stay equal regardless of trailing button height,
+/// while vertically centering [trailing] on the title.
+class _MyModuleHeader extends MultiChildRenderObjectWidget {
+  _MyModuleHeader({
+    required Widget title,
+    Widget? trailing,
+    required this.titleTopInset,
+    this.titleStartInset = 0,
+  }) : super(children: [title, ?trailing]);
+
+  final double titleTopInset;
+  final double titleStartInset;
+
+  @override
+  _RenderMyModuleHeader createRenderObject(BuildContext context) =>
+      _RenderMyModuleHeader(
+        titleTopInset: titleTopInset,
+        titleStartInset: titleStartInset,
+        textDirection: Directionality.of(context),
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMyModuleHeader renderObject,
+  ) => renderObject.update(
+    titleTopInset: titleTopInset,
+    titleStartInset: titleStartInset,
+    textDirection: Directionality.of(context),
+  );
+}
+
+class _MyModuleHeaderParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderMyModuleHeader extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _MyModuleHeaderParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _MyModuleHeaderParentData> {
+  static const double _spacing = AppSpacing.xs;
+
+  _RenderMyModuleHeader({
+    required double titleTopInset,
+    required double titleStartInset,
+    required TextDirection textDirection,
+  }) : _titleTopInset = titleTopInset,
+       _titleStartInset = titleStartInset,
+       _textDirection = textDirection;
+
+  double _titleTopInset;
+  double _titleStartInset;
+  TextDirection _textDirection;
+
+  void update({
+    required double titleTopInset,
+    required double titleStartInset,
+    required TextDirection textDirection,
+  }) {
+    if (_titleTopInset == titleTopInset &&
+        _titleStartInset == titleStartInset &&
+        _textDirection == textDirection) {
+      return;
+    }
+    _titleTopInset = titleTopInset;
+    _titleStartInset = titleStartInset;
+    _textDirection = textDirection;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _MyModuleHeaderParentData) {
+      child.parentData = _MyModuleHeaderParentData();
+    }
+  }
+
+  double _trailingTop(double titleHeight, double trailingHeight) =>
+      math.max(0.0, _titleTopInset + (titleHeight - trailingHeight) / 2);
+
+  ({Size size, Size title, Size trailing, double trailingTop}) _measure(
+    BoxConstraints constraints,
+    Size Function(RenderBox child, BoxConstraints childConstraints) measureChild,
+  ) {
+    final title = firstChild!;
+    final trailing = childAfter(title);
+    final bounded = constraints.hasBoundedWidth;
+    final maxWidth = bounded ? constraints.maxWidth : double.infinity;
+    final trailingSize = trailing == null
+        ? Size.zero
+        : measureChild(
+            trailing,
+            BoxConstraints(
+              maxWidth: bounded
+                  ? math.max(0.0, maxWidth - _titleStartInset)
+                  : double.infinity,
+              maxHeight: constraints.maxHeight,
+            ),
+          );
+    final titleMaxWidth = bounded
+        ? math.max(
+            0.0,
+            maxWidth -
+                _titleStartInset -
+                (trailing != null ? trailingSize.width + _spacing : 0.0),
+          )
+        : double.infinity;
+    final titleSize = measureChild(
+      title,
+      BoxConstraints(maxWidth: titleMaxWidth, maxHeight: constraints.maxHeight),
+    );
+    final width = bounded
+        ? maxWidth
+        : _titleStartInset +
+              titleSize.width +
+              (trailing != null ? _spacing + trailingSize.width : 0.0);
+    final trailingTop = trailing == null
+        ? 0.0
+        : _trailingTop(titleSize.height, trailingSize.height);
+    final height = math.max(
+      _titleTopInset + titleSize.height,
+      trailing == null ? 0.0 : trailingTop + trailingSize.height,
+    ).ceilToDouble();
+    return (
+      size: constraints.constrain(Size(width, height)),
+      title: titleSize,
+      trailing: trailingSize,
+      trailingTop: trailingTop,
+    );
+  }
+
+  double _intrinsicWidth(double height, {required bool max}) {
+    final title = firstChild;
+    if (title == null) return 0;
+    final trailing = childAfter(title);
+    double measure(RenderBox box) => max
+        ? box.getMaxIntrinsicWidth(height)
+        : box.getMinIntrinsicWidth(height);
+    return _titleStartInset +
+        measure(title) +
+        (trailing == null ? 0.0 : _spacing + measure(trailing));
+  }
+
+  double _intrinsicHeight(double width, {required bool max}) {
+    final title = firstChild;
+    if (title == null) return 0;
+    final trailing = childAfter(title);
+    var trailingWidth = 0.0;
+    var trailingHeight = 0.0;
+    if (trailing != null) {
+      trailingWidth = max
+          ? trailing.getMaxIntrinsicWidth(double.infinity)
+          : trailing.getMinIntrinsicWidth(double.infinity);
+      trailingHeight = max
+          ? trailing.getMaxIntrinsicHeight(trailingWidth)
+          : trailing.getMinIntrinsicHeight(trailingWidth);
+    }
+    final titleMaxWidth = width.isFinite
+        ? math.max(
+            0.0,
+            width -
+                _titleStartInset -
+                (trailing != null ? trailingWidth + _spacing : 0.0),
+          )
+        : double.infinity;
+    final titleHeight = max
+        ? title.getMaxIntrinsicHeight(titleMaxWidth)
+        : title.getMinIntrinsicHeight(titleMaxWidth);
+    final trailingTop = trailing == null
+        ? 0.0
+        : _trailingTop(titleHeight, trailingHeight);
+    return math.max(
+      _titleTopInset + titleHeight,
+      trailing == null ? 0.0 : trailingTop + trailingHeight,
+    ).ceilToDouble();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _intrinsicWidth(height, max: false);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _intrinsicWidth(height, max: true);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _intrinsicHeight(width, max: false);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _intrinsicHeight(width, max: true);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => firstChild == null
+      ? constraints.smallest
+      : _measure(constraints, (child, c) => child.getDryLayout(c)).size;
+
+  @override
+  void performLayout() {
+    final title = firstChild;
+    if (title == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final result = _measure(constraints, (child, c) {
+      child.layout(c, parentUsesSize: true);
+      return child.size;
+    });
+    final trailing = childAfter(title);
+    final isRtl = _textDirection == TextDirection.rtl;
+    (title.parentData! as _MyModuleHeaderParentData).offset = Offset(
+      isRtl
+          ? result.size.width - _titleStartInset - result.title.width
+          : _titleStartInset,
+      _titleTopInset,
+    );
+    if (trailing != null) {
+      (trailing.parentData! as _MyModuleHeaderParentData).offset = Offset(
+        isRtl ? 0.0 : result.size.width - result.trailing.width,
+        result.trailingTop,
+      );
+    }
+    size = result.size;
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+}

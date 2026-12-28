@@ -66,6 +66,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   // Ignore dialogs opened before a save, including results after it completes.
   int _saveGeneration = 0;
   int _editGeneration = 0;
+  int _undoGeneration = 0;
   String? _errorKey;
 
   bool get _canSave => _dirty && !_saving && _cuesValid;
@@ -167,6 +168,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       _cues = List<SubtitleCue>.of(previous.cues);
       _dirty = previous.dirty;
       _editGeneration++;
+      _undoGeneration++;
       _recomputeCuesValid();
     });
   }
@@ -507,6 +509,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final resolvedIndex = _resolveCueIndex(index, cue);
     if (resolvedIndex < 0) return;
     final deleteSaveGen = _saveGeneration;
+    final deleteUndoGen = _undoGeneration;
     late final int deleteEditGen;
     setState(() {
       _pushUndoSnapshot();
@@ -520,6 +523,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       _dirty = true;
       _recomputeCuesValid();
     });
+    var undoHandled = false;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     showAppSnackBar(
       context,
@@ -527,16 +531,30 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       isUndoAction: true,
       actionLabel: i18n.tr('undo'),
       onAction: () {
-        if (!mounted || _saving || _cues == null) return;
-        if (_editGeneration == deleteEditGen &&
-            _saveGeneration == deleteSaveGen &&
-            _canUndo) {
+        if (undoHandled || !mounted || _saving || _cues == null) return;
+        undoHandled = true;
+        if (_saveGeneration != deleteSaveGen ||
+            _undoGeneration != deleteUndoGen) {
+          return;
+        }
+        if (_editGeneration == deleteEditGen && _canUndo) {
           _undo();
           return;
         }
+        // If the deleted cue instance was already restored, do not duplicate it.
+        if (_cues!.any((existing) => identical(existing, cue))) return;
         _editCues((cues) {
           final restoreIndex = resolvedIndex.clamp(0, cues.length);
-          cues.insert(restoreIndex, cue);
+          cues.insert(
+            restoreIndex,
+            SubtitleCue(
+              start: cue.start,
+              end: cue.end,
+              text: cue.text,
+              originalText: cue.originalText,
+              assSourceLine: cue.assSourceLine,
+            ),
+          );
         });
       },
     );

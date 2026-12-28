@@ -395,7 +395,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
       [sessionId],
     );
     if (staged && context.mounted) {
-      Navigator.of(context).pop();
+      AppMenuHandle.dismissOf(context);
     }
   }
 }

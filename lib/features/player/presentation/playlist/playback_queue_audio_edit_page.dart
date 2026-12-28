@@ -95,6 +95,7 @@ class _PlaybackQueueAudioEditPageState
   int? _draggedIndex;
   VoidCallback? _pendingDrop;
   bool _didPop = false;
+  bool _missingQueuePopScheduled = false;
   int? _dragPointerId;
   double? _latestDragPointerY;
   double? _dragTriggerY;
@@ -546,7 +547,20 @@ class _PlaybackQueueAudioEditPageState
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final language = i18n.language;
-    if (queue == null) return const SizedBox.shrink();
+    if (queue == null) {
+      if (!_didPop && !_missingQueuePopScheduled) {
+        _missingQueuePopScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _missingQueuePopScheduled = false;
+          if (!mounted || _didPop) return;
+          if (ModalRoute.of(context)?.isCurrent != true) return;
+          if (ref.read(sessionProvider)?.playbackQueue != null) return;
+          _didPop = true;
+          unawaited(Navigator.of(context).maybePop());
+        });
+      }
+      return const SizedBox.shrink();
+    }
     final (:coverCacheWidth, :workNameDisplay) = _queueRowSettings(
       context,
       ref,
@@ -2013,16 +2027,21 @@ class _QueueAudioSourceSectionState
     final ordinarySessions = showLocalLibrary
         ? const <PlaybackDirectoryEntry>[]
         : ref
-              .watch(
-                playlistStructureUiProvider.select(
-                  (structure) => _OrdinarySourceSessions(
-                    structure.entries
-                        .where((entry) => entry.queueName == null)
-                        .toList(growable: false),
-                  ),
-                ),
-              )
-              .sessions;
+              .watch(undoableRemovalStateProvider)
+              .filterVisible(
+                ref
+                    .watch(
+                      playlistStructureUiProvider.select(
+                        (structure) => _OrdinarySourceSessions(
+                          structure.entries
+                              .where((entry) => entry.queueName == null)
+                              .toList(growable: false),
+                        ),
+                      ),
+                    )
+                    .sessions,
+                (entry) => playbackSessionRemovalKey(entry.id),
+              );
     final List<LibraryNode> localWorks;
     if (showLocalLibrary) {
       final libraryFacade = ref.read(libraryFacadeProvider);

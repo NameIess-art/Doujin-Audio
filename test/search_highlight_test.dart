@@ -125,7 +125,7 @@ void main() {
         find.byType(SearchHighlightedText),
         paints..rrect(
           rrect: RRect.fromRectAndRadius(
-            Rect.fromLTRB(box.left, 0, box.right, paragraph.size.height),
+            box.toRect().intersect(Offset.zero & paragraph.size),
             const Radius.circular(4),
           ),
         ),

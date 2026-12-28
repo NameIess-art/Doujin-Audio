@@ -15,6 +15,7 @@ import '../application/asmr_api_service.dart';
 import '../application/asmr_download_models.dart';
 import '../application/asmr_download_selection.dart';
 import '../../../core/ui/ui_operation_service.dart';
+import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
@@ -289,6 +290,11 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
     final settings = ref.read(settingsRepositoryProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final task = downloadManager.getTask(work.workKey);
+    final pendingRemoval = ref
+        .read(undoableRemovalServiceProvider)
+        .state
+        .isHidden(UndoableRemovalKey('asmr_download', work.workKey));
+    if (pendingRemoval) return;
     if (task != null &&
         task.status != AsmrDownloadTaskStatus.completed &&
         task.status != AsmrDownloadTaskStatus.failed) {
@@ -464,6 +470,12 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         : ref.watch(
             asmrDownloadTaskProvider(_work!.workKey).select((t) => t?.status),
           );
+    final pendingRemoval = _work != null &&
+        ref.watch(
+          isUndoableRemovalHiddenProvider(
+            UndoableRemovalKey('asmr_download', _work!.workKey),
+          ),
+        );
     final hasActiveTask =
         activeTaskStatus != null &&
         activeTaskStatus != AsmrDownloadTaskStatus.completed &&
@@ -696,7 +708,8 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                     isLoading: !hasActiveTask && _starting,
                     onPressed: hasActiveTask
                         ? _openDownloadTasks
-                        : (_starting ||
+                        : (pendingRemoval ||
+                              _starting ||
                               _choosingDestination ||
                               summary.leafCount == 0)
                         ? null
@@ -807,6 +820,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                                   listenable: _selectionRevision,
                                   builder: (context, _) =>
                                       AsmrDownloadSelectionList(
+                                        enabled: !_starting,
                                         key: const ValueKey<String>(
                                           'asmr_download_file_list',
                                         ),

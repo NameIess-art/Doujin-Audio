@@ -3442,6 +3442,21 @@ void main() {
     await pumpAndSettleWithAsync(tester);
     expect(batchHeader, findsNothing);
     expect(scroll.offset, 0);
+    await tester.longPress(searchFolderTitle);
+    await pumpAndSettleWithAsync(tester);
+    expect(batchHeader, findsOneWidget);
+    await fixture.undoableRemovalService.stage(
+      UndoableRemovalAction(
+        key: libraryRemovalKey(folderPath),
+        commit: () {},
+        undo: () {},
+      ),
+    );
+    await pumpAndSettleWithAsync(tester);
+    expect(batchHeader, findsNothing);
+    await fixture.undoableRemovalService.undoPending();
+    await pumpAndSettleWithAsync(tester);
+    expect(batchHeader, findsNothing);
     await finishLibraryTest(tester, fixture);
   });
 

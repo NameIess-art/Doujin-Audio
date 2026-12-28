@@ -546,8 +546,7 @@ final class AsmrDownloadTaskStore {
   }
 
   bool _contributesToAggregate(AsmrDownloadTaskSnapshot? task) =>
-      task != null &&
-      (task.isActive || task.status == AsmrDownloadTaskStatus.completed);
+      task != null && task.isActive;
 
   void _refreshTaskIdsSnapshot() {
     final taskIds = _tasks.entries

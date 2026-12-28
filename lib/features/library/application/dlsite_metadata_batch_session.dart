@@ -491,10 +491,14 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
     return null;
   }
 
-  int? nextUnconfirmedFoundIndexFrom(int currentIndex) {
+  int? nextUnconfirmedFoundIndexFrom(
+    int currentIndex, {
+    Set<int> skippedIndices = const {},
+  }) {
     for (var index = currentIndex + 1; index < _items.length; index += 1) {
       final item = _items[index];
-      if (!item.isExcluded &&
+      if (!skippedIndices.contains(index) &&
+          !item.isExcluded &&
           item.status == DlsiteMetadataBatchLookupStatus.found) {
         return index;
       }
@@ -505,7 +509,8 @@ final class DlsiteMetadataBatchSession extends ChangeNotifier {
       index += 1
     ) {
       final item = _items[index];
-      if (!item.isExcluded &&
+      if (!skippedIndices.contains(index) &&
+          !item.isExcluded &&
           item.status == DlsiteMetadataBatchLookupStatus.found) {
         return index;
       }

@@ -8,6 +8,7 @@ import '../../../../app/localization/app_language_provider.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_feedback.dart';
 import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -66,39 +67,47 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
     });
   }
 
-  Future<void> _confirm() async {
-    final targetNonSingleMode = _crossFolder
-        ? (_pauseAfterPlay
-              ? (_shuffle
-                    ? SessionLoopMode.crossRandomOnce
-                    : SessionLoopMode.crossOnce)
-              : (_shuffle
-                    ? SessionLoopMode.crossRandom
-                    : SessionLoopMode.crossSequential))
-        : (_pauseAfterPlay
-              ? (_shuffle
-                    ? SessionLoopMode.folderRandomOnce
-                    : SessionLoopMode.folderOnce)
-              : (_shuffle
-                    ? SessionLoopMode.folderRandom
-                    : SessionLoopMode.folderSequential));
+  bool _submitting = false;
 
-    if (_single) {
-      await widget.playback.setSessionLoopMode(
-        widget.session.id,
-        targetNonSingleMode,
-      );
-      await widget.playback.setSessionLoopMode(
-        widget.session.id,
-        SessionLoopMode.single,
-      );
-    } else {
-      await widget.playback.setSessionLoopMode(
-        widget.session.id,
-        targetNonSingleMode,
-      );
+  Future<void> _confirm() async {
+    if (_submitting) return;
+    _submitting = true;
+    try {
+      final targetNonSingleMode = _crossFolder
+          ? (_pauseAfterPlay
+                ? (_shuffle
+                      ? SessionLoopMode.crossRandomOnce
+                      : SessionLoopMode.crossOnce)
+                : (_shuffle
+                      ? SessionLoopMode.crossRandom
+                      : SessionLoopMode.crossSequential))
+          : (_pauseAfterPlay
+                ? (_shuffle
+                      ? SessionLoopMode.folderRandomOnce
+                      : SessionLoopMode.folderOnce)
+                : (_shuffle
+                      ? SessionLoopMode.folderRandom
+                      : SessionLoopMode.folderSequential));
+
+      if (_single) {
+        await widget.playback.setSessionLoopMode(
+          widget.session.id,
+          targetNonSingleMode,
+        );
+        await widget.playback.setSessionLoopMode(
+          widget.session.id,
+          SessionLoopMode.single,
+        );
+      } else {
+        await widget.playback.setSessionLoopMode(
+          widget.session.id,
+          targetNonSingleMode,
+        );
+      }
+      if (mounted) AppMenuHandle.dismissOf(context);
+    } finally {
+      _submitting = false;
     }
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override

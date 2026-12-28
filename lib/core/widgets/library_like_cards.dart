@@ -2474,8 +2474,6 @@ Widget _libraryLikeSecondaryInfo(
   final showSearchHighlight =
       hasSearchTerms ?? SearchHighlightScope.lowerTermsOf(context).isNotEmpty;
   final theme = textContext?.theme ?? Theme.of(context);
-  final isWindows =
-      textContext?.isWindows ?? (theme.platform == TargetPlatform.windows);
   final textDirection = textContext?.textDirection ?? TextDirection.ltr;
   final color =
       textContext?.listSecondaryColor ??
@@ -2495,7 +2493,7 @@ Widget _libraryLikeSecondaryInfo(
   final highlightStyle = accentColor == null && textContext != null
       ? textContext.listSecondaryHighlightStyle
       : style.copyWith(color: highlightColor, fontWeight: FontWeight.w700);
-  final row = SizedBox(
+  return SizedBox(
     height: _libraryLikeInfoLineHeight,
     child: Align(
       alignment: Alignment.bottomRight,
@@ -2554,90 +2552,6 @@ Widget _libraryLikeSecondaryInfo(
       ),
     ),
   );
-  if (isWindows || trailingActions == null) return row;
-  // Expand the touch target for compact mobile bottom-right actions to 44dp
-  // vertically (14 + 18 + 12) plus horizontal slack without altering layout.
-  return _ExpandedVerticalHitBox(
-    topOverflow: 14,
-    bottomOverflow: 12,
-    horizontalOverflow: 4,
-    child: row,
-  );
-}
-
-class _ExpandedVerticalHitBox extends SingleChildRenderObjectWidget {
-  const _ExpandedVerticalHitBox({
-    required this.topOverflow,
-    required this.bottomOverflow,
-    this.horizontalOverflow = 0,
-    required super.child,
-  });
-
-  final double topOverflow;
-  final double bottomOverflow;
-  final double horizontalOverflow;
-
-  @override
-  _RenderExpandedVerticalHitBox createRenderObject(BuildContext context) =>
-      _RenderExpandedVerticalHitBox(
-        topOverflow: topOverflow,
-        bottomOverflow: bottomOverflow,
-        horizontalOverflow: horizontalOverflow,
-      );
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderExpandedVerticalHitBox renderObject,
-  ) {
-    renderObject
-      ..topOverflow = topOverflow
-      ..bottomOverflow = bottomOverflow
-      ..horizontalOverflow = horizontalOverflow;
-  }
-}
-
-class _RenderExpandedVerticalHitBox extends RenderProxyBox {
-  _RenderExpandedVerticalHitBox({
-    required this.topOverflow,
-    required this.bottomOverflow,
-    required this.horizontalOverflow,
-  });
-
-  double topOverflow;
-  double bottomOverflow;
-  double horizontalOverflow;
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (position.dx < -horizontalOverflow ||
-        position.dx >= size.width + horizontalOverflow) {
-      return false;
-    }
-    if (position.dy < -topOverflow ||
-        position.dy >= size.height + bottomOverflow) {
-      return false;
-    }
-    final target = child;
-    if (target == null || size.width <= 0 || size.height <= 0) return false;
-    final maxX = math.max(0.0, size.width - 0.5);
-    final maxY = math.max(0.0, size.height - 0.5);
-    final clampedX = position.dx.clamp(0.0, maxX);
-    final clampedY = position.dy.clamp(0.0, maxY);
-    if (clampedX == position.dx && clampedY == position.dy) {
-      return target.hitTest(result, position: position);
-    }
-    return result.addWithRawTransform(
-      transform: Matrix4.translationValues(
-        clampedX - position.dx,
-        clampedY - position.dy,
-        0,
-      ),
-      position: position,
-      hitTest: (result, transformed) =>
-          target.hitTest(result, position: transformed),
-    );
-  }
 }
 
 class LibraryLikeCardActions extends StatelessWidget {
@@ -2806,25 +2720,25 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
             !AppInteractionEffects.of(context).animateDecorativeScale
         ? glyph
         : Transform.scale(scale: scale, transformHitTests: false, child: glyph);
-    return _LazyCardTooltip(
-      message: widget.label,
-      includeSemantics: false,
+    return _CompactActionInkResponse(
+      label: widget.label,
+      width: buttonWidth,
+      height: _libraryLikeInfoLineHeight,
       textDirection: textDirection,
-      child: _CompactActionInkResponse(
-        label: widget.label,
-        width: buttonWidth,
-        height: _libraryLikeInfoLineHeight,
+      onTap: widget.onTap,
+      canRequestFocus: _enabled,
+      onHover: _enabled ? _setHover : null,
+      onHighlightChanged: _enabled ? _setPressed : null,
+      highlight: _enabled && (motion?.pressed ?? false)
+          ? appPressedTint(colorScheme)
+          : _enabled && (motion?.hovered ?? false)
+          ? appHoverTint(colorScheme)
+          : null,
+      focusOutlineColor: _enabled && isWindows ? colorScheme.primary : null,
+      child: _LazyCardTooltip(
+        message: widget.label,
+        includeSemantics: false,
         textDirection: textDirection,
-        onTap: widget.onTap,
-        canRequestFocus: _enabled,
-        onHover: _enabled ? _setHover : null,
-        onHighlightChanged: _enabled ? _setPressed : null,
-        highlight: _enabled && (motion?.pressed ?? false)
-            ? appPressedTint(colorScheme)
-            : _enabled && (motion?.hovered ?? false)
-            ? appHoverTint(colorScheme)
-            : null,
-        focusOutlineColor: _enabled && isWindows ? colorScheme.primary : null,
         child: scaledGlyph,
       ),
     );
@@ -3050,6 +2964,16 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
     );
   }
 
+  double get _radius => size.shortestSide / 2;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    // The extra row width spaces the icons. Gate the tooltip and glyph too.
+    final delta = position - size.center(Offset.zero);
+    if (delta.distanceSquared > _radius * _radius) return false;
+    return super.hitTest(result, position: position);
+  }
+
   @override
   bool hitTestSelf(Offset position) => true;
 
@@ -3057,20 +2981,18 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   void paint(PaintingContext context, Offset offset) {
     final highlight = _config.highlight;
     if (highlight != null) {
-      context.canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          offset & size,
-          Radius.circular(size.shortestSide / 2),
-        ),
+      context.canvas.drawCircle(
+        size.center(offset),
+        _radius,
         Paint()..color = highlight,
       );
     }
     super.paint(context, offset);
     final outline = _config.focusOutlineColor;
-    if (outline != null && !size.isEmpty) {
-      final inset = (offset & size).deflate(0.9);
-      context.canvas.drawRRect(
-        RRect.fromRectAndRadius(inset, Radius.circular(inset.shortestSide / 2)),
+    if (outline != null && _radius > 0.9) {
+      context.canvas.drawCircle(
+        size.center(offset),
+        _radius - 0.9,
         Paint()
           ..color = outline
           ..style = PaintingStyle.stroke
@@ -3832,16 +3754,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                         ),
                       )
                     : null;
-                final actionsWidget = trailingActions == null
-                    ? null
-                    : textContext.isWindows
-                    ? trailingActions!
-                    : _ExpandedVerticalHitBox(
-                        topOverflow: 14,
-                        bottomOverflow: 12,
-                        horizontalOverflow: 4,
-                        child: trailingActions!,
-                      );
+                final actionsWidget = trailingActions;
                 final stackFooter =
                     leftFooterItems != null &&
                     releaseDateWidget != null &&

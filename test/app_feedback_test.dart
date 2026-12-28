@@ -1658,7 +1658,7 @@ void main() {
   );
 
   testWidgets(
-    'undoable feedback extends timeout for accessibleNavigation and pauses while focused',
+    'both undo paths expire at five seconds with accessible navigation',
     (tester) async {
       final service = UndoableRemovalService();
       addTearDown(service.dispose);
@@ -1697,25 +1697,34 @@ void main() {
 
       await tester.tap(find.text('Remove'));
       await tester.pump();
-      await tester.pump(const Duration(seconds: 6));
-      // Still visible well past the standard 5s window when accessibleNavigation is on.
-      expect(find.textContaining('Undo ('), findsOneWidget);
-      expect(commits, 0);
-
-      // Focusing the Undo button pauses the expiry timer indefinitely.
-      final undoTextElement = tester.element(find.textContaining('Undo ('));
+      final undoTextElement = tester.element(find.text('Undo (5s)'));
       Focus.of(undoTextElement).requestFocus();
       await tester.pump();
-      await tester.pump(const Duration(seconds: 40));
-      expect(find.textContaining('Undo ('), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(find.text('Undo (1s)'), findsOneWidget);
       expect(commits, 0);
-
-      // Blurring resumes countdown and commits once remaining time elapses.
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pump();
-      await tester.pump(kAccessibleUndoableRemovalFeedbackDuration);
+      await tester.pump(const Duration(milliseconds: 1));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       expect(commits, 1);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppFeedbackSurface), findsNothing);
+
+      AppFeedbackDismissReason? reason;
+      showAppSnackBar(
+        tester.element(find.text('Remove')),
+        'Removed',
+        isUndoAction: true,
+        actionLabel: 'Undo',
+        onAction: () {},
+        onDismissed: (value) => reason = value,
+      );
+      await tester.pump();
+      expect(find.text('Undo (5s)'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      expect(reason, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      expect(reason, AppFeedbackDismissReason.timeout);
+      await tester.pumpAndSettle();
     },
   );
 

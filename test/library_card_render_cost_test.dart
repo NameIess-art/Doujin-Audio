@@ -111,10 +111,8 @@ void main() {
           matching: find.bySubtype<InkResponse>(),
         );
         final size = tester.getSize(hitRegion);
-        final fillShape = RRect.fromRectAndRadius(
-          Offset.zero & size,
-          Radius.circular(size.shortestSide / 2),
-        );
+        final fillCenter = size.center(Offset.zero);
+        final radius = size.shortestSide / 2;
         await mouse.moveTo(center);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 15));
@@ -139,7 +137,12 @@ void main() {
         expect(iconColor(otherIcon), cs.onSurfaceVariant);
         expect(
           hitRegion,
-          paints..rrect(rrect: fillShape, color: appHoverTint(cs)),
+          paints..circle(
+            x: fillCenter.dx,
+            y: fillCenter.dy,
+            radius: radius,
+            color: appHoverTint(cs),
+          ),
         );
         expect(visibleInk(), isEmpty);
         await mouse.down(center);
@@ -147,7 +150,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 90));
         expect(
           hitRegion,
-          paints..rrect(rrect: fillShape, color: appPressedTint(cs)),
+          paints..circle(
+            x: fillCenter.dx,
+            y: fillCenter.dy,
+            radius: radius,
+            color: appPressedTint(cs),
+          ),
         );
         expect(scaleOf(tester, activeIcon), 1.0);
         expect(scaleOf(tester, otherIcon), 1.0);
@@ -174,6 +182,43 @@ void main() {
   );
 
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      'work actions only accept taps inside their circles on $platform',
+      (tester) async {
+        for (final compact in [false, true]) {
+          final taps = <String>[];
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Material(
+                child: Center(
+                  child: LibraryLikeCardActions(
+                    compact: compact,
+                    addLabel: 'Add',
+                    playLabel: 'Play',
+                    onAdd: () => taps.add('Add'),
+                    onPlay: () => taps.add('Play'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          for (final label in ['Add', 'Play']) {
+            final center = tester.getCenter(find.byTooltip(label));
+            await tester.tapAt(center + const Offset(7, 7));
+            await tester.tapAt(center - const Offset(7, 7));
+            await tester.tapAt(center + const Offset(9.5, 0));
+            expect(taps, isEmpty);
+            await tester.tapAt(center + const Offset(8, 0));
+            await tester.tapAt(center - const Offset(0, 8));
+            expect(taps, [label, label]);
+            taps.clear();
+          }
+        }
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
     testWidgets(
       'large font cards retain their row height on $platform',
       (tester) async {

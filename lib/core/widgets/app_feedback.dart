@@ -24,9 +24,6 @@ enum AppFeedbackTone { info, success, warning, destructive }
 enum AppFeedbackDismissReason { timeout, action, swipe, replaced, updated }
 
 const Duration kUndoableRemovalFeedbackDuration = Duration(seconds: 5);
-const Duration kAccessibleUndoableRemovalFeedbackDuration = Duration(
-  seconds: 30,
-);
 const String _undoableRemovalFeedbackGroup = 'undoable-removal';
 
 class _FeedbackPayload {
@@ -45,7 +42,7 @@ class _FeedbackPayload {
     this.onSecondaryAction,
     this.showProgress = false,
     this.showCountdown = false,
-    this.showActionCountdown = false,
+    this.isUndoAction = false,
   });
 
   final String message;
@@ -62,7 +59,7 @@ class _FeedbackPayload {
   final VoidCallback? onSecondaryAction;
   final bool showProgress;
   final bool showCountdown;
-  final bool showActionCountdown;
+  final bool isUndoAction;
 
   IconData get resolvedIcon => icon ?? _defaultIconForTone(tone);
 
@@ -81,7 +78,7 @@ class _FeedbackPayload {
     onSecondaryAction: onSecondaryAction,
     showProgress: showProgress,
     showCountdown: showCountdown,
-    showActionCountdown: showActionCountdown,
+    isUndoAction: isUndoAction,
   );
 }
 
@@ -131,8 +128,8 @@ class _ActiveFeedback {
   Object? replacementOwner;
   ValueChanged<AppFeedbackDismissReason>? onDismissed;
 
-  void resetDuration(Duration? duration, bool showCountdown) =>
-      animationKey.currentState?.resetDuration(duration, showCountdown);
+  void resetDuration() =>
+      animationKey.currentState?.resetDuration(data.value.payload);
 }
 
 class _QueuedFeedback {
@@ -173,7 +170,6 @@ class _AppFeedbackOverlayController {
     required OverlayState overlay,
     required UndoableRemovalService owner,
     required String message,
-    required Duration duration,
   }) {
     final active = _active;
     if (active == null ||
@@ -185,7 +181,7 @@ class _AppFeedbackOverlayController {
     }
     final data = active.data.value;
     if (data.message != message) active.data.value = data.withMessage(message);
-    active.resetDuration(duration, true);
+    active.resetDuration();
     return true;
   }
 
@@ -258,7 +254,7 @@ class _AppFeedbackOverlayController {
         route: route,
         dismissKey: active.data.value.dismissKey,
       );
-      active.resetDuration(payload.duration, payload.showCountdown);
+      active.resetDuration();
       previousOnDismissed?.call(replacementReason);
     } else {
       // Switch ownership before dismissal invokes application callbacks.
@@ -382,9 +378,7 @@ void showAppSnackBar(
       iconWidget: iconWidget,
       iconColor: iconColor,
       duration: isUndoAction
-          ? (MediaQuery.accessibleNavigationOf(context)
-                ? kAccessibleUndoableRemovalFeedbackDuration
-                : kUndoableRemovalFeedbackDuration)
+          ? kUndoableRemovalFeedbackDuration
           : duration ??
                 (tone == AppFeedbackTone.destructive
                     ? const Duration(seconds: 5)
@@ -397,7 +391,7 @@ void showAppSnackBar(
       showCountdown:
           isUndoAction ||
           (showCountdown ?? (tone == AppFeedbackTone.destructive)),
-      showActionCountdown: isUndoAction,
+      isUndoAction: isUndoAction,
     ),
     replacementGroup: replacementGroup,
     replacementOwner: replacementOwner,
@@ -631,16 +625,11 @@ void _showPendingUndoableRemovalOnOverlay(
       explicitOverlay ??
       MobileOverlayInset.menuOverlayOf(context) ??
       Overlay.of(context);
-  final accessibleNavigation = MediaQuery.accessibleNavigationOf(context);
-  final feedbackDuration = accessibleNavigation
-      ? kAccessibleUndoableRemovalFeedbackDuration
-      : kUndoableRemovalFeedbackDuration;
   final nextMessage = count == 1 ? message : batchMessage(count);
   if (_feedbackController.updateUndoFeedback(
     overlay: targetOverlay,
     owner: service,
     message: nextMessage,
-    duration: feedbackDuration,
   )) {
     return;
   }
@@ -650,7 +639,7 @@ void _showPendingUndoableRemovalOnOverlay(
       message: nextMessage,
       tone: AppFeedbackTone.destructive,
       icon: icon,
-      duration: feedbackDuration,
+      duration: kUndoableRemovalFeedbackDuration,
       actionLabel: undoLabel,
       onAction: () => unawaited(
         service.undoPending().then((failures) {
@@ -658,7 +647,7 @@ void _showPendingUndoableRemovalOnOverlay(
         }),
       ),
       showCountdown: true,
-      showActionCountdown: true,
+      isUndoAction: true,
     ),
     replacementGroup: _undoableRemovalFeedbackGroup,
     replacementOwner: service,
@@ -833,7 +822,7 @@ _ActiveFeedback _insertFeedback(
                 constraints: const BoxConstraints(maxWidth: 500),
                 child: _FeedbackAnimationWrapper(
                   key: animationKey,
-                  duration: currentPayload.duration,
+                  payload: currentPayload,
                   transitionDuration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : AppInteractionEffects.of(context).feedbackEnterDuration,
@@ -842,7 +831,6 @@ _ActiveFeedback _insertFeedback(
                       ? Duration.zero
                       : AppInteractionEffects.of(context).feedbackExitDuration,
                   effects: AppInteractionEffects.of(context),
-                  showCountdown: currentPayload.showCountdown,
                   onRemove: () =>
                       dismissEntry(AppFeedbackDismissReason.timeout),
                   builder:
@@ -854,7 +842,7 @@ _ActiveFeedback _insertFeedback(
                       ) {
                         final isRemovalAction =
                             hasTextAction &&
-                            currentPayload.showActionCountdown &&
+                            currentPayload.isUndoAction &&
                             remainingSeconds != null;
                         final resolvedActionLabel = hasTextAction
                             ? (isRemovalAction
@@ -1028,12 +1016,11 @@ class _FeedbackAnimationWrapper extends StatefulWidget {
   const _FeedbackAnimationWrapper({
     super.key,
     required this.builder,
-    required this.duration,
+    required this.payload,
     required this.transitionDuration,
     required this.reverseTransitionDuration,
     required this.effects,
     required this.onRemove,
-    this.showCountdown = false,
   });
 
   final Widget Function(
@@ -1043,12 +1030,11 @@ class _FeedbackAnimationWrapper extends StatefulWidget {
     ValueChanged<bool> onPauseChanged,
   )
   builder;
-  final Duration? duration;
+  final _FeedbackPayload payload;
   final Duration transitionDuration;
   final Duration reverseTransitionDuration;
   final AppInteractionEffects effects;
   final VoidCallback onRemove;
-  final bool showCountdown;
 
   @override
   State<_FeedbackAnimationWrapper> createState() =>
@@ -1073,8 +1059,9 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   final Stopwatch _activeDurationStopwatch = Stopwatch();
   bool _pausedByDrag = false;
   bool _pausedByFocus = false;
-  bool get _isPaused => _pausedByDrag || _pausedByFocus;
-  late bool _currentShowCountdown;
+  bool get _isPaused =>
+      !_currentPayload.isUndoAction && (_pausedByDrag || _pausedByFocus);
+  late _FeedbackPayload _currentPayload;
   bool _dismissing = false;
   bool _tickerModeEnabled = true;
   bool _accessibleNavigation = false;
@@ -1084,7 +1071,6 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _currentShowCountdown = widget.showCountdown;
     _controller = AnimationController(
       vsync: this,
       duration: widget.transitionDuration,
@@ -1102,7 +1088,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     _scale = Tween<double>(begin: 0.94, end: 1).animate(_opacity);
 
     _controller.forward();
-    _startDuration(widget.duration, _currentShowCountdown);
+    _startDuration(widget.payload);
   }
 
   void _handleAnimationStatus(AnimationStatus status) {
@@ -1159,7 +1145,9 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     _updatePausedState(drag: false);
   }
 
-  void _startDuration(Duration? duration, bool showCountdown) {
+  void _startDuration(_FeedbackPayload payload) {
+    _currentPayload = payload;
+    final duration = payload.duration;
     _expiryTimer?.cancel();
     _countdownTimer?.cancel();
     _activeDurationStopwatch
@@ -1175,12 +1163,12 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     _remainingSeconds = _totalSeconds;
     _pausedByFocus = _accessibleNavigation && _focusNode.hasFocus;
     if (!_isPaused) {
-      _scheduleActiveTimers(duration, showCountdown);
+      _scheduleActiveTimers(duration);
     }
   }
 
   void _syncRemainingSeconds(Duration remaining) {
-    if (!_currentShowCountdown || _totalSeconds <= 1 || !mounted) return;
+    if (!_currentPayload.showCountdown || _totalSeconds <= 1 || !mounted) return;
     final next = (remaining.inMilliseconds / 1000)
         .ceil()
         .clamp(1, _totalSeconds);
@@ -1191,13 +1179,13 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     }
   }
 
-  void _scheduleActiveTimers(Duration remaining, bool showCountdown) {
+  void _scheduleActiveTimers(Duration remaining) {
     _expiryTimer?.cancel();
     _countdownTimer?.cancel();
     _activeDurationStopwatch
       ..reset()
       ..start();
-    if (showCountdown && _totalSeconds > 1) {
+    if (_currentPayload.showCountdown && _totalSeconds > 1) {
       void tickCountdown() {
         if (!mounted) return;
         final current = _remainingSeconds;
@@ -1254,7 +1242,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
       _syncRemainingSeconds(_remainingDuration!);
     } else {
       _syncRemainingSeconds(_remainingDuration!);
-      _scheduleActiveTimers(_remainingDuration!, _currentShowCountdown);
+      _scheduleActiveTimers(_remainingDuration!);
     }
   }
 
@@ -1264,10 +1252,9 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     _updatePausedState(focus: _accessibleNavigation && hasFocus);
   }
 
-  void resetDuration(Duration? duration, bool showCountdown) {
+  void resetDuration(_FeedbackPayload payload) {
     if (!mounted) return;
-    _currentShowCountdown = showCountdown;
-    _startDuration(duration, showCountdown);
+    _startDuration(payload);
     if (!_controller.isCompleted) {
       _controller.forward();
     }
@@ -1313,11 +1300,13 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
         : _opacity;
     final remainingSeconds = _remainingSeconds;
     final countdownFraction =
-        _currentShowCountdown && _totalSeconds > 0 && remainingSeconds != null
+        _currentPayload.showCountdown &&
+            _totalSeconds > 0 &&
+            remainingSeconds != null
         ? (remainingSeconds / _totalSeconds).clamp(0.0, 1.0)
         : null;
     final content = widget.builder(
-      _currentShowCountdown ? remainingSeconds : null,
+      _currentPayload.showCountdown ? remainingSeconds : null,
       countdownFraction,
       appearance,
       _handlePauseChanged,

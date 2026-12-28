@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -148,7 +149,15 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
                 )
               : null,
           controller: voiceActorsController,
-          previous: editing ? null : existing.voiceActors.join('，'),
+          previous: editing
+              ? null
+              : existing.voiceActors.join(
+                  switch (i18n.language) {
+                    AppLanguage.en => ', ',
+                    AppLanguage.ja => '、',
+                    AppLanguage.zh => '，',
+                  },
+                ),
           missingOnly: missingOnly,
           label: i18n.tr('audio_detail_voice_actors'),
           hint: i18n.tr('audio_detail_multi_hint'),
@@ -158,7 +167,15 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
               ? const ValueKey<String>('metadata_edit_audio_detail_tags')
               : null,
           controller: tagsController,
-          previous: editing ? null : existing.tags.join('，'),
+          previous: editing
+              ? null
+              : existing.tags.join(
+                  switch (i18n.language) {
+                    AppLanguage.en => ', ',
+                    AppLanguage.ja => '、',
+                    AppLanguage.zh => '，',
+                  },
+                ),
           missingOnly: missingOnly,
           label: i18n.tr('audio_detail_tags'),
           hint: i18n.tr('audio_detail_multi_hint'),

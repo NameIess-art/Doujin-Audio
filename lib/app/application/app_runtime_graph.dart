@@ -369,6 +369,12 @@ AppRuntimeGraph createAppRuntimeGraph({
           playback.nativeRepository.setFadeMultiplier(sessionId, multiplier),
         );
       },
+      onBackgroundProgressRequirementChanged: (active) {
+        playback.nativeRepository.setBackgroundProgressRequiredFor(
+          'timer_track_end',
+          active,
+        );
+      },
       flushSessionPersistence: (sessionId) =>
           playback.flushSessionStatePersistence(sessionId: sessionId),
       setNativeTrackStop: (sessionId, enabled) async {

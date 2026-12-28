@@ -145,9 +145,9 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
     );
     final noticeForeground = appReadableOnColor(noticeBackground);
 
-    final compactChipTapTarget =
-        theme.platform == TargetPlatform.windows ||
-        MediaQuery.sizeOf(context).height < 520;
+    final hasFileGroups =
+        fileGroups.values.any((value) => value != null) ||
+        fileGroupStats.values.any((value) => value != null);
 
     return HeaderFloatingSurface(
       key: const ValueKey<String>('asmr_download_summary'),
@@ -251,15 +251,14 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
               ),
             ],
           ),
-          if (fileGroups.values.any((value) => value != null) ||
-              fileGroupStats.values.any((value) => value != null)) ...[
-            const SizedBox(height: 4),
+          if (hasFileGroups) ...[
+            const SizedBox(height: 10),
             appNoPointerInkTheme(
               context: context,
               androidPressHighlight: true,
               child: Wrap(
                 spacing: 6,
-                runSpacing: 4,
+                runSpacing: 6,
                 children: [
                   for (final group in AsmrDownloadFileGroup.values)
                     if (fileGroupStats[group] != null ||
@@ -312,9 +311,8 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
                                     color: cs.primary.withValues(alpha: 0.6),
                                   )
                                 : null,
-                            materialTapTargetSize: compactChipTapTarget
-                                ? MaterialTapTargetSize.shrinkWrap
-                                : MaterialTapTargetSize.padded,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                             showCheckmark: false,
                             selected: isSelected,
                             onSelected: toggleFileGroup == null
@@ -328,7 +326,7 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
             ),
           ],
           if (displayPath != null) ...[
-            const SizedBox(height: 6),
+            SizedBox(height: hasFileGroups ? 10 : 8),
             Row(
               key: const ValueKey<String>('asmr_download_destination_path'),
               children: [

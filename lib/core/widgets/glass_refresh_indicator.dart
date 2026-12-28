@@ -448,9 +448,20 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     }
   }
 
+  Completer<void>? _pendingRefreshCompleter;
+
+  void _completePendingRefresh() {
+    final completer = _pendingRefreshCompleter;
+    _pendingRefreshCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
   @protected
   @override
   void dispose() {
+    _completePendingRefresh();
     UiInteractionCoordinator.instance.cancelInteraction(this);
     _positionController.dispose();
     _scaleController.dispose();
@@ -670,6 +681,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     // Keep prepared catalog updates out of the refresh/fade frames. Scanning
     // continues; the existing deferred streams publish after the indicator.
     final completer = Completer<void>();
+    _completePendingRefresh();
+    _pendingRefreshCompleter = completer;
     _pendingRefreshFuture = completer.future;
     setState(() {
       _status = GlassGlassRefreshIndicatorStatus.snap;
@@ -682,8 +695,14 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
           duration: _kIndicatorSnapDuration,
           curve: kAppSpringCurve,
         )
-        .then<void>((void value) {
-          if (mounted && _status == GlassGlassRefreshIndicatorStatus.snap) {
+        .then<void>(
+          (void value) {
+            if (!mounted || _status != GlassGlassRefreshIndicatorStatus.snap) {
+              if (identical(_pendingRefreshCompleter, completer)) {
+                _completePendingRefresh();
+              }
+              return;
+            }
             setState(() {
               // Show the indeterminate progress indicator.
               _status = GlassGlassRefreshIndicatorStatus.refresh;
@@ -696,14 +715,21 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
             );
             final Future<void> refreshResult = widget.onRefresh();
             refreshResult.whenComplete(() {
+              if (identical(_pendingRefreshCompleter, completer)) {
+                _completePendingRefresh();
+              }
               if (mounted &&
                   _status == GlassGlassRefreshIndicatorStatus.refresh) {
-                completer.complete();
                 _dismiss(GlassGlassRefreshIndicatorStatus.done);
               }
             });
-          }
-        });
+          },
+          onError: (Object _, StackTrace _) {
+            if (identical(_pendingRefreshCompleter, completer)) {
+              _completePendingRefresh();
+            }
+          },
+        );
   }
 
   /// Show the refresh indicator and run the refresh callback as if it had
@@ -844,7 +870,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                       backgroundColor: surfaceColor.withValues(
                         alpha: surfaceColor.a * opacity,
                       ),
-                      borderRadius: BorderRadius.circular(100),
+                      borderRadius: AppRadius.borderCapsule,
                       blurSigma: 4,
                       blurProgress: opacity,
                       child: innerIndicator,

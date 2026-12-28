@@ -9,6 +9,7 @@ import '../../../../app/theme/app_styles.dart';
 import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 
@@ -108,6 +109,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
       inputKey: const ValueKey('playback_queue_color_hex_input'),
       initialValue: initialHex,
       decoration: const InputDecoration(hintText: '#RRGGBB'),
+      invalidMessage: '${i18n.tr('network_invalid_value')} (#RRGGBB)',
       cancelLabel: i18n.tr('cancel'),
       submitLabel: i18n.tr('confirm'),
       parse: (text) {
@@ -159,39 +161,32 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: AppEditPanelHeader(
-                      icon: Icons.palette_outlined,
-                      iconKey: const ValueKey('playback_queue_color_header_icon'),
-                      title: i18n.tr('edit_queue_color'),
-                      accentColor: readableColor,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Builder(
-                    builder: (context) {
-                      final isAndroid =
-                          Theme.of(context).platform == TargetPlatform.android;
-                      return IconButton(
-                        style: appIconButtonStyle(IconButton.styleFrom()),
-                        key: const ValueKey('playback_queue_color_back'),
-                        tooltip: i18n.tr('back'),
-                        visualDensity: isAndroid
-                            ? VisualDensity.standard
-                            : VisualDensity.compact,
-                        constraints: BoxConstraints(
-                          minWidth: isAndroid ? 48 : 36,
-                          minHeight: isAndroid ? 48 : 36,
-                        ),
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.arrow_back_rounded),
-                        onPressed: widget.onBack,
-                      );
-                    },
-                  ),
-                ],
+              child: AppEditPanelHeader(
+                icon: Icons.palette_outlined,
+                iconKey: const ValueKey('playback_queue_color_header_icon'),
+                title: i18n.tr('edit_queue_color'),
+                accentColor: readableColor,
+                trailing: Builder(
+                  builder: (context) {
+                    final isAndroid =
+                        Theme.of(context).platform == TargetPlatform.android;
+                    return IconButton(
+                      style: appIconButtonStyle(IconButton.styleFrom()),
+                      key: const ValueKey('playback_queue_color_back'),
+                      tooltip: i18n.tr('back'),
+                      visualDensity: isAndroid
+                          ? VisualDensity.standard
+                          : VisualDensity.compact,
+                      constraints: BoxConstraints(
+                        minWidth: isAndroid ? 48 : 36,
+                        minHeight: isAndroid ? 48 : 36,
+                      ),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      onPressed: widget.onBack,
+                    );
+                  },
+                ),
               ),
             ),
             Expanded(
@@ -408,13 +403,13 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  style: appEditPanelActionStyle(),
-                  onPressed: value == null
-                      ? null
-                      : () {
+              child: AppDialogActions(
+                children: [
+                  AppSecondaryButton(
+                    expanded: false,
+                    onPressed: value == null
+                        ? null
+                        : () {
                           _isDragging = false;
                           UiInteractionCoordinator.instance.cancelThrottledCommit(
                             _throttleKey,
@@ -424,8 +419,9 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                           });
                           widget.onColorChanged(null);
                         },
-                  child: Text(i18n.tr('reset_to_default')),
-                ),
+                    label: i18n.tr('reset_to_default'),
+                  ),
+                ],
               ),
             ),
           ],

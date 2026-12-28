@@ -873,6 +873,8 @@ class AppTextLink extends StatefulWidget {
     super.key,
     required this.label,
     required this.onTap,
+    this.onHover,
+    this.mouseCursor,
     this.labelSpan,
     this.style,
     this.padding = EdgeInsets.zero,
@@ -883,6 +885,8 @@ class AppTextLink extends StatefulWidget {
   final String label;
   final TextSpan? labelSpan;
   final VoidCallback? onTap;
+  final ValueChanged<bool>? onHover;
+  final MouseCursor? mouseCursor;
   final TextStyle? style;
   final EdgeInsetsGeometry padding;
   final int? maxLines;
@@ -895,6 +899,11 @@ class AppTextLink extends StatefulWidget {
 class _AppTextLinkState extends State<AppTextLink> {
   final _states = WidgetStatesController();
   bool _focused = false;
+
+  void _setHoverOnly(bool hovered) {
+    _states.update(WidgetState.hovered, hovered);
+    widget.onHover?.call(hovered);
+  }
 
   @override
   void dispose() {
@@ -910,6 +919,25 @@ class _AppTextLinkState extends State<AppTextLink> {
     final visible = TickerMode.valuesOf(context).enabled;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final showFocusRing = isWindows && widget.onTap != null && _focused;
+    final textChild = Padding(
+      padding: widget.padding,
+      child: AppButtonText(
+        states: _states,
+        label: widget.label,
+        labelSpan: widget.labelSpan,
+        style: widget.style,
+        maxLines: widget.maxLines,
+        overflow: widget.overflow,
+      ),
+    );
+    if (widget.onTap == null && widget.onHover != null) {
+      return MouseRegion(
+        cursor: widget.mouseCursor ?? SystemMouseCursors.contextMenu,
+        onEnter: (_) => _setHoverOnly(true),
+        onExit: (_) => _setHoverOnly(false),
+        child: textChild,
+      );
+    }
     return DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: showFocusRing
@@ -919,8 +947,9 @@ class _AppTextLinkState extends State<AppTextLink> {
             )
           : const BoxDecoration(),
       child: InkWell(
-        mouseCursor: WidgetStateMouseCursor.clickable,
+        mouseCursor: widget.mouseCursor ?? WidgetStateMouseCursor.clickable,
         onTap: widget.onTap,
+        onHover: widget.onHover,
         onFocusChange: (focused) {
           if (_focused == focused) return;
           setState(() => _focused = focused);
@@ -937,17 +966,7 @@ class _AppTextLinkState extends State<AppTextLink> {
         splashFactory: AppTapHighlightFactory.button,
         child: AppTouchFeedback(
           enabled: widget.onTap != null,
-          child: Padding(
-            padding: widget.padding,
-            child: AppButtonText(
-              states: _states,
-              label: widget.label,
-              labelSpan: widget.labelSpan,
-              style: widget.style,
-              maxLines: widget.maxLines,
-              overflow: widget.overflow,
-            ),
-          ),
+          child: textChild,
         ),
       ),
     );

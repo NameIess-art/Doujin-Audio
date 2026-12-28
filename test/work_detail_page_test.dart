@@ -5002,6 +5002,7 @@ void main() {
               ],
               onSetAsCover: (_) async {
                 coverSelections++;
+                return true;
               },
             ),
           ),
@@ -5075,6 +5076,7 @@ void main() {
               currentCoverPath: 'path/to/./01.jpg',
               onSetAsCover: (img) async {
                 coverSelected = img.path;
+                return true;
               },
             ),
           ),

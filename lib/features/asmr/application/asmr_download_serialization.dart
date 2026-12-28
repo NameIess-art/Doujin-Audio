@@ -70,8 +70,9 @@ final class AsmrDownloadTaskPersistence {
   bool _structuralDirty = false;
   bool _progressDirty = false;
   bool _hasWrittenFullFileSnapshot = false;
+  bool _fallbackSnapshotPresent = false;
   final _fileCheckpointBase = <String, AsmrDownloadTaskSnapshot>{};
-  bool _directoryChecked = false;
+  bool _directoryUnavailableLogged = false;
   Directory? _directory;
   bool _persistenceReady;
   int _snapshotGeneration = 0;
@@ -135,20 +136,33 @@ final class AsmrDownloadTaskPersistence {
       (entityTags: task.fileEntityTags, outputPaths: task.actualOutputPaths);
 
   Future<Directory?> _resolveDirectory() async {
-    if (_directoryChecked) return _directory;
+    if (_directory != null) return _directory;
     final customProvider = _persistenceDirectoryProvider;
     try {
-      _directory = await (customProvider ?? getApplicationSupportDirectory)();
-      _directoryChecked = true;
-      return _directory;
-    } on MissingPluginException {
-      _directoryChecked = true;
-      _directory = null;
+      final resolved = await (customProvider ?? getApplicationSupportDirectory)();
+      _directory = resolved;
+      _directoryUnavailableLogged = false;
+      return resolved;
+    } on MissingPluginException catch (error, stackTrace) {
+      if (!_directoryUnavailableLogged) {
+        _directoryUnavailableLogged = true;
+        AppLogService.warning(
+          'asmr_download_support_dir_unavailable',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       return null;
-    } on FlutterError {
+    } on FlutterError catch (error, stackTrace) {
       if (customProvider != null) rethrow;
-      _directoryChecked = true;
-      _directory = null;
+      if (!_directoryUnavailableLogged) {
+        _directoryUnavailableLogged = true;
+        AppLogService.warning(
+          'asmr_download_support_dir_unavailable',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
       return null;
     }
   }
@@ -158,19 +172,29 @@ final class AsmrDownloadTaskPersistence {
     Future<String?> Function()? reader,
     bool Function()? isDisposed,
   }) async {
-    final String? raw;
+    String? fileRaw;
+    String? fallbackRaw;
     String? progressPayload;
     var migratedFromLegacy = false;
+    var removeStaleFallback = false;
     var fromFile = false;
     if (reader != null) {
-      raw = await reader();
+      fileRaw = await reader();
     } else {
       final dir = await _resolveDirectory();
       if (dir != null) {
         final tasksFile = File(path.join(dir.path, tasksFileName));
-        if (await tasksFile.exists()) {
-          raw = await tasksFile.readAsString();
-          fromFile = true;
+        final fileExists = await tasksFile.exists();
+        if (fileExists) {
+          try {
+            fileRaw = await tasksFile.readAsString();
+          } catch (error, stackTrace) {
+            AppLogService.warning(
+              'asmr_download_tasks_file_read_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
           final progressFile = File(path.join(dir.path, progressFileName));
           if (await progressFile.exists()) {
             try {
@@ -183,26 +207,98 @@ final class AsmrDownloadTaskPersistence {
               );
             }
           }
-        } else {
-          raw = await AppPreferences.getString(
+        }
+        String? legacyPref;
+        try {
+          legacyPref = await AppPreferences.getString(
             AppPreferences.asmrDownloadTasksKey,
-            throwOnError: true,
+            throwOnError: !fileExists,
           );
-          migratedFromLegacy = raw != null && raw.isNotEmpty;
+        } catch (error, stackTrace) {
+          if (!fileExists) rethrow;
+          AppLogService.warning(
+            'asmr_download_fallback_pref_read_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+        if (legacyPref != null && legacyPref.isNotEmpty) {
+          fallbackRaw = legacyPref;
+          _fallbackSnapshotPresent = true;
+        }
+        if (fileExists && fileRaw != null && fileRaw.isNotEmpty) {
+          fromFile = true;
+        } else if (fallbackRaw != null) {
+          migratedFromLegacy = true;
         }
       } else {
-        raw = await AppPreferences.getString(
+        fallbackRaw = await AppPreferences.getString(
           AppPreferences.asmrDownloadTasksKey,
           throwOnError: true,
         );
+        if (fallbackRaw != null && fallbackRaw.isNotEmpty) {
+          _fallbackSnapshotPresent = true;
+        }
       }
     }
-    if ((isDisposed?.call() ?? false) || raw == null || raw.isEmpty) {
+    final hasFileRaw = fileRaw != null && fileRaw.isNotEmpty;
+    final hasFallbackRaw = fallbackRaw != null && fallbackRaw.isNotEmpty;
+    if ((isDisposed?.call() ?? false) || (!hasFileRaw && !hasFallbackRaw)) {
       return (tasks: const <PersistedDownloadTask>[], fromFile: fromFile);
     }
-    final restored = await compute(decodePersistedDownloadTasks, raw);
-    if (isDisposed?.call() ?? false) {
-      return (tasks: const <PersistedDownloadTask>[], fromFile: fromFile);
+    ({
+      List<PersistedDownloadTask> tasks,
+      int? snapshotGeneration,
+      Object? error,
+      StackTrace? stackTrace,
+    })?
+    fileRestored;
+    if (hasFileRaw) {
+      fileRestored = await compute(decodePersistedDownloadTasks, fileRaw);
+      if (isDisposed?.call() ?? false) {
+        return (tasks: const <PersistedDownloadTask>[], fromFile: fromFile);
+      }
+    }
+    ({
+      List<PersistedDownloadTask> tasks,
+      int? snapshotGeneration,
+      Object? error,
+      StackTrace? stackTrace,
+    })?
+    fallbackRestored;
+    if (hasFallbackRaw) {
+      fallbackRestored = await compute(
+        decodePersistedDownloadTasks,
+        fallbackRaw,
+      );
+      if (isDisposed?.call() ?? false) {
+        return (tasks: const <PersistedDownloadTask>[], fromFile: fromFile);
+      }
+    }
+    late final ({
+      List<PersistedDownloadTask> tasks,
+      int? snapshotGeneration,
+      Object? error,
+      StackTrace? stackTrace,
+    })
+    restored;
+    if (fileRestored != null && fallbackRestored != null) {
+      final fileGen = fileRestored.snapshotGeneration ?? 0;
+      final fallbackGen = fallbackRestored.snapshotGeneration ?? 0;
+      if (fallbackRestored.error == null &&
+          (fileRestored.error != null || fallbackGen > fileGen)) {
+        restored = fallbackRestored;
+        migratedFromLegacy = true;
+        fromFile = false;
+        progressPayload = null;
+      } else {
+        restored = fileRestored;
+        removeStaleFallback = true;
+      }
+    } else if (fileRestored != null) {
+      restored = fileRestored;
+    } else {
+      restored = fallbackRestored!;
     }
     if (restored.error != null) {
       Error.throwWithStackTrace(restored.error!, restored.stackTrace!);
@@ -241,15 +337,24 @@ final class AsmrDownloadTaskPersistence {
     if (migratedFromLegacy) {
       final dir = await _resolveDirectory();
       if (dir != null) {
+        final removed = await AppPreferences.remove(
+          AppPreferences.asmrDownloadTasksKey,
+        );
+        if (removed) _fallbackSnapshotPresent = false;
         await writePersistedDownloadTasksFile(
           filePath: path.join(dir.path, tasksFileName),
           progressFilePath: path.join(dir.path, progressFileName),
           tasks: restored.tasks,
           snapshotGeneration: _nextSnapshotGeneration(),
+          keepEmptySnapshot: !removed,
         );
         fromFile = restored.tasks.isNotEmpty;
-        await AppPreferences.remove(AppPreferences.asmrDownloadTasksKey);
       }
+    } else if (removeStaleFallback) {
+      final removed = await AppPreferences.remove(
+        AppPreferences.asmrDownloadTasksKey,
+      );
+      if (removed) _fallbackSnapshotPresent = false;
     }
     if (fromFile) {
       _fileCheckpointBase
@@ -425,11 +530,24 @@ final class AsmrDownloadTaskPersistence {
       try {
         if (dir != null) {
           final snapshotGeneration = _nextSnapshotGeneration();
+          var keepEmptySnapshot = false;
+          if (_fallbackSnapshotPresent) {
+            final removed = await AppPreferences.remove(
+              AppPreferences.asmrDownloadTasksKey,
+            );
+            if (removed) {
+              _fallbackSnapshotPresent = false;
+            } else {
+              // Keep a generation-stamped empty file until stale pref removal succeeds.
+              keepEmptySnapshot = true;
+            }
+          }
           await writePersistedDownloadTasksFile(
             filePath: path.join(dir.path, tasksFileName),
             progressFilePath: path.join(dir.path, progressFileName),
             tasks: tasks,
             snapshotGeneration: snapshotGeneration,
+            keepEmptySnapshot: keepEmptySnapshot,
           );
           _fileCheckpointBase
             ..clear()
@@ -440,11 +558,19 @@ final class AsmrDownloadTaskPersistence {
               ),
             );
           _hasWrittenFullFileSnapshot = true;
-        } else {
+        } else if (_persistenceWriter != null) {
           final payload = tasks.isEmpty
               ? null
               : await compute(encodePersistedDownloadTasks, tasks);
           await _writeLegacyOrInjected(payload);
+        } else {
+          final snapshotGeneration = _nextSnapshotGeneration();
+          final payload = await compute(_encodePersistedDownloadTasksRecord, (
+            tasks: tasks,
+            snapshotGeneration: snapshotGeneration,
+          ));
+          await _writeLegacyOrInjected(payload);
+          _fallbackSnapshotPresent = true;
         }
         _committedFileMetadata = fileMetadata;
       } finally {
@@ -534,6 +660,7 @@ Future<void> writePersistedDownloadTasksFile({
   required String progressFilePath,
   required List<PersistedDownloadTask> tasks,
   int? snapshotGeneration,
+  bool keepEmptySnapshot = false,
 }) async {
   final cleanupErrors = await Isolate.run(() {
     final errors = <({String error, String stackTrace})>[];
@@ -548,7 +675,7 @@ Future<void> writePersistedDownloadTasksFile({
       }
     }
 
-    if (tasks.isEmpty) {
+    if (tasks.isEmpty && !keepEmptySnapshot) {
       _deleteIfExistsSync(filePath);
       tryDelete('$filePath.tmp');
       tryDelete(progressFilePath);
@@ -604,6 +731,13 @@ void _deleteIfExistsSync(String filePath) {
     file.deleteSync();
   }
 }
+
+String _encodePersistedDownloadTasksRecord(
+  ({List<PersistedDownloadTask> tasks, int? snapshotGeneration}) record,
+) => encodePersistedDownloadTasks(
+  record.tasks,
+  snapshotGeneration: record.snapshotGeneration,
+);
 
 String encodePersistedDownloadTasks(
   List<PersistedDownloadTask> tasks, {

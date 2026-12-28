@@ -976,9 +976,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                         valueListenable: _selectionVersion,
                         builder: (context, _, _) => selectedRemoteSource != null
                             ? Consumer(
-                                builder: (context, ref, _) {
+                                builder: (headerContext, headerRef, _) {
                                   final (works: sortedVisible, :indexById) =
-                                      ref
+                                      headerRef
                                           .watch(
                                             remoteLibraryBrowseProjectionProvider(
                                               selectedRemoteSource.id,
@@ -1008,7 +1008,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                         ? null
                                         : () => _selectAllRemote(sortedVisible),
                                     actions: remoteItemActions(
-                                      context,
+                                      this.context,
                                       ref,
                                       selectedWorks,
                                       exit: _exitSelectionMode,
@@ -1018,8 +1018,8 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                 },
                               )
                             : Consumer(
-                                builder: (context, ref, _) {
-                                  final pinnedLibraryPaths = ref
+                                builder: (headerContext, headerRef, _) {
+                                  final pinnedLibraryPaths = headerRef
                                       .watch(
                                         settingsStateProvider.select(
                                           (state) =>
@@ -1028,7 +1028,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                         ),
                                       )
                                       .toSet();
-                                  final tree = ref.watch(
+                                  final tree = headerRef.watch(
                                     librarySortedTreeUiProvider,
                                   );
                                   final selectableCount = tree
@@ -1052,7 +1052,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                         ? null
                                         : () => _selectAllLibrary(tree),
                                     actions: libraryItemActions(
-                                      context,
+                                      this.context,
                                       ref,
                                       selectedSelections,
                                       pinned: (item) =>

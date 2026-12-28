@@ -87,29 +87,54 @@ extension PlaybackNativeStateCoordinator on PlaybackFacade {
     final paused = await nativeRepository.handleDeviceDisconnected(
       routeChanged: routeChanged,
     );
-    if (!paused) return;
-    if (generations.isEmpty || sequence <= _recordedPauseSequence) return;
+    if (!paused || generations.isEmpty) return;
     final result = await nativeRepository.snapshot();
     final snapshots = result.valueOrNull?.sessions;
     if (snapshots == null) return;
+    final snapshotsById = {
+      for (final snapshot in snapshots) snapshot.sessionId: snapshot,
+    };
     final confirmed = <String, String>{};
-    for (final snapshot in snapshots) {
-      final request = generations[snapshot.sessionId];
-      if (request == null || snapshot.playWhenReady || snapshot.playing) {
-        continue;
-      }
-      final (session, loadGeneration, commandGeneration) = request;
+    var settledAny = false;
+    for (final entry in generations.entries) {
+      final (session, loadGeneration, commandGeneration) = entry.value;
       if (!isRegisteredSession(session) ||
           session.loadGeneration != loadGeneration ||
-          session.playbackCommandGeneration != commandGeneration ||
-          (snapshot.transportCommandId ?? commandGeneration) <
-              commandGeneration) {
+          session.playbackCommandGeneration != commandGeneration) {
         continue;
       }
-      _applyPauseSnapshot(snapshot);
+      final snapshot = snapshotsById[entry.key];
+      if (snapshot != null && (snapshot.playWhenReady || snapshot.playing)) {
+        continue;
+      }
+      // Invalidate any in-flight prepare/start from this generation so it
+      // cannot restart playback after the audio device disconnected.
+      session.invalidatePreparation();
+      session.failTransportCommand(session.transportCommandId);
+      if (snapshot != null &&
+          (snapshot.transportCommandId ?? session.transportCommandId) >=
+              session.transportCommandId) {
+        _applyPauseSnapshot(snapshot);
+      } else {
+        session.loadedPath = null;
+        if (session.state.processingState != ProcessingState.completed) {
+          session.setOptimisticState(
+            playing: false,
+            processingState: ProcessingState.idle,
+          );
+        }
+      }
+      session.confirmPaused();
+      _service.publishSession(session);
       confirmed[session.id] = session.currentTrackPath;
+      settledAny = true;
     }
     _rememberPausedBatch(confirmed, sequence: sequence);
+    if (settledAny) {
+      _notifySessionStateChanged();
+      _onRuntimeStateChanged?.call();
+      scheduleSessionStatePersistence();
+    }
   }
 
   void _applyPauseSnapshot(NativePlaybackSnapshot snapshot) {

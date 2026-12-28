@@ -28,6 +28,9 @@ internal interface NativePlaybackFocusRecoveryHost {
     fun clearAllPlaybackRecovery()
     fun applyFocusDuckMultiplier(multiplier: Float)
     fun publishDevicePauseBatch(sessionIds: List<String>) {}
+    fun publishAudioDeviceDisconnected(sessionIds: List<String>) {}
+    fun devicePauseBatchTargets(): List<String> = devicePauseTargets()
+    fun cancelPendingPlaybackStartsForDeviceDisconnect(): List<String> = emptyList()
     fun publishAllSessions()
     fun persistNow()
     fun schedulePersist()
@@ -173,15 +176,19 @@ internal class NativePlaybackFocusRecoveryCoordinator(
             host.logInfo("audio_device_disconnect_continue")
             return
         }
-        val pausedIds = host.devicePauseTargets()
+        val pausedIds = host.devicePauseTargets().distinct()
+        val publishedIds = host.devicePauseBatchTargets().filter { it in pausedIds }.distinct()
         clearInterruptionState()
         host.clearAllPlaybackRecovery()
+        val cancelledIds = host.cancelPendingPlaybackStartsForDeviceDisconnect()
+        val disconnectedIds = (pausedIds + cancelledIds).distinct()
         pausedIds.forEach { sessionId ->
             host.clearPlaybackIntent(sessionId)
             host.pause(sessionId)
         }
         host.publishAllSessions()
-        host.publishDevicePauseBatch(pausedIds)
+        host.publishDevicePauseBatch(publishedIds)
+        host.publishAudioDeviceDisconnected(disconnectedIds)
         host.persistNow()
         host.syncForeground()
     }

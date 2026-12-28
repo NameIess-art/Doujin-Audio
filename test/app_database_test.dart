@@ -1213,6 +1213,57 @@ void main() {
     await restored.close();
   });
 
+  test(
+    'retargetTimeSegmentLabelsWithinPath skips malformed collection bindings without failing valid rows',
+    () async {
+      await db.insert('work_collection_bindings', {
+        'id': 'broken-json',
+        'data': '{not-json',
+      });
+      await db.insert('work_collection_bindings', {
+        'id': 'empty-data',
+        'data': '',
+      });
+      await db.insert('work_collection_bindings', {
+        'id': 'non-map-json',
+        'data': '[]',
+      });
+      await db.insert('work_collection_bindings', {
+        'id': 'missing-path',
+        'data': '{"targetType":"libraryRootFolder"}',
+      });
+      await db.insert('work_collection_bindings', {
+        'id': 'non-string-path',
+        'data': '{"path":123}',
+      });
+      await db.insert('work_collection_bindings', {
+        'id': 'valid-binding',
+        'data': '{"path":"/music/old-work","targetType":"libraryRootFolder"}',
+      });
+
+      await appDatabase.retargetTimeSegmentLabelsWithinPath(
+        oldRoot: '/music/old-work',
+        newRoot: '/music/new-work',
+      );
+
+      final updated = (await db.query(
+        'work_collection_bindings',
+        where: 'id = ?',
+        whereArgs: ['valid-binding'],
+      )).single;
+      expect(
+        jsonDecode(updated['data'] as String),
+        containsPair('path', PathMatcher.normalize('/music/new-work')),
+      );
+      final broken = (await db.query(
+        'work_collection_bindings',
+        where: 'id = ?',
+        whereArgs: ['broken-json'],
+      )).single;
+      expect(broken['data'], '{not-json');
+    },
+  );
+
   for (final version in [
     1,
     3,

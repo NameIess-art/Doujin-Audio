@@ -241,18 +241,7 @@ extension AppDatabaseTracks on AppDatabase {
         );
         if (played != null) {
           db.rawUpdate(
-            '''
-            UPDATE library_work_index
-            SET last_played_at_ms = CASE
-              WHEN last_played_at_ms IS NULL OR last_played_at_ms < ?
-              THEN ?
-              ELSE last_played_at_ms END
-            WHERE (target_type, target_match_key) IN (
-              SELECT target_type, target_match_key
-              FROM library_work_entries
-              WHERE source_path = ?
-            )
-          ''',
+            _advanceWorkPlayedSql,
             [played, played, item.path],
           );
         }
@@ -431,7 +420,7 @@ Set<String> _upsertCatalogTracksSync(
     final placeholders = _sqlPlaceholders(chunk.length);
     final existingRows = db.select(
       'SELECT path, display_name, group_key, group_title, group_subtitle, '
-      'is_single, is_video FROM tracks WHERE path IN ($placeholders)',
+      'is_single, is_video, file_size_bytes, modified_at_ms, duration_ms FROM tracks WHERE path IN ($placeholders)',
       [for (final track in chunk) track.path],
     );
     final existingByPath = <String, Map<String, Object?>>{
@@ -455,6 +444,13 @@ Set<String> _upsertCatalogTracksSync(
       final updates = <String, Object?>{
         ..._trackScanColumns(track, scanGeneration: scanGeneration),
       };
+      final size = previous['file_size_bytes'];
+      final modified = previous['modified_at_ms'];
+      final changed = size != null && track.fileSizeBytes != null && size != track.fileSizeBytes ||
+          modified != null && track.modifiedAt != null && modified != track.modifiedAt!.millisecondsSinceEpoch;
+      if (changed || previous['duration_ms'] == 0 && track.duration > Duration.zero) {
+        updates['duration_ms'] = max(0, track.duration.inMilliseconds);
+      }
       final core = _trackCoreRow(track)
         ..remove('duration_ms')
         ..remove('path');
@@ -473,3 +469,12 @@ Set<String> _upsertCatalogTracksSync(
   }
   return _restoreScannedPlaybackSync(db, added);
 }
+
+const _advanceWorkPlayedSql = '''
+  UPDATE library_work_index SET last_played_at_ms = ?
+  WHERE (last_played_at_ms IS NULL OR last_played_at_ms < ?)
+    AND (target_type, target_match_key) IN (
+      SELECT target_type, target_match_key FROM library_work_entries
+      WHERE source_path = ?
+    )
+''';

@@ -48,6 +48,7 @@ import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_edit_panel.dart';
 import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/interaction_effects.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import '../../../core/widgets/glass_refresh_indicator.dart';
@@ -1079,249 +1080,288 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
       child: PageHeaderInset(
         topInset: headerContentHeight,
         child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          buildScrollToTopTransition(
-            ListenableBuilder(
-              listenable: _activeCategoryIndex,
-              builder: (context, child) => Consumer(
-                builder: (context, ref, _) {
-                  final category = _selectedCategory;
-                  final activationReady =
-                      globalInitialized && _activationCompleted;
-                  final prepared =
-                      activationReady &&
-                      (ref
-                              .read(asmrLibraryControllerProvider)
-                              ?.hasLoadedCategory(category) ??
-                          false);
-                  final categoryReady =
-                      activationReady &&
-                      ref.watch(
-                        asmrCategoryStateProvider((
-                          category: category,
-                          searchQuery: '',
-                          searchSession: false,
-                        )).select((result) {
-                          final state = result.value;
-                          return state != null &&
-                              state.hasAttemptedLoad &&
-                              !state.isLoading;
-                        }),
-                      );
-                  // Keep the opening skeleton while the category would draw
-                  // another one. Crossfading the two reveals the background.
-                  return AppPageContentTransition.deferred(
-                    prepared: prepared,
-                    isReady:
-                        _activationError != null || prepared || categoryReady,
-                    animatePlaceholder: true,
-                    backgroundColor: Theme.of(context).colorScheme.surface,
-                    placeholder: LibrarySkeletonListView(
-                      topInset: headerContentHeight,
-                      bottomInset: bottomInset + 16,
-                      displayMode: ref.watch(workLibraryDisplayModeProvider),
-                    ),
-                    builder: (_) => child!,
-                  );
-                },
-              ),
-              child: RepaintBoundary(
-                child: PlaceholderContentTransition(
-                  showPlaceholder:
-                      !globalInitialized ||
-                      !_activationCompleted ||
-                      _activationError != null,
-                  placeholder: _activationError == null
-                      ? LibrarySkeletonListView(
-                          key: const ValueKey('asmr_initial_placeholder'),
-                          topInset: headerContentHeight,
-                          bottomInset: bottomInset + 16,
-                          displayMode: ref.watch(
-                            workLibraryDisplayModeProvider,
-                          ),
-                        )
-                      : Padding(
-                          padding: EdgeInsets.only(
-                            top: headerContentHeight,
-                            bottom: bottomInset + 16,
-                          ),
-                          child: AppEmptyState(
-                            key: const ValueKey<String>(
-                              'asmr_activation_error',
-                            ),
-                            icon:
-                                _activationError != null &&
-                                    AsmrApiException.isAuthenticationError(
-                                      _activationError!,
-                                    )
-                                ? Icons.account_circle_outlined
-                                : Icons.cloud_off_rounded,
-                            title: localizedAsmrCatalogErrorText(
-                              i18n,
-                              _activationError,
-                            ),
-                            actionLabel: i18n.tr('retry'),
-                            actionIcon: Icons.refresh_rounded,
-                            onAction: _retryActivation,
-                          ),
-                        ),
-                  content: AppFadeThroughIndexedStack.lazy(
-                    key: const ValueKey<String>('asmr_category_stack'),
-                    indexListenable: _activeCategoryIndex,
-                    itemCount: _headerCategories.length,
-                    // Retained categories need new widgets only when their
-                    // constructor inputs change, not for unrelated tab rebuilds.
-                    contentRevision: (
-                      !_activationCompleted,
-                      headerContentHeight,
-                      bottomInset,
-                    ),
-                    itemBuilder: (context, index) {
-                      final category = _headerCategories[index];
-                      return _AsmrCategoryList(
-                        key: ValueKey(category),
-                        isActive: () => category == _selectedCategory,
-                        isPageActive: () => _isActive,
-                        category: category,
-                        isLoadPending: !_activationCompleted,
-                        scrollController: _scrollControllers[category]!,
-                        searchQuery: '',
+          clipBehavior: Clip.none,
+          children: [
+            buildScrollToTopTransition(
+              ListenableBuilder(
+                listenable: _activeCategoryIndex,
+                builder: (context, child) => Consumer(
+                  builder: (context, ref, _) {
+                    final category = _selectedCategory;
+                    final activationReady =
+                        globalInitialized && _activationCompleted;
+                    final prepared =
+                        activationReady &&
+                        (ref
+                                .read(asmrLibraryControllerProvider)
+                                ?.hasLoadedCategory(category) ??
+                            false);
+                    final categoryReady =
+                        activationReady &&
+                        ref.watch(
+                          asmrCategoryStateProvider((
+                            category: category,
+                            searchQuery: '',
+                            searchSession: false,
+                          )).select((result) {
+                            final state = result.value;
+                            return state != null &&
+                                state.hasAttemptedLoad &&
+                                !state.isLoading;
+                          }),
+                        );
+                    // Keep the opening skeleton while the category would draw
+                    // another one. Crossfading the two reveals the background.
+                    return AppPageContentTransition.deferred(
+                      prepared: prepared,
+                      isReady:
+                          _activationError != null || prepared || categoryReady,
+                      animatePlaceholder: true,
+                      backgroundColor: Theme.of(context).colorScheme.surface,
+                      placeholder: LibrarySkeletonListView(
                         topInset: headerContentHeight,
-                        bottomInset: bottomInset,
-                        onRefresh: _refreshCategoryWithFeedback,
-                        onOpenAccount: () =>
-                            unawaited(_showAccountDialog(preferRelogin: true)),
-                        selectionListenable: _selectionListenable,
-                        onToggleSelection: _toggleWorkSelection,
-                      );
-                    },
+                        bottomInset: bottomInset + 16,
+                        displayMode: ref.watch(workLibraryDisplayModeProvider),
+                      ),
+                      builder: (_) => child!,
+                    );
+                  },
+                ),
+                child: RepaintBoundary(
+                  child: PlaceholderContentTransition(
+                    showPlaceholder:
+                        !globalInitialized ||
+                        !_activationCompleted ||
+                        _activationError != null,
+                    placeholder: _activationError == null
+                        ? LibrarySkeletonListView(
+                            key: const ValueKey('asmr_initial_placeholder'),
+                            topInset: headerContentHeight,
+                            bottomInset: bottomInset + 16,
+                            displayMode: ref.watch(
+                              workLibraryDisplayModeProvider,
+                            ),
+                          )
+                        : Padding(
+                            padding: EdgeInsets.only(
+                              top: headerContentHeight,
+                              bottom: bottomInset + 16,
+                            ),
+                            child: AppEmptyState(
+                              key: const ValueKey<String>(
+                                'asmr_activation_error',
+                              ),
+                              icon:
+                                  _activationError != null &&
+                                      AsmrApiException.isAuthenticationError(
+                                        _activationError!,
+                                      )
+                                  ? Icons.account_circle_outlined
+                                  : Icons.cloud_off_rounded,
+                              title: localizedAsmrCatalogErrorText(
+                                i18n,
+                                _activationError,
+                              ),
+                              actionLabel: i18n.tr('retry'),
+                              actionIcon: Icons.refresh_rounded,
+                              onAction: _retryActivation,
+                            ),
+                          ),
+                    content: AppFadeThroughIndexedStack.lazy(
+                      key: const ValueKey<String>('asmr_category_stack'),
+                      indexListenable: _activeCategoryIndex,
+                      itemCount: _headerCategories.length,
+                      // Retained categories need new widgets only when their
+                      // constructor inputs change, not for unrelated tab rebuilds.
+                      contentRevision: (
+                        !_activationCompleted,
+                        headerContentHeight,
+                        bottomInset,
+                      ),
+                      itemBuilder: (context, index) {
+                        final category = _headerCategories[index];
+                        return _AsmrCategoryList(
+                          key: ValueKey(category),
+                          isActive: () => category == _selectedCategory,
+                          isPageActive: () => _isActive,
+                          category: category,
+                          isLoadPending: !_activationCompleted,
+                          scrollController: _scrollControllers[category]!,
+                          searchQuery: '',
+                          topInset: headerContentHeight,
+                          bottomInset: bottomInset,
+                          onRefresh: _refreshCategoryWithFeedback,
+                          onOpenAccount: () => unawaited(
+                            _showAccountDialog(preferRelogin: true),
+                          ),
+                          selectionListenable: _selectionListenable,
+                          onToggleSelection: _toggleWorkSelection,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: ValueListenableBuilder<int>(
-              valueListenable: _activeCategoryIndex,
-              builder: (context, _, _) => Consumer(
-                builder: (context, ref, _) {
-                  final stats = _activationCompleted
-                      ? ref.watch(
-                          asmrCategoryStateProvider((
-                            category: _selectedCategory,
-                            searchQuery: '',
-                            searchSession: false,
-                          )).select((async) {
-                            final state = async.value;
-                            if (state == null) return null;
-                            return (
-                              totalCount: state.totalCount,
-                              worksLength: state.works.length,
-                              hasCombinedTotalCount:
-                                  state.hasCombinedTotalCount,
-                              isPartialError:
-                                  state.lastError
-                                      is AsmrPartialCatalogException,
-                              isBusy: state.isLoading || state.isRefreshing,
-                              hasAttemptedLoad: state.hasAttemptedLoad,
-                            );
-                          }),
-                        )
-                      : null;
-                  final totalWorks = (stats?.totalCount ?? 0) > 0
-                      ? stats!.totalCount
-                      : (stats?.worksLength ?? 0);
-                  var statsKey = 'asmr_header_stats';
-                  if (stats?.hasCombinedTotalCount == true) {
-                    statsKey = 'asmr_header_stats_combined';
-                  } else if (stats?.isPartialError == true) {
-                    statsKey = 'asmr_header_stats_loaded';
-                  }
-                  final showStats =
-                      _activationCompleted &&
-                      stats != null &&
-                      (totalWorks > 0 ||
-                          (stats.hasAttemptedLoad && !stats.isBusy));
-                  final asmrStatsText = showStats
-                      ? i18n.tr(statsKey, {'count': totalWorks.toString()})
-                      : null;
-                  return ValueListenableBuilder<
-                    ({bool active, Set<String> ids})
-                  >(
-                    valueListenable: _selectionListenable,
-                    builder: (context, selection, _) {
-                      final selectedWorks = selection.active
-                          ? _selectedWorks()
-                          : const <AsmrWork>[];
-                      return AppHeaderTransition(
-                        child: selection.active
-                            ? _AsmrBatchSelectionHeader(
-                                keyPrefix: 'asmr',
-                                i18n: i18n,
-                                selectedWorks: selectedWorks,
-                                allSelected: selectedWorks.isNotEmpty &&
-                                    selectedWorks.length == stats?.worksLength,
-                                onSelectAll: () => _selectLoadedWorks(
-                                  ref.read(asmrLibraryControllerProvider)
-                                      ?.filteredWorksFor(_selectedCategory) ?? const [],
-                                ),
-                                onPlaylistFinished: _onPlaylistFinished,
-                                onExit: _exitSelectionMode,
-                              )
-                            : TopPageHeader(
-                                key: headerKey,
-                                icon: Icons.cloud_rounded,
-                                iconColor: Theme.of(
-                                  context,
-                                ).colorScheme.primary,
-                                collapseController: _scrollController,
-                                topCapsuleTitle: i18n.tr(
-                                  'online_audio_library',
-                                ),
-                                topCapsuleData: asmrStatsText,
-                                title: i18n.tr('online_audio_library'),
-                                titleWidget: _buildCategorySwitcher(i18n),
-                                trailing: () {
-                                  final isWindows =
-                                      Theme.of(context).platform ==
-                                      TargetPlatform.windows;
-                                  final refreshBusy = stats?.isBusy == true;
-                                  final refreshButton = IconButton(
-                                    key: const ValueKey('asmr_refresh_button'),
-                                    onPressed:
-                                        globalInitialized && !refreshBusy
-                                        ? () => unawaited(
-                                            _refreshCategoryWithFeedback(
-                                              showSnackbar: true,
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: ValueListenableBuilder<int>(
+                valueListenable: _activeCategoryIndex,
+                builder: (context, _, _) => Consumer(
+                  builder: (context, ref, _) {
+                    final stats = _activationCompleted
+                        ? ref.watch(
+                            asmrCategoryStateProvider((
+                              category: _selectedCategory,
+                              searchQuery: '',
+                              searchSession: false,
+                            )).select((async) {
+                              final state = async.value;
+                              if (state == null) return null;
+                              return (
+                                totalCount: state.totalCount,
+                                worksLength: state.works.length,
+                                hasCombinedTotalCount:
+                                    state.hasCombinedTotalCount,
+                                isPartialError:
+                                    state.lastError
+                                        is AsmrPartialCatalogException,
+                                isBusy: state.isLoading || state.isRefreshing,
+                                hasAttemptedLoad: state.hasAttemptedLoad,
+                              );
+                            }),
+                          )
+                        : null;
+                    final totalWorks = (stats?.totalCount ?? 0) > 0
+                        ? stats!.totalCount
+                        : (stats?.worksLength ?? 0);
+                    var statsKey = 'asmr_header_stats';
+                    if (stats?.hasCombinedTotalCount == true) {
+                      statsKey = 'asmr_header_stats_combined';
+                    } else if (stats?.isPartialError == true) {
+                      statsKey = 'asmr_header_stats_loaded';
+                    }
+                    final showStats =
+                        _activationCompleted &&
+                        stats != null &&
+                        (totalWorks > 0 ||
+                            (stats.hasAttemptedLoad && !stats.isBusy));
+                    final asmrStatsText = showStats
+                        ? i18n.tr(statsKey, {'count': totalWorks.toString()})
+                        : null;
+                    return ValueListenableBuilder<
+                      ({bool active, Set<String> ids})
+                    >(
+                      valueListenable: _selectionListenable,
+                      builder: (context, selection, _) {
+                        final selectedWorks = selection.active
+                            ? _selectedWorks()
+                            : const <AsmrWork>[];
+                        return AppHeaderTransition(
+                          child: selection.active
+                              ? _AsmrBatchSelectionHeader(
+                                  keyPrefix: 'asmr',
+                                  i18n: i18n,
+                                  selectedWorks: selectedWorks,
+                                  allSelected:
+                                      selectedWorks.isNotEmpty &&
+                                      selectedWorks.length ==
+                                          stats?.worksLength,
+                                  onSelectAll: () => _selectLoadedWorks(
+                                    ref
+                                            .read(asmrLibraryControllerProvider)
+                                            ?.filteredWorksFor(
+                                              _selectedCategory,
+                                            ) ??
+                                        const [],
+                                  ),
+                                  onPlaylistFinished: _onPlaylistFinished,
+                                  onExit: _exitSelectionMode,
+                                )
+                              : TopPageHeader(
+                                  key: headerKey,
+                                  icon: Icons.cloud_rounded,
+                                  iconColor: Theme.of(
+                                    context,
+                                  ).colorScheme.primary,
+                                  collapseController: _scrollController,
+                                  topCapsuleTitle: i18n.tr(
+                                    'online_audio_library',
+                                  ),
+                                  topCapsuleData: asmrStatsText,
+                                  title: i18n.tr('online_audio_library'),
+                                  titleWidget: _buildCategorySwitcher(i18n),
+                                  trailing: () {
+                                    final isWindows =
+                                        Theme.of(context).platform ==
+                                        TargetPlatform.windows;
+                                    final refreshBusy = stats?.isBusy == true;
+                                    final refreshButton = IconButton(
+                                      key: const ValueKey(
+                                        'asmr_refresh_button',
+                                      ),
+                                      onPressed:
+                                          globalInitialized && !refreshBusy
+                                          ? () => unawaited(
+                                              _refreshCategoryWithFeedback(
+                                                showSnackbar: true,
+                                              ),
+                                            )
+                                          : null,
+                                      icon: refreshBusy
+                                          ? const SizedBox.square(
+                                              dimension: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.2,
+                                              ),
+                                            )
+                                          : const Icon(Icons.refresh_rounded),
+                                      tooltip: i18n.tr('refresh'),
+                                    );
+                                    final searchButton = IconButton(
+                                      key: const ValueKey<String>(
+                                        'asmr_search_button',
+                                      ),
+                                      onPressed: _openSearchPage,
+                                      icon: const Icon(Icons.search_rounded),
+                                      tooltip: i18n.tr('search'),
+                                    );
+                                    final accountButton = _AsmrAccountButton(
+                                      onPressed: _showAccountDialog,
+                                    );
+                                    if (isWindows) {
+                                      return SizedBox(
+                                        height: 38,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          children: [
+                                            HeaderActionPill(
+                                              shrinkSpacingToFit: true,
+                                              forceStandardButtons: true,
+                                              dividerBefore: isLandscape
+                                                  ? const {1, 3}
+                                                  : const {2},
+                                              children: [
+                                                if (isLandscape) refreshButton,
+                                                searchButton,
+                                                const WorkPageTranslationButton(
+                                                  buttonKey: 'asmr_translation',
+                                                  compact: true,
+                                                  grouped: true,
+                                                ),
+                                                accountButton,
+                                              ],
                                             ),
-                                          )
-                                        : null,
-                                    icon: refreshBusy
-                                        ? const SizedBox.square(
-                                            dimension: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.2,
-                                            ),
-                                          )
-                                        : const Icon(Icons.refresh_rounded),
-                                    tooltip: i18n.tr('refresh'),
-                                  );
-                                  final searchButton = IconButton(
-                                    key: const ValueKey<String>(
-                                      'asmr_search_button',
-                                    ),
-                                    onPressed: _openSearchPage,
-                                    icon: const Icon(Icons.search_rounded),
-                                    tooltip: i18n.tr('search'),
-                                  );
-                                  final accountButton = _AsmrAccountButton(
-                                    onPressed: _showAccountDialog,
-                                  );
-                                  if (isWindows) {
+                                            if (hasDownloadManager)
+                                              const _AsmrDownloadProgressInlineButton(),
+                                          ],
+                                        ),
+                                      );
+                                    }
                                     return SizedBox(
                                       height: 38,
                                       child: Row(
@@ -1329,70 +1369,41 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                         mainAxisAlignment:
                                             MainAxisAlignment.end,
                                         children: [
-                                          HeaderActionPill(
-                                            shrinkSpacingToFit: true,
-                                            forceStandardButtons: true,
-                                            dividerBefore: isLandscape
-                                                ? const {1, 3}
-                                                : const {2},
-                                            children: [
-                                              if (isLandscape) refreshButton,
-                                              searchButton,
-                                              const WorkPageTranslationButton(
-                                                buttonKey: 'asmr_translation',
-                                                compact: true,
-                                                grouped: true,
-                                              ),
-                                              accountButton,
-                                            ],
+                                          if (isLandscape) ...[
+                                            HeaderFloatingButton(
+                                              child: refreshButton,
+                                            ),
+                                            TopPageHeader.buttonGap,
+                                          ],
+                                          HeaderFloatingButton(
+                                            child: searchButton,
+                                          ),
+                                          TopPageHeader.buttonGap,
+                                          const WorkPageTranslationButton(
+                                            buttonKey: 'asmr_translation',
+                                            compact: true,
+                                          ),
+                                          TopPageHeader.buttonGap,
+                                          HeaderFloatingButton(
+                                            child: accountButton,
                                           ),
                                           if (hasDownloadManager)
                                             const _AsmrDownloadProgressInlineButton(),
                                         ],
                                       ),
                                     );
-                                  }
-                                  return SizedBox(
-                                    height: 38,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        if (isLandscape) ...[
-                                          HeaderFloatingButton(
-                                            child: refreshButton,
-                                          ),
-                                          TopPageHeader.buttonGap,
-                                        ],
-                                        HeaderFloatingButton(
-                                          child: searchButton,
-                                        ),
-                                        TopPageHeader.buttonGap,
-                                        const WorkPageTranslationButton(
-                                          buttonKey: 'asmr_translation',
-                                          compact: true,
-                                        ),
-                                        TopPageHeader.buttonGap,
-                                        HeaderFloatingButton(
-                                          child: accountButton,
-                                        ),
-                                        if (hasDownloadManager)
-                                          const _AsmrDownloadProgressInlineButton(),
-                                      ],
-                                    ),
-                                  );
-                                }(),
-                              ),
-                      );
-                    },
-                  );
-                },
+                                  }(),
+                                ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
     );
     final content = WorkPageTranslationHost(child: page);
     return Builder(

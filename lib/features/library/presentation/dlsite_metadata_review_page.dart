@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_provider.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
@@ -99,6 +100,7 @@ class DlsiteMetadataReviewPage extends ConsumerStatefulWidget {
     this.remoteSaveEdits,
     this.remoteApplyMetadata,
     this.remoteInitialCoverUrl,
+    this.remoteCurrentCoverUrl,
     this.allowRename = true,
   }) : assert(
          editing ||
@@ -113,6 +115,7 @@ class DlsiteMetadataReviewPage extends ConsumerStatefulWidget {
     this.remoteSaveEdits,
     this.remoteApplyMetadata,
     this.remoteInitialCoverUrl,
+    this.remoteCurrentCoverUrl,
     this.allowRename = true,
   }) : rjCode = null,
        searchTitles = const <String>[],
@@ -147,6 +150,7 @@ class DlsiteMetadataReviewPage extends ConsumerStatefulWidget {
   final RemoteMetadataEditSaver? remoteSaveEdits;
   final RemoteMetadataCandidateApplier? remoteApplyMetadata;
   final String? remoteInitialCoverUrl;
+  final String? Function()? remoteCurrentCoverUrl;
   final bool allowRename;
 
   @override
@@ -182,6 +186,7 @@ class _DlsiteMetadataReviewPageState
   AudioDetail? _editingDetail;
   AudioDetail? _fetchedAppliedDetail;
   int _coverRefreshVersion = 0;
+  late String? _activeRemoteCoverUrl = widget.remoteInitialCoverUrl;
   String? _remoteCoverUrl;
   Future<String?>? _remoteCoverFuture;
   List<DlsiteMetadata> _candidates = const <DlsiteMetadata>[];
@@ -522,13 +527,22 @@ class _DlsiteMetadataReviewPageState
     });
   }
 
+  String get _listSeparator => switch (ref
+      .read(appLanguageProviderInstanceProvider)
+      .language) {
+    AppLanguage.en => ', ',
+    AppLanguage.ja => '、',
+    AppLanguage.zh => '，',
+  };
+
   void _populateFields(DlsiteMetadata metadata) {
+    final sep = _listSeparator;
     _updatingFields = true;
     _rjDigitsController.text = AudioDetail.rjCodeDigits(metadata.rjCode) ?? '';
     _titleController.text = metadata.workTitle;
     _circleController.text = metadata.circleName;
-    _voiceActorsController.text = metadata.voiceActors.join('\uFF0C');
-    _tagsController.text = metadata.tags.join('\uFF0C');
+    _voiceActorsController.text = metadata.voiceActors.join(sep);
+    _tagsController.text = metadata.tags.join(sep);
     _releaseDateController.text = metadata.releaseDate == null
         ? ''
         : formatDateYmd(metadata.releaseDate!);
@@ -545,9 +559,9 @@ class _DlsiteMetadataReviewPageState
         _circleController.text = detail.circleName;
       }
       if (detail.voiceActors.isNotEmpty) {
-        _voiceActorsController.text = detail.voiceActors.join('，');
+        _voiceActorsController.text = detail.voiceActors.join(sep);
       }
-      if (detail.tags.isNotEmpty) _tagsController.text = detail.tags.join('，');
+      if (detail.tags.isNotEmpty) _tagsController.text = detail.tags.join(sep);
       if (detail.releaseDate != null) {
         _releaseDateController.text = formatDateYmd(detail.releaseDate!);
       }
@@ -620,10 +634,10 @@ class _DlsiteMetadataReviewPageState
       workTitle: _titleController.text.trim(),
       circleName: _circleController.text.trim(),
       voiceActors: AudioDetail.normalizeList(
-        _voiceActorsController.text.split(RegExp(r'[,，]')),
+        _voiceActorsController.text.split(RegExp(r'[,，、]')),
       ),
       tags: AudioDetail.normalizeList(
-        _tagsController.text.split(RegExp(r'[,，]')),
+        _tagsController.text.split(RegExp(r'[,，、]')),
       ),
       releaseDate: parseDateYmd(_releaseDateController.text.trim()),
       duration: parseDurationCompact(_durationController.text.trim()),
@@ -904,6 +918,14 @@ class _DlsiteMetadataReviewPageState
       _candidates = <DlsiteMetadata>[nextMetadata];
       if (result.saveCover == true) {
         _coverRefreshVersion++;
+        final nextCoverUrl = widget.remoteCurrentCoverUrl?.call();
+        if (nextCoverUrl != null && nextCoverUrl.trim().isNotEmpty) {
+          _activeRemoteCoverUrl = nextCoverUrl;
+        }
+        final refreshedUrl = _activeRemoteCoverUrl;
+        if (refreshedUrl != null && refreshedUrl.isNotEmpty) {
+          _remoteCoverFutureFor(refreshedUrl, force: true);
+        }
       }
       _rememberDraft();
       if (preservedFolderEdit) {
@@ -1116,16 +1138,23 @@ class _DlsiteMetadataReviewPageState
             ),
           );
 
-          Widget remoteCover(String url) {
+          Widget remoteCover(String url, {int refreshVersion = 0}) {
             return centeredCover(
               CoverArtworkFrame(
                 borderRadius: BorderRadius.circular(tokens.radiusSection),
                 child: AspectRatio(
                   aspectRatio: kStandardCoverAspectRatio,
                   child: AsyncRemoteCoverImage(
+                    key: refreshVersion == 0
+                        ? null
+                        : ValueKey<String>(
+                            'metadata_remote_cover_${url}_$refreshVersion',
+                          ),
                     url: url,
                     future: _remoteCoverFutureFor(url),
-                    initialPath: library.resolvedCoverPathForRemoteCover(url),
+                    initialPath: refreshVersion > 0
+                        ? null
+                        : library.resolvedCoverPathForRemoteCover(url),
                     retryFutureBuilder: () =>
                         _remoteCoverFutureFor(url, force: true),
                     fit: BoxFit.cover,
@@ -1298,9 +1327,12 @@ class _DlsiteMetadataReviewPageState
                                   ),
                                   const SizedBox(height: 20),
                                 ] else if (widget.editing &&
-                                    widget.remoteInitialCoverUrl?.isNotEmpty ==
+                                    _activeRemoteCoverUrl?.isNotEmpty ==
                                         true) ...[
-                                  remoteCover(widget.remoteInitialCoverUrl!),
+                                  remoteCover(
+                                    _activeRemoteCoverUrl!,
+                                    refreshVersion: _coverRefreshVersion,
+                                  ),
                                   const SizedBox(height: 20),
                                 ],
                                 if (coverUrl != null) ...[

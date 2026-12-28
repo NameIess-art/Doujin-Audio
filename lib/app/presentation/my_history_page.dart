@@ -149,14 +149,15 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
 
   Future<void> _select(int index) async {
     if (index == 5) {
-      final dates = await showAppDialog<DateTimeRange>(
+      final i18n = ref.read(appLanguageProviderInstanceProvider);
+      final today = DateUtils.dateOnly(DateTime.now());
+      final dates = await showAppDateRangePickerDialog(
         context: context,
-        maxWidth: 520,
-        builder: (_) => DateRangePickerDialog(
-          firstDate: DateTime(1970),
-          lastDate: DateTime.now(),
-          initialDateRange: _custom,
-        ),
+        firstDate: DateTime(1970),
+        lastDate: today,
+        initialRange: _custom,
+        cancelLabel: i18n.tr('cancel'),
+        confirmLabel: i18n.tr('confirm'),
       );
       if (!mounted || dates == null) return;
       _custom = dates;

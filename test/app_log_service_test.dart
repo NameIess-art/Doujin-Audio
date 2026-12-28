@@ -193,6 +193,66 @@ void main() {
       expect(contents, contains('written_after_failed_rotation'));
     },
   );
+
+  test(
+    'initialize failure can be retried and logs dropped buffer count',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('app_log_retry_');
+      addTearDown(() async {
+        await AppLogService.resetForTest();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      await AppLogService.initialize(
+        supportDirectoryProvider: () async =>
+            throw const FileSystemException('Simulated startup failure'),
+      );
+      expect(AppLogService.logDirectoryPath, isNull);
+
+      for (var i = 0; i < 135; i++) {
+        AppLogService.info('buffered_line_$i');
+      }
+
+      await AppLogService.initialize(
+        supportDirectoryProvider: () async => tempDir,
+      );
+      AppLogService.info('after_retry_success');
+      await AppLogService.dispose();
+
+      final logFile = File(path.join(tempDir.path, 'logs', 'doujin_audio.log'));
+      expect(await logFile.exists(), isTrue);
+      final contents = await logFile.readAsString();
+      expect(contents, contains('buffered_line_0'));
+      expect(contents, contains('buffered_line_127'));
+      expect(contents, isNot(contains('buffered_line_128')));
+      expect(contents, contains('log_buffer_overflow dropped=7'));
+      expect(contents, contains('after_retry_success'));
+    },
+  );
+
+  test('initialize handles synchronous provider throw and allows retry', () async {
+    final tempDir = await Directory.systemTemp.createTemp('app_log_sync_err_');
+    addTearDown(() async {
+      await AppLogService.resetForTest();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    await AppLogService.initialize(
+      supportDirectoryProvider: () => throw StateError('sync failure'),
+    );
+    expect(AppLogService.logDirectoryPath, isNull);
+
+    await AppLogService.initialize(supportDirectoryProvider: () async => tempDir);
+    AppLogService.info('recovered_after_sync_error');
+    await AppLogService.dispose();
+
+    final logFile = File(path.join(tempDir.path, 'logs', 'doujin_audio.log'));
+    expect(await logFile.readAsString(), contains('recovered_after_sync_error'));
+  });
 }
 
 final class _FailingLogRenameIO extends IOOverrides {

@@ -69,11 +69,41 @@ class WorkDetailMetadata extends StatelessWidget {
     ColorScheme cs,
     String voiceActor,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isWindows = theme.platform == TargetPlatform.windows;
     final tokens = AppDesignTokens.of(context);
     final chipRadius = BorderRadius.circular(tokens.radiusSmall);
+    final fillColor = cs.secondaryContainer.withValues(
+      alpha: isDark ? 0.36 : 0.68,
+    );
+    final border = tokens.highContrast
+        ? Border.all(
+            color: cs.secondary.withValues(alpha: tokens.standardBorderAlpha),
+            width: 0.8,
+          )
+        : null;
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.person_rounded,
+          size: AppDesignTokens.opticalIconSize(Icons.person_rounded, 13),
+          color: cs.secondary,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          voiceActor,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: cs.onSecondaryContainer,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
     return Semantics(
-      button: true,
+      button: !isWindows,
       label: voiceActor,
       child: Material(
         color: Colors.transparent,
@@ -82,50 +112,28 @@ class WorkDetailMetadata extends StatelessWidget {
           kind: LibraryLikeElementKind.voiceActor,
           onCopy: () => onCopy(voiceActor),
           shape: RoundedRectangleBorder(borderRadius: chipRadius),
-          child: AppEntryInkWell(
-            key: ValueKey<String>('work_detail_voice_actor_$voiceActor'),
-            onTap: () => onCopy(voiceActor),
-            borderRadius: chipRadius,
-            child: Ink(
-              padding: _workMetadataChipPadding,
-              decoration: BoxDecoration(
-                color: cs.secondaryContainer.withValues(
-                  alpha: isDark ? 0.36 : 0.68,
+          child: isWindows
+              ? _WindowsHoverCapsule(
+                  key: ValueKey<String>('work_detail_voice_actor_$voiceActor'),
+                  borderRadius: chipRadius,
+                  fillColor: fillColor,
+                  border: border,
+                  child: content,
+                )
+              : AppEntryInkWell(
+                  key: ValueKey<String>('work_detail_voice_actor_$voiceActor'),
+                  onTap: () => onCopy(voiceActor),
+                  borderRadius: chipRadius,
+                  child: Ink(
+                    padding: _workMetadataChipPadding,
+                    decoration: BoxDecoration(
+                      color: fillColor,
+                      borderRadius: chipRadius,
+                      border: border,
+                    ),
+                    child: content,
+                  ),
                 ),
-                borderRadius: chipRadius,
-                border: tokens.highContrast
-                    ? Border.all(
-                        color: cs.secondary.withValues(
-                          alpha: tokens.standardBorderAlpha,
-                        ),
-                        width: 0.8,
-                      )
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.person_rounded,
-                    size: AppDesignTokens.opticalIconSize(
-                      Icons.person_rounded,
-                      13,
-                    ),
-                    color: cs.secondary,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    voiceActor,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: cs.onSecondaryContainer,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -134,11 +142,33 @@ class WorkDetailMetadata extends StatelessWidget {
   Widget _buildTagCapsule(BuildContext context, ColorScheme cs, String tag) {
     final displayLabel = tag.startsWith('#') ? tag : '#$tag';
     final value = displayLabel.substring(1);
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     final tokens = AppDesignTokens.of(context);
     final chipRadius = BorderRadius.circular(tokens.radiusSmall);
 
+    final fillColor = appChipUnselectedFill(cs);
+    final border = tokens.highContrast
+        ? Border.all(
+            color: cs.outlineVariant.withValues(
+              alpha: tokens.standardBorderAlpha,
+            ),
+            width: 0.8,
+          )
+        : null;
+    final content = Center(
+      widthFactor: 1,
+      child: WorkPageTranslationText(
+        value,
+        prefix: '#',
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: cs.onSurfaceVariant,
+        ),
+      ),
+    );
     return Semantics(
-      button: true,
+      button: !isWindows,
       label: displayLabel,
       child: Material(
         color: Colors.transparent,
@@ -147,38 +177,28 @@ class WorkDetailMetadata extends StatelessWidget {
           kind: LibraryLikeElementKind.tag,
           onCopy: () => onCopy(value),
           shape: RoundedRectangleBorder(borderRadius: chipRadius),
-          child: AppEntryInkWell(
-            key: ValueKey<String>('work_detail_tag_$displayLabel'),
-            onTap: () => onCopy(value),
-            borderRadius: chipRadius,
-            child: Ink(
-              padding: _workMetadataChipPadding,
-              decoration: BoxDecoration(
-                color: appChipUnselectedFill(cs),
-                borderRadius: chipRadius,
-                border: tokens.highContrast
-                    ? Border.all(
-                        color: cs.outlineVariant.withValues(
-                          alpha: tokens.standardBorderAlpha,
-                        ),
-                        width: 0.8,
-                      )
-                    : null,
-              ),
-              child: Center(
-                widthFactor: 1,
-                child: WorkPageTranslationText(
-                  value,
-                  prefix: '#',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: cs.onSurfaceVariant,
+          child: isWindows
+              ? _WindowsHoverCapsule(
+                  key: ValueKey<String>('work_detail_tag_$displayLabel'),
+                  borderRadius: chipRadius,
+                  fillColor: fillColor,
+                  border: border,
+                  child: content,
+                )
+              : AppEntryInkWell(
+                  key: ValueKey<String>('work_detail_tag_$displayLabel'),
+                  onTap: () => onCopy(value),
+                  borderRadius: chipRadius,
+                  child: Ink(
+                    padding: _workMetadataChipPadding,
+                    decoration: BoxDecoration(
+                      color: fillColor,
+                      borderRadius: chipRadius,
+                      border: border,
+                    ),
+                    child: content,
                   ),
                 ),
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -240,6 +260,49 @@ class WorkDetailMetadata extends StatelessWidget {
             child: itemBuilder(items[index]),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _WindowsHoverCapsule extends StatefulWidget {
+  const _WindowsHoverCapsule({
+    super.key,
+    required this.borderRadius,
+    required this.fillColor,
+    required this.border,
+    required this.child,
+  });
+
+  final BorderRadius borderRadius;
+  final Color fillColor;
+  final Border? border;
+  final Widget child;
+
+  @override
+  State<_WindowsHoverCapsule> createState() => _WindowsHoverCapsuleState();
+}
+
+class _WindowsHoverCapsuleState extends State<_WindowsHoverCapsule> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = _hovered
+        ? Color.alphaBlend(appHoverTint(cs), widget.fillColor)
+        : widget.fillColor;
+    return MouseRegion(
+      cursor: SystemMouseCursors.contextMenu,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: widget.borderRadius,
+          border: widget.border,
+        ),
+        child: Padding(padding: _workMetadataChipPadding, child: widget.child),
       ),
     );
   }

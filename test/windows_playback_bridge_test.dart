@@ -1581,6 +1581,91 @@ void main() {
     expect(player.state.playing, true);
   });
 
+  test('device disconnect cancels cold preparation in flight without restarting', () async {
+    final database = await AppRuntimeTestFixture.installSharedDatabase();
+    final graph = createTestRuntimeGraph(
+      nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+    );
+    addTearDown(() async {
+      await graph.runtime.dispose();
+      await AppRuntimeTestFixture.disposeSharedDatabase(database);
+    });
+    await graph.runtime.start();
+    final track = testMusicTrack(
+      name: 'Audio',
+      path: 'https://example.com/audio.wav',
+      groupKey: 'audio',
+      groupTitle: 'Audio',
+    );
+    graph.library.addTracks([track], persist: false);
+    final session = graph.playback.createTrackSession(track);
+    final (openGate, openStarted) = blockNextOpen();
+
+    final starting = graph.playback.toggleSessionPlayPause(session.id);
+    await openStarted.future.timeout(const Duration(seconds: 5));
+    expect(session.playbackRequested, true);
+
+    final disconnecting = graph.playback.handleAudioDeviceDisconnected();
+    openGate.complete();
+    await Future.wait([starting, disconnecting]);
+
+    expect(players.single.state.playing, false);
+    expect(session.playbackRequested, false);
+    expect(session.effectivePlaying, false);
+    expect(
+      graph.playback.sessionSnapshotById(session.id)?.playbackRequested,
+      false,
+    );
+  });
+
+  test('external mpv pause after stable playback clears wantsPlay and UI icon', () async {
+    final database = await AppRuntimeTestFixture.installSharedDatabase();
+    final graph = createTestRuntimeGraph(
+      nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+    );
+    addTearDown(() async {
+      await graph.runtime.dispose();
+      await AppRuntimeTestFixture.disposeSharedDatabase(database);
+    });
+    await graph.runtime.start();
+    final track = testMusicTrack(
+      name: 'Audio',
+      path: 'https://example.com/external-pause.wav',
+      groupKey: 'audio',
+      groupTitle: 'Audio',
+    );
+    graph.library.addTracks([track], persist: false);
+    final session = graph.playback.createTrackSession(track);
+    await graph.playback.toggleSessionPlayPause(session.id);
+    final player = players.single;
+    player.loaded();
+    await Future<void>.delayed(Duration.zero);
+    expect(session.playbackRequested, true);
+    expect(player.state.playing, true);
+
+    // Buffering with a transient playing=false must not drop playback intent.
+    player.setBuffering(true);
+    player.emitPlaying(false);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.playbackRequested, true);
+    player.setBuffering(false);
+    player.emitPlaying(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.playbackRequested, true);
+
+    // A genuine external pause while stably playing converges wantsPlay & UI.
+    player.emitPlaying(false);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.playbackRequested, false);
+    expect(session.effectivePlaying, false);
+    expect(
+      graph.playback.sessionSnapshotById(session.id)?.playbackRequested,
+      false,
+    );
+    expect(_singleSession(await bridge.snapshot()).playWhenReady, false);
+  });
+
   test('never-loaded paused video preparation stays lazy', () async {
     await prepare('one', deferred: true);
     expect(bridge.videoControllerForSession('one'), isNull);

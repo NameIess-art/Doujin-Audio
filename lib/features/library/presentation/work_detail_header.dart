@@ -171,61 +171,75 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   );
 
   Widget _buildTitle(BuildContext context, {required int maxLines}) {
-    final baseTitleStyle = Theme.of(context).textTheme.titleSmall;
+    final theme = Theme.of(context);
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final baseTitleStyle = theme.textTheme.titleSmall;
+    final titleText = WorkPageTranslationText(
+      title,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontFamily: baseTitleStyle?.fontFamily,
+        fontFamilyFallback: baseTitleStyle?.fontFamilyFallback,
+        fontFeatures: baseTitleStyle?.fontFeatures,
+        fontSize: 15,
+        fontWeight: FontWeight.bold,
+        height: 1.25,
+        shadows: const [
+          Shadow(
+            color: Colors.black87,
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+    );
     return ElementActionMenu(
       value: title,
       onCopy: () => onCopyMetadata(title),
-      child: TextButton(
-        key: const ValueKey<String>('work_detail_title_copy'),
-        onPressed: title.isEmpty ? null : () => onCopyMetadata(title),
-        clipBehavior: Clip.none,
-        style: appTextButtonStyle(
-          style: ButtonStyle(
-            foregroundColor: const WidgetStatePropertyAll(Colors.white),
-            backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-            side: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.focused)
-                  ? const BorderSide(color: Colors.white, width: 2)
-                  : BorderSide.none,
-            ),
-            overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.pressed)) return Colors.white24;
-              if (states.contains(WidgetState.hovered)) return Colors.white12;
-              return null;
-            }),
-            shape: const WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
-            ),
-            textStyle: WidgetStatePropertyAll(
-              DefaultTextStyle.of(context).style,
-            ),
-            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            minimumSize: const WidgetStatePropertyAll(Size.zero),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            alignment: Alignment.centerLeft,
-          ),
-        ),
-        child: WorkPageTranslationText(
-          title,
-          maxLines: maxLines,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontFamily: baseTitleStyle?.fontFamily,
-            fontFamilyFallback: baseTitleStyle?.fontFamilyFallback,
-            fontFeatures: baseTitleStyle?.fontFeatures,
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            height: 1.25,
-            shadows: const [
-              Shadow(
-                color: Colors.black87,
-                blurRadius: 4,
-                offset: Offset(0, 1),
+      child: isWindows
+          ? _WindowsHoverableTitle(
+              key: const ValueKey<String>('work_detail_title_copy'),
+              child: titleText,
+            )
+          : TextButton(
+              key: const ValueKey<String>('work_detail_title_copy'),
+              onPressed: title.isEmpty ? null : () => onCopyMetadata(title),
+              clipBehavior: Clip.none,
+              style: appTextButtonStyle(
+                style: ButtonStyle(
+                  foregroundColor: const WidgetStatePropertyAll(Colors.white),
+                  backgroundColor: const WidgetStatePropertyAll(
+                    Colors.transparent,
+                  ),
+                  side: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.focused)
+                        ? const BorderSide(color: Colors.white, width: 2)
+                        : BorderSide.none,
+                  ),
+                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.pressed)) {
+                      return Colors.white24;
+                    }
+                    if (states.contains(WidgetState.hovered)) {
+                      return Colors.white12;
+                    }
+                    return null;
+                  }),
+                  shape: const WidgetStatePropertyAll(
+                    RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+                  ),
+                  textStyle: WidgetStatePropertyAll(
+                    DefaultTextStyle.of(context).style,
+                  ),
+                  padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                  minimumSize: const WidgetStatePropertyAll(Size.zero),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  alignment: Alignment.centerLeft,
+                ),
               ),
-            ],
-          ),
-        ),
-      ),
+              child: titleText,
+            ),
     );
   }
 
@@ -265,28 +279,37 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Semantics(
-                button: circleName.isNotEmpty,
-                label: circleName.isNotEmpty ? circleName : null,
-                child: ElementActionMenu(
-                  value: circleName,
-                  kind: LibraryLikeElementKind.circle,
-                  onCopy: () => onCopyMetadata(circleName),
-                  child: AppTextLink(
-                    key: const ValueKey<String>('work_detail_circle_copy'),
-                    label: circleName.isNotEmpty ? circleName : '--',
-                    onTap: circleName.isEmpty
-                        ? null
-                        : () => onCopyMetadata(circleName),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _linkHorizontalPadding,
-                      vertical: 4,
+              child: Builder(
+                builder: (context) {
+                  final isWindows =
+                      Theme.of(context).platform == TargetPlatform.windows;
+                  return Semantics(
+                    button: !isWindows && circleName.isNotEmpty,
+                    label: circleName.isNotEmpty ? circleName : null,
+                    child: ElementActionMenu(
+                      value: circleName,
+                      kind: LibraryLikeElementKind.circle,
+                      onCopy: () => onCopyMetadata(circleName),
+                      child: AppTextLink(
+                        key: const ValueKey<String>('work_detail_circle_copy'),
+                        label: circleName.isNotEmpty ? circleName : '--',
+                        onTap: isWindows || circleName.isEmpty
+                            ? null
+                            : () => onCopyMetadata(circleName),
+                        onHover: isWindows && circleName.isNotEmpty
+                            ? (_) {}
+                            : null,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: _linkHorizontalPadding,
+                          vertical: 4,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _circleStyle(context),
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _circleStyle(context),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
@@ -307,17 +330,19 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     }
     final digits = AudioDetail.rjCodeDigits(code);
     final displayCode = digits == null ? code : 'RJ$digits';
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: rjMaxWidth),
       child: Semantics(
-        button: true,
+        button: !isWindows,
         label: displayCode,
         child: ElementActionMenu(
           value: displayCode,
           onCopy: () => onCopyMetadata(displayCode),
           child: AppTextLink(
             key: const ValueKey<String>('work_detail_rj_copy'),
-            onTap: () => onCopyMetadata(displayCode),
+            onTap: isWindows ? null : () => onCopyMetadata(displayCode),
+            onHover: isWindows ? (_) {} : null,
             label: displayCode,
             labelSpan: digits == null ? null : rjCodeSpan(digits),
             maxLines: 1,
@@ -472,5 +497,32 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.coverWidget != coverWidget ||
         oldDelegate.accentColor != accentColor ||
         oldDelegate.surfaceColor != surfaceColor;
+  }
+}
+
+class _WindowsHoverableTitle extends StatefulWidget {
+  const _WindowsHoverableTitle({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_WindowsHoverableTitle> createState() => _WindowsHoverableTitleState();
+}
+
+class _WindowsHoverableTitleState extends State<_WindowsHoverableTitle> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return MouseRegion(
+      cursor: SystemMouseCursors.contextMenu,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: _hovered ? cs.primary : Colors.white),
+        child: widget.child,
+      ),
+    );
   }
 }

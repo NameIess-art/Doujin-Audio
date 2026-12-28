@@ -320,8 +320,11 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       title: i18n.tr('asmr_account_title'),
     );
 
+    Widget content;
+    String contentKey;
     if (authState.isRestoring) {
-      return _AsmrPanelCard(
+      contentKey = 'asmr_account_restoring';
+      content = _AsmrPanelCard(
         header: header,
         actions: [
           AppSecondaryButton(
@@ -330,7 +333,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
           ),
         ],
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
           child: Center(
             child: AppLoadingTitle(
               loading: true,
@@ -339,14 +342,13 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
           ),
         ),
       );
-    }
-
-    if (!authState.isLoggedIn || _reloginMode) {
+    } else if (!authState.isLoggedIn || _reloginMode) {
+      contentKey = 'asmr_account_login';
       final canLogin =
           _accountController.text.trim().isNotEmpty &&
           _passwordController.text.isNotEmpty &&
           !_submitting;
-      return AppEditPanelForm(
+      content = AppEditPanelForm(
         header: header,
         cancelLabel: i18n.tr('close'),
         submitLabel: i18n.tr(
@@ -415,92 +417,120 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
           ),
         ),
       );
-    }
-
-    final lastSyncAt = syncState.lastSyncAt;
-    final authExpired =
-        syncState.phase == AsmrSyncPhase.failed &&
-        _isAuthExpired(syncState.lastError);
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final syncColor = switch (syncState.phase) {
-      AsmrSyncPhase.failed => cs.error,
-      AsmrSyncPhase.syncing => cs.primary,
-      _ when syncState.pendingCount > 0 => tokens.warning,
-      _ => tokens.success,
-    };
-    final divider = Divider(
-      height: 1,
-      thickness: 1,
-      indent: 12,
-      endIndent: 12,
-      color: appOverlayBorderColor(cs, tokens),
-    );
-    return _AsmrPanelCard(
-      header: header,
-      actions: [
-        AppSecondaryButton(
-          label: i18n.tr('asmr_logout_action'),
-          isDestructive: true,
-          onPressed: busy ? null : _logout,
-        ),
-        if (authExpired)
-          AppPrimaryButton(
-            key: const ValueKey<String>('asmr_account_relogin_button'),
-            label: i18n.tr('asmr_relogin'),
-            onPressed: busy
-                ? null
-                : () {
-                    _accountController.text = authState.userName;
-                    _passwordController.clear();
-                    setState(() => _reloginMode = true);
-                  },
-          )
-        else
-          AppPrimaryButton(
-            label: syncing
-                ? i18n.tr('asmr_account_syncing')
-                : i18n.tr('asmr_account_sync_now'),
-            isLoading: syncing,
-            onPressed: busy ? null : _sync,
+    } else {
+      final lastSyncAt = syncState.lastSyncAt;
+      final authExpired =
+          syncState.phase == AsmrSyncPhase.failed &&
+          _isAuthExpired(syncState.lastError);
+      final cs = Theme.of(context).colorScheme;
+      final tokens = AppDesignTokens.of(context);
+      final syncColor = switch (syncState.phase) {
+        AsmrSyncPhase.failed => cs.error,
+        AsmrSyncPhase.syncing => cs.primary,
+        _ when syncState.pendingCount > 0 => tokens.warning,
+        _ => tokens.success,
+      };
+      final divider = Divider(
+        height: 1,
+        thickness: 1,
+        indent: 12,
+        endIndent: 12,
+        color: appOverlayBorderColor(cs, tokens),
+      );
+      contentKey = 'asmr_account_logged_in';
+      content = _AsmrPanelCard(
+        header: header,
+        actions: [
+          AppSecondaryButton(
+            label: i18n.tr('asmr_logout_action'),
+            isDestructive: true,
+            onPressed: busy ? null : _logout,
           ),
-      ],
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(tokens.radiusCard),
+          if (authExpired)
+            AppPrimaryButton(
+              key: const ValueKey<String>('asmr_account_relogin_button'),
+              label: i18n.tr('asmr_relogin'),
+              onPressed: busy
+                  ? null
+                  : () {
+                      _accountController.text = authState.userName;
+                      _passwordController.clear();
+                      setState(() => _reloginMode = true);
+                    },
+            )
+          else
+            AppPrimaryButton(
+              label: syncing
+                  ? i18n.tr('asmr_account_syncing')
+                  : i18n.tr('asmr_account_sync_now'),
+              isLoading: syncing,
+              onPressed: busy ? null : _sync,
+            ),
+        ],
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(tokens.radiusCard),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _AsmrAccountStatusLine(
+                icon: Icons.person_outline_rounded,
+                text: i18n.tr('asmr_logged_in_as', {
+                  'name': authState.userName.isEmpty ? '-' : authState.userName,
+                }),
+              ),
+              divider,
+              _AsmrAccountStatusLine(
+                icon: Icons.schedule_rounded,
+                tabularFigures: true,
+                text: lastSyncAt == null
+                    ? i18n.tr('asmr_account_not_synced')
+                    : i18n.tr('asmr_account_last_sync', {
+                        'time': _formatAsmrSyncTime(lastSyncAt),
+                      }),
+              ),
+              divider,
+              _AsmrAccountStatusLine(
+                color: syncColor,
+                tabularFigures: syncState.pendingCount > 0,
+                icon: syncState.phase == AsmrSyncPhase.failed
+                    ? Icons.sync_problem_rounded
+                    : Icons.sync_rounded,
+                text: _syncStatusText(i18n, syncState),
+              ),
+            ],
+          ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      );
+    }
+    final effects = AppInteractionEffects.of(context);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : effects.menuSwitchEnterDuration;
+    return AnimatedSize(
+      alignment: Alignment.topCenter,
+      clipBehavior: Clip.none,
+      duration: duration,
+      curve: kAppFadeCurve,
+      child: AnimatedSwitcher(
+        duration: duration,
+        switchInCurve: kAppFadeCurve,
+        switchOutCurve: kAppFadeCurve,
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.topCenter,
           children: [
-            _AsmrAccountStatusLine(
-              icon: Icons.person_outline_rounded,
-              text: i18n.tr('asmr_logged_in_as', {
-                'name': authState.userName.isEmpty ? '-' : authState.userName,
-              }),
-            ),
-            divider,
-            _AsmrAccountStatusLine(
-              icon: Icons.schedule_rounded,
-              tabularFigures: true,
-              text: lastSyncAt == null
-                  ? i18n.tr('asmr_account_not_synced')
-                  : i18n.tr('asmr_account_last_sync', {
-                      'time': _formatAsmrSyncTime(lastSyncAt),
-                    }),
-            ),
-            divider,
-            _AsmrAccountStatusLine(
-              color: syncColor,
-              tabularFigures: syncState.pendingCount > 0,
-              icon: syncState.phase == AsmrSyncPhase.failed
-                  ? Icons.sync_problem_rounded
-                  : Icons.sync_rounded,
-              text: _syncStatusText(i18n, syncState),
-            ),
+            for (final child in [...previous, ?current])
+              child == current
+                  ? child
+                  : Align(widthFactor: 0, heightFactor: 0, child: child),
           ],
         ),
+        transitionBuilder: (child, animation) =>
+            AppFadeTransition(opacity: animation, child: child),
+        child: KeyedSubtree(key: ValueKey(contentKey), child: content),
       ),
     );
   }

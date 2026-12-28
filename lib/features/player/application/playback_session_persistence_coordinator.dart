@@ -571,13 +571,24 @@ extension PlaybackSessionPersistenceCoordinator on PlaybackFacade {
     bool updateHistory = false,
     PersistedPlaybackSession? previous,
   }) {
-    final positionMs = max(
-      0,
-      max(
-        session.position.inMilliseconds,
-        session.lastKnownPosition.inMilliseconds,
-      ),
-    );
+    final authoritativePosition =
+        session.loadedPath != null &&
+            !session.isLoading &&
+            session.pendingNativeTrackPath == null
+        ? nativeRepository.currentAuthoritativePosition(
+            session.id,
+            expectedPath: session.loadedPath,
+          )
+        : null;
+    final positionMs = authoritativePosition != null
+        ? max(0, authoritativePosition.inMilliseconds)
+        : max(
+            0,
+            max(
+              session.position.inMilliseconds,
+              session.lastKnownPosition.inMilliseconds,
+            ),
+          );
     final position = Duration(milliseconds: positionMs);
     final remoteTrack =
         updateHistory && PathMatcher.isRemoteUri(session.currentTrackPath)

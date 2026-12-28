@@ -285,7 +285,9 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
 
   Future<void> _resumeForeground() async {
     _playback.setBackgroundMode(false);
-    _timer.setBackgroundMode(false);
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      _timer.setBackgroundMode(false);
+    }
     _keepAlive.resumeForeground();
     await _playbackCommands.reconcileNativeRuntime(
       canApply: () => !_fastShutdown,
@@ -297,6 +299,9 @@ final class AppLifecycleBinding implements RuntimeBinding, AppRuntimeLifecycle {
     if (_closing) return;
     await _timer.syncRuntimeFromNative();
     if (_closing) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _timer.setBackgroundMode(false);
+    }
     _timer.retryOverdueAutoResume();
     _refreshListeningActivity();
     _scheduleResumeBackgroundSync();

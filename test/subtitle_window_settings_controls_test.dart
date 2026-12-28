@@ -3,6 +3,8 @@ import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
+import 'package:doujin_audio/core/widgets/subtitle_window_visual.dart';
+import 'package:doujin_audio/features/settings/presentation/subtitle_window_preview_card.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_rgb_controls.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_window_settings_sheet.dart';
@@ -12,6 +14,56 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test(
+    'subtitle border follows contrast independently of background alpha',
+    () {
+      expect(subtitleWindowBorderColor(Colors.white), const Color(0x4018191D));
+      expect(
+        subtitleWindowBorderColor(const Color(0x33777777)),
+        const Color(0x40000000),
+      );
+      expect(subtitleWindowBorderColor(Colors.black), const Color(0x40FFFFFF));
+    },
+  );
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('narrow preview preserves native wrapping width on $platform', (
+      tester,
+    ) async {
+      final sample = List.filled(32, 'caption').join(' ');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: platform),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(420, 800),
+              viewPadding: EdgeInsets.symmetric(horizontal: 10),
+            ),
+            child: Center(
+              child: SizedBox(
+                width: 240,
+                child: SubtitleWindowPreviewCard(
+                  settings: SubtitleSettingsState(),
+                  height: 80,
+                  title: 'Preview',
+                  sampleText: sample,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final expected = platform == TargetPlatform.windows ? 556.0 : 324.0;
+      expect(tester.getSize(find.text(sample)).width, expected);
+      final fitted = find.ancestor(
+        of: find.byType(SubtitleWindowVisual),
+        matching: find.byType(FittedBox),
+      );
+      expect(tester.widget<FittedBox>(fitted).fit, BoxFit.scaleDown);
+      expect(tester.getSize(fitted).width, lessThan(expected));
+    });
+  }
+
   testWidgets(
     'subtitle settings normalize corrupted style to supported slider ranges',
     (tester) async {

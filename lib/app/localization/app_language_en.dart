@@ -131,8 +131,6 @@ const Map<String, String> appLanguageEn = {
   'my_no_voice_interests': 'No preferred voice actors',
   'my_add_voice_interest': 'Add preferred voice actors',
   'my_listened_voice_actor': 'Often played (auto)',
-  'my_voice_catalog_incomplete': 'Full voice actor list not loaded',
-  'my_voice_catalog_error': 'Voice actors failed to load',
   'my_voice_search': 'Search voice actors',
   'my_excluded_voice_actors': 'Exclude voice actors',
   'my_circle_interests': 'Preferred circles',
@@ -140,8 +138,6 @@ const Map<String, String> appLanguageEn = {
   'my_add_circle_interest': 'Add preferred circles',
   'my_excluded_circles': 'Exclude circles',
   'my_listened_circle': 'Often played (auto)',
-  'my_circle_catalog_incomplete': 'Full circle list not loaded',
-  'my_circle_catalog_error': 'Circles failed to load',
   'my_circle_search': 'Search circles',
   'my_listened_tag': 'Auto-selected tag',
   'my_interval_day': 'Day',
@@ -157,8 +153,6 @@ const Map<String, String> appLanguageEn = {
   'my_history_delete': 'Delete',
   'my_history_deleted': 'History entry deleted',
   'my_no_interests': 'Interest tags appear with playback',
-  'my_catalog_incomplete': 'Full tag list not loaded',
-  'my_catalog_error': 'Tags failed to load',
   'my_search_tags': 'Search tags',
   'my_work_unavailable': 'Work source unavailable',
   'sidebar_expand': 'Expand sidebar',
@@ -487,7 +481,7 @@ const Map<String, String> appLanguageEn = {
   'audio_detail_sales_count': 'Sales',
   'audio_detail_rating': 'Rating',
   'audio_detail_edit_info': 'Edit details',
-  'audio_detail_multi_hint': 'Separate entries with “，” (Chinese comma)',
+  'audio_detail_multi_hint': 'Separate entries with commas',
   'audio_detail_backup_failed': 'Saved to database. Local backup failed.',
   'audio_detail_save_failed': 'Save failed. Retry.',
   'audio_detail_cover_saved': 'Cover saved',
@@ -686,7 +680,8 @@ const Map<String, String> appLanguageEn = {
   'asmr_download_folder_field_work_title': 'Work title',
   'section_data_storage': 'Data & storage',
   'section_data_storage_subtitle': 'Cache and data management',
-  'section_data_storage_windows_subtitle': 'Backup, restore, sync & diagnostics',
+  'section_data_storage_windows_subtitle':
+      'Backup, restore, sync & diagnostics',
   'section_updates_permissions': 'Updates & permissions',
   'section_updates_permissions_subtitle': 'Permissions, updates & background',
   'section_updates_permissions_windows_subtitle':
@@ -731,7 +726,7 @@ const Map<String, String> appLanguageEn = {
   'backup_import_mode_full': 'Full restore (replace on restart)',
   'backup_import_mode_merge': 'Merge only (no restart)',
   'backup_import_merge_description':
-      'Keep local folders and permissions. Merge playback progress, favorites, reviews, listening stats, timeline markers and interests by RJ code and relative path.',
+      'Keep local folders and permissions. Merge playback progress, collections, reviews, listening stats, timeline markers and interests by RJ code and relative path.',
   'backup_import_cross_platform_hint':
       'Cross-platform backup. Merges automatically without restarting, preserving local folders and permissions.',
   'backup_import_sync_account_settings':
@@ -739,6 +734,8 @@ const Map<String, String> appLanguageEn = {
   'backup_import_account_included': 'Account included: {account}',
   'backup_merge_completed_with_settings':
       'Merged {tracks} track states, {days} days of stats and {segments} timeline markers. Updated account & shared settings.',
+  'backup_merge_completed_settings_failed':
+      'Main data merged, but account or shared settings sync failed. You can retry.',
   'backup_sensitive_warning':
       'This unencrypted backup contains your ASMR.ONE username, password and sign-in token. Anyone with the file could sign in. Continue?',
   'restore_backup_warning':
@@ -751,6 +748,10 @@ const Map<String, String> appLanguageEn = {
       'Backup restored. App data and ASMR.ONE account updated.',
   'backup_restore_failed_rolled_back':
       'Restore failed. Original data safely restored.',
+  'backup_restore_validation_failed':
+      'Backup validation failed. The backup is invalid and your existing data was not changed.',
+  'backup_restore_rollback_failed':
+      'Restore interrupted and rollback did not finish. Check your data or retry.',
   'unexpected_error_title': 'Doujin Audio hit an error',
   'unexpected_error_message':
       'Local data is safe. Export diagnostics if needed, then close and reopen manually.',
@@ -769,11 +770,10 @@ const Map<String, String> appLanguageEn = {
       'Exact alarms not allowed. Timed pauses or resumes may lag with the screen off.',
   'clear_app_cache': 'Clear app cache',
   'clear_app_cache_confirm':
-      'Clear cover and temporary caches? Library source files, custom covers, favorites, history and playback records stay.',
+      'Clear cover and temporary caches? Library source files, custom covers, collections, history and playback records stay.',
   'app_cache_cleaned': 'Cleared {size} of cache',
   'app_cache_none': 'No cache to clear',
   'max_cache_size': 'Temporary cache limit',
-  'check': 'Check',
   'check_updates': 'Check for updates',
   'auto_check_updates': 'Auto-check updates',
   'check_updates_subtitle_latest': 'Up to date: {version}',
@@ -781,7 +781,6 @@ const Map<String, String> appLanguageEn = {
   'latest_version_available': 'Update available',
   'open_release_page': 'Open release page',
   'current_version_label': 'Current: {version}',
-  'latest_version_label': 'Latest: {version}',
   'update_available_subtitle': 'Update available: {version}',
   'download_update': 'Download update',
   'update_download_background': 'Download in background',
@@ -818,7 +817,7 @@ const Map<String, String> appLanguageEn = {
       "Can't open email app. Install or set one up, or email: {email}",
   'about_feedback_page_open_failed':
       "Can't open feedback page. Email feedback to {email}.",
-  'about_wiki_open_failed': "Can't open GitHub project page.",
+  'about_wiki_open_failed': "Can't open the Wiki page.",
   'about_author': 'Author',
   'about_reward': 'Donate',
   'about_reward_open_failed': "Can't open the Afdian donation page.",
@@ -884,8 +883,6 @@ const Map<String, String> appLanguageEn = {
   'edit_library': 'Edit library',
   'library_removed': 'Library removed',
   'remove_library': 'Remove library',
-  'remove_library_confirm':
-      'Remove this library and all its added folders?\n\n{name}',
   'excluded': 'Excluded',
   'restore': 'Restore',
   'exclude': 'Exclude',
@@ -1210,7 +1207,7 @@ const Map<String, String> appLanguageEn = {
   'lan_server_addresses': 'LAN addresses (select to copy)',
   'cross_platform_sync_lan': 'Two-way sync with LAN devices',
   'webdav_sync_targets':
-      'Sync listening history, favorites, reviews, preferences and other data only with selected folders.',
+      'Sync listening history, collections, reviews, preferences and other data only with selected folders.',
   'remote_sync_failed': 'Catalog refreshed. Sync failed. Please retry.',
   'remote_sync_partial':
       'Catalog refreshed. Some data failed to sync. Please retry.',
@@ -1280,13 +1277,15 @@ const Map<String, String> appLanguageEn = {
   'remote_sources_none_configured': 'No remote sources added',
   'remote_lan_no_devices': 'No shared devices found on this LAN',
   'remote_source_save_failed': 'Connection failed. Check address & network',
-  'cross_platform_sync_webdav_empty_hint': 'Add a WebDAV source in Library first',
+  'cross_platform_sync_webdav_empty_hint':
+      'Add a WebDAV source in Library first',
   'lan_port_range_hint': 'Port range: 1024–65535',
   'asmr_relogin': 'Sign in again',
   'asmr_load_more_failed': 'Load failed. Tap or pull to retry',
   'asmr_filter_loaded_empty': '{count} loaded, none match filter',
   'asmr_download_remove_only_subtitle': 'Keep downloaded files on disk',
-  'asmr_download_remove_delete_subtitle': 'Also permanently delete files from disk',
+  'asmr_download_remove_delete_subtitle':
+      'Also permanently delete files from disk',
   'asmr_download_completed_cleared': 'Cleared completed downloads',
   'asmr_download_size_partial': '≥ {size}',
   'asmr_download_view_task': 'View task',

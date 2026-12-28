@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.doujin" "\0"
+            VALUE "CompanyName", "Doujin Audio" "\0"
             VALUE "FileDescription", "Doujin Audio" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "doujin_audio" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.doujin. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Doujin Audio. All rights reserved." "\0"
             VALUE "OriginalFilename", "doujin_audio.exe" "\0"
-            VALUE "ProductName", "doujin_audio" "\0"
+            VALUE "ProductName", "Doujin Audio" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -77,8 +77,16 @@ class AudioWaveformProgress extends StatelessWidget {
                       )
                       .asData
                       ?.value;
+            final sliderTheme = SliderTheme.of(context);
             return SliderTheme(
-              data: SliderTheme.of(context).copyWith(trackShape: shape),
+              data: shape == null
+                  ? sliderTheme
+                  : sliderTheme.copyWith(
+                      trackShape: shape,
+                      activeTrackColor:
+                          sliderTheme.activeTrackColor ??
+                          Theme.of(context).colorScheme.primary,
+                    ),
               child: child,
             );
           },
@@ -168,6 +176,9 @@ class AudioWaveformTrack extends RoundedRectSliderTrackShape {
         sliderTheme.activeTrackColor ??
         sliderTheme.thumbColor ??
         sliderTheme.valueIndicatorColor ??
+        sliderTheme.inactiveTrackColor ??
+        sliderTheme.disabledActiveTrackColor ??
+        sliderTheme.disabledInactiveTrackColor ??
         const Color(0xFF8E8E93);
     final activeColor = isEnabled
         ? color

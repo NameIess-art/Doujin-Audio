@@ -661,7 +661,9 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
           onTap: () {
             unawaited(
               AppInteractionFeedback.trigger(
-                AppInteractionFeedbackType.destructive,
+                delete
+                    ? AppInteractionFeedbackType.destructive
+                    : AppInteractionFeedbackType.selection,
               ),
             );
             Navigator.of(sheetContext).pop(action);

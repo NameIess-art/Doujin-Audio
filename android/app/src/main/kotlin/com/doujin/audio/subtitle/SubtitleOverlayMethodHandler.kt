@@ -16,7 +16,7 @@ internal class SubtitleOverlayMethodHandler(
                 SubtitleOverlayMethods.OPEN_OVERLAY_SETTINGS ->
                     envelope.success(coordinator.openOverlaySettings())
                 SubtitleOverlayMethods.START_OVERLAY -> {
-                    envelope.success(coordinator.start())
+                    coordinator.start { success -> envelope.success(success) }
                 }
                 SubtitleOverlayMethods.STOP_OVERLAY -> {
                     coordinator.stop()

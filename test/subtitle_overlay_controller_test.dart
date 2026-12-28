@@ -511,6 +511,62 @@ void main() {
     expect(frames, hasLength(1));
     expect(methods.last, 'stopOverlay');
   });
+
+  test(
+    'windowsOverlayWidthChanges supports independent channels, shared listeners, and re-subscribing a cached stream',
+    () async {
+      const channelA = MethodChannel('test.subtitle.overlay.width-a');
+      const channelB = MethodChannel('test.subtitle.overlay.width-b');
+      final serviceA = SubtitleOverlayPlatformService(
+        channel: channelA,
+        isWindowsOverride: true,
+      );
+      final serviceB = SubtitleOverlayPlatformService(
+        channel: channelB,
+        isWindowsOverride: true,
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final receivedA1 = <double>[];
+      final receivedA2 = <double>[];
+      final receivedB = <double>[];
+
+      // Accessing the getter without listening stays lazy.
+      final cachedStreamA = serviceA.windowsOverlayWidthChanges;
+      final subA1 = cachedStreamA.listen(receivedA1.add);
+      final subA2 = serviceA.windowsOverlayWidthChanges.listen(receivedA2.add);
+      final subB = serviceB.windowsOverlayWidthChanges.listen(receivedB.add);
+
+      Future<void> emitWidth(MethodChannel channel, Object? width) async {
+        final data = const StandardMethodCodec().encodeMethodCall(
+          MethodCall('windowWidthChanged', width),
+        );
+        await messenger.handlePlatformMessage(channel.name, data, (_) {});
+      }
+
+      await emitWidth(channelA, 480.0);
+      await emitWidth(channelB, 720.0);
+      expect(receivedA1, [480.0]);
+      expect(receivedA2, [480.0]);
+      expect(receivedB, [720.0]);
+
+      // Cancelling one shared listener leaves the other active.
+      await subA1.cancel();
+      await emitWidth(channelA, 500.0);
+      expect(receivedA1, [480.0]);
+      expect(receivedA2, [480.0, 500.0]);
+
+      await subA2.cancel();
+      await subB.cancel();
+
+      // Re-subscribing the same cached Stream object re-registers cleanly.
+      final receivedAfterCancel = <double>[];
+      final subA3 = cachedStreamA.listen(receivedAfterCancel.add);
+      await emitWidth(channelA, 540.0);
+      expect(receivedAfterCancel, [540.0]);
+      await subA3.cancel();
+    },
+  );
 }
 
 SubtitleOverlayTarget _target(PlaybackSession session, [String? source]) => (

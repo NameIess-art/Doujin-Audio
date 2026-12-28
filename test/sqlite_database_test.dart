@@ -531,4 +531,34 @@ void main() {
       expect(walResult['exportSkippedSameRev'], isTrue);
     },
   );
+
+  test(
+    'opening a database with a newer schema version throws without downgrading user_version',
+    () async {
+      final dir = await createTempTestDir('sqlite_downgrade_guard_');
+      final dbPath = p.join(dir.path, 'newer.db');
+      const newerVersion = AppDatabase.schemaVersion + 5;
+
+      final created = await SqliteDatabase.open(
+        dbPath,
+        version: newerVersion,
+        onCreate: (db, version) async {},
+      );
+      await created.close();
+
+      await expectLater(
+        SqliteDatabase.open(
+          dbPath,
+          version: AppDatabase.schemaVersion,
+          onCreate: (db, version) async {},
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final verified = await SqliteDatabase.open(dbPath, readOnly: true);
+      addTearDown(verified.close);
+      final rows = await verified.rawQuery('PRAGMA user_version');
+      expect((rows.single.values.single as num).toInt(), newerVersion);
+    },
+  );
 }

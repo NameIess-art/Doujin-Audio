@@ -179,6 +179,7 @@ Future<void> toggleLibraryBatchSelectionsPinned({
   required VoidCallback exitSelectionMode,
 }) async {
   if (selections.isEmpty) return;
+  final settings = ref.read(settingsRepositoryProvider);
   unawaited(
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
   );
@@ -188,7 +189,7 @@ Future<void> toggleLibraryBatchSelectionsPinned({
   exitSelectionMode();
   await saveSettingsWithFeedback(
     context,
-    () => ref.read(settingsRepositoryProvider).toggleLibraryPathsPinned(paths),
+    () => settings.toggleLibraryPathsPinned(paths),
   );
 }
 

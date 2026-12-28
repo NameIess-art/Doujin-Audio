@@ -23,6 +23,7 @@ class WorkDetailEntryTile extends StatefulWidget {
     required this.unknownSizeLabel,
     required this.onAction,
     this.isActiveTrack = false,
+    this.enabled = true,
   });
 
   final WorkEntryItem item;
@@ -32,6 +33,7 @@ class WorkDetailEntryTile extends StatefulWidget {
   final String unknownSizeLabel;
   final ValueChanged<WorkEntryAction> onAction;
   final bool isActiveTrack;
+  final bool enabled;
 
   @override
   State<WorkDetailEntryTile> createState() => _WorkDetailEntryTileState();
@@ -273,9 +275,9 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       surfaceTintColor: Colors.transparent,
       shape: _shape,
       child: AppEntryInkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: tile,
+        borderRadius: AppRadius.borderSmall,
+        onTap: widget.enabled ? onTap : null,
+        child: widget.enabled ? tile : Opacity(opacity: 0.55, child: tile),
       ),
     );
     return UnifiedContextMenuRegion(

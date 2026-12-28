@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/media/time_text_formatters.dart';
+import '../../../../core/ui/app_styles.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/target_countdown_builder.dart';
 import '../../../../core/widgets/top_page_header.dart';
@@ -41,9 +42,9 @@ class TimerCountdownCapsule extends StatelessWidget {
           color: showBackground
               ? cs.primary.withValues(alpha: 0.14)
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(19),
+          borderRadius: AppRadius.borderCapsule,
           child: AppEntryInkWell(
-            borderRadius: BorderRadius.circular(19),
+            borderRadius: AppRadius.borderCapsule,
             onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

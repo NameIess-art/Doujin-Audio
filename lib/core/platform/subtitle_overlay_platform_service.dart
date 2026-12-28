@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -13,15 +15,38 @@ class SubtitleOverlayPlatformService {
   SubtitleOverlayPlatformService({
     MethodChannel? channel,
     @visibleForTesting bool? isAndroidOverride,
-  }) : _client = PlatformMethodClient(
+    @visibleForTesting bool? isWindowsOverride,
+  }) : _channel = channel ?? const MethodChannel(SubtitleOverlayChannel.name),
+       _client = PlatformMethodClient(
          channel ?? const MethodChannel(SubtitleOverlayChannel.name),
        ),
-       _isAndroidOverride = isAndroidOverride;
+       _isAndroidOverride = isAndroidOverride,
+       _isWindowsOverride = isWindowsOverride;
 
+  final MethodChannel _channel;
   final PlatformMethodClient _client;
   final bool? _isAndroidOverride;
+  final bool? _isWindowsOverride;
 
   bool get _isAndroid => _isAndroidOverride ?? AppPlatform.isAndroid;
+  bool get _isWindows => _isWindowsOverride ?? AppPlatform.isWindows;
+
+  Future<double?> getWindowsOverlayWidth() async {
+    if (!_isWindows) return null;
+    final result = await _client.invoke<double>(
+      SubtitleOverlayMethod.getWindowWidth,
+      decode: (value) => (value as num).toDouble(),
+    );
+    if (result.isFailure) return null;
+    final width = result.valueOrNull;
+    if (width == null || !width.isFinite || width < 160.0) return null;
+    return width;
+  }
+
+  Stream<double> get windowsOverlayWidthChanges {
+    if (!_isWindows) return const Stream<double>.empty();
+    return _WindowsOverlayWidthStream(_channel);
+  }
 
   Future<bool> canDrawOverlays() {
     return _invokeBool(SubtitleOverlayMethod.canDrawOverlays);
@@ -112,5 +137,88 @@ class SubtitleOverlayPlatformService {
         error: <String, Object?>{'message': message, 'details': details},
       );
     }
+  }
+}
+
+final class _WindowsOverlayWidthStream extends Stream<double> {
+  const _WindowsOverlayWidthStream(this._channel);
+
+  final MethodChannel _channel;
+
+  @override
+  bool get isBroadcast => true;
+
+  @override
+  StreamSubscription<double> listen(
+    void Function(double event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    final hub = _WindowsOverlayWidthHub.acquire(_channel);
+    return hub.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
+}
+
+final class _WindowsOverlayWidthHub {
+  _WindowsOverlayWidthHub(this._channel, this._key) {
+    _controller = StreamController<double>.broadcast(
+      onListen: _attach,
+      onCancel: _detach,
+    );
+  }
+
+  static final Map<(String, BinaryMessenger), _WindowsOverlayWidthHub> _hubs =
+      <(String, BinaryMessenger), _WindowsOverlayWidthHub>{};
+
+  static _WindowsOverlayWidthHub acquire(MethodChannel channel) {
+    final key = (channel.name, channel.binaryMessenger);
+    return _hubs.putIfAbsent(
+      key,
+      () => _WindowsOverlayWidthHub(channel, key),
+    );
+  }
+
+  final MethodChannel _channel;
+  final (String, BinaryMessenger) _key;
+  late final StreamController<double> _controller;
+
+  StreamSubscription<double> listen(
+    void Function(double event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _controller.stream.listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+
+  void _attach() {
+    _channel.setMethodCallHandler(_handleMethodCall);
+  }
+
+  void _detach() {
+    _channel.setMethodCallHandler(null);
+    if (identical(_hubs[_key], this)) {
+      _hubs.remove(_key);
+    }
+    unawaited(_controller.close());
+  }
+
+  Future<Object?> _handleMethodCall(MethodCall call) async {
+    if (call.method == SubtitleOverlayMethod.windowWidthChanged) {
+      final raw = call.arguments;
+      if (raw is num && raw.isFinite && raw >= 160.0) {
+        _controller.add(raw.toDouble());
+      }
+    }
+    return null;
   }
 }

@@ -142,8 +142,10 @@ List<_SettingsSectionCard> _buildSettingsAppearanceSection({
                           themeProvider.setSystemAccentColor(Color(accent));
                         })
                         .catchError((Object error, StackTrace stackTrace) {
-                          debugPrint(
-                            'Failed to load system accent color: $error\n$stackTrace',
+                          AppLogService.warning(
+                            'system_accent_color_load_failed',
+                            error: error,
+                            stackTrace: stackTrace,
                           );
                         }),
                   );
@@ -260,7 +262,6 @@ void _showThemeColorPicker({
 }) {
   showAppDialog<void>(
     context: context,
-    maxWidth: 388,
     builder: (dialogContext) => _ThemeColorPickerMenu(
       title: title,
       selected: selected,
@@ -518,7 +519,9 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                           builder: (swatchContext) => KeyedSubtree(
                             key: ValueKey<String>('theme_color_${preset.name}'),
                             child: AnimatedContainer(
-                              duration: tokens.motionFast,
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : tokens.motionFast,
                               width: 48,
                               height: 48,
                               decoration: BoxDecoration(

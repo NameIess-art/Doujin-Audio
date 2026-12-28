@@ -35,28 +35,33 @@ internal class SubtitleOverlayCoordinator(
     private var connection: ServiceConnection? = null
     private var pendingContent: List<SubtitleOverlayEntry>? = null
     private var pendingStyle: SubtitleOverlayStyle? = null
+    private val pendingStartResults = mutableListOf<(Boolean) -> Unit>()
 
     private fun newConnection() = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             if (connection !== this) return
             val boundService = (binder as? SubtitleOverlayService.LocalBinder)?.getService()
-            if (boundService == null || !boundService.ensureOverlayAttached()) {
+            if (boundService == null || !canDrawOverlays() || !boundService.ensureOverlayAttached()) {
                 dispose()
                 return
             }
             service = boundService
             applyPendingState()
+            finishStarts(true)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            if (connection !== this) return
-            connection = null
-            service = null
-            try {
-                appContext.unbindService(this)
-            } catch (_: IllegalArgumentException) {
-            }
+            if (connection === this) dispose()
         }
+
+        override fun onBindingDied(name: ComponentName?) = onServiceDisconnected(name)
+        override fun onNullBinding(name: ComponentName?) = onServiceDisconnected(name)
+    }
+
+    private fun finishStarts(attached: Boolean) {
+        val results = pendingStartResults.toList()
+        pendingStartResults.clear()
+        results.forEach { it(attached) }
     }
 
     fun canDrawOverlays(): Boolean = canDrawSubtitleOverlays(appContext)
@@ -78,46 +83,45 @@ internal class SubtitleOverlayCoordinator(
         }
     }
 
-    fun start(): Boolean {
+    fun start(onResult: (Boolean) -> Unit) {
         if (!canDrawOverlays()) {
             stop()
-            return false
+            onResult(false)
+            return
         }
         val existingService = service
         if (existingService != null) {
             if (!existingService.ensureOverlayAttached()) {
                 stop()
-                return false
+                onResult(false)
+                return
             }
             applyPendingState()
-            return true
+            onResult(true)
+            return
         }
         if (connection != null) {
-            return true
+            pendingStartResults += onResult
+            return
         }
         val intent = Intent(appContext, SubtitleOverlayService::class.java)
         val nextConnection = newConnection()
         connection = nextConnection
-        try {
-            if (appContext.bindService(intent, nextConnection, Context.BIND_AUTO_CREATE)) return true
-        } catch (error: IllegalStateException) {
-            connection = null
-            throw IllegalStateException("Unable to bind subtitle overlay service.", error)
-        } catch (error: SecurityException) {
-            connection = null
+        pendingStartResults += onResult
+        val bound = try {
+            appContext.bindService(intent, nextConnection, Context.BIND_AUTO_CREATE)
+        } catch (error: RuntimeException) {
+            if (connection !== nextConnection) return
+            pendingStartResults.remove(onResult)
+            dispose()
             throw IllegalStateException("Unable to bind subtitle overlay service.", error)
         }
-        connection = null
-        try {
-            appContext.unbindService(nextConnection)
-        } catch (_: IllegalArgumentException) {
-        }
-        return false
+        if (!bound && connection === nextConnection) dispose()
     }
 
     fun stop() {
-        dispose()
         pendingContent = null
+        dispose()
     }
 
     fun updateSubtitle(content: List<SubtitleOverlayEntry>) {
@@ -144,6 +148,9 @@ internal class SubtitleOverlayCoordinator(
             try {
                 appContext.unbindService(previous)
             } catch (_: IllegalArgumentException) {
+                // A rejected bind may have no registration to release.
+            } finally {
+                finishStarts(false)
             }
         }
     }

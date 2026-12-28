@@ -145,10 +145,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   void _pushUndoSnapshot() {
     final cues = _cues;
     if (cues == null) return;
-    _undoStack.add((
-      cues: List<SubtitleCue>.unmodifiable(cues),
-      dirty: _dirty,
-    ));
+    _undoStack.add((cues: List<SubtitleCue>.unmodifiable(cues), dirty: _dirty));
     if (_undoStack.length > _maxHistoryDepth) {
       _undoStack.removeAt(0);
     }
@@ -376,7 +373,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final next = await showAppInputPanel<(Duration, Duration)>(
       context: context,
       header: header,
-      preferredHeight: 410,
+      preferredHeight: null,
       builder: (panelContext, height) => _SubtitleTimeEditForm(
         height: height,
         header: header,
@@ -396,7 +393,12 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
           if (_saving ||
               generation != _saveGeneration ||
               activeIndex != resolvedIndex) {
-            return (startError: null, endError: null, valid: false, stale: true);
+            return (
+              startError: null,
+              endError: null,
+              valid: false,
+              stale: true,
+            );
           }
           final previousEnd = activeIndex == 0
               ? Duration.zero
@@ -545,19 +547,23 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final (:primary, :original) = cues[index].displayLines;
     final textLines = math.max(
       1,
-      primary.split(_lineBreakPattern).fold<int>(
-        0,
-        (sum, line) => sum + math.max(1, (line.length / 26).ceil()),
-      ),
+      primary
+          .split(_lineBreakPattern)
+          .fold<int>(
+            0,
+            (sum, line) => sum + math.max(1, (line.length / 26).ceil()),
+          ),
     );
     var height = 44.0 + textLines * 20.0;
     if (original != null) {
       final originalLines = math.max(
         1,
-        original.split(_lineBreakPattern).fold<int>(
-          0,
-          (sum, line) => sum + math.max(1, (line.length / 28).ceil()),
-        ),
+        original
+            .split(_lineBreakPattern)
+            .fold<int>(
+              0,
+              (sum, line) => sum + math.max(1, (line.length / 28).ceil()),
+            ),
       );
       height += 4.0 + originalLines * 18.0;
     }
@@ -600,8 +606,8 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
         final estimatedOffset = totalHeight <= 0
             ? 0.0
             : ((prefixHeight / totalHeight) *
-                      (maxExtent + position.viewportDimension) -
-                  position.viewportDimension * 0.35)
+                          (maxExtent + position.viewportDimension) -
+                      position.viewportDimension * 0.35)
                   .clamp(0.0, maxExtent);
         _scrollToOffset(estimatedOffset);
         _refineScrollToTarget(invalidIndex, searchGen, attemptsLeft: 3);
@@ -1253,12 +1259,8 @@ class _SubtitleTimeEditForm extends StatefulWidget {
   final String cancelLabel;
   final String submitLabel;
   final Duration? Function() readCurrentPosition;
-  final ({
-    String? startError,
-    String? endError,
-    bool valid,
-    bool stale,
-  }) Function(Duration start, Duration end)
+  final ({String? startError, String? endError, bool valid, bool stale})
+  Function(Duration start, Duration end)
   validateRange;
   final VoidCallback onCancel;
   final void Function(Duration start, Duration end) onSubmit;
@@ -1298,7 +1300,10 @@ class _SubtitleTimeEditFormState extends State<_SubtitleTimeEditForm> {
         _SubtitleEditorPageState._parseTime(controller.text) ?? fallback;
     final next = parsed + delta;
     final clamped = next < Duration.zero ? Duration.zero : next;
-    _setControllerValue(controller, _SubtitleEditorPageState._formatTime(clamped));
+    _setControllerValue(
+      controller,
+      _SubtitleEditorPageState._formatTime(clamped),
+    );
     setState(() {
       if (isStart) {
         _startError = null;
@@ -1313,7 +1318,10 @@ class _SubtitleTimeEditFormState extends State<_SubtitleTimeEditForm> {
     if (pos == null) return;
     final clamped = pos < Duration.zero ? Duration.zero : pos;
     final controller = isStart ? _startController : _endController;
-    _setControllerValue(controller, _SubtitleEditorPageState._formatTime(clamped));
+    _setControllerValue(
+      controller,
+      _SubtitleEditorPageState._formatTime(clamped),
+    );
     setState(() {
       if (isStart) {
         _startError = null;

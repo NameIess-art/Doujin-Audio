@@ -33,6 +33,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -43,6 +44,18 @@ private const val GROUP_SPACING_DP = 8f
 private const val OVERLAY_POS_PREFS = "subtitle_overlay_position"
 private const val KEY_OVERLAY_X = "x"
 private const val KEY_OVERLAY_Y = "y"
+
+// Match appReadableOnColor, including the black fallback between the two AA cutoffs.
+private fun subtitleBorderColor(background: Int): Int {
+    val ink = Color.rgb(24, 25, 29)
+    val luminance = ColorUtils.calculateLuminance(background)
+    val color = when {
+        luminance + 0.05 >= 4.5 * (ColorUtils.calculateLuminance(ink) + 0.05) -> ink
+        1.05 / (luminance + 0.05) >= 4.5 -> Color.WHITE
+        else -> Color.BLACK
+    }
+    return ColorUtils.setAlphaComponent(color, 64)
+}
 
 class SubtitleOverlayService : Service() {
 
@@ -56,6 +69,8 @@ class SubtitleOverlayService : Service() {
     private var snapAnimator: ValueAnimator? = null
     private var dragSafeArea: DisplaySafeArea? = null
     private var dragLayoutUpdatePending = false
+    private var lastAppliedDensityDpi: Int? = null
+    private var lastAppliedFontScale: Float? = null
     private val applyPendingDragLayout = Runnable {
         dragLayoutUpdatePending = false
         val view = subtitleTextView ?: return@Runnable
@@ -110,6 +125,12 @@ class SubtitleOverlayService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val densityChanged = lastAppliedDensityDpi != null &&
+            lastAppliedDensityDpi != newConfig.densityDpi
+        val fontScaleChanged = lastAppliedFontScale != null &&
+            lastAppliedFontScale != newConfig.fontScale
+        val savedStyle = appliedStyle
+        if (densityChanged || fontScaleChanged) appliedStyle = null
         dragSafeArea = null
         val view = subtitleTextView ?: return
         val area = displaySafeArea()
@@ -118,6 +139,10 @@ class SubtitleOverlayService : Service() {
         val (measuredW, measuredH) = measureOverlaySize(view, area)
         clampParamsToDisplayBounds(view, measuredW, measuredH, area)
         updateOverlayLayout(view)
+        if ((densityChanged || fontScaleChanged) && savedStyle != null) {
+            setStyle(savedStyle.fontSize, savedStyle.backgroundColor, savedStyle.textColor,
+                savedStyle.fontFamily, savedStyle.borderDepth)
+        }
     }
 
     private fun systemBarDimensionPx(name: String): Int {
@@ -270,14 +295,12 @@ class SubtitleOverlayService : Service() {
             val shape = GradientDrawable().apply {
                 cornerRadius = currentCornerRadiusPx
                 setColor(Color.parseColor("#33000000"))
-                setStroke(dpInt(2f), Color.parseColor("#40FFFFFF"))
+                setStroke(dpInt(2f), subtitleBorderColor(Color.BLACK))
             }
             background = shape
         }
         clampParamsToDisplayBounds(textView, area = initialArea)
 
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
-        val snapThresholdPx = dpInt(24f)
         textView.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
@@ -302,7 +325,7 @@ class SubtitleOverlayService : Service() {
                         val dx = event.rawX - initialTouchX
                         val dy = event.rawY - initialTouchY
                         if (!dragging) {
-                            if (hypot(dx.toDouble(), dy.toDouble()) < touchSlop) {
+                            if (hypot(dx.toDouble(), dy.toDouble()) < ViewConfiguration.get(v.context).scaledTouchSlop) {
                                 return true
                             }
                             dragging = true
@@ -331,7 +354,7 @@ class SubtitleOverlayService : Service() {
                         if (dragging) {
                             dragging = false
                             v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
-                            if (abs(params.x) <= snapThresholdPx && params.x != 0) {
+                            if (abs(params.x) <= dpInt(24f) && params.x != 0) {
                                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 val startX = params.x
                                 snapAnimator = ValueAnimator.ofInt(startX, 0).apply {
@@ -359,7 +382,9 @@ class SubtitleOverlayService : Service() {
         return try {
             windowManager.addView(textView, params)
             subtitleTextView = textView
-            appliedStyle = null
+            appliedStyle = OverlayStyle(16f, "#33000000", "#FFFFFFFF", "", 0.5f)
+            lastAppliedDensityDpi = resources.configuration.densityDpi
+            lastAppliedFontScale = resources.configuration.fontScale
             true
         } catch (_: WindowManager.BadTokenException) {
             stopSelf()
@@ -605,7 +630,7 @@ class SubtitleOverlayService : Service() {
                 cornerRadius = cornerRadiusPx
                 setColor(parsedBackgroundColor)
                 if (borderDepth > 0f) {
-                    setStroke(dpInt(borderDepth * 4f).coerceAtLeast(1), Color.parseColor("#40FFFFFF"))
+                    setStroke(dpInt(borderDepth * 4f).coerceAtLeast(1), subtitleBorderColor(parsedBackgroundColor))
                 } else {
                     setStroke(0, Color.TRANSPARENT)
                 }
@@ -619,6 +644,8 @@ class SubtitleOverlayService : Service() {
             view.typeface = parsedTypeface
             view.setShadowLayer(dp(4f), 0f, dp(2f), Color.parseColor("#80000000"))
             appliedStyle = nextStyle
+            lastAppliedDensityDpi = resources.configuration.densityDpi
+            lastAppliedFontScale = resources.configuration.fontScale
             appliedContent?.let { content ->
                 val area = displaySafeArea()
                 renderContent(view, content, area)

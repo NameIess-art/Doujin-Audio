@@ -1,6 +1,6 @@
 part of 'timer_facade.dart';
 
-enum NativeTimerRuntimeLoadResult { loaded, empty, stale, failed }
+enum NativeTimerRuntimeLoadResult { loaded, empty, completed, stale, failed }
 
 extension TimerPersistenceExtension on TimerFacade {
   static const _settingsKey = 'timer_settings_v1';
@@ -187,6 +187,22 @@ extension TimerPersistenceExtension on TimerFacade {
         return NativeTimerRuntimeLoadResult.stale;
       }
       if (map == null || map.isEmpty) {
+        return NativeTimerRuntimeLoadResult.empty;
+      }
+      final completedGeneration = _readMillisValue(map['completedGeneration']);
+      if (completedGeneration != null &&
+          map['timerEndsAtWallClockMs'] == null &&
+          map['timerEndsAtMs'] == null &&
+          map['autoResumeAtMs'] == null &&
+          !(map['timerWaitingForPlayback'] as bool? ?? false) &&
+          (map['pausedSessionIds'] as List<dynamic>? ?? const []).isEmpty) {
+        if (expectedGeneration != null &&
+            completedGeneration != expectedGeneration) {
+          return NativeTimerRuntimeLoadResult.stale;
+        }
+        if (completedGeneration == _service.timerGeneration) {
+          return NativeTimerRuntimeLoadResult.completed;
+        }
         return NativeTimerRuntimeLoadResult.empty;
       }
       final nativeGeneration = _readMillisValue(map['generation']);

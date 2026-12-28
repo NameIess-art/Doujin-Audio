@@ -158,7 +158,11 @@ void main() {
           }
           await tester.tap(target);
           await tester.pumpAndSettle();
-          expect(copied.last, entry.value);
+          if (isWindows) {
+            expect(copied, isNot(contains(entry.value)));
+          } else {
+            expect(copied.last, entry.value);
+          }
           final count = copied.length;
           if (isWindows) {
             await tester.tap(
@@ -179,7 +183,12 @@ void main() {
           expect(copied.last, entry.value);
           expect(copied.length, count + 1);
         }
-        expect(copied, ['RJ123456', 'RJ123456', 'Circle', 'Circle']);
+        expect(
+          copied,
+          isWindows
+              ? ['RJ123456', 'Circle']
+              : ['RJ123456', 'RJ123456', 'Circle', 'Circle'],
+        );
         final title = find.byKey(const ValueKey('work_detail_title_copy'));
         final titleText = find.descendant(
           of: title,
@@ -202,6 +211,17 @@ void main() {
         }
         await tester.tap(title);
         await tester.pumpAndSettle();
+        if (isWindows) {
+          expect(copied.last, isNot('Title'));
+          await tester.tap(
+            title,
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Copy'));
+          await tester.pumpAndSettle();
+        }
         expect(copied.last, 'Title');
       },
       variant: kBothPlatforms,

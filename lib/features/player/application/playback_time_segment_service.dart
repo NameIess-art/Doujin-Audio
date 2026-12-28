@@ -27,6 +27,7 @@ final class PlaybackTimeSegmentService {
     _playbackSubscription = _playback.catalogStates.listen(
       (_) => _pruneSessions(),
     );
+    _playback.addManualSeekListener(handleManualSeek);
     _syncSubscription = syncedLabels
         ?.asyncMap((_) => _refreshSyncedLabels())
         .listen(null);
@@ -163,6 +164,7 @@ final class PlaybackTimeSegmentService {
       cachedTrackPath: resolved?.cacheable == true ? trackPath : null,
       cachedTrackKey: resolved?.cacheable == true ? resolved!.trackKey : null,
     );
+    _syncBackgroundProgressRequirement();
     _bindPosition(sessionId);
     if (resolved?.trackKey == label.trackKey &&
         !label.contains(session.position)) {
@@ -213,6 +215,7 @@ final class PlaybackTimeSegmentService {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _playback.removeManualSeekListener(handleManualSeek);
     await _syncSubscription?.cancel();
     await _labelsChanged.close();
     await _playbackSubscription.cancel();
@@ -263,8 +266,15 @@ final class PlaybackTimeSegmentService {
     if (_disposed || !_pendingSeeks.add(sessionId)) return;
     unawaited(
       _playback
-          .seekSession(sessionId, start)
+          .seekSession(sessionId, start, isManual: false)
           .whenComplete(() => _pendingSeeks.remove(sessionId)),
+    );
+  }
+
+  void _syncBackgroundProgressRequirement() {
+    _playback.nativeRepository.setBackgroundProgressRequiredFor(
+      'time_segment_loop',
+      _loops.isNotEmpty,
     );
   }
 
@@ -280,6 +290,7 @@ final class PlaybackTimeSegmentService {
   void _clearLoop(String sessionId) {
     _loops.remove(sessionId);
     _pendingSeeks.remove(sessionId);
+    _syncBackgroundProgressRequirement();
     final subscription = _positionSubscriptions.remove(sessionId);
     if (subscription != null) unawaited(subscription.cancel());
   }
@@ -287,6 +298,7 @@ final class PlaybackTimeSegmentService {
   Future<void> _clearAll() async {
     _loops.clear();
     _pendingSeeks.clear();
+    _syncBackgroundProgressRequirement();
     final subscriptions = _positionSubscriptions.values.toList(growable: false);
     _positionSubscriptions.clear();
     await Future.wait(

@@ -16,6 +16,10 @@ class _WindowsInteractionEffects extends AppInteractionEffects {
   @override
   Duration get menuExitDuration => const Duration(milliseconds: 100);
   @override
+  Duration get menuSwitchEnterDuration => const Duration(milliseconds: 150);
+  @override
+  Duration get menuSwitchExitDuration => const Duration(milliseconds: 110);
+  @override
   Duration get overlayEnterDuration => const Duration(milliseconds: 150);
   @override
   Duration get overlayExitDuration => const Duration(milliseconds: 110);

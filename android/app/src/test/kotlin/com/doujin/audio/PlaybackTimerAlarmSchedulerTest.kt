@@ -347,6 +347,57 @@ class PlaybackTimerAlarmSchedulerTest {
         }
     }
 
+    @Test
+    fun `startWaitingTriggerTimerIfNeeded arms native alarm once when native playback starts`() {
+        PlaybackTimerAlarmScheduler.sync(
+            context = context,
+            timerModeIndex = 1,
+            durationMs = 120_000L,
+            waitingForPlayback = true,
+            timerEndsAtWallClockMs = null,
+            autoResumeEnabled = false,
+            autoResumeHour = 7,
+            autoResumeMinute = 0,
+            autoResumeAtMs = null,
+            pausedSessionIds = emptyList(),
+            generation = 19,
+            timerCandidateSessionIds = emptyList(),
+            stopAfterCurrentTrack = false
+        )
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        assertTrue(shadowOf(alarmManager).scheduledAlarms.isEmpty())
+
+        val started = PlaybackTimerAlarmScheduler.startWaitingTriggerTimerIfNeeded(context, "session-a")
+        assertNotNull(started)
+        assertFalse(started!!.waitingForPlayback)
+        assertNotNull(started.timerEndsAtWallClockMs)
+        assertEquals(19, started.generation)
+        assertEquals(listOf("session-a"), NativePlaybackStateStore.loadTimerCandidateSessionIds(context))
+        assertEquals(1, shadowOf(alarmManager).scheduledAlarms.size)
+
+        // Repeated calls after the trigger countdown already started are idempotent no-ops.
+        assertNull(PlaybackTimerAlarmScheduler.startWaitingTriggerTimerIfNeeded(context, "session-a"))
+    }
+
+    @Test
+    fun `completeTimerStopAfterCurrentTracks records completed generation when clearing runtime state`() {
+        val state = timerState().copy(
+            timerEndsAtWallClockMs = null,
+            timerEndsElapsedRealtimeMs = null,
+            autoResumeEnabled = false,
+            autoResumeAtMs = null,
+            pausedSessionIds = listOf("A"),
+            generation = 23,
+            stopAfterCurrentTrack = false
+        )
+        NativePlaybackStateStore.saveTimerRuntimeState(context, state)
+
+        PlaybackTimerAlarmScheduler.completeTimerStopAfterCurrentTracks(context, generation = 23)
+
+        assertNull(NativePlaybackStateStore.loadTimerRuntimeState(context))
+        assertEquals(23, NativePlaybackStateStore.loadCompletedTimerGeneration(context))
+    }
+
     private fun timerState() = StoredPlaybackTimerRuntimeState(
         timerModeIndex = 0, durationMs = 60_000L, waitingForPlayback = false,
         timerEndsAtWallClockMs = System.currentTimeMillis() + 60_000L,

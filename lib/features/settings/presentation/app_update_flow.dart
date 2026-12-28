@@ -166,8 +166,9 @@ class AppUpdateFlow {
             if (info.releaseUrl.trim().isNotEmpty)
               AppLabelledButton(
                 TextButton.icon,
-                onPressed: () =>
-                    unawaited(_updateService.openReleasePage(info.releaseUrl)),
+                onPressed: () => unawaited(
+                  _openReleasePageWithFeedback(dialogContext, info.releaseUrl),
+                ),
                 label: Text(i18n.tr('open_release_page')),
                 icon: const Icon(Icons.open_in_new_rounded, size: 18),
               ),
@@ -336,7 +337,7 @@ class AppUpdateFlow {
         },
         secondaryActionLabel: i18n.tr('open_release_page'),
         onSecondaryAction: () =>
-            unawaited(_updateService.openReleasePage(info.releaseUrl)),
+            unawaited(_openReleasePageWithFeedback(context, info.releaseUrl)),
       );
       return;
     }
@@ -403,6 +404,20 @@ class AppUpdateFlow {
       );
       if (context.mounted) _showInstallFailure(context, i18n);
     }
+  }
+
+  Future<void> _openReleasePageWithFeedback(
+    BuildContext context,
+    String url,
+  ) async {
+    final opened = await _updateService.openReleasePage(url);
+    if (opened || !context.mounted) return;
+    showAppSnackBar(
+      context,
+      _languageProvider.tr('about_github_open_failed'),
+      tone: AppFeedbackTone.warning,
+      icon: Icons.open_in_new_rounded,
+    );
   }
 
   void _showInstallFailure(BuildContext context, AppLanguageProvider i18n) {

@@ -33,8 +33,14 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../../core/widgets/app_settings_action_tile.dart';
 
+typedef DataSupportLeaveGuard = Future<bool> Function();
+typedef DataSupportRegisterLeaveGuard =
+    void Function(Object owner, DataSupportLeaveGuard? guard);
+
 class DataSupportSettingsControls extends ConsumerStatefulWidget {
-  const DataSupportSettingsControls({super.key});
+  const DataSupportSettingsControls({super.key, this.onRegisterLeaveGuard});
+
+  final DataSupportRegisterLeaveGuard? onRegisterLeaveGuard;
 
   @override
   ConsumerState<DataSupportSettingsControls> createState() =>
@@ -51,6 +57,7 @@ class _DataSupportSettingsControlsState
   @override
   void initState() {
     super.initState();
+    widget.onRegisterLeaveGuard?.call(this, _canLeave);
     _fileService = ref.read(dataSupportFileServiceProvider);
     UiInteractionCoordinator.instance.scheduleCommit(
       key: 'data_support_sync_init_${identityHashCode(this)}',
@@ -59,6 +66,23 @@ class _DataSupportSettingsControlsState
         unawaited(ref.read(crossPlatformSyncServiceProvider).initialize());
       },
     );
+  }
+
+  @override
+  void dispose() {
+    widget.onRegisterLeaveGuard?.call(this, null);
+    super.dispose();
+  }
+
+  Future<bool> _canLeave() async {
+    final busy = ref
+        .read(
+          uiOperationForScopeProvider(
+            UiOperationScope.dataSupportBackupRestore,
+          ),
+        )
+        .isBusy;
+    return !busy;
   }
 
   Future<void> _exportDiagnostics() async {
@@ -116,6 +140,7 @@ class _DataSupportSettingsControlsState
   }
 
   Future<void> _exportBackup() async {
+    if (!mounted) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final confirmed = await showConfirmActionDialog(
       context: context,
@@ -147,13 +172,15 @@ class _DataSupportSettingsControlsState
   }
 
   Future<void> _restoreBackup() async {
+    if (!mounted) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final lifecycle = ref.read(appLifecyclePlatformServiceProvider);
     await _run(
       scope: UiOperationScope.dataSupportBackupRestore,
       labelKey: 'restore_backup',
       action: () async {
         if (!mounted) return;
-        final navigator = Navigator.of(context, rootNavigator: true);
         final syncService = ref.read(crossPlatformSyncServiceProvider);
         final selected = await _fileService.pickBackupFile(
           dialogTitle: i18n.tr('restore_backup'),
@@ -188,7 +215,7 @@ class _DataSupportSettingsControlsState
 
             final decision = await showAppDialog<_BackupImportDecision>(
               context: context,
-              maxWidth: 440,
+              maxWidth: AppModalWidth.standard,
               builder: (_) =>
                   _BackupImportConfirmDialog(inspection: inspection),
             );
@@ -203,9 +230,7 @@ class _DataSupportSettingsControlsState
             progressVisible = true;
 
             if (decision.mode == _BackupImportMode.fullRestore) {
-              final playback = ref
-                  .read(playbackFacadeProvider)
-                  .nativeRepository;
+              final playback = ref.read(playbackFacadeProvider);
               final listeningActivity = ref.read(
                 listeningActivityServiceProvider,
               );
@@ -214,11 +239,15 @@ class _DataSupportSettingsControlsState
                 inspection: inspection,
               );
               staged = true;
-              await playback.clearAll();
+              final cleared = await playback.clearAllSessions();
+              if (!cleared) {
+                AppLogService.warning('backup_restore_playback_clear_failed');
+              }
               await listeningActivity?.refresh(forceReload: false);
               return;
             }
 
+            final container = ProviderScope.containerOf(context, listen: false);
             final mergeResult = await _fileService.mergeBackupPath(
               resolvedPath,
               syncService: syncService,
@@ -228,28 +257,31 @@ class _DataSupportSettingsControlsState
             );
             if (mergeResult.portableSettingsSynced) {
               await Future.wait<void>([
-                ref
+                container
                     .read(appLanguageProviderInstanceProvider)
                     .reloadPersistedState(),
-                ref.read(themeProviderInstanceProvider).reloadPersistedState(),
-                ref
+                container
+                    .read(themeProviderInstanceProvider)
+                    .reloadPersistedState(),
+                container
                     .read(subtitleSettingsProvider.notifier)
                     .reloadPersistedState(),
-                ref.read(settingsRepositoryProvider).loadPersistedState(),
+                container.read(settingsRepositoryProvider).loadPersistedState(),
               ]);
             }
             if (mergeResult.accountSynced ||
                 mergeResult.portableSettingsSynced) {
-              await ref
+              await container
                   .read(asmrLibraryControllerProvider)
                   ?.reloadPersistedState();
             }
             hideProgress();
             if (!mounted) return;
             final summary = mergeResult.syncSummary;
-            final messageKey =
-                (mergeResult.accountSynced ||
-                    mergeResult.portableSettingsSynced)
+            final messageKey = mergeResult.settingsSyncFailed
+                ? 'backup_merge_completed_settings_failed'
+                : (mergeResult.accountSynced ||
+                      mergeResult.portableSettingsSynced)
                 ? 'backup_merge_completed_with_settings'
                 : 'cross_platform_sync_completed';
             showAppSnackBar(
@@ -270,7 +302,6 @@ class _DataSupportSettingsControlsState
           await prepared?.dispose();
           // A staged backup requires a restart even if playback cleanup fails.
           if (staged && navigator.mounted) {
-            final lifecycle = ref.read(appLifecyclePlatformServiceProvider);
             await showAppDialog<void>(
               context: mounted ? context : navigator.context,
               barrierDismissible: false,
@@ -363,7 +394,11 @@ class _DataSupportSettingsControlsState
         title: i18n.tr('operation_failed'),
         icon: Icons.error_outline_rounded,
         actionLabel: incompatible || retry == null ? null : i18n.tr('retry'),
-        onAction: incompatible ? null : retry,
+        onAction: incompatible || retry == null
+            ? null
+            : () {
+                if (mounted) retry();
+              },
         duration: const Duration(seconds: 6),
       );
     }
@@ -425,7 +460,9 @@ class _DataSupportSettingsControlsState
     final webDav = ref.watch(
       crossPlatformSyncServiceProvider.select((s) => s.webDavSettings),
     );
-    final webDavSources = sources.where((s) => s.isWebDav).toList(growable: false);
+    final webDavSources = sources
+        .where((s) => s.isWebDav)
+        .toList(growable: false);
     final (lanSyncEnabled, webDavSyncEnabled, canEnableWebDavSync) = ref.watch(
       remoteLibraryControllerProvider.select(
         (c) => (c.lanSyncEnabled, c.webDavSyncEnabled, c.canEnableWebDavSync),

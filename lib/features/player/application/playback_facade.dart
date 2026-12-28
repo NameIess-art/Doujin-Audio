@@ -125,6 +125,22 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
   void Function()? _onRuntimeStateChanged;
   void Function(PlaybackSession session, Duration position)?
   _onSessionPositionChanged;
+  final List<void Function(String sessionId, Duration position)>
+  _manualSeekListeners = <void Function(String sessionId, Duration position)>[];
+
+  void addManualSeekListener(
+    void Function(String sessionId, Duration position) listener,
+  ) {
+    if (!_manualSeekListeners.contains(listener)) {
+      _manualSeekListeners.add(listener);
+    }
+  }
+
+  void removeManualSeekListener(
+    void Function(String sessionId, Duration position) listener,
+  ) {
+    _manualSeekListeners.remove(listener);
+  }
   FutureOr<void> Function(String sessionId)? _onSessionCompleted;
   void Function(String sessionId)? _onSessionDurationChanged;
   void Function()? _onSessionSettingsChanged;
@@ -639,7 +655,11 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
     );
   }
 
-  Future<void> seekSession(String sessionId, Duration position) async {
+  Future<void> seekSession(
+    String sessionId,
+    Duration position, {
+    bool isManual = true,
+  }) async {
     final session = _service.sessions[sessionId];
     if (session == null ||
         session.isDisposed ||
@@ -652,6 +672,11 @@ final class PlaybackFacade implements PlaybackSessionLauncher {
               ? Duration.zero
               : (position > maxDuration ? maxDuration : position))
         : (position < Duration.zero ? Duration.zero : position);
+    if (isManual && _manualSeekListeners.isNotEmpty) {
+      for (final listener in List.of(_manualSeekListeners)) {
+        listener(sessionId, clamped);
+      }
+    }
     session.setOptimisticPosition(clamped);
     if (session.state.processingState == ProcessingState.completed) {
       session.setOptimisticState(

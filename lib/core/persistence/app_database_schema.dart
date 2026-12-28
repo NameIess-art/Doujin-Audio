@@ -1136,8 +1136,12 @@ List<String> _decodeLegacyAudioDetailList(Object? value) {
       if (normalized.isNotEmpty && seen.add(normalized)) values.add(normalized);
     }
     return values;
-  } on Object catch (error) {
-    debugPrint('audio_detail_v6_list_migration_warning: $error');
+  } on Object catch (error, stackTrace) {
+    AppLogService.warning(
+      'audio_detail_v6_list_migration_warning',
+      error: error,
+      stackTrace: stackTrace,
+    );
     return const <String>[];
   }
 }

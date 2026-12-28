@@ -37,6 +37,17 @@ using Result = flutter::MethodResult<Value>;
 void Success(Result& result, const Value& value = Value()) {
   result.Success(Value(Map{{Value("ok"),Value(true)},{Value("value"),value}}));
 }
+void Failure(Result& result, const std::string& code, const std::string& message) {
+  const std::string resolved_code = code.empty() ? "platform_error" : code;
+  const std::string resolved_message =
+      message.empty() ? "Platform operation failed" : message;
+  result.Success(Value(Map{
+      {Value("ok"), Value(false)},
+      {Value("errorCode"), Value(resolved_code)},
+      {Value("error"), Value(resolved_message)},
+      {Value("details"), Value()},
+  }));
+}
 constexpr UINT kRelayoutPlayer = WM_APP + 51;
 constexpr UINT kShowSystemMenu = WM_APP + 52;
 constexpr UINT kTray = WM_APP + 42;
@@ -425,7 +436,8 @@ struct DesktopIntegration::AsyncIoState {
       state->pending.pop_back();
       state->queued.pop_back();
     }
-    request->result->Error("platform_error", "Unable to schedule desktop operation");
+    Failure(*request->result, "platform_error",
+            "Unable to schedule desktop operation");
   }
 
   static void CALLBACK RunWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
@@ -908,22 +920,25 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       catch (const winrt::hresult_error& e) { result->Error("desktop_error",winrt::to_string(e.message())); }
       catch (const std::exception& e) { result->Error("desktop_error",e.what()); }
   });
-  auto add = [&](const char* name, auto handler) {
+  auto add = [&](const char* name, auto handler) -> Channel* {
     auto channel = std::make_unique<Channel>(messenger,name,&flutter::StandardMethodCodec::GetInstance());
+    auto* raw = channel.get();
     channel->SetMethodCallHandler([handler](const auto& call, auto result) {
       try { handler(call, result); }
-      catch (const std::invalid_argument& e) { result->Error("invalid_argument",e.what()); }
-      catch (const winrt::hresult_error& e) { result->Error("platform_error",winrt::to_string(e.message())); }
-      catch (const std::exception& e) { result->Error("platform_error",e.what()); }
+      catch (const std::invalid_argument& e) { Failure(*result, "invalid_argument", e.what()); }
+      catch (const winrt::hresult_error& e) { Failure(*result, "platform_error", winrt::to_string(e.message())); }
+      catch (const std::exception& e) { Failure(*result, "platform_error", e.what()); }
     });
     channels_.push_back(std::move(channel));
+    return raw;
   };
-  add("doujin_audio/subtitle_overlay",[this](const auto& call, auto& reply) {
+  auto* subtitle_channel = add("doujin_audio/subtitle_overlay",[this](const auto& call, auto& reply) {
     auto& result = *reply;
     const auto& name = call.method_name(); const auto& args = Arguments(call);
     if (name == "canDrawOverlays") Success(result,Value(true));
-    else if (name == "startOverlay") { subtitles_->Show(true); Success(result,Value(true)); }
+    else if (name == "startOverlay") Success(result,Value(subtitles_->Show(true)));
     else if (name == "stopOverlay") { subtitles_->Show(false); Success(result); }
+    else if (name == "getWindowWidth") Success(result,Value(subtitles_->CurrentLogicalWidth()));
     else if (name == "updateSubtitle") {
       const auto& entries = Required<flutter::EncodableList>(args, "entries");
       std::vector<SubtitleWindow::Entry> content;
@@ -943,6 +958,12 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       Success(result);
     } else if (name == "updateStyle") { subtitles_->Style(args); Success(result); }
     else result.NotImplemented();
+  });
+  subtitles_->SetWidthChangedCallback([this, subtitle_channel](double width) {
+    if (ready_ && !quitting_ && !ending_session_ && subtitle_channel) {
+      subtitle_channel->InvokeMethod(
+          "windowWidthChanged", std::make_unique<Value>(width));
+    }
   });
   add("doujin_audio/notifications",[this](const auto& call, auto& reply) {
     auto& result = *reply;
@@ -1058,7 +1079,8 @@ DesktopIntegration::~DesktopIntegration() {
   // Shell/filesystem calls cannot be cancelled reliably. Complete replies on
   // the platform thread without waiting for those workers during engine teardown.
   for (const auto& request : pending) {
-    request->result->Error("platform_error","Window closed before desktop operation completed");
+    Failure(*request->result, "platform_error",
+            "Window closed before desktop operation completed");
     request->result.reset();
   }
   scheduled_tasks_.reset();
@@ -1131,7 +1153,7 @@ void DesktopIntegration::ReplyAsyncIo() {
   }
   for (const auto& reply : replies) {
     if (reply->error.empty()) Success(*reply->result,reply->value);
-    else reply->result->Error(reply->error_code,reply->error);
+    else Failure(*reply->result, reply->error_code, reply->error);
     reply->result.reset();
   }
 }

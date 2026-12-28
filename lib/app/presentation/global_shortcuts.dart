@@ -216,6 +216,13 @@ class GlobalShortcuts extends ConsumerWidget {
         !control &&
         !alt &&
         key == LogicalKeyboardKey.f1) {
+      final focusModal =
+          focusContext == null ? null : ModalRoute.of(focusContext);
+      final protectedModal =
+          focusModal is PopupRoute<dynamic> &&
+          (!focusModal.barrierDismissible ||
+              focusModal.popDisposition == RoutePopDisposition.doNotPop);
+      if (protectedModal) return KeyEventResult.handled;
       if (!_isHelpOpen) {
         unawaited(_showHelp(routeContext, ref));
       }
@@ -331,7 +338,7 @@ class GlobalShortcuts extends ConsumerWidget {
     try {
       await showAppDialog<void>(
         context: context,
-        maxWidth: 680,
+        maxWidth: AppModalWidth.expanded,
         builder: (context) {
           final theme = Theme.of(context);
           final sectionTitleStyle = theme.textTheme.titleSmall?.copyWith(

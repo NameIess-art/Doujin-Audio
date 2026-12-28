@@ -25,7 +25,6 @@ void main() {
   late AppDatabase appDatabase;
   late SecureAsmrTokenStore accountStore;
 
-
   setUp(() async {
     temporaryDirectory = await Directory.systemTemp.createTemp(
       'doujin_backup_test_',
@@ -54,6 +53,144 @@ void main() {
   tearDown(() async {
     if (sourceDatabase.isOpen) await sourceDatabase.close();
     await temporaryDirectory.delete(recursive: true);
+  });
+
+  DataBackupService service({
+    SecureAsmrTokenStore? store,
+    DateTime Function()? clock,
+  }) => DataBackupService(
+    database: appDatabase,
+    accountStore: store ?? accountStore,
+    appVersionProvider: _testAppVersion,
+    supportDirectoryProvider: () async => temporaryDirectory,
+    databasesPathProvider: () async => databaseDirectory.path,
+    platformName: 'test-platform',
+    clock: clock,
+  );
+
+  test(
+    'concurrent staging and failed publication preserve the winning candidate',
+    () async {
+      final backup = await service().exportBackup(
+        '${temporaryDirectory.path}/race.dabackup',
+      );
+      await Future.wait([
+        service().inspectAndStageRestore(backup.path),
+        service().inspectAndStageRestore(backup.path),
+      ]);
+      final root = '${temporaryDirectory.path}/backup_restore';
+      final journal = File('$root/journal.json');
+      final pending = File('$root/pending.dabackup');
+      final original = await journal.readAsString();
+      final pointer = await pending.readAsString();
+      expect(pointer, contains((jsonDecode(original) as Map)['candidateId']));
+      await expectLater(
+        service(
+          clock: () => throw StateError('stage failed'),
+        ).inspectAndStageRestore(backup.path),
+        throwsStateError,
+      );
+      expect(await journal.readAsString(), original);
+      expect(await pending.readAsString(), pointer);
+      final committing = jsonEncode({
+        ...jsonDecode(original) as Map,
+        'phase': 'committing',
+      });
+      await journal.writeAsString(committing);
+      await expectLater(
+        service().inspectAndStageRestore(backup.path),
+        throwsStateError,
+      );
+      expect(await journal.readAsString(), committing);
+      expect(await pending.readAsString(), pointer);
+    },
+  );
+
+  for (final missing in [
+    'preferences.json',
+    'asmr-account.json',
+    AppDatabase.fileName,
+  ]) {
+    test('committing preserves evidence when $missing is missing', () async {
+      final root = '${temporaryDirectory.path}/backup_restore';
+      await Directory('$root/rollback').create(recursive: true);
+      final journal = File('$root/journal.json');
+      final record = jsonEncode(
+        PendingRestoreJournal(
+          phase: 'committing',
+          createdAt: DateTime.utc(2026),
+        ).toJson(),
+      );
+      await journal.writeAsString(record);
+      await File('$root/pending.dabackup').writeAsString('partial');
+      for (final name in [
+        'preferences.json',
+        'asmr-account.json',
+        AppDatabase.fileName,
+      ]) {
+        if (name != missing) {
+          await File('$root/rollback/$name').writeAsString('original');
+        }
+      }
+      expect(
+        (await service().applyAtStartup())?.status,
+        StartupRestoreStatus.rollbackFailed,
+      );
+      expect(await journal.readAsString(), record);
+      expect(await File('$root/pending.dabackup').readAsString(), 'partial');
+      expect(await File('$root/rollback/$missing').exists(), isFalse);
+      await for (final file in Directory('$root/rollback').list()) {
+        expect(await (file as File).readAsString(), 'original');
+      }
+    });
+  }
+
+  test(
+    'retry without an original database removes the installed replacement on failure',
+    () async {
+      final backup = await service().exportBackup(
+        '${temporaryDirectory.path}/retry.dabackup',
+      );
+      await service().inspectAndStageRestore(backup.path);
+      final root = '${temporaryDirectory.path}/backup_restore';
+      await Directory('$root/rollback').create();
+      await File('$root/rollback/preferences.json').writeAsString('{}');
+      await File('$root/rollback/asmr-account.json').writeAsString(
+        jsonEncode(
+          AsmrAccountBackupSnapshot(createdAt: DateTime.utc(2026)).toJson(),
+        ),
+      );
+      final journal = File('$root/journal.json');
+      final prepared = jsonDecode(await journal.readAsString()) as Map;
+      await journal.writeAsString(
+        jsonEncode({
+          ...prepared,
+          'phase': 'committing',
+          'hadOriginalDatabase': false,
+        }),
+      );
+      await databaseDirectory.create();
+      final current = File('${databaseDirectory.path}/${AppDatabase.fileName}');
+      await appDatabase.createPortableSnapshot(current.path);
+      final store = _FailFirstRestoreAccountStore();
+      final outcome = await service(store: store).applyAtStartup();
+      expect(store.failed, isTrue);
+      expect(outcome?.status, StartupRestoreStatus.rolledBack);
+      expect(await current.exists(), isFalse);
+    },
+  );
+
+  test('snapshot I/O failure before commit leaves data unchanged', () async {
+    final backup = await service().exportBackup(
+      '${temporaryDirectory.path}/io.dabackup',
+    );
+    await service().inspectAndStageRestore(backup.path);
+    await AppPreferences.setString('themeMode', 'light');
+    final outcome = await service(
+      store: _UnavailableAccountStore(),
+    ).applyAtStartup();
+    expect(outcome?.status, StartupRestoreStatus.rolledBack);
+    expect(await AppPreferences.getString('themeMode'), 'light');
   });
 
   for (final phase in ['committing', 'committed']) {
@@ -239,7 +376,8 @@ void main() {
           final afterSecondRestore = AppDatabase.test(reopened);
           expect(await afterSecondRestore.countListeningHistory(), 0);
           expect(
-            (await afterSecondRestore.loadListeningDays()).single['milliseconds'],
+            (await afterSecondRestore.loadListeningDays())
+                .single['milliseconds'],
             5000,
           );
         }
@@ -324,10 +462,7 @@ void main() {
         await writerDone;
       }
 
-      final portable = await SqliteDatabase.open(
-        snapshot.path,
-        readOnly: true
-      );
+      final portable = await SqliteDatabase.open(snapshot.path, readOnly: true);
       try {
         expect(
           await AppDatabase.test(portable).loadAppSetting('committed_setting'),
@@ -1616,6 +1751,12 @@ class _FailingDeleteDirectory implements Directory {
 
 Future<AppVersionInfo> _testAppVersion() async =>
     const AppVersionInfo(versionName: '0.17.0', buildNumber: 1700);
+
+class _UnavailableAccountStore extends SecureAsmrTokenStore {
+  @override
+  Future<AsmrAccountBackupSnapshot> exportBackupSnapshot() async =>
+      throw const FileSystemException('snapshot unavailable');
+}
 
 class _FailFirstRestoreAccountStore extends SecureAsmrTokenStore {
   bool failed = false;

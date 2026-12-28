@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
+import 'package:doujin_audio/core/widgets/app_date_picker_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
@@ -237,14 +238,7 @@ void main() {
         titleStyle?.color,
         Theme.of(tester.element(history)).colorScheme.primary,
       );
-      for (final title in [
-        '字幕',
-        '最低评分',
-        '收听状态',
-        '最低个人评分',
-        '时长区间',
-        '发售区间',
-      ]) {
+      for (final title in ['字幕', '最低评分', '收听状态', '最低个人评分', '时长区间', '发售区间']) {
         expect(tester.widget<Text>(find.text(title)).style, titleStyle);
       }
       for (final endpoint in [minDuration, maxDuration, firstDate, lastDate]) {
@@ -369,12 +363,12 @@ void main() {
 
       await tester.tap(lastDate);
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(find.byType(AppDatePickerDialog), findsOneWidget);
       await tester.tap(find.byTooltip('Switch to input'));
       await tester.pumpAndSettle();
       final date = DateTime(2024, 5, 13);
       final dateLocalizations = MaterialLocalizations.of(
-        tester.element(find.byType(DatePickerDialog)),
+        tester.element(find.byType(AppDatePickerDialog)),
       );
       await tester.enterText(
         find.byType(TextFormField),
@@ -1051,10 +1045,7 @@ void main() {
       final rowSurface = find
           .ancestor(of: manual, matching: find.byType(RepaintBoundary))
           .first;
-      expect(
-        rowSurface,
-        paints..rrect(color: appChipSelectedFill(cs)),
-      );
+      expect(rowSurface, paints..rrect(color: appChipSelectedFill(cs)));
       final automaticSurface = find
           .ancestor(of: automatic, matching: find.byType(RepaintBoundary))
           .first;
@@ -1208,13 +1199,12 @@ void main() {
           .first;
       expect(
         boundary,
-        paints
-          ..rrect(
-            color: appChipSelectedFill(
-              darkTheme.colorScheme,
-              accentColor: customAccent,
-            ),
+        paints..rrect(
+          color: appChipSelectedFill(
+            darkTheme.colorScheme,
+            accentColor: customAccent,
           ),
+        ),
       );
     },
   );

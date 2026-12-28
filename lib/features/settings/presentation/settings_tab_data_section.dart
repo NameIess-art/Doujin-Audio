@@ -13,6 +13,7 @@ List<_SettingsSectionCard> _buildSettingsDataSection({
   required SettingsCommandController settingsController,
   required ColorScheme cs,
   required VoidCallback onClearApplicationCache,
+  DataSupportRegisterLeaveGuard? onRegisterLeaveGuard,
 }) {
   return [
     _SettingsSectionCard(
@@ -21,7 +22,9 @@ List<_SettingsSectionCard> _buildSettingsDataSection({
           ? null
           : const StorageUsageCard(),
       childrenUseOwnCards: true,
-      children: const [DataSupportSettingsControls()],
+      children: [
+        DataSupportSettingsControls(onRegisterLeaveGuard: onRegisterLeaveGuard),
+      ],
     ),
     if (defaultTargetPlatform != TargetPlatform.windows)
       _SettingsSectionCard(

@@ -2,6 +2,41 @@ part of 'playback_command_coordinator.dart';
 
 extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
   void _handleNativePlaybackSnapshot(NativePlaybackSnapshot snapshot) {
+    if (snapshot.audioDeviceDisconnectedSessionIds.isNotEmpty) {
+      var settledAny = false;
+      var audibleChanged = false;
+      var pausedPlaying = false;
+      for (final sessionId in snapshot.audioDeviceDisconnectedSessionIds) {
+        final session = _sessions[sessionId];
+        if (session == null ||
+            !(session.state.playing ||
+                session.playbackRequested ||
+                session.isLoading ||
+                session.pendingNativeTrackPath != null)) {
+          continue;
+        }
+        final wasPlaying = session.state.playing;
+        session.invalidatePreparation();
+        session.failTransportCommand(session.transportCommandId);
+        session.confirmPaused();
+        if (_audibleTrackPaths.remove(sessionId) != null) {
+          audibleChanged = true;
+        }
+        if (wasPlaying) pausedPlaying = true;
+        _syncActivePlaybackCacheLease(session);
+        _playbackFacade.publishSessionState(sessionId);
+        _playbackFacade.scheduleSessionStatePersistence(sessionId: sessionId);
+        settledAny = true;
+      }
+      if (audibleChanged) _onAudiblePlaybackChanged?.call();
+      if (settledAny) {
+        _timerFacade.reconcileTrackStopTargets();
+        if (pausedPlaying) _timerFacade.onNativePlaybackPaused();
+        _syncNotificationState(immediateUnifiedSync: true);
+        _notifyPlaybackChangedCallback();
+      }
+      return;
+    }
     if (snapshot.hasRetainedUrisPayload) {
       _playbackFacade.updateNativeSessionRetainedContentUris(
         snapshot.sessionId,
@@ -76,6 +111,10 @@ extension PlaybackCommandNativeMapper on PlaybackCommandCoordinator {
       }
     }
     _timerFacade.reconcileTrackStopTargets();
+    if (!wasPlaying &&
+        (application.snapshot.playing || application.snapshot.playWhenReady)) {
+      _timerFacade.onNativePlaybackStarted();
+    }
     if (wasPlaying && !application.snapshot.playWhenReady) {
       _timerFacade.onNativePlaybackPaused();
     }

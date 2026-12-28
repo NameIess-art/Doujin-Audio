@@ -255,6 +255,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(row, findsOneWidget);
       expect(pressHighlight(), isEmpty);
+      await tester.tap(row);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(
+        find.descendant(
+          of: editHeader,
+          matching: find.byIcon(Icons.delete_outline_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LibraryEditPage), findsNothing);
+      expect(fixture.undoableRemovalService.state.pendingCount, 1);
+      expect(row, findsNothing);
+      await tester.tap(
+        find.textContaining(
+          fixture.languageProvider.tr('undo'),
+          findRichText: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fixture.undoableRemovalService.state.pendingCount, 0);
+      expect(row, findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

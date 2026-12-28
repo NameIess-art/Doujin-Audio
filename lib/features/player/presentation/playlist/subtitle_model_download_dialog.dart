@@ -43,6 +43,22 @@ class _SubtitleModelDownloadDialogState
   bool _cancelled = false;
   bool _runInBackground = false;
   Object? _lastError;
+  bool _popped = false;
+
+  void _dismiss(bool result) {
+    if (_popped) return;
+    final handle = AppMenuHandle.readOf(context);
+    if (handle != null) {
+      _popped = true;
+      handle.dismiss(result);
+      return;
+    }
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == true) {
+      _popped = true;
+      Navigator.of(context).pop<bool>(result);
+    }
+  }
 
   @override
   void initState() {
@@ -79,7 +95,7 @@ class _SubtitleModelDownloadDialogState
         isCancelled: () => _cancelled,
       );
       _waiting = false;
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) _dismiss(true);
     } on SubtitleModelDownloadCancelled {
       if (mounted) {
         setState(() {
@@ -101,13 +117,13 @@ class _SubtitleModelDownloadDialogState
 
   void _continueInBackground() {
     _runInBackground = true;
-    Navigator.pop(context, true);
+    _dismiss(true);
   }
 
   void _cancelDownload() {
     _cancelled = true;
     widget.store.cancelBundleDownload(widget.specs);
-    Navigator.pop(context, false);
+    _dismiss(false);
   }
 
   @override
@@ -205,7 +221,7 @@ class _SubtitleModelDownloadDialogState
                 ),
               ] else ...[
                 AppSecondaryButton(
-                  onPressed: () => Navigator.pop(context, false),
+                  onPressed: () => _dismiss(false),
                   label: i18n.tr('cancel'),
                 ),
                 AppPrimaryButton(

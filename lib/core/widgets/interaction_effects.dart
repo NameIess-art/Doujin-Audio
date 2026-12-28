@@ -27,6 +27,8 @@ abstract class AppInteractionEffects {
   bool get animateThemeReveal;
   Duration get menuEnterDuration;
   Duration get menuExitDuration;
+  Duration get menuSwitchEnterDuration;
+  Duration get menuSwitchExitDuration;
   Duration get overlayEnterDuration;
   Duration get overlayExitDuration;
   Duration get sheetEnterDuration;

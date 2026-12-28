@@ -179,6 +179,10 @@ extension AppDatabaseBackup on AppDatabase {
       if (sourceVersion < AppDatabase.schemaVersion) {
         await _validateRestoreSchema(db);
       }
+      final foreignKeyViolations = await db.rawQuery('PRAGMA foreign_key_check');
+      if (foreignKeyViolations.isNotEmpty) {
+        throw const FormatException('invalid_database');
+      }
       await _writePortableDatabaseFlags(db);
       return sourceVersion;
     } finally {
@@ -691,6 +695,7 @@ Future<void> _validateRestoreSchema(
       }
       if (version < 24 && name == 'sync_listening_history_edits') continue;
       if (version < 22 && name.startsWith('sync_')) continue;
+      if (version < 23 && name == 'sync_work_states') continue;
       if (version < 14 && name.startsWith('listening_')) continue;
       if (version < 6 && name.startsWith('audio_detail_')) continue;
       if (!candidateTables.contains(name)) {
@@ -891,10 +896,30 @@ Future<void> _validateRestoreSchema(
       if (!actualUniqueKeys.containsAll(requiredUniqueKeys)) {
         throw const FormatException('invalid_database_unique_constraints');
       }
+      if (version >= 30) {
+        final requiredForeignKeys = await _restoreForeignKeys(reference, name);
+        final actualForeignKeys = await _restoreForeignKeys(candidate, name);
+        if (!setEquals(actualForeignKeys, requiredForeignKeys)) {
+          throw const FormatException('invalid_database');
+        }
+      }
     }
   } finally {
     await reference.close();
   }
+}
+
+Future<Set<String>> _restoreForeignKeys(Database db, String table) async {
+  final rows = await db.rawQuery('PRAGMA foreign_key_list("$table")');
+  return {
+    for (final row in rows)
+      jsonEncode([
+        row['table'],
+        row['from'],
+        row['to'],
+        row['on_delete'],
+      ]),
+  };
 }
 
 Future<Set<String>> _restoreUniqueKeys(Database db, String table) async {

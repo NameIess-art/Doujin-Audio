@@ -56,6 +56,28 @@ void main() {
     expect(noteTrack!.cues.map((c) => c.text).toList(), ['First cue', 'Second cue']);
   });
 
+  test('decodes HTML entities in SRT and WebVTT cues after stripping tags', () {
+    final srt = parseSubtitleTrackSync(
+      sourcePath: 'entities.srt',
+      extension: '.srt',
+      raw:
+          '1\n00:00:01,000 --> 00:00:03,000\n'
+          '<i>A &amp; B &lt;3&gt; &quot;hi&quot; &apos;ok&#39; &#x27;&#65;</i>\n',
+    );
+    expect(srt, isNotNull);
+    expect(srt!.cues.single.text, 'A & B <3> "hi" \'ok\' \'A');
+
+    final vtt = parseSubtitleTrackSync(
+      sourcePath: 'entities.vtt',
+      extension: '.vtt',
+      raw:
+          'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n'
+          'Tom&nbsp;&amp;&nbsp;Jerry &#x3042;\n',
+    );
+    expect(vtt, isNotNull);
+    expect(vtt!.cues.single.text, 'Tom & Jerry あ');
+  });
+
   group('ASS timestamp fractional precision (#71)', () {
     test('parses 1-digit and 2-digit fractional seconds accurately', () {
       const raw = '''

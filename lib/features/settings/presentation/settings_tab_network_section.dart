@@ -73,8 +73,10 @@ class _NetworkSettingsControlsState
 
   bool _hasUnsavedProxyChanges(NetworkRouteSettings route) {
     if (_mode == AppProxyMode.system) return false;
+    final normalizedHost =
+        NetworkRouteSettings.normalizeHost(_host.text) ?? _host.text.trim();
     return _mode != route.proxyMode ||
-        _host.text.trim() != route.proxyHost ||
+        normalizedHost != route.proxyHost ||
         (int.tryParse(_port.text.trim()) ?? 0) != route.proxyPort ||
         _authentication != route.proxyAuthenticationEnabled ||
         (_authentication &&
@@ -757,16 +759,43 @@ class _LanServerSettingsCardState
     super.dispose();
   }
 
+  Future<void> _copy(String value, String successMessage) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+    } on Object {
+      if (!mounted) return;
+      showAppSnackBar(
+        context,
+        ref
+            .read(appLanguageProviderInstanceProvider)
+            .tr('operation_failed_retry'),
+        tone: AppFeedbackTone.destructive,
+      );
+      return;
+    }
+    if (!mounted) return;
+    showAppSnackBar(context, successMessage, tone: AppFeedbackTone.success);
+  }
+
+  bool _showPortRecovery = false;
+
   Future<void> _update(
     Future<void> Function() action, {
     String? errorKey,
+    bool revealPortOnError = false,
   }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await action();
+      if (mounted && _showPortRecovery) {
+        setState(() => _showPortRecovery = false);
+      }
     } on Object {
       if (!mounted) return;
+      if (revealPortOnError && !_showPortRecovery) {
+        setState(() => _showPortRecovery = true);
+      }
       final i18n = ref.read(appLanguageProviderInstanceProvider);
       showAppSnackBar(
         context,
@@ -806,7 +835,12 @@ class _LanServerSettingsCardState
                   AppInteractionFeedbackType.selection,
                 ),
               );
-              unawaited(_update(() => save(next)));
+              unawaited(
+                _update(
+                  () => save(next),
+                  revealPortOnError: label == 'lan_server_enable' && next,
+                ),
+              );
             },
     );
 
@@ -830,7 +864,7 @@ class _LanServerSettingsCardState
               ),
             ),
             AnimatedSectionReveal(
-              visible: cfg.enabled,
+              visible: cfg.enabled || _showPortRecovery,
               builder: (context) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -879,13 +913,25 @@ class _LanServerSettingsCardState
                             unawaited(
                               _update(
                                 () => server.updateSettings(
-                                  cfg.copyWith(port: parsed),
+                                  cfg.copyWith(
+                                    port: parsed,
+                                    enabled: cfg.enabled || _showPortRecovery,
+                                  ),
                                 ),
+                                revealPortOnError: true,
                               ),
                             );
                           },
                     child: Text(i18n.tr('confirm')),
                   ),
+                ],
+              ),
+            ),
+            AnimatedSectionReveal(
+              visible: cfg.enabled,
+              builder: (context) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   serverSwitch(
                     'lan_server_require_pin',
                     cfg.requireAccessCode,
@@ -932,16 +978,8 @@ class _LanServerSettingsCardState
                             ),
                             tooltip: i18n.tr('element_copy'),
                             icon: const Icon(Icons.content_copy_rounded),
-                            onPressed: () {
-                              Clipboard.setData(
-                                ClipboardData(text: server.accessCode),
-                              );
-                              showAppSnackBar(
-                                context,
-                                i18n.tr('copied'),
-                                tone: AppFeedbackTone.success,
-                              );
-                            },
+                            onPressed: () =>
+                                _copy(server.accessCode, i18n.tr('copied')),
                           ),
                           IconButton(
                             style: appCompactIconButtonStyle(
@@ -1005,15 +1043,13 @@ class _LanServerSettingsCardState
                                 size: AppControlMetrics.chipIconSize,
                               ),
                               label: Text('http://$ip:$activePort'),
-                              onPressed: () {
+                              onPressed: () async {
                                 final url = 'http://$ip:$activePort';
-                                Clipboard.setData(ClipboardData(text: url));
-                                showAppSnackBar(
-                                  context,
+                                await _copy(
+                                  url,
                                   i18n.tr('copied_to_clipboard', {
                                     'value': url,
                                   }),
-                                  tone: AppFeedbackTone.success,
                                 );
                               },
                             ),

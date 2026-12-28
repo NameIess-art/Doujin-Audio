@@ -9,6 +9,7 @@ import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/widgets/app_dialog.dart';
+import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_edit_panel.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_transitions.dart';
@@ -84,7 +85,15 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    if (queue == null) return const SizedBox.shrink();
+    if (queue == null) {
+      final handle = AppMenuHandle.readOf(context);
+      if (handle?.isActive == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) handle?.dismiss();
+        });
+      }
+      return const SizedBox.shrink();
+    }
     final showAudio = widget.mode != QueueEditMode.createdFromSelection;
     final showRemove = widget.mode == QueueEditMode.existing;
     final cs = Theme.of(context).colorScheme;
@@ -204,13 +213,15 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
             if (showRemove)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    style: appEditPanelActionStyle(foregroundColor: cs.error),
-                    onPressed: () => _removeQueue(context, ref),
-                    child: Text(i18n.tr('remove_queue')),
-                  ),
+                child: AppDialogActions(
+                  children: [
+                    AppSecondaryButton(
+                      isDestructive: true,
+                      expanded: false,
+                      onPressed: () => _removeQueue(context, ref),
+                      label: i18n.tr('remove_queue'),
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -242,8 +253,8 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
           final duration = MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : (_editingName || _editingColor)
-              ? effects.menuEnterDuration
-              : effects.menuExitDuration;
+              ? effects.menuSwitchEnterDuration
+              : effects.menuSwitchExitDuration;
 
           Widget? secondary;
           if (_editingName) {
@@ -278,6 +289,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
 
           return AnimatedSize(
             alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
             duration: duration,
             curve: kAppFadeCurve,
             // Run this tween outside the transition's inactive page,

@@ -41,6 +41,7 @@ abstract final class AppLogService {
 
   static IOSink? _sink;
   static DebugPrintCallback? _previousDebugPrint;
+  static bool _debugPrintHooked = false;
   static bool _initialized = false;
   static Future<void>? _initializing;
   static String? _logDirectoryPath;
@@ -48,6 +49,7 @@ abstract final class AppLogService {
   static bool _rotationScheduled = false;
   static Future<void> _rotationTask = Future<void>.value();
   static final List<String> _pendingWrites = <String>[];
+  static int _droppedPendingWrites = 0;
 
   static String? get logDirectoryPath => _logDirectoryPath;
   static bool get _performanceLoggingEnabled => kDebugMode || kProfileMode;
@@ -57,9 +59,18 @@ abstract final class AppLogService {
     Future<Directory> Function()? supportDirectoryProvider,
   }) {
     if (_initialized) return Future<void>.value();
-    return _initializing ??= _initializeInternal(
+    final existing = _initializing;
+    if (existing != null) return existing;
+    late final Future<void> pending;
+    pending = _initializeInternal(
       supportDirectoryProvider: supportDirectoryProvider,
-    );
+    ).whenComplete(() {
+      if (identical(_initializing, pending)) {
+        _initializing = null;
+      }
+    });
+    _initializing = pending;
+    return pending;
   }
 
   static Future<void> ensureInitialized() => initialize();
@@ -67,7 +78,11 @@ abstract final class AppLogService {
   static Future<void> _initializeInternal({
     Future<Directory> Function()? supportDirectoryProvider,
   }) async {
-    _previousDebugPrint = debugPrint;
+    if (!_debugPrintHooked) {
+      _previousDebugPrint = debugPrint;
+      debugPrint = _debugPrint;
+      _debugPrintHooked = true;
+    }
 
     try {
       final supportDir =
@@ -80,16 +95,13 @@ abstract final class AppLogService {
       _bytesSinceRotation = await _rotateIfNeeded(logFile);
       final sink = _openSink(logFile);
       _sink = sink;
+      _initialized = true;
       _drainPendingWrites(sink);
       _write('INFO', 'logging_started directory=${logDir.path}');
     } catch (error, stackTrace) {
       _previousDebugPrint?.call(
         'AppLogService.initialize failed: $error\n$stackTrace',
       );
-    } finally {
-      debugPrint = _debugPrint;
-      _initialized = true;
-      _initializing = null;
     }
   }
 
@@ -203,7 +215,11 @@ abstract final class AppLogService {
     final line = '$timestamp [$level] ${sanitize(message)}';
     final sink = _sink;
     if (sink == null) {
-      if (_pendingWrites.length < 128) _pendingWrites.add(line);
+      if (_pendingWrites.length < 128) {
+        _pendingWrites.add(line);
+      } else {
+        _droppedPendingWrites++;
+      }
       return;
     }
     _writeLine(sink, line);
@@ -223,6 +239,10 @@ abstract final class AppLogService {
     final sink = logFile.openWrite(mode: FileMode.append);
     unawaited(
       sink.done.catchError((Object error, StackTrace stackTrace) {
+        if (identical(_sink, sink)) {
+          _sink = null;
+          _initialized = false;
+        }
         _previousDebugPrint?.call(
           'AppLogService sink error: $error\n$stackTrace',
         );
@@ -284,6 +304,14 @@ abstract final class AppLogService {
       _writeLine(sink, line);
     }
     _pendingWrites.clear();
+    if (_droppedPendingWrites > 0) {
+      final dropped = _droppedPendingWrites;
+      _droppedPendingWrites = 0;
+      _writeLine(
+        sink,
+        '${DateTime.now().toIso8601String()} [WARNING] log_buffer_overflow dropped=$dropped',
+      );
+    }
   }
 
   static String sanitize(String message) {
@@ -418,10 +446,11 @@ abstract final class AppLogService {
   @visibleForTesting
   static Future<void> resetForTest() async {
     await dispose();
-    if (_previousDebugPrint != null) {
+    if (_debugPrintHooked && _previousDebugPrint != null) {
       debugPrint = _previousDebugPrint!;
       _previousDebugPrint = null;
     }
+    _debugPrintHooked = false;
     _initialized = false;
     _initializing = null;
     _logDirectoryPath = null;
@@ -429,5 +458,6 @@ abstract final class AppLogService {
     _rotationScheduled = false;
     _rotationTask = Future<void>.value();
     _pendingWrites.clear();
+    _droppedPendingWrites = 0;
   }
 }

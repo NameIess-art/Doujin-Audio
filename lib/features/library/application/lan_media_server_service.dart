@@ -219,6 +219,7 @@ class LanMediaServerService extends ChangeNotifier {
     if (next.port < 1024 && next.port != 0 || next.port > 65535) {
       throw const FormatException('invalid_lan_port');
     }
+    final previousSettings = _settings;
     final portChanged = next.port != _settings.port;
     final enabledChanged = next.enabled != _settings.enabled;
     final effective = _platformSettings(next);
@@ -239,11 +240,28 @@ class LanMediaServerService extends ChangeNotifier {
       try {
         await _startServer();
       } on Object {
-        _settings = effective.copyWith(enabled: false);
-        await AppPreferences.setString(
-          _lanServerSettingsPrefKey,
-          jsonEncode(_settings.toJson()),
-        );
+        if (previousSettings.enabled && portChanged) {
+          _settings = previousSettings;
+          await AppPreferences.setString(
+            _lanServerSettingsPrefKey,
+            jsonEncode(_settings.toJson()),
+          );
+          try {
+            await _startServer();
+          } on Object {
+            _settings = previousSettings.copyWith(enabled: false);
+            await AppPreferences.setString(
+              _lanServerSettingsPrefKey,
+              jsonEncode(_settings.toJson()),
+            );
+          }
+        } else {
+          _settings = effective.copyWith(enabled: false);
+          await AppPreferences.setString(
+            _lanServerSettingsPrefKey,
+            jsonEncode(_settings.toJson()),
+          );
+        }
         if (!_disposed) notifyListeners();
         rethrow;
       }

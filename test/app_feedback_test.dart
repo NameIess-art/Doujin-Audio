@@ -1656,4 +1656,201 @@ void main() {
       expect(find.text('Second message'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'undoable feedback extends timeout for accessibleNavigation and pauses while focused',
+    (tester) async {
+      final service = UndoableRemovalService();
+      addTearDown(service.dispose);
+      var commits = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(accessibleNavigation: true),
+            child: child!,
+          ),
+          theme: ThemeData.dark(useMaterial3: true).copyWith(
+            extensions: [AppDesignTokens.dark.copyWith(barGlassEnabled: false)],
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showUndoableRemovalFeedback(
+                  context,
+                  service: service,
+                  action: UndoableRemovalAction(
+                    key: const UndoableRemovalKey('a11y', 'item'),
+                    commit: () => commits++,
+                    undo: () {},
+                  ),
+                  message: 'Removed',
+                  batchMessage: (c) => 'Removed $c',
+                  undoLabel: 'Undo',
+                  failureMessage: 'Failed',
+                ),
+                child: const Text('Remove'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      // Still visible well past the standard 5s window when accessibleNavigation is on.
+      expect(find.textContaining('Undo ('), findsOneWidget);
+      expect(commits, 0);
+
+      // Focusing the Undo button pauses the expiry timer indefinitely.
+      final undoTextElement = tester.element(find.textContaining('Undo ('));
+      Focus.of(undoTextElement).requestFocus();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 40));
+      expect(find.textContaining('Undo ('), findsOneWidget);
+      expect(commits, 0);
+
+      // Blurring resumes countdown and commits once remaining time elapses.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.pump(kAccessibleUndoableRemovalFeedbackDuration);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(commits, 1);
+    },
+  );
+
+  testWidgets(
+    'focused undo toast unfocuses on outside tap or Escape and commits',
+    (tester) async {
+      final service = UndoableRemovalService();
+      addTearDown(service.dispose);
+      var commits = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true).copyWith(
+            platform: TargetPlatform.windows,
+            extensions: [AppDesignTokens.dark.copyWith(barGlassEnabled: false)],
+          ),
+          home: Scaffold(
+            body: Center(
+              child: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showUndoableRemovalFeedback(
+                    context,
+                    service: service,
+                    action: UndoableRemovalAction(
+                      key: const UndoableRemovalKey('focus-unstick', 'item'),
+                      commit: () => commits++,
+                      undo: () {},
+                    ),
+                    message: 'Removed',
+                    batchMessage: (c) => 'Removed $c',
+                    undoLabel: 'Undo',
+                    failureMessage: 'Failed',
+                  ),
+                  child: const Text('Remove'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final undoText = find.textContaining('Undo (');
+      Focus.of(tester.element(undoText)).requestFocus();
+      await tester.pump();
+      expect(Focus.of(tester.element(undoText)).hasFocus, isTrue);
+
+      // Clicking empty space outside the toast releases focus so timer resumes.
+      await tester.tapAt(const Offset(10, 500));
+      await tester.pump();
+      expect(Focus.of(tester.element(undoText)).hasFocus, isFalse);
+
+      await tester.pump(kUndoableRemovalFeedbackDuration);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(commits, 1);
+      expect(find.byType(AppFeedbackSurface), findsNothing);
+
+      // Trigger again and verify Escape also releases focus pause.
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      Focus.of(tester.element(undoText)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(Focus.of(tester.element(undoText)).hasFocus, isFalse);
+
+      await tester.pump(kUndoableRemovalFeedbackDuration);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(commits, 2);
+      expect(find.byType(AppFeedbackSurface), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'windows hover pause clears when app becomes inactive and stays synced across pauses',
+    (tester) async {
+      final service = UndoableRemovalService();
+      addTearDown(service.dispose);
+      var commits = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true).copyWith(
+            platform: TargetPlatform.windows,
+            extensions: [AppDesignTokens.dark.copyWith(barGlassEnabled: false)],
+          ),
+          home: Scaffold(
+            body: Center(
+              child: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showUndoableRemovalFeedback(
+                    context,
+                    service: service,
+                    action: UndoableRemovalAction(
+                      key: const UndoableRemovalKey('hover-unstick', 'item'),
+                      commit: () => commits++,
+                      undo: () {},
+                    ),
+                    message: 'Removed',
+                    batchMessage: (c) => 'Removed $c',
+                    undoLabel: 'Undo',
+                    failureMessage: 'Failed',
+                  ),
+                  child: const Text('Remove'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final center = tester.getCenter(find.byType(AppFeedbackSurface));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: center);
+      await tester.pump(const Duration(seconds: 6));
+      expect(commits, 0);
+      expect(find.byType(AppFeedbackSurface), findsOneWidget);
+
+      // App losing focus clears stale hover pause even without a pointer exit.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      await tester.pump(kUndoableRemovalFeedbackDuration);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(commits, 1);
+      expect(find.byType(AppFeedbackSurface), findsNothing);
+    },
+  );
 }

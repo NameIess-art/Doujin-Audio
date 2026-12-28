@@ -84,6 +84,12 @@ internal class NativePlaybackStatePublisher(
         listeners.values.forEach { it(event) }
     }
 
+    fun publishAudioDeviceDisconnected(sessionIds: List<String>) {
+        if (sessionIds.isEmpty()) return
+        val event = mapOf("eventType" to "audioDeviceDisconnected", "sessionIds" to sessionIds)
+        listeners.values.forEach { it(event) }
+    }
+
     fun publishAllSessionStates() {
         sessions.sessionIds.toList().forEach { publishSessionState(it) }
     }

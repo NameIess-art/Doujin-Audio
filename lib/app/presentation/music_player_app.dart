@@ -595,9 +595,7 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
           // ThemeData.lerp across every frame; snap theme changes cleanly
           // in one frame so appearance toggles do not drop frames.
           themeAnimationStyle: AnimationStyle.noAnimation,
-          scrollBehavior: const AppScrollBehavior().copyWith(
-            scrollbars: true,
-          ),
+          scrollBehavior: const AppScrollBehavior().copyWith(scrollbars: true),
           builder: (context, child) {
             final routedContent = wrapNavigator(
               context,
@@ -829,11 +827,15 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       if (navigatorContext == null) return;
       showAppSnackBar(
         navigatorContext,
-        languageProvider.tr(
-          outcome.succeeded
-              ? 'backup_restore_succeeded'
-              : 'backup_restore_failed_rolled_back',
-        ),
+        languageProvider.tr(switch (outcome.status) {
+          StartupRestoreStatus.succeeded => 'backup_restore_succeeded',
+          StartupRestoreStatus.validationFailed =>
+            'backup_restore_validation_failed',
+          StartupRestoreStatus.rolledBack =>
+            'backup_restore_failed_rolled_back',
+          StartupRestoreStatus.rollbackFailed =>
+            'backup_restore_rollback_failed',
+        }),
         tone: outcome.succeeded
             ? AppFeedbackTone.success
             : AppFeedbackTone.destructive,

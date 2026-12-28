@@ -58,7 +58,7 @@ Future<void> showAddOrEditRemoteSourceDialog(
 }) {
   return showAppDialog<void>(
     context: context,
-    maxWidth: 440,
+    maxWidth: AppModalWidth.standard,
     builder: (_) =>
         _RemoteSourceEditDialog(existing: existing, discoverLan: discoverLan),
   );
@@ -67,7 +67,7 @@ Future<void> showAddOrEditRemoteSourceDialog(
 Future<void> showManageRemoteSourcesDialog(BuildContext context) {
   return showAppDialog<void>(
     context: context,
-    maxWidth: 460,
+    maxWidth: AppModalWidth.standard,
     builder: (_) => _ManageRemoteSourcesDialog(feedbackContext: context),
   );
 }
@@ -324,24 +324,22 @@ Future<void> toggleRemoteBatchWorksPinned({
   required VoidCallback exitSelectionMode,
 }) async {
   if (workIds.isEmpty) return;
+  final remoteController = ref.read(remoteLibraryControllerProvider);
+  final i18n = ref.read(appLanguageProviderInstanceProvider);
   unawaited(
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
   );
   exitSelectionMode();
   try {
-    await ref
-        .read(remoteLibraryControllerProvider)
-        .toggleWorksPinned(sourceId, workIds);
+    await remoteController.toggleWorksPinned(sourceId, workIds);
   } on HttpException catch (error) {
     if (!context.mounted) return;
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
     final key = error.message.contains('remote_source_edit_disabled')
         ? 'remote_source_edit_disabled'
         : 'operation_failed_retry';
     showAppSnackBar(context, i18n.tr(key), tone: AppFeedbackTone.warning);
   } on Object {
     if (!context.mounted) return;
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
     showAppSnackBar(
       context,
       i18n.tr('operation_failed_retry'),
@@ -1577,7 +1575,7 @@ class _RemoteSourceEditDialogState
         );
         if (mounted) {
           ctrl.selectSource(saved.id);
-          Navigator.of(context).pop();
+          AppMenuHandle.dismissOf(context);
         }
         return;
       }
@@ -1611,11 +1609,7 @@ class _RemoteSourceEditDialogState
       };
       final errorText = i18n.tr(messageKey);
       setState(() => _inlineError = errorText);
-      showAppSnackBar(
-        context,
-        errorText,
-        tone: AppFeedbackTone.destructive,
-      );
+      showAppSnackBar(context, errorText, tone: AppFeedbackTone.destructive);
     } finally {
       if (mounted) setState(() => _testing = _saving = false);
     }
@@ -1631,242 +1625,250 @@ class _RemoteSourceEditDialogState
     final busy = _saving || _testing;
     final canSubmit = !busy && _urlController.text.trim().isNotEmpty;
 
-    return AppDialog(
-      title: i18n.tr(
-        isEditing ? 'remote_source_edit_title' : 'remote_source_add_title',
-      ),
-      icon: Icons.lan_rounded,
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!isEditing)
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  showCheckmark: false,
-                  label: Text(i18n.tr('remote_source_type_lan')),
-                  selected: isLan,
-                  onSelected: busy
-                      ? null
-                      : (_) {
-                          setState(() {
-                            _inlineError = null;
-                            _type = RemoteMediaSourceType.windowsLan;
-                          });
-                          if (_discovered.isEmpty) unawaited(_discoverLan());
-                        },
-                ),
-                ChoiceChip(
-                  showCheckmark: false,
-                  label: const Text('WebDAV'),
-                  selected: _type == RemoteMediaSourceType.webDav,
-                  onSelected: busy
-                      ? null
-                      : (_) => setState(() {
-                          _inlineError = null;
-                          _type = RemoteMediaSourceType.webDav;
-                        }),
-                ),
-              ],
-            ),
-          if (isLan)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: 8),
-              child: Text(
-                i18n.tr('lan_pair_hint'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          if (!isEditing && isLan) ...[
-            const SizedBox(height: 12),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                iconAlignment: _discovering
-                    ? IconAlignment.end
-                    : IconAlignment.start,
-                onPressed: _discovering || busy ? null : _discoverLan,
-                icon: _discovering
-                    ? const SizedBox.square(
-                        dimension: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.radar_rounded, size: 16),
-                label: Text(i18n.tr('remote_source_discover')),
-              ),
-            ),
-            if (_discovered.isNotEmpty)
+    return PopScope(
+      canPop: !busy,
+      child: AppDialog(
+        title: i18n.tr(
+          isEditing ? 'remote_source_edit_title' : 'remote_source_add_title',
+        ),
+        icon: Icons.lan_rounded,
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!isEditing)
               Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
+                spacing: 8,
                 children: [
-                  for (final server in _discovered)
-                    ActionChip(
-                      avatar: Icon(
-                        Icons.desktop_windows_rounded,
-                        size: 15,
-                        color: tokens.success,
-                      ),
-                      label: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            server.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (server.host != server.name)
+                  ChoiceChip(
+                    showCheckmark: false,
+                    label: Text(i18n.tr('remote_source_type_lan')),
+                    selected: isLan,
+                    onSelected: busy
+                        ? null
+                        : (_) {
+                            setState(() {
+                              _inlineError = null;
+                              _type = RemoteMediaSourceType.windowsLan;
+                            });
+                            if (_discovered.isEmpty) unawaited(_discoverLan());
+                          },
+                  ),
+                  ChoiceChip(
+                    showCheckmark: false,
+                    label: const Text('WebDAV'),
+                    selected: _type == RemoteMediaSourceType.webDav,
+                    onSelected: busy
+                        ? null
+                        : (_) => setState(() {
+                            _inlineError = null;
+                            _type = RemoteMediaSourceType.webDav;
+                          }),
+                  ),
+                ],
+              ),
+            if (isLan)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  i18n.tr('lan_pair_hint'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            if (!isEditing && isLan) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  style: appCompactTextButtonStyle(
+                    platform: Theme.of(context).platform,
+                  ),
+                  iconAlignment: _discovering
+                      ? IconAlignment.end
+                      : IconAlignment.start,
+                  onPressed: _discovering || busy ? null : _discoverLan,
+                  icon: _discovering
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.radar_rounded, size: 16),
+                  label: Text(i18n.tr('remote_source_discover')),
+                ),
+              ),
+              if (_discovered.isNotEmpty)
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final server in _discovered)
+                      ActionChip(
+                        avatar: Icon(
+                          Icons.desktop_windows_rounded,
+                          size: 15,
+                          color: tokens.success,
+                        ),
+                        label: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              server.host,
-                              style: Theme.of(context).textTheme.labelSmall,
+                              server.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                        ],
+                            if (server.host != server.name)
+                              Text(
+                                server.host,
+                                style: Theme.of(context).textTheme.labelSmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                        tooltip: '${server.name} (${server.baseUrl})',
+                        onPressed: busy ? null : () => _applyDiscovered(server),
                       ),
-                      tooltip: '${server.name} (${server.baseUrl})',
-                      onPressed: busy ? null : () => _applyDiscovered(server),
-                    ),
-                ],
-              )
-            else if (!_discovering && _hasDiscoveredOnce)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  i18n.tr('remote_lan_no_devices'),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ],
+                )
+              else if (!_discovering && _hasDiscoveredOnce)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    i18n.tr('remote_lan_no_devices'),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
                 ),
+            ],
+            if (!isEditing || isLan) const SizedBox(height: 12),
+            TextField(
+              enabled: !busy,
+              contextMenuBuilder: buildAppEditableTextMenu,
+              controller: _nameController,
+              onChanged: (_) {
+                if (_inlineError != null) setState(() => _inlineError = null);
+              },
+              decoration: InputDecoration(
+                labelText: i18n.tr('remote_source_name'),
               ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            enabled: !busy,
-            contextMenuBuilder: buildAppEditableTextMenu,
-            controller: _nameController,
-            onChanged: (_) {
-              if (_inlineError != null) setState(() => _inlineError = null);
-            },
-            decoration: InputDecoration(
-              labelText: i18n.tr('remote_source_name'),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            enabled: !busy,
-            contextMenuBuilder: buildAppEditableTextMenu,
-            controller: _urlController,
-            onChanged: (_) => setState(() => _inlineError = null),
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: i18n.tr(
-                isLan
-                    ? 'remote_source_lan_address'
-                    : 'remote_source_webdav_url',
-              ),
-              hintText: isLan
-                  ? 'http://192.168.1.10:42871'
-                  : 'http://192.168.1.20:5244/dav/Audio',
-            ),
-          ),
-          if (_type == RemoteMediaSourceType.webDav) ...[
             const SizedBox(height: 12),
             TextField(
               enabled: !busy,
               contextMenuBuilder: buildAppEditableTextMenu,
-              controller: _usernameController,
+              controller: _urlController,
+              onChanged: (_) => setState(() => _inlineError = null),
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: i18n.tr(
+                  isLan
+                      ? 'remote_source_lan_address'
+                      : 'remote_source_webdav_url',
+                ),
+                hintText: isLan
+                    ? 'http://192.168.1.10:42871'
+                    : 'http://192.168.1.20:5244/dav/Audio',
+              ),
+            ),
+            if (_type == RemoteMediaSourceType.webDav) ...[
+              const SizedBox(height: 12),
+              TextField(
+                enabled: !busy,
+                contextMenuBuilder: buildAppEditableTextMenu,
+                controller: _usernameController,
+                onChanged: (_) {
+                  if (_inlineError != null) setState(() => _inlineError = null);
+                },
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: i18n.tr('network_proxy_username'),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              enabled: !busy,
+              contextMenuBuilder: buildAppEditableTextMenu,
+              controller: _secretController,
               onChanged: (_) {
                 if (_inlineError != null) setState(() => _inlineError = null);
               },
+              obscureText: _obscureSecret,
               autocorrect: false,
+              enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: i18n.tr('network_proxy_username'),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            enabled: !busy,
-            contextMenuBuilder: buildAppEditableTextMenu,
-            controller: _secretController,
-            onChanged: (_) {
-              if (_inlineError != null) setState(() => _inlineError = null);
-            },
-            obscureText: _obscureSecret,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: i18n.tr(
-                isLan ? 'remote_source_access_code' : 'network_proxy_password',
-              ),
-              hintText: widget.existing?.secretConfigured == true
-                  ? i18n.tr('network_password_keep')
-                  : null,
-              suffixIcon: IconButton(
-                tooltip: i18n.tr(
-                  _obscureSecret ? 'show_password' : 'hide_password',
+                labelText: i18n.tr(
+                  isLan
+                      ? 'remote_source_access_code'
+                      : 'network_proxy_password',
                 ),
-                icon: Icon(
-                  _obscureSecret
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_off_rounded,
-                ),
-                onPressed: busy
-                    ? null
-                    : () => setState(() => _obscureSecret = !_obscureSecret),
-              ),
-            ),
-          ),
-          if (_inlineError != null) ...[
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Icon(
-                    Icons.error_outline_rounded,
-                    size: 16,
-                    color: cs.error,
+                hintText: widget.existing?.secretConfigured == true
+                    ? i18n.tr('network_password_keep')
+                    : null,
+                suffixIcon: IconButton(
+                  tooltip: i18n.tr(
+                    _obscureSecret ? 'show_password' : 'hide_password',
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    _inlineError!,
-                    key: const ValueKey<String>('remote_source_inline_error'),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: cs.error),
+                  icon: Icon(
+                    _obscureSecret
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
                   ),
+                  onPressed: busy
+                      ? null
+                      : () => setState(() => _obscureSecret = !_obscureSecret),
                 ),
-              ],
+              ),
             ),
+            if (_inlineError != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: cs.error,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _inlineError!,
+                      key: const ValueKey<String>('remote_source_inline_error'),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: cs.error),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
-      ),
-      actions: AppDialogActions(
-        leading: AppConnectionTestButton(
-          tooltip: i18n.tr('network_test'),
-          onPressed: canSubmit ? () => _submit(test: true) : null,
-          isTesting: _testing,
         ),
-        children: [
-          AppSecondaryButton(
-            onPressed: busy ? null : () => Navigator.of(context).pop(),
-            label: i18n.tr('cancel'),
+        actions: AppDialogActions(
+          leading: AppConnectionTestButton(
+            tooltip: i18n.tr('network_test'),
+            onPressed: canSubmit ? () => _submit(test: true) : null,
+            isTesting: _testing,
           ),
-          AppPrimaryButton(
-            isLoading: _saving,
-            onPressed: canSubmit ? () => _submit(test: false) : null,
-            label: i18n.tr('confirm'),
-          ),
-        ],
+          children: [
+            AppSecondaryButton(
+              onPressed: busy ? null : () => Navigator.of(context).pop(),
+              label: i18n.tr('cancel'),
+            ),
+            AppPrimaryButton(
+              isLoading: _saving,
+              onPressed: canSubmit ? () => _submit(test: false) : null,
+              label: i18n.tr('confirm'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1891,26 +1893,19 @@ class _ManageRemoteSourcesDialog extends ConsumerWidget {
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 360),
         child: sources.isEmpty
-            ? Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.lan_rounded,
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lan_rounded, color: cs.onSurfaceVariant, size: 36),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    i18n.tr('remote_sources_none_configured'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: cs.onSurfaceVariant,
-                      size: 36,
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      i18n.tr('remote_sources_none_configured'),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               )
             : appNoPointerInkTheme(
                 context: context,

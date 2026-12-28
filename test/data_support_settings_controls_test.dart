@@ -17,6 +17,9 @@ import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
+import 'package:doujin_audio/features/data_support/application/cross_platform_sync_service.dart';
+import 'package:doujin_audio/features/data_support/domain/cross_platform_sync_models.dart';
+import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'package:doujin_audio/features/data_support/application/data_support_file_service.dart';
 import 'package:doujin_audio/features/data_support/application/storage_usage_service.dart';
 import 'package:doujin_audio/features/data_support/presentation/data_support_settings_controls.dart';
@@ -249,132 +252,169 @@ void main() {
     },
   );
 
-  testWidgets('backup actions require explicit destructive-data warnings and support cross-platform merge dialog', (
-    tester,
-  ) async {
-    final languageProvider = AppLanguageProvider();
-    final fakeFileService = _InspectOnlyFileService();
-    final scheme = ThemeAccentPreset.rose.colorScheme(
-      Brightness.light,
-      highContrast: true,
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(
-            languageProvider,
-          ),
-          appUpdateServiceProvider.overrideWithValue(AppUpdateService()),
-          uiOperationServiceProvider.overrideWithValue(operationService),
-          remoteLibraryControllerProvider.overrideWith(
-            (ref) => RemoteLibraryController(
-              syncService: ref.watch(crossPlatformSyncServiceProvider),
+  testWidgets(
+    'backup actions require explicit destructive-data warnings and support cross-platform merge dialog',
+    (tester) async {
+      final languageProvider = AppLanguageProvider();
+      final fakeFileService = _InspectOnlyFileService();
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      var accountRefreshRequested = false;
+      final scheme = ThemeAccentPreset.rose.colorScheme(
+        Brightness.light,
+        highContrast: true,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(
+              languageProvider,
+            ),
+            appUpdateServiceProvider.overrideWithValue(AppUpdateService()),
+            uiOperationServiceProvider.overrideWithValue(operationService),
+            remoteLibraryControllerProvider.overrideWith(
+              (ref) => RemoteLibraryController(
+                syncService: ref.watch(crossPlatformSyncServiceProvider),
+              ),
+            ),
+            audioRuntimeCoordinatorProvider.overrideWithValue(_NoopRuntime()),
+            dataSupportFileServiceProvider.overrideWithValue(fakeFileService),
+            asmrLibraryControllerProvider.overrideWith((ref) {
+              accountRefreshRequested = true;
+              return null;
+            }),
+            dataSupportStorageUsageServiceProvider.overrideWithValue(
+              storageService(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(colorScheme: scheme),
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: visible,
+                builder: (_, show, _) => show
+                    ? const DataSupportSettingsControls()
+                    : const SizedBox.shrink(),
+              ),
             ),
           ),
-          audioRuntimeCoordinatorProvider.overrideWithValue(_NoopRuntime()),
-          dataSupportFileServiceProvider.overrideWithValue(fakeFileService),
-          dataSupportStorageUsageServiceProvider.overrideWithValue(
-            storageService(),
-          ),
-        ],
-        child: MaterialApp(
-          theme: ThemeData(colorScheme: scheme),
-          home: const Scaffold(body: DataSupportSettingsControls()),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final exportCard = find.byKey(const ValueKey('data-support-export-backup'));
-    await tester.ensureVisible(exportCard);
-    await tester.tap(exportCard);
-    await tester.pumpAndSettle();
-    expect(
-      find.text(languageProvider.tr('backup_sensitive_warning')),
-      findsOneWidget,
-    );
-    await tester.tap(find.text(languageProvider.tr('cancel')));
-    await tester.pumpAndSettle();
+      final exportCard = find.byKey(
+        const ValueKey('data-support-export-backup'),
+      );
+      await tester.ensureVisible(exportCard);
+      await tester.tap(exportCard);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(languageProvider.tr('backup_sensitive_warning')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(languageProvider.tr('cancel')));
+      await tester.pumpAndSettle();
 
-    // Same-platform backup defaults to Full Restore with destructive warning, and allows switching to Merge Sync.
-    fakeFileService.nextInspection = BackupInspectionResult(
-      manifest: BackupManifest(
-        formatVersion: 1,
-        appVersion: '1.0.0',
-        databaseSchemaVersion: 23,
-        platform: 'windows',
-        createdAt: DateTime.utc(2026, 11, 26),
-        containsSensitiveAccountData: true,
-        files: const {},
-      ),
-      isSamePlatform: true,
-      hasAccountData: true,
-      accountName: 'alice',
-    );
-    final restoreCard = find.byKey(
-      const ValueKey('data-support-restore-backup'),
-    );
-    await tester.ensureVisible(restoreCard);
-    await tester.tap(restoreCard);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(
-      find.text(languageProvider.tr('restore_backup_warning')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('backup-import-mode-merge')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(
-      find.text(languageProvider.tr('backup_import_merge_description')),
-      findsOneWidget,
-    );
-    final syncCheckbox = tester.widget<CheckboxListTile>(
-      find.byKey(const ValueKey('backup-import-sync-portable-settings')),
-    );
-    expect(syncCheckbox.value, isFalse);
-    await tester.tap(find.text(languageProvider.tr('cancel')));
-    await tester.pumpAndSettle();
+      // Same-platform backup defaults to Full Restore with destructive warning, and allows switching to Merge Sync.
+      fakeFileService.nextInspection = BackupInspectionResult(
+        manifest: BackupManifest(
+          formatVersion: 1,
+          appVersion: '1.0.0',
+          databaseSchemaVersion: 23,
+          platform: 'windows',
+          createdAt: DateTime.utc(2026, 11, 26),
+          containsSensitiveAccountData: true,
+          files: const {},
+        ),
+        isSamePlatform: true,
+        hasAccountData: true,
+        accountName: 'alice',
+      );
+      final restoreCard = find.byKey(
+        const ValueKey('data-support-restore-backup'),
+      );
+      await tester.ensureVisible(restoreCard);
+      await tester.tap(restoreCard);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(
+        find.text(languageProvider.tr('restore_backup_warning')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('backup-import-mode-merge')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        find.text(languageProvider.tr('backup_import_merge_description')),
+        findsOneWidget,
+      );
+      final syncCheckbox = tester.widget<CheckboxListTile>(
+        find.byKey(const ValueKey('backup-import-sync-portable-settings')),
+      );
+      expect(syncCheckbox.value, isFalse);
+      await tester.tap(find.text(languageProvider.tr('cancel')));
+      await tester.pumpAndSettle();
 
-    // Cross-platform backup automatically locks into Merge Sync without destructive replacement option.
-    fakeFileService.nextInspection = BackupInspectionResult(
-      manifest: BackupManifest(
-        formatVersion: 1,
-        appVersion: '1.0.0',
-        databaseSchemaVersion: 23,
-        platform: 'android',
-        createdAt: DateTime.utc(2026, 11, 26),
-        containsSensitiveAccountData: true,
-        files: const {},
-      ),
-      isSamePlatform: false,
-      hasAccountData: true,
-      accountName: 'bob',
-    );
-    await tester.tap(restoreCard);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    final hint = find.text(
-      languageProvider.tr('backup_import_cross_platform_hint'),
-    );
-    final container = tester.widget<Container>(
-      find.ancestor(of: hint, matching: find.byType(Container)).first,
-    );
-    final background = Color.alphaBlend(
-      (container.decoration! as BoxDecoration).color!,
-      appFloatingSurfaceColor(scheme),
-    );
-    expect(
-      appColorContrastRatio(tester.widget<Text>(hint).style!.color!, background),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      find.byKey(const ValueKey('backup-import-mode-full')),
-      findsNothing,
-    );
-    await tester.tap(find.text(languageProvider.tr('cancel')));
-    await tester.pumpAndSettle();
-  });
+      // Cross-platform backup automatically locks into Merge Sync without destructive replacement option.
+      fakeFileService.nextInspection = BackupInspectionResult(
+        manifest: BackupManifest(
+          formatVersion: 1,
+          appVersion: '1.0.0',
+          databaseSchemaVersion: 23,
+          platform: 'android',
+          createdAt: DateTime.utc(2026, 11, 26),
+          containsSensitiveAccountData: true,
+          files: const {},
+        ),
+        isSamePlatform: false,
+        hasAccountData: true,
+        accountName: 'bob',
+      );
+      await tester.tap(restoreCard);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final hint = find.text(
+        languageProvider.tr('backup_import_cross_platform_hint'),
+      );
+      final container = tester.widget<Container>(
+        find.ancestor(of: hint, matching: find.byType(Container)).first,
+      );
+      final background = Color.alphaBlend(
+        (container.decoration! as BoxDecoration).color!,
+        appFloatingSurfaceColor(scheme),
+      );
+      expect(
+        appColorContrastRatio(
+          tester.widget<Text>(hint).style!.color!,
+          background,
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        find.byKey(const ValueKey('backup-import-mode-full')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('backup-import-sync-portable-settings')),
+      );
+      await tester.tap(find.byKey(const ValueKey('backup-import-confirm')));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(fakeFileService.merging, isTrue);
+      visible.value = false;
+      await tester.pump();
+      expect(find.byType(DataSupportSettingsControls), findsNothing);
+      fakeFileService.finishMerge.complete();
+      await tester.pumpAndSettle();
+      expect(accountRefreshRequested, isTrue);
+      expect(
+        operationService
+            .operationFor(UiOperationScope.dataSupportBackupRestore)
+            .hasError,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('storage queries and results wait for idle', (tester) async {
     final coordinator = UiInteractionCoordinator.instance;
@@ -981,6 +1021,30 @@ class _SynchronousStorageUsageService extends StorageUsageService {
 
 class _InspectOnlyFileService extends DataSupportFileService {
   BackupInspectionResult? nextInspection;
+  final finishMerge = Completer<void>();
+  bool merging = false;
+
+  @override
+  Future<BackupMergeResult> mergeBackupPath(
+    String sourcePath, {
+    required CrossPlatformSyncService syncService,
+    bool syncAccountAndPortableSettings = false,
+    BackupInspectionResult? inspection,
+  }) async {
+    merging = syncAccountAndPortableSettings;
+    await finishMerge.future;
+    return const BackupMergeResult(
+      accountSynced: true,
+      portableSettingsSynced: false,
+      syncSummary: CrossPlatformSyncSummary(
+        trackStatesMerged: 0,
+        listeningDaysUpdated: 0,
+        timeSegmentsMerged: 0,
+        interestsChanged: false,
+        peersMerged: 0,
+      ),
+    );
+  }
 
   @override
   Future<PlatformFile?> pickBackupFile({required String dialogTitle}) async =>

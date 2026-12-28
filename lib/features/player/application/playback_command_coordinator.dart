@@ -353,6 +353,10 @@ final class PlaybackCommandCoordinator
 
   @override
   void handleNativeSnapshot(NativePlaybackSnapshot snapshot) {
+    if (snapshot.audioDeviceDisconnectedSessionIds.isNotEmpty) {
+      _handleNativePlaybackSnapshot(snapshot);
+      return;
+    }
     final session = _sessions[snapshot.sessionId];
     if (session != null &&
         (_nativeSnapshotsWaitingForQueue.containsKey(session) ||

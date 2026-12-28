@@ -455,13 +455,15 @@ class SessionDetailLayout extends StatelessWidget {
     Widget credit(String value, String key, LibraryLikeElementKind kind) {
       final onCopy = onCopyCredit;
       if (onCopy == null) return Text(value, style: style);
+      final isWindows = Theme.of(context).platform == TargetPlatform.windows;
       return ElementActionMenu(
         key: includeKeys ? ValueKey(key) : null,
         value: value,
         kind: kind,
         onCopy: () => onCopy(value),
         child: AppTextLink(
-          onTap: () => onCopy(value),
+          onTap: isWindows ? null : () => onCopy(value),
+          onHover: isWindows ? (_) {} : null,
           label: value,
           style: style,
           padding: const EdgeInsets.symmetric(vertical: 4),

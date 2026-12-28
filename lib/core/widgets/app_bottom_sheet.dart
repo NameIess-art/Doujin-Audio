@@ -167,33 +167,20 @@ class _AppBottomSheetDialogSurface extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final tokens = AppDesignTokens.of(context);
     final sheetTheme = theme.bottomSheetTheme;
-    final borderRadius = BorderRadius.circular(tokens.radiusOverlay);
     final maxAvailableWidth = math.max(
       0.0,
       size.width - AppBottomSheet._windowsDialogHorizontalPadding,
     );
     final targetWidth = (size.width * 0.5)
         .clamp(
-          math.min(420.0, maxAvailableWidth),
+          math.min(AppModalWidth.compact, maxAvailableWidth),
           math.min(600.0, maxAvailableWidth),
         )
         .toDouble();
     final maxHeight = isScrollControlled
         ? size.height * 0.75
         : size.height * (9.0 / 16.0);
-    final resolvedShape =
-        shape ??
-        RoundedRectangleBorder(
-          borderRadius: borderRadius,
-          side: BorderSide(
-            color: appOverlayBorderColor(cs, tokens, elevated: true),
-          ),
-        );
-    final shadowRadius = shape is RoundedRectangleBorder
-        ? (shape! as RoundedRectangleBorder).borderRadius
-        : borderRadius;
     final resolvedBackground =
         backgroundColor ??
         sheetTheme.modalBackgroundColor ??
@@ -209,25 +196,21 @@ class _AppBottomSheetDialogSurface extends StatelessWidget {
           maxWidth: targetWidth,
           maxHeight: maxHeight,
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: shadowRadius,
-            boxShadow: appOverlayBoxShadows(cs),
-          ),
-          child: Material(
-            color: resolvedBackground,
-            surfaceTintColor: Colors.transparent,
-            shape: resolvedShape,
-            clipBehavior: clipBehavior ?? Clip.antiAlias,
-            child: RepaintBoundary(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  top: showTopPadding ? AppBottomSheet.dialogTopPadding : 0,
-                ),
-                child: Builder(builder: builder),
+        child: AppModalSurface(
+          backgroundColor: resolvedBackground,
+          shape: shape,
+          clipBehavior: clipBehavior,
+          child: RepaintBoundary(
+            child: Padding(
+              // Match AppDialog's 20px vertical rhythm (bottom +4 aligns with
+              // AppBottomSheet.bottomPadding's 16px).
+              padding: EdgeInsets.only(
+                top: showTopPadding ? AppBottomSheet.dialogTopPadding : 0,
+                bottom: AppSpacing.xxs,
               ),
-            ).withWindowsSmoothScroll(),
-          ),
+              child: Builder(builder: builder),
+            ),
+          ).withWindowsSmoothScroll(),
         ),
       ),
     );
@@ -250,45 +233,11 @@ class AppBottomSheetHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final isWindows = theme.platform == TargetPlatform.windows;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: cs.primary.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(tokens.radiusSmall),
-            ),
-            child: Icon(
-              icon,
-              key: iconKey,
-              size: AppDesignTokens.opticalIconSize(icon, 22),
-              color: cs.primary,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: isWindows ? FontWeight.w600 : FontWeight.w700,
-              ),
-            ),
-          ),
-          if (trailing != null) ...[
-            const SizedBox(width: AppSpacing.sm),
-            trailing!,
-          ],
-        ],
-      ),
+    return AppEditPanelHeader(
+      icon: icon,
+      iconKey: iconKey,
+      title: title,
+      trailing: trailing,
     );
   }
 }
@@ -348,6 +297,12 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
     super.clipBehavior,
     super.constraints,
   });
+
+  @override
+  void install() {
+    super.install();
+    registerActiveAppBottomSheetRoute(navigator!, this);
+  }
 
   final ValueNotifier<double> _visibleOpacity = ValueNotifier<double>(0);
   late final Animation<double> _visibleOpacityAnimation =
@@ -469,6 +424,9 @@ class _AppBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
 
   @override
   void dispose() {
+    if (navigator case final nav?) {
+      unregisterActiveAppBottomSheetRoute(nav, this);
+    }
     _trackedAnimation?.removeListener(_syncOpeningOpacity);
     _trackedAnimation?.removeStatusListener(_handleAnimationStatus);
     _trackedAnimation = null;

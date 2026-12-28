@@ -504,16 +504,9 @@ void main() {
         {'id': 'other'},
         {'playing': 1},
       ]) {
-        await expectLater(
-          sync([session, invalid]),
-          throwsA(
-            isA<PlatformException>().having(
-              (e) => e.code,
-              'code',
-              'invalid_argument',
-            ),
-          ),
-        );
+        final failure = await sync([session, invalid]);
+        expect(failure?['ok'], isFalse);
+        expect(failure?['errorCode'], 'invalid_argument');
       }
       expect((await sync([]))?['ok'], isTrue);
     } finally {
@@ -603,32 +596,26 @@ void main() {
         ]);
         await overlay.updateStyle({'fontSize': 36.0, 'borderDepth': 0.5});
         const overlayChannel = MethodChannel('doujin_audio/subtitle_overlay');
-        await expectLater(
-          overlayChannel.invokeMethod<Object?>('updateSubtitle', {
-            'entries': [
-              {'text': 'Cue', 'source': 2},
-            ],
-          }),
-          throwsA(
-            isA<PlatformException>().having(
-              (error) => error.code,
-              'code',
-              'invalid_argument',
-            ),
-          ),
-        );
+        final invalidSubtitleReply =
+            await overlayChannel.invokeMapMethod<String, Object?>(
+              'updateSubtitle',
+              {
+                'entries': [
+                  {'text': 'Cue', 'source': 2},
+                ],
+              },
+            );
+        expect(invalidSubtitleReply?['ok'], isFalse);
+        expect(invalidSubtitleReply?['errorCode'], 'invalid_argument');
         for (final key in ['fontSize', 'borderDepth', 'backgroundOpacity']) {
           for (final value in [double.nan, double.infinity]) {
-            await expectLater(
-              overlayChannel.invokeMethod<Object?>('updateStyle', {key: value}),
-              throwsA(
-                isA<PlatformException>().having(
-                  (error) => error.code,
-                  'code',
-                  'invalid_argument',
-                ),
-              ),
-            );
+            final invalidStyleReply =
+                await overlayChannel.invokeMapMethod<String, Object?>(
+                  'updateStyle',
+                  {key: value},
+                );
+            expect(invalidStyleReply?['ok'], isFalse);
+            expect(invalidStyleReply?['errorCode'], 'invalid_argument');
           }
         }
         await overlay.updateSubtitle([(text: '', source: null)]);
@@ -745,16 +732,12 @@ void main() {
             },
           ];
           for (final payload in invalidTimers) {
-            await expectLater(
-              power.invokeMethod<Object?>('syncPlaybackTimerAlarms', payload),
-              throwsA(
-                isA<PlatformException>().having(
-                  (error) => error.code,
-                  'code',
-                  'invalid_argument',
-                ),
-              ),
+            final invalidReply = await power.invokeMapMethod<String, Object?>(
+              'syncPlaybackTimerAlarms',
+              payload,
             );
+            expect(invalidReply?['ok'], isFalse);
+            expect(invalidReply?['errorCode'], 'invalid_argument');
           }
         } finally {
           timer['timerMode'] = null;
@@ -766,54 +749,46 @@ void main() {
           expect(result?['ok'], true);
         }
         // Wrong field types use the same error code as missing fields.
-        await expectLater(
-          power.invokeMethod<Object?>('syncPlaybackTimerAlarms', {
-            ...timer,
-            'timerEndsAtWallClockMs': 'invalid',
-          }),
-          throwsA(
-            isA<PlatformException>().having(
-              (error) => error.code,
-              'code',
-              'invalid_argument',
-            ),
-          ),
+        final wrongTypeReply = await power.invokeMapMethod<String, Object?>(
+          'syncPlaybackTimerAlarms',
+          {...timer, 'timerEndsAtWallClockMs': 'invalid'},
         );
+        expect(wrongTypeReply?['ok'], isFalse);
+        expect(wrongTypeReply?['errorCode'], 'invalid_argument');
         MediaKit.ensureInitialized();
         final directory = await Directory.systemTemp.createTemp(
           'doujin_windows_playback_',
         );
         const fileCache = MethodChannel('doujin_audio/file_cache');
-        final invalidFolderPath = throwsA(
-          isA<PlatformException>().having(
-            (error) => error.code,
-            'code',
-            'invalid_argument',
-          ),
-        );
         for (final path in [
           null,
           '',
           'relative.wav',
           '${directory.path}\u0000',
         ]) {
-          await expectLater(
-            fileCache.invokeMethod<Object?>('openContainingFolder', {
-              'path': ?path,
-            }),
-            invalidFolderPath,
-          );
+          final invalidFolderReply =
+              await fileCache.invokeMapMethod<String, Object?>(
+                'openContainingFolder',
+                {'path': ?path},
+              );
+          expect(invalidFolderReply?['ok'], isFalse);
+          expect(invalidFolderReply?['errorCode'], 'invalid_argument');
         }
         // Missing absolute targets are rejected by the filesystem worker. Each
         // concurrent request must reply exactly once and preserve its error code.
         await Future.wait([
           for (var index = 0; index < 8; index++)
-            expectLater(
-              fileCache.invokeMethod<Object?>('openContainingFolder', {
-                'path': '${directory.path}/missing-$index.wav',
-              }),
-              invalidFolderPath,
-            ),
+            fileCache
+                .invokeMapMethod<String, Object?>('openContainingFolder', {
+                  'path': '${directory.path}/missing-$index.wav',
+                })
+                .then((reply) {
+                  expect(reply?['ok'], isFalse);
+                  expect(reply?['errorCode'], 'invalid_argument');
+                  expect(reply?['error'], isA<String>());
+                  expect((reply?['error'] as String).isNotEmpty, isTrue);
+                  expect(reply?.containsKey('details'), isTrue);
+                }),
           desktop.invokeMapMethod<String, bool>('getHotkeyStatus').then((
             value,
           ) {

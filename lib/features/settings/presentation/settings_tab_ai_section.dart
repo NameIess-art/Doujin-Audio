@@ -322,10 +322,10 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         icon: Icons.auto_awesome_outlined,
         content: Theme(
           data: AppEntryInkWell.entryTheme(dialogContext),
-          child: SizedBox(
-            width: double.maxFinite,
-            height: (models.length * 48.0).clamp(96.0, 360.0),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
             child: ListView.builder(
+              shrinkWrap: true,
               addAutomaticKeepAlives: false,
               itemCount: models.length,
               itemBuilder: (context, index) {
@@ -351,7 +351,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                   onTap: () => Navigator.pop(dialogContext, item),
                 );
               },
-            ),
+            ).withWindowsSmoothScroll(),
           ),
         ),
         actions: AppDialogActions(
@@ -523,12 +523,17 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _apiKey,
-                    builder: (context, keyVal, _) {
+                  ListenableBuilder(
+                    listenable: Listenable.merge([_apiKey, _endpoint]),
+                    builder: (context, _) {
+                      final keyVal = _apiKey.value;
                       final hasStoredKey =
                           savedTranslation.apiKeyConfigured &&
-                          !_clearStoredApiKey;
+                          !_clearStoredApiKey &&
+                          _sameTranslationEndpoint(
+                            _endpoint.text,
+                            savedTranslation.apiBaseUrl,
+                          );
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -592,25 +597,28 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                   const SizedBox(height: 12),
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final textScale = MediaQuery.textScalerOf(context).scale(1);
+                      final textScale = MediaQuery.textScalerOf(
+                        context,
+                      ).scale(1);
                       final stacked =
                           textScale >= 1.25 ||
                           (constraints.hasBoundedWidth &&
                               constraints.maxWidth < 340);
-                      final modelField = ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _model,
-                        builder: (context, _, _) => _settingsTextField(
-                          key: const ValueKey('translation_model_field'),
-                          controller: _model,
-                          onChanged: (_) => _clearTestOutcome(),
-                          enabled: !_saving,
-                          label: i18n.tr('translation_model_name'),
-                          hint: 'qwen2.5:7b / gpt-4o-mini',
-                          error: _validateCustom && isModelInvalid()
-                              ? i18n.tr('network_invalid_value')
-                              : null,
-                        ),
-                      );
+                      final modelField =
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _model,
+                            builder: (context, _, _) => _settingsTextField(
+                              key: const ValueKey('translation_model_field'),
+                              controller: _model,
+                              onChanged: (_) => _clearTestOutcome(),
+                              enabled: !_saving,
+                              label: i18n.tr('translation_model_name'),
+                              hint: 'qwen2.5:7b / gpt-4o-mini',
+                              error: _validateCustom && isModelInvalid()
+                                  ? i18n.tr('network_invalid_value')
+                                  : null,
+                            ),
+                          );
                       final fetchButton = FilledButton.tonal(
                         key: const ValueKey('translation_fetch_models_button'),
                         style: _settingsCompactTonalButtonStyle(

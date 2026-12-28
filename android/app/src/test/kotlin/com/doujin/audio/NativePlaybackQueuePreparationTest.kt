@@ -92,6 +92,28 @@ class NativePlaybackQueuePreparationTest {
         environment.runAll()
         assertEquals(false, accepted)
     }
+
+    @Test
+    fun `device disconnect cancels playback preparation while retaining queue edits`() {
+        val environment = FakeQueueEnvironment()
+        val preparation = NativePlaybackQueuePreparation(environment)
+        var playbackError: Throwable? = null
+        var queueEditCompleted = false
+        preparation.prepare(
+            "playback",
+            emptyList(),
+            { true },
+            kind = NativePlaybackQueuePreparation.RequestKind.PLAYBACK_PREPARATION
+        ) { result -> playbackError = result.exceptionOrNull() }
+        preparation.prepare("edit", emptyList(), { true }) { queueEditCompleted = it.isSuccess }
+
+        assertEquals(listOf("playback"), preparation.cancelPlaybackPreparations())
+        assertTrue(preparation.cancelPlaybackPreparations().isEmpty())
+        environment.runAll()
+
+        assertSame(PlaybackPreparationCancelledException, playbackError)
+        assertTrue(queueEditCompleted)
+    }
 }
 
 private class FakeQueueEnvironment : NativePlaybackQueuePreparationEnvironment {

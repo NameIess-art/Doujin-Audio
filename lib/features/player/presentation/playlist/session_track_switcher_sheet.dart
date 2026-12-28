@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -345,7 +346,8 @@ class _SessionTrackSwitcherSheetState
     );
   }
 
-  Widget _buildContent(BuildContext context) {
+  @override
+  Widget build(BuildContext context) {
     final rows = _motion.project(
       context,
       _rows,
@@ -360,23 +362,23 @@ class _SessionTrackSwitcherSheetState
     final indices = identical(rows, _rows)
         ? _rowIndices
         : {for (var i = 0; i < rows.length; i++) rows[i].key: i};
-    return ScrollActivityGate(
-      child: ListView.builder(
-        controller: _scrollController,
-        padding: AppBottomSheet.contentPadding.copyWith(top: 0),
-        itemCount: rows.length,
-        findChildIndexCallback: (key) =>
-            indices[(key as ValueKey<String>).value],
-        itemBuilder: (context, index) => _buildRow(rows[index], index),
+    final compact = rows.length <= 12;
+    return _QueueSheetLayout(
+      count: widget.trackCount,
+      compact: compact,
+      child: ScrollActivityGate(
+        child: ListView.builder(
+          shrinkWrap: compact,
+          controller: _scrollController,
+          padding: AppBottomSheet.contentPadding.copyWith(top: 0),
+          itemCount: rows.length,
+          findChildIndexCallback: (key) =>
+              indices[(key as ValueKey<String>).value],
+          itemBuilder: (context, index) => _buildRow(rows[index], index),
+        ),
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => _QueueSheetLayout(
-    count: widget.trackCount,
-    child: _buildContent(context),
-  );
 }
 
 class _QueueSheetPlaceholder extends ConsumerWidget {
@@ -418,11 +420,13 @@ class _QueueSheetPlaceholder extends ConsumerWidget {
 class _QueueSheetLayout extends ConsumerWidget {
   const _QueueSheetLayout({
     this.count,
+    this.compact = false,
     required this.child,
     this.loading = false,
   });
 
   final bool loading;
+  final bool compact;
 
   final int? count;
   final Widget child;
@@ -432,23 +436,30 @@ class _QueueSheetLayout extends ConsumerWidget {
     ref.watch(appLanguageStateProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final height = constraints.hasBoundedHeight
+        final maxHeight = constraints.hasBoundedHeight
             ? constraints.maxHeight
             : MediaQuery.sizeOf(context).height * 0.75;
+        final content = Column(
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              key: const ValueKey<String>('queue_switcher_header'),
+              padding: AppBottomSheet.headerPadding,
+              child: _QueueSheetHeader(count: count, loading: loading),
+            ),
+            if (compact) Flexible(child: child) else Expanded(child: child),
+          ],
+        );
+        if (compact) {
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: content,
+          );
+        }
         return SizedBox(
-          width: double.infinity,
-          height: height,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                key: const ValueKey<String>('queue_switcher_header'),
-                padding: AppBottomSheet.headerPadding,
-                child: _QueueSheetHeader(count: count, loading: loading),
-              ),
-              Expanded(child: child),
-            ],
-          ),
+          height: count == null ? math.min(200.0, maxHeight) : maxHeight,
+          child: content,
         );
       },
     );

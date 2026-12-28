@@ -157,6 +157,19 @@ void ReplySuccess(flutter::MethodResult<flutter::EncodableValue>& result) {
       {Value("ok"), Value(true)}, {Value("value"), Value()}}));
 }
 
+void ReplyFailure(flutter::MethodResult<flutter::EncodableValue>& result,
+                  const std::string& code, const std::string& message) {
+  using Value = flutter::EncodableValue;
+  const std::string resolved_code = code.empty() ? "platform_error" : code;
+  const std::string resolved_message =
+      message.empty() ? "Platform operation failed" : message;
+  result.Success(Value(flutter::EncodableMap{
+      {Value("ok"), Value(false)},
+      {Value("errorCode"), Value(resolved_code)},
+      {Value("error"), Value(resolved_message)},
+      {Value("details"), Value()}}));
+}
+
 class TaskSchedulerSession {
  public:
   void Sync(int64_t end, int64_t resume) {
@@ -270,8 +283,8 @@ struct ScheduledTasks::State {
 
     void Reply() {
       if (!result) return;
-      if (!completed) result->Error("platform_error", kWindowClosed);
-      else if (!error.empty()) result->Error(error_code, error);
+      if (!completed) ReplyFailure(*result, "platform_error", kWindowClosed);
+      else if (!error.empty()) ReplyFailure(*result, error_code, error);
       else ReplySuccess(*result);
       result.reset();
     }
@@ -438,7 +451,7 @@ void ScheduledTasks::Sync(const flutter::EncodableMap& payload,
     }
   }
   if (failure || deduplicated) {
-    if (failure) result->Error("platform_error", failure);
+    if (failure) ReplyFailure(*result, "platform_error", failure);
     else ReplySuccess(*result);
     result.reset();
   } else if (superseded && superseded->result) {

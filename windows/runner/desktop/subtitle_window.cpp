@@ -96,9 +96,44 @@ COLORREF ParseColor(const std::string& value, COLORREF previous) {
   } catch (...) { return previous; }
 }
 
+double Luminance(COLORREF color) {
+  const auto linear = [](BYTE channel) {
+    const double c = channel / 255.0;
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * linear(GetRValue(color)) + 0.7152 * linear(GetGValue(color))
+      + 0.0722 * linear(GetBValue(color));
+}
+
+COLORREF SubtitleBorderColor(COLORREF background) {
+  // Match appReadableOnColor's 4.5:1 contrast and intermediate black fallback.
+  constexpr COLORREF ink = RGB(24, 25, 29);
+  const double light = Luminance(background) + 0.05;
+  if (light >= 4.5 * (Luminance(ink) + 0.05)) return ink;
+  return 1.05 / light >= 4.5 ? RGB(255, 255, 255) : RGB(0, 0, 0);
+}
+
+bool ContainsKana(const std::wstring& text) {
+  for (const wchar_t ch : text) {
+    if ((ch >= 0x3040 && ch <= 0x30FF) ||
+        (ch >= 0x31F0 && ch <= 0x31FF) ||
+        (ch >= 0xFF66 && ch <= 0xFF9F)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool EntriesContainKana(const std::vector<SubtitleWindow::Entry>& entries) {
+  return std::any_of(entries.begin(), entries.end(), [](const SubtitleWindow::Entry& entry) {
+    return ContainsKana(entry.text) || ContainsKana(entry.source);
+  });
+}
+
 const wchar_t* ResolveSubtitleFontFamily(
     const std::wstring& family,
-    const std::string& language) {
+    const std::string& language,
+    bool has_kana) {
   if (family.empty() || family == L"sans-serif") {
     if (language == "ja") return L"Yu Gothic UI";
     if (language == "zh") return L"Microsoft YaHei UI";
@@ -107,7 +142,7 @@ const wchar_t* ResolveSubtitleFontFamily(
       if (primary == LANG_JAPANESE) return L"Yu Gothic UI";
       if (primary == LANG_CHINESE) return L"Microsoft YaHei UI";
     }
-    return L"Segoe UI";
+    return has_kana ? L"Yu Gothic UI" : L"Segoe UI";
   }
   if (family == L"serif") return L"Times New Roman";
   if (family == L"monospace") return L"Consolas";
@@ -280,10 +315,13 @@ void SubtitleWindow::LoadPlacement(LONG& x, LONG& y, LONG& width, LONG& height) 
     has_anchor_ = true;
   }
 }
+bool SubtitleWindow::HasContent() const {
+  return has_cues_ || std::any_of(entries_.begin(), entries_.end(),
+      [](const Entry& entry) { return !entry.source.empty(); });
+}
 void SubtitleWindow::SyncHitTesting() {
   // A layered window needs WS_EX_TRANSPARENT to pass input to other processes.
-  const bool empty = !has_cues_ && std::none_of(entries_.begin(), entries_.end(),
-      [](const Entry& entry) { return !entry.source.empty(); });
+  const bool empty = !HasContent();
   const LONG_PTR style = GetWindowLongPtrW(window_, GWL_EXSTYLE);
   const LONG_PTR next = empty ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT;
   if (next != style) SetWindowLongPtrW(window_, GWL_EXSTYLE, next);
@@ -315,9 +353,66 @@ void SubtitleWindow::PresentNow() {
   ValidateRect(window_, nullptr);
 }
 
-void SubtitleWindow::Show(bool visible) {
+double SubtitleWindow::CurrentLogicalWidth() const {
+  if (window_) {
+    RECT bounds{};
+    if (GetWindowRect(window_, &bounds)) {
+      const UINT dpi = SafeWindowDpi(window_);
+      const double logical =
+          static_cast<double>(bounds.right - bounds.left) * 96.0 / dpi;
+      return std::max(160.0, logical);
+    }
+  }
+  SubtitleWindowPlacement saved{};
+  DWORD bytes = sizeof(saved);
+  if (RegGetValueW(HKEY_CURRENT_USER, kSubtitleSettingsKey,
+                   L"SubtitleWindowPlacement", RRF_RT_REG_BINARY, nullptr,
+                   &saved, &bytes) == ERROR_SUCCESS &&
+      saved.width > 0) {
+    const bool is_v1 = bytes == sizeof(SubtitleWindowPlacementV1);
+    const bool is_v2 = bytes == sizeof(SubtitleWindowPlacement) &&
+        saved.version == kSubtitlePlacementVersion;
+    if (is_v1 || is_v2) {
+      const bool saved_bottom_anchored =
+          is_v2 && (saved.flags & kSubtitlePlacementFlagBottomAnchored) != 0;
+      const POINT anchor{
+          saved.x + saved.width / 2,
+          saved_bottom_anchored ? (saved.anchor_y - 1) : saved.y};
+      MONITORINFO monitor{sizeof(MONITORINFO)};
+      HMONITOR target_monitor =
+          MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+      if (target_monitor && GetMonitorInfo(target_monitor, &monitor)) {
+        const auto& area = monitor.rcWork;
+        const UINT target_dpi = SafeMonitorDpi(target_monitor);
+        const double target_scale = target_dpi / 96.0;
+        const UINT saved_dpi = saved.dpi > 0 ? saved.dpi : 96;
+        const LONG target_min_width =
+            static_cast<LONG>(std::lround(160.0 * target_scale));
+        const LONG scaled_width = MulDiv(saved.width, target_dpi, saved_dpi);
+        const LONG work_width =
+            std::max<LONG>(target_min_width, area.right - area.left);
+        const LONG clamped_width =
+            std::clamp<LONG>(scaled_width, target_min_width, work_width);
+        return std::max(160.0, static_cast<double>(clamped_width) / target_scale);
+      }
+    }
+  }
+  RECT area{};
+  if (SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0) &&
+      area.right > area.left) {
+    const UINT default_dpi =
+        SafeMonitorDpi(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST));
+    const double scale = default_dpi / 96.0;
+    const double work_width_dip =
+        static_cast<double>(area.right - area.left) / scale;
+    return std::max(160.0, std::min(600.0, work_width_dip - 100.0));
+  }
+  return 600.0;
+}
+
+bool SubtitleWindow::Show(bool visible) {
   if (visible) {
-    if (!EnsureWindow()) return;
+    if (!EnsureWindow()) return false;
     SyncHitTesting();
     if (!IsWindowVisible(window_)) {
       FitText();
@@ -327,14 +422,16 @@ void SubtitleWindow::Show(bool visible) {
     SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     if (!surface_uploaded_) PresentNow();
+    return true;
   } else {
     entries_.clear();
     has_cues_ = false;
+    entries_have_kana_ = false;
     mask_ready_ = false;
     has_fitted_cue_ = false;
     measured_text_width_ = 0;
     measured_source_width_ = 0;
-    if (!window_) return;
+    if (!window_) return true;
     CancelResizePaintTimer();
     ShowWindow(window_, SW_HIDE);
     hovered_ = false;
@@ -350,6 +447,7 @@ void SubtitleWindow::Show(bool visible) {
     content_dirty_ = true;
     layout_dirty_ = false;
     painted_text_bounds_ = {};
+    return true;
   }
 }
 void SubtitleWindow::Update(std::vector<Entry> entries) {
@@ -358,10 +456,14 @@ void SubtitleWindow::Update(std::vector<Entry> entries) {
     entry.source.erase(end == std::wstring::npos ? 0 : end + 1);
   }
   if (entries_ == entries) return;
+  const bool had_content = HasContent();
   entries_ = std::move(entries);
   mask_ready_ = false;
   has_cues_ = std::any_of(entries_.begin(), entries_.end(),
       [](const Entry& entry) { return !entry.text.empty(); });
+  entries_have_kana_ = EntriesContainKana(entries_);
+  // A change in whole-window alpha must also update pixels outside the text bounds.
+  if (had_content != HasContent()) surface_uploaded_ = false;
   measured_text_width_ = 0;
   measured_source_width_ = 0;
   content_dirty_ = true;
@@ -541,7 +643,7 @@ int SubtitleWindow::MeasureText(HDC dc, int width, int source_width, UINT dpi) {
 bool SubtitleWindow::EnsureFont(UINT dpi) {
   const int height = static_cast<int>(std::lround(font_size_ * dpi / 96.0));
   const std::wstring resolved_family =
-      ResolveSubtitleFontFamily(family_, language_);
+      ResolveSubtitleFontFamily(family_, language_, entries_have_kana_);
   if (font_ && height == font_height_ && resolved_family == font_family_) {
     return true;
   }
@@ -670,10 +772,11 @@ void SubtitleWindow::PaintBackground(DWORD* target, size_t stride, int width, in
   // the drag/resize silhouette stays legible over both light and dark windows.
   const DWORD hover_outer_ring = 96u << 24;
   const DWORD hover_inner_ring = (112u << 24) | (112u << 16) | (112u << 8) | 112u;
+  const COLORREF ink = SubtitleBorderColor(background_);
   const DWORD frame = (((64 + Div255(alpha * 191)) << 24)
-      | ((64 + Div255(red * 191)) << 16)
-      | ((64 + Div255(green * 191)) << 8)
-      | (64 + Div255(blue * 191)));
+      | (Div255(GetRValue(ink) * 64 + red * 191) << 16)
+      | (Div255(GetGValue(ink) * 64 + green * 191) << 8)
+      | Div255(GetBValue(ink) * 64 + blue * 191));
   const double half_width = width / 2.0, half_height = rows / 2.0;
   const double unclamped_radius = std::min(font_size_ * 0.9, 24.0) * scale;
   const double radius = std::min({unclamped_radius, half_width, half_height});
@@ -1186,7 +1289,7 @@ void SubtitleWindow::Paint(HDC screen) {
   }
   RECT bounds; GetWindowRect(window_, &bounds);
   POINT position{bounds.left, bounds.top}, source{}; SIZE size{width, rows};
-  BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+  BLENDFUNCTION blend{AC_SRC_OVER, 0, static_cast<BYTE>(HasContent() ? 255 : 0), AC_SRC_ALPHA};
   const bool partial = surface_uploaded_ && !background_changed && !resizing_ &&
       uploaded_width_ == width && uploaded_rows_ == rows;
   RECT dirty{};
@@ -1344,6 +1447,9 @@ LRESULT CALLBACK SubtitleWindow::WndProc(HWND hwnd, UINT message, WPARAM wp, LPA
       }
     }
     self->SavePlacement();
+    if (was_resizing && self->on_width_changed_) {
+      self->on_width_changed_(self->CurrentLogicalWidth());
+    }
     self->SyncHoverState();
   }
   if (message == WM_DISPLAYCHANGE ||

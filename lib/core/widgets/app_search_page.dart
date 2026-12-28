@@ -663,7 +663,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     return AppEntryInkWell(
       key: const ValueKey('app_search_element_summary'),
       onTap: edit,
-      borderRadius: BorderRadius.circular(19),
+      borderRadius: AppRadius.borderCapsule,
       child: HorizontalEdgeFadeScroll(
         builder: (controller) => ListView(
           controller: controller,

@@ -185,6 +185,7 @@ internal class AndroidNativePlaybackQueuePreparationEnvironment(
 internal class NativePlaybackQueuePreparation(
     private val environment: NativePlaybackQueuePreparationEnvironment
 ) {
+    internal enum class RequestKind { PLAYBACK_PREPARATION, QUEUE_EDIT }
     private val requests = mutableMapOf<String, PendingQueue>()
     private var closed = false
 
@@ -195,9 +196,18 @@ internal class NativePlaybackQueuePreparation(
         complete: (Result<NativePrepareSessionArguments>) -> Unit
     ) {
         val expectedSession = sessions.get(args.sessionId)
-        prepare(args.sessionId, args.playbackQueue(), {
-            sessions.get(args.sessionId) === expectedSession && isServiceCurrent()
-        }) { prepared ->
+        prepare(
+            args.sessionId,
+            args.playbackQueue(),
+            {
+                sessions.get(args.sessionId) === expectedSession && isServiceCurrent()
+            },
+            kind = if (args.autoPlay || !args.deferPlayerCreation) {
+                RequestKind.PLAYBACK_PREPARATION
+            } else {
+                RequestKind.QUEUE_EDIT
+            }
+        ) { prepared ->
             complete(prepared.map { queue ->
                 args.copy(queue = queue.descriptors, candidateUris = emptyList(), preparedQueue = queue)
             })
@@ -232,20 +242,26 @@ internal class NativePlaybackQueuePreparation(
             return
         }
         session.queueRevision = args.queueRevision
-        prepare(args.sessionId, args.queue, {
-            sessions.get(args.sessionId) === session && isServiceCurrent() &&
-                session.queueRevision == args.queueRevision
-        }, complete)
+        prepare(
+            sessionId = args.sessionId,
+            queue = args.queue,
+            isCurrent = {
+                sessions.get(args.sessionId) === session && isServiceCurrent() &&
+                    session.queueRevision == args.queueRevision
+            },
+            complete = complete
+        )
     }
 
     fun prepare(
         sessionId: String,
         queue: List<NativeMediaItemDescriptor>,
         isCurrent: () -> Boolean,
+        kind: RequestKind = RequestKind.QUEUE_EDIT,
         complete: (Result<NativePlaybackQueue>) -> Unit
     ) {
         cancel(sessionId)
-        val request = PendingQueue(complete)
+        val request = PendingQueue(kind, complete)
         if (closed) { request.cancel(); return }
         requests[sessionId] = request
         environment.execute {
@@ -262,10 +278,25 @@ internal class NativePlaybackQueuePreparation(
     fun cancel(sessionId: String) {
         requests.remove(sessionId)?.cancel()
     }
+
+    fun cancelPlaybackPreparations(): List<String> {
+        val cancelledIds = mutableListOf<String>()
+        for ((sessionId, request) in requests.toList()) {
+            if (request.kind != RequestKind.PLAYBACK_PREPARATION || requests[sessionId] !== request) continue
+            requests.remove(sessionId)
+            cancelledIds += sessionId
+            request.cancel(PlaybackPreparationCancelledException)
+        }
+        return cancelledIds
+    }
+
     fun cancelAll() { requests.keys.toList().forEach(::cancel) }
     fun shutdown() { closed = true; cancelAll(); environment.shutdown() }
 
-    private class PendingQueue(private val complete: (Result<NativePlaybackQueue>) -> Unit) {
+    private class PendingQueue(
+        val kind: RequestKind,
+        private val complete: (Result<NativePlaybackQueue>) -> Unit
+    ) {
         @Volatile var completed = false
             private set
         fun finish(result: Result<NativePlaybackQueue>) {
@@ -273,6 +304,11 @@ internal class NativePlaybackQueuePreparation(
             completed = true
             complete(result)
         }
-        fun cancel() = finish(Result.failure(IllegalStateException("Playback queue preparation was superseded.")))
+        fun cancel(error: Throwable = IllegalStateException("Playback queue preparation was superseded.")) =
+            finish(Result.failure(error))
     }
 }
+
+internal object PlaybackPreparationCancelledException : IllegalStateException(
+    "Playback was cancelled because the audio device disconnected."
+)

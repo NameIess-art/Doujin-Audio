@@ -308,6 +308,31 @@ void main() {
     await tester.pumpAndSettle();
   }, variant: windows);
 
+  testWidgets('reduced motion ignores wheel input during a thumb drag', (
+    tester,
+  ) async {
+    final controller = await pumpList(tester, disableAnimations: true);
+    await wheel(tester, 80);
+    await tester.pumpAndSettle();
+    final pointer = await tester.startGesture(
+      const Offset(196, 24),
+      kind: PointerDeviceKind.mouse,
+    );
+    await pointer.moveBy(const Offset(0, 20));
+    await pointer.moveBy(const Offset(0, 30));
+    await tester.pump();
+    final offset = controller.offset;
+    expect(offset, greaterThan(80));
+    await wheel(tester, 80);
+    await tester.pump();
+    expect(controller.offset, offset);
+    await pointer.moveBy(const Offset(0, 20));
+    await tester.pump();
+    expect(controller.offset, greaterThan(offset));
+    await pointer.up();
+    await tester.pumpAndSettle();
+  }, variant: windows);
+
   testWidgets('touchpad pan can take over a wheel animation', (tester) async {
     final controller = await pumpList(tester);
     await wheel(tester, 80);

@@ -13,6 +13,10 @@ class _AndroidInteractionEffects extends AppInteractionEffects {
   @override
   Duration get menuExitDuration => const Duration(milliseconds: 200);
   @override
+  Duration get menuSwitchEnterDuration => const Duration(milliseconds: 220);
+  @override
+  Duration get menuSwitchExitDuration => const Duration(milliseconds: 180);
+  @override
   Duration get overlayEnterDuration => const Duration(milliseconds: 260);
   @override
   Duration get overlayExitDuration => const Duration(milliseconds: 260);

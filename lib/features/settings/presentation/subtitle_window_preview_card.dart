@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../app/theme/theme_provider.dart';
+import '../../../core/platform/app_platform.dart';
+import '../../../core/platform/subtitle_overlay_platform_service.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/subtitle_window_visual.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
@@ -41,13 +46,54 @@ class SubtitleWindowPreviewCard extends StatefulWidget {
 
 class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
   bool? _dark;
+  double? _windowsOverlayWidth;
+  StreamSubscription<double>? _windowsWidthSubscription;
+  bool _windowsWidthSyncStarted = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_windowsWidthSyncStarted &&
+        AppPlatform.isWindows &&
+        Theme.of(context).platform == TargetPlatform.windows) {
+      _windowsWidthSyncStarted = true;
+      final overlayService = SubtitleOverlayPlatformService();
+      _windowsWidthSubscription = overlayService.windowsOverlayWidthChanges
+          .listen((width) {
+            if (!mounted || width == _windowsOverlayWidth) return;
+            setState(() => _windowsOverlayWidth = width);
+          });
+      unawaited(
+        overlayService.getWindowsOverlayWidth().then((width) {
+          if (!mounted || width == null || width == _windowsOverlayWidth) {
+            return;
+          }
+          setState(() => _windowsOverlayWidth = width);
+        }),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_windowsWidthSubscription?.cancel());
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = _dark ?? Theme.of(context).brightness == Brightness.dark;
-    final cardRadius = BorderRadius.circular(
-      AppDesignTokens.of(context).radiusOverlay,
-    );
+    final tokens = AppDesignTokens.of(context);
+    final isDark = _dark ?? cs.brightness == Brightness.dark;
+    final previewColors = isDark == (cs.brightness == Brightness.dark)
+        ? cs
+        : buildAppColorScheme(
+            seedColor: cs.primary,
+            brightness: isDark ? Brightness.dark : Brightness.light,
+            pureBlack: tokens.pureBlack,
+            highContrast: tokens.highContrast,
+          );
+    final cardRadius = BorderRadius.circular(tokens.radiusOverlay);
 
     return RepaintBoundary(
       child: ConstrainedBox(
@@ -66,12 +112,13 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: isDark
-                  ? const [Color(0xff20242a), Color(0xff383f49)]
-                  : const [Color(0xfffafafa), Color(0xffdfe6ef)],
+              colors: [
+                previewColors.surfaceContainerLow,
+                previewColors.surfaceContainerHighest,
+              ],
             ),
             border: Border.all(
-              color: appOverlayBorderColor(cs, AppDesignTokens.of(context)),
+              color: appOverlayBorderColor(previewColors, tokens),
             ),
             boxShadow: [
               BoxShadow(
@@ -91,7 +138,9 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                   top: -24,
                   child: _PreviewOrb(
                     size: 132,
-                    color: cs.primary.withValues(alpha: isDark ? 0.24 : 0.14),
+                    color: previewColors.primary.withValues(
+                      alpha: isDark ? 0.24 : 0.14,
+                    ),
                   ),
                 ),
                 Positioned(
@@ -99,7 +148,9 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                   bottom: -34,
                   child: _PreviewOrb(
                     size: 148,
-                    color: cs.secondary.withValues(alpha: isDark ? 0.18 : 0.12),
+                    color: previewColors.secondary.withValues(
+                      alpha: isDark ? 0.18 : 0.12,
+                    ),
                   ),
                 ),
                 Padding(
@@ -163,23 +214,37 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                         child: Center(
                           heightFactor: 1,
                           child: RepaintBoundary(
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
+                            child: Builder(
+                              builder: (context) {
+                                final windowWidth =
+                                    Theme.of(context).platform ==
+                                        TargetPlatform.windows
+                                    ? (_windowsOverlayWidth ?? 600.0).clamp(
+                                        160.0,
+                                        double.infinity,
+                                      )
+                                    : (MediaQuery.sizeOf(context).width -
+                                              MediaQuery.viewPaddingOf(
+                                                context,
+                                              ).horizontal -
+                                              32.0)
+                                          .clamp(160.0, double.infinity);
                                 Widget buildVisual(
                                   SubtitleSettingsState activeSettings,
                                   bool animate,
                                 ) {
                                   final horizontalChrome =
                                       40.0 + activeSettings.borderDepth * 8.0;
-                                  final availableTextWidth =
-                                      (constraints.maxWidth - horizontalChrome)
-                                          .clamp(0.0, 480.0);
-                                  final visual = SubtitleWindowVisual(
-                                    settings: activeSettings,
-                                    text: widget.sampleText,
-                                    maxTextWidth: availableTextWidth,
-                                    animateChanges: animate,
-                                    fallbackBackgroundColor: Colors.black,
+                                  final visual = FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: SubtitleWindowVisual(
+                                      settings: activeSettings,
+                                      text: widget.sampleText,
+                                      maxTextWidth:
+                                          windowWidth - horizontalChrome,
+                                      animateChanges: animate,
+                                      fallbackBackgroundColor: Colors.black,
+                                    ),
                                   );
                                   return widget.maxHeight == null
                                       ? visual

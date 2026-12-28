@@ -461,7 +461,6 @@ class _LibrarySearchAllResultsState
                     ? node.normalizedPath
                     : PathMatcher.normalize(node.path),
               ),
-          isHidden: false,
           displayMode: useMasonryGrid
               ? WorkLibraryDisplayMode.grid
               : WorkLibraryDisplayMode.list,

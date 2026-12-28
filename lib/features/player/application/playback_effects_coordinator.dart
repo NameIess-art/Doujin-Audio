@@ -6,12 +6,14 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
     double volume, {
     bool persist = true,
     bool notify = true,
+    bool force = false,
   }) async {
     final session = _service.sessions[sessionId];
     if (session == null || !isRegisteredSession(session)) return false;
     final nextVolume = volume.clamp(0.0, PlaybackFacade.maxSessionVolume);
     final changed = (session.volume - nextVolume).abs() >= 0.001;
-    if (!changed &&
+    if (!force &&
+        !changed &&
         session.pendingVolume == null &&
         session.volumeCommandCompletion == null) {
       if (persist) await flushSessionStatePersistence(sessionId: session.id);
@@ -140,12 +142,13 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
     double speed, {
     bool persist = true,
     bool notify = true,
+    bool force = false,
   }) async {
     final session = _service.sessions[sessionId];
     if (session == null || !isRegisteredSession(session)) return;
     final nextSpeed = nearestPlaybackSpeed(speed);
     final changed = (session.speed - nextSpeed).abs() >= 0.001;
-    if (!changed && session.speedCommandCompletion == null) {
+    if (!force && !changed && session.speedCommandCompletion == null) {
       if (persist) await flushSessionStatePersistence(sessionId: session.id);
       return;
     }

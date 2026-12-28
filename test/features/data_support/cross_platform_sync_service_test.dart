@@ -1657,14 +1657,14 @@ void main() {
       final before = await AppPreferences.snapshot();
       await andDb.saveAsmrVisibleCategoryNames(['local']);
       andAccountStore.failAfterWrite = true;
-      await expectLater(
-        andBackupService.mergeBackup(
-          winBackup.path,
-          syncService: andSyncService,
-          syncAccountAndPortableSettings: true,
-        ),
-        throwsA(isA<StateError>().having((e) => e.message, 'message', 'account_write')),
+      final failedOptionalMerge = await andBackupService.mergeBackup(
+        winBackup.path,
+        syncService: andSyncService,
+        syncAccountAndPortableSettings: true,
       );
+      expect(failedOptionalMerge.settingsSyncFailed, isTrue);
+      expect(failedOptionalMerge.portableSettingsSynced, isFalse);
+      expect(failedOptionalMerge.accountSynced, isFalse);
       expect(await AppPreferences.snapshot(), before);
       expect(await andDb.loadAppSetting('asmr_content_language_v1'), isNull);
       expect(await andDb.loadAsmrVisibleCategoryNames(), ['local']);
@@ -1830,14 +1830,23 @@ void main() {
         platformName: 'android',
       );
 
-      await expectLater(
-        targetService.mergeBackup(
-          backupFile.path,
-          syncService: sync,
-          syncAccountAndPortableSettings: true,
-        ),
-        throwsStateError,
+      failingStore.failOnExport = true;
+      final snapshotFailure = await targetService.mergeBackup(
+        backupFile.path,
+        syncService: sync,
+        syncAccountAndPortableSettings: true,
       );
+      expect(snapshotFailure.settingsSyncFailed, isTrue);
+      expect(snapshotFailure.portableSettingsSynced, isFalse);
+      expect(snapshotFailure.accountSynced, isFalse);
+      expect(await AppPreferences.getString('themeMode'), 'light');
+      failingStore.failOnExport = false;
+      final failedOptionalMerge = await targetService.mergeBackup(
+        backupFile.path,
+        syncService: sync,
+        syncAccountAndPortableSettings: true,
+      );
+      expect(failedOptionalMerge.settingsSyncFailed, isTrue);
 
       expect(await AppPreferences.getString('themeMode'), 'light');
       expect(await AppPreferences.getString('appThemeColor'), 'blue');

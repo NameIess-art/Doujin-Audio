@@ -1133,6 +1133,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
         initialValue: '${(initialVolume * 100).round()}',
         keyboardType: TextInputType.number,
         decoration: InputDecoration(hintText: i18n.tr('volume_range_hint')),
+        invalidMessage: '${i18n.tr('network_invalid_value')} (${i18n.tr('volume_range_hint')}%)',
         cancelLabel: i18n.tr('cancel'),
         submitLabel: i18n.tr('confirm'),
         parse: (text) {

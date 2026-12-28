@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import '../../core/widgets/app_buttons.dart';
-import '../../core/widgets/app_dialog.dart';
+import '../../core/widgets/app_date_picker_dialog.dart';
 import '../../core/widgets/app_feedback.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
@@ -352,15 +352,14 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
         : rawInitial.isAfter(lastDate)
         ? lastDate
         : rawInitial;
-    final date = await showAppDialog<DateTime>(
+    final i18n = widget.i18n;
+    final date = await showAppDatePickerDialog(
       context: context,
-      maxWidth: double.infinity,
-      outerPadding: EdgeInsets.zero,
-      builder: (_) => DatePickerDialog(
-        initialDate: initialDate,
-        firstDate: firstDate,
-        lastDate: lastDate,
-      ),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      cancelLabel: i18n.tr('cancel'),
+      confirmLabel: i18n.tr('confirm'),
     );
     if (!mounted || date == null) return;
     setState(() => _selected = date);

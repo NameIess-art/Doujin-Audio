@@ -229,8 +229,12 @@ object PlaybackTimerAlarmScheduler {
             stopAfterCurrentTrack = stopAfterCurrentTrack
         )
         if (runtimeState.hasRuntime) {
+            NativePlaybackStateStore.clearCompletedTimerGeneration(context)
             NativePlaybackStateStore.saveTimerRuntimeState(context, runtimeState)
         } else {
+            if (NativePlaybackStateStore.loadCompletedTimerGeneration(context) != generation) {
+                NativePlaybackStateStore.clearCompletedTimerGeneration(context)
+            }
             NativePlaybackStateStore.clearTimerRuntimeState(context)
         }
         if (pausedSessionIds.isNotEmpty()) {
@@ -337,12 +341,56 @@ object PlaybackTimerAlarmScheduler {
         }
     }
 
+    fun startWaitingTriggerTimerIfNeeded(
+        context: Context,
+        sessionId: String
+    ): StoredPlaybackTimerRuntimeState? {
+        val appContext = context.applicationContext
+        val updated = NativePlaybackStateStore.withTimerState {
+            val current = NativePlaybackStateStore.loadTimerRuntimeState(appContext)
+                ?: return@withTimerState null
+            val durationMs = current.durationMs
+            if (!current.waitingForPlayback ||
+                current.timerEndsAtWallClockMs != null ||
+                durationMs == null ||
+                durationMs <= 0L
+            ) {
+                return@withTimerState null
+            }
+            val nowWallMs = System.currentTimeMillis()
+            val endsAtWallMs = nowWallMs + durationMs
+            val endsAtElapsedMs = SystemClock.elapsedRealtime() + durationMs
+            val next = current.copy(
+                waitingForPlayback = false,
+                timerEndsAtWallClockMs = endsAtWallMs,
+                timerEndsElapsedRealtimeMs = endsAtElapsedMs
+            )
+            NativePlaybackStateStore.clearCompletedTimerGeneration(appContext)
+            NativePlaybackStateStore.saveTimerRuntimeState(appContext, next)
+            val candidates = (
+                NativePlaybackStateStore.loadTimerCandidateSessionIds(appContext) + sessionId
+            ).distinct()
+            NativePlaybackStateStore.storeTimerCandidateSessionIds(appContext, candidates)
+            next
+        } ?: return null
+        scheduleAlarm(
+            appContext,
+            actionTimerExpired,
+            timerRequestCode,
+            triggerMs = updated.timerEndsElapsedRealtimeMs
+                ?: elapsedTriggerFromWallClock(updated.timerEndsAtWallClockMs!!),
+            generation = updated.generation
+        )
+        return updated
+    }
+
     fun clearAllAsync(context: Context) {
         val appContext = context.applicationContext
         executeOnTimerExecutor {
             NativePlaybackStateStore.clearPausedSessionIds(appContext)
             NativePlaybackStateStore.clearTimerCandidateSessionIds(appContext)
             NativePlaybackStateStore.clearTimerRuntimeState(appContext)
+            NativePlaybackStateStore.clearCompletedTimerGeneration(appContext)
             rescheduleFromStoredState(appContext)
         }
     }
@@ -372,6 +420,10 @@ object PlaybackTimerAlarmScheduler {
                 )
                 NativePlaybackStateStore.saveTimerRuntimeState(context, nextState)
             } else {
+                NativePlaybackStateStore.recordCompletedTimerGeneration(
+                    context,
+                    runtimeState.generation
+                )
                 NativePlaybackStateStore.clearTimerRuntimeState(context)
                 NativePlaybackStateStore.clearPausedSessionIds(context)
                 NativePlaybackStateStore.clearTimerCandidateSessionIds(context)

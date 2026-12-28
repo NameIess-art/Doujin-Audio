@@ -200,7 +200,7 @@ class AudioLibraryCategorySnapshot {
     return '${target.targetType.dbValue}|${target.targetPath}';
   }
 
-  static final RegExp _termSeparatorPattern = RegExp(r'[，,]');
+  static final RegExp _termSeparatorPattern = RegExp(r'[，,、]');
 
   static List<String> splitTerms(Iterable<String> values) {
     final seen = <String>{};

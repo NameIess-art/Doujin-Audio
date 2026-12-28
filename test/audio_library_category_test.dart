@@ -3,10 +3,14 @@ import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/features/library/domain/audio_library_category.dart';
 
 void main() {
-  test('splitTerms handles Chinese and English commas with dedupe', () {
+  test('splitTerms handles Chinese, Japanese, and English commas with dedupe', () {
     expect(
-      AudioLibraryCategorySnapshot.splitTerms(['癒し，ASMR', 'ASMR,バイノーラル', '  ']),
-      ['癒し', 'ASMR', 'バイノーラル'],
+      AudioLibraryCategorySnapshot.splitTerms([
+        '癒し，ASMR',
+        'ASMR,バイノーラル、耳かき',
+        '  ',
+      ]),
+      ['癒し', 'ASMR', 'バイノーラル', '耳かき'],
     );
   });
 

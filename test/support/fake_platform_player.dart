@@ -36,6 +36,11 @@ class FakePlatformPlayer extends PlatformPlayer {
     bufferingController.add(value);
   }
 
+  void emitPlaying(bool value) {
+    state = state.copyWith(playing: value);
+    playingController.add(value);
+  }
+
   void emitError(String error) => errorController.add(error);
 
   void emitDuration(Duration duration) {

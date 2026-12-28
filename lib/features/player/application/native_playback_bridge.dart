@@ -46,6 +46,7 @@ class NativePlaybackSnapshot {
     this.videoWidth,
     this.videoHeight,
     this.resumePauseBatch = const [],
+    this.audioDeviceDisconnectedSessionIds = const [],
   }) : retainedUris = immutableList(retainedUris),
        audioEffects = audioEffects ?? AudioEffectsState.flat,
        eqCapabilities = eqCapabilities ?? EqCapabilities.unsupported;
@@ -80,6 +81,7 @@ class NativePlaybackSnapshot {
   final int? videoWidth;
   final int? videoHeight;
   final List<NativePlaybackSnapshot> resumePauseBatch;
+  final List<String> audioDeviceDisconnectedSessionIds;
 
   String? get resolvedPath {
     if (path != null) return path;
@@ -132,6 +134,7 @@ class NativePlaybackSnapshot {
     int? videoWidth,
     int? videoHeight,
     List<NativePlaybackSnapshot>? resumePauseBatch,
+    List<String>? audioDeviceDisconnectedSessionIds,
   }) {
     return NativePlaybackSnapshot(
       sessionId: sessionId ?? this.sessionId,
@@ -168,6 +171,9 @@ class NativePlaybackSnapshot {
           ? null
           : (transportCommandId ?? this.transportCommandId),
       resumePauseBatch: resumePauseBatch ?? this.resumePauseBatch,
+      audioDeviceDisconnectedSessionIds:
+          audioDeviceDisconnectedSessionIds ??
+          this.audioDeviceDisconnectedSessionIds,
       stopAfterCurrentTrack:
           stopAfterCurrentTrack ?? this.stopAfterCurrentTrack,
       videoWidth: videoWidth ?? this.videoWidth,
@@ -291,20 +297,36 @@ class NativePlaybackBundleSnapshot {
 
   factory NativePlaybackBundleSnapshot.fromMap(Map<dynamic, dynamic> map) {
     final rawSessions = map['sessions'];
+    if (rawSessions is! List) {
+      throw const FormatException(
+        'Malformed playback snapshot bundle: missing sessions list.',
+      );
+    }
+    final sessions = <NativePlaybackSnapshot>[];
+    for (final entry in rawSessions) {
+      if (entry is! Map<dynamic, dynamic>) {
+        throw const FormatException(
+          'Malformed playback snapshot bundle: invalid session entry.',
+        );
+      }
+      sessions.add(NativePlaybackSnapshot.fromMap(entry));
+    }
+    final focusedSessionId = map['focusedSessionId'];
+    if (focusedSessionId != null && focusedSessionId is! String) {
+      throw const FormatException(
+        'Malformed playback snapshot bundle: invalid focusedSessionId.',
+      );
+    }
     return NativePlaybackBundleSnapshot(
-      sessions: rawSessions is List
-          ? rawSessions
-                .whereType<Map<dynamic, dynamic>>()
-                .map(NativePlaybackSnapshot.fromMap)
-                .toList(growable: false)
-          : const <NativePlaybackSnapshot>[],
-      focusedSessionId: map['focusedSessionId'] as String?,
+      sessions: sessions,
+      focusedSessionId: focusedSessionId as String?,
     );
   }
 }
 
 const String headphonesRequired = 'headphones_required';
 const String nativePlaybackQueueResyncRequiredCode = 'queue_resync_required';
+const String audioDeviceDisconnectedCode = 'audio_device_disconnected';
 
 abstract interface class NativePlaybackBridgeBase {
   Stream<NativePlaybackSnapshot> get snapshots;
@@ -444,6 +466,11 @@ abstract interface class NativePlaybackBridgeBase {
 
   void setBackgroundProgressRequired(bool required);
 
+  Duration? currentAuthoritativePosition(
+    String sessionId, {
+    String? expectedPath,
+  });
+
   Future<NativeResult<NativePlaybackBundleSnapshot>> snapshot();
 }
 
@@ -491,6 +518,12 @@ class NativePlaybackBridge
 
   @override
   void setBackgroundProgressRequired(bool required) {}
+
+  @override
+  Duration? currentAuthoritativePosition(
+    String sessionId, {
+    String? expectedPath,
+  }) => null;
 
   static const MethodChannel _methods = MethodChannel(
     NativePlaybackChannel.name,
@@ -601,6 +634,30 @@ class NativePlaybackBridge
                   .toList(growable: false);
               if (batch.isNotEmpty) {
                 _controller.add(batch.last.copyWith(resumePauseBatch: batch));
+              }
+            } else if (eventType == 'audioDeviceDisconnected') {
+              final rawIds = event['sessionIds'];
+              if (rawIds is List) {
+                final ids = rawIds
+                    .whereType<String>()
+                    .where((id) => id.isNotEmpty)
+                    .toList(growable: false);
+                if (ids.isNotEmpty) {
+                  _controller.add(
+                    NativePlaybackSnapshot(
+                      sessionId: ids.first,
+                      playing: false,
+                      playWhenReady: false,
+                      processingState: 'idle',
+                      position: Duration.zero,
+                      bufferedPosition: Duration.zero,
+                      volume: 1.0,
+                      boostGain: 1.0,
+                      channelSwapEnabled: false,
+                      audioDeviceDisconnectedSessionIds: ids,
+                    ),
+                  );
+                }
               }
             } else if (eventType == null) {
               _controller.add(_recordSnapshot(NativePlaybackSnapshot.fromMap(event)));
@@ -970,8 +1027,8 @@ class NativePlaybackBridge
       NativePlaybackMethod.snapshot,
       (value) {
         if (value is! Map) {
-          return NativePlaybackBundleSnapshot(
-            sessions: <NativePlaybackSnapshot>[],
+          throw const FormatException(
+            'Malformed playback snapshot bundle: expected map value.',
           );
         }
         final bundle = NativePlaybackBundleSnapshot.fromMap(value);

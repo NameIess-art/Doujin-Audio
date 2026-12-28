@@ -16,6 +16,7 @@ class NativePlaybackRepository {
               : NativePlaybackBridge.instance);
 
   final NativePlaybackBridgeBase _bridge;
+  final Set<String> _backgroundProgressSources = <String>{};
 
   bool get handlesQueueCompletion => _bridge.handlesQueueCompletion;
 
@@ -251,7 +252,25 @@ class NativePlaybackRepository {
       _bridge.setBackgroundMode(background);
 
   void setBackgroundProgressRequired(bool required) =>
-      _bridge.setBackgroundProgressRequired(required);
+      setBackgroundProgressRequiredFor('subtitle_overlay', required);
+
+  void setBackgroundProgressRequiredFor(String source, bool required) {
+    final changed = required
+        ? _backgroundProgressSources.add(source)
+        : _backgroundProgressSources.remove(source);
+    if (!changed) return;
+    _bridge.setBackgroundProgressRequired(
+      _backgroundProgressSources.isNotEmpty,
+    );
+  }
+
+  Duration? currentAuthoritativePosition(
+    String sessionId, {
+    String? expectedPath,
+  }) => _bridge.currentAuthoritativePosition(
+    sessionId,
+    expectedPath: expectedPath,
+  );
 
   Future<NativeResult<void>> clearAll() => _bridge.clearAll();
 

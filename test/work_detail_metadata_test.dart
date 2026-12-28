@@ -526,10 +526,11 @@ void main() {
           ),
         ),
       );
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
       await tester.tap(find.text('Voice'));
-      expect(copied, ['Voice']);
+      expect(copied, isWindows ? isEmpty : ['Voice']);
       await tester.tap(find.text('#Tag'));
-      expect(copied, ['Voice', 'Tag']);
+      expect(copied, isWindows ? isEmpty : ['Voice', 'Tag']);
       expect(
         tester
                 .getRect(find.byKey(const ValueKey('work_detail_voice_actor_Voice')))
@@ -550,14 +551,14 @@ void main() {
           matching: find.byWidgetPredicate(
             (widget) =>
                 widget is Semantics &&
-                widget.properties.button == true &&
+                widget.properties.button == !isWindows &&
                 widget.properties.label == '#Tag',
           ),
         ),
         findsOneWidget,
       );
 
-      if (defaultTargetPlatform == TargetPlatform.windows) {
+      if (isWindows) {
         await tester.tap(
           find.text('#Tag'),
           buttons: kSecondaryMouseButton,
@@ -568,12 +569,12 @@ void main() {
       }
       await tester.pumpAndSettle();
 
-      expect(copied, ['Voice', 'Tag']);
+      expect(copied, isWindows ? isEmpty : ['Voice', 'Tag']);
       expect(find.text('Search online'), findsOneWidget);
       expect(find.text('Search locally'), findsOneWidget);
       await tester.tap(find.text('Copy'));
       await tester.pumpAndSettle();
-      expect(copied, ['Voice', 'Tag', 'Tag']);
+      expect(copied, isWindows ? ['Tag'] : ['Voice', 'Tag', 'Tag']);
     },
     variant: kBothPlatforms,
   );

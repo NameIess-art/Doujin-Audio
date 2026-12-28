@@ -31,6 +31,39 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
     required bool syncUi,
     bool Function()? canApply,
   }) async {
+    final preSnapshotActive = syncUi
+        ? <
+            String,
+            ({
+              PlaybackSession session,
+              int loadGeneration,
+              int commandGeneration,
+              bool hasUnsettledLocalStart,
+            })
+          >{
+            for (final session in _sessions.values)
+              if (session.state.playing || session.playbackRequested)
+                session.id: (
+                  session: session,
+                  loadGeneration: session.loadGeneration,
+                  commandGeneration: session.playbackCommandGeneration,
+                  hasUnsettledLocalStart:
+                      session.isLoading ||
+                      session.isPlaybackStarting ||
+                      session.pendingNativeTrackPath != null ||
+                      (session.pendingPlayingIntent == true &&
+                          !session.state.playing),
+                ),
+          }
+        : const <
+            String,
+            ({
+              PlaybackSession session,
+              int loadGeneration,
+              int commandGeneration,
+              bool hasUnsettledLocalStart,
+            })
+          >{};
     final response = await _nativePlaybackRepository.snapshot();
     if (canApply?.call() == false) return null;
     final bundle = response.valueOrNull;
@@ -44,7 +77,10 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
     _playbackFacade.replaceNativeRetainedContentUris(bundle.sessions);
     final previousFocus = _notificationFacade.focusedSessionId;
     var appliedLiveSnapshot = false;
+    var reconciledStoppedSession = false;
+    final seenSessionIds = <String>{};
     for (final snapshot in bundle.sessions) {
+      seenSessionIds.add(snapshot.sessionId);
       if (!_sessions.containsKey(snapshot.sessionId)) {
         AppLogService.warning(
           'native_playback_unmatched_session_preserved '
@@ -52,17 +88,31 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
         );
         continue;
       }
-      // Idle native definitions may predate local paused edits. Only a live
-      // playback runtime can replace the persisted definition during reconnect.
-      if (!snapshot.playWhenReady && snapshot.processingState == 'idle') {
-        continue;
+      final session = _sessions[snapshot.sessionId]!;
+      final captured = preSnapshotActive[snapshot.sessionId];
+      final isIdlePause =
+          !snapshot.playWhenReady && snapshot.processingState == 'idle';
+      if (isIdlePause) {
+        // Idle native definitions may predate local paused edits. Only settle a
+        // session that still thinks it is actively playing during foreground
+        // reconciliation (e.g. headphones disconnected while backgrounded).
+        if (!syncUi ||
+            captured == null ||
+            captured.hasUnsettledLocalStart ||
+            !identical(session, captured.session) ||
+            session.loadGeneration != captured.loadGeneration ||
+            session.playbackCommandGeneration != captured.commandGeneration ||
+            (snapshot.transportCommandId ?? captured.commandGeneration) <
+                captured.commandGeneration ||
+            !(session.state.playing || session.playbackRequested)) {
+          continue;
+        }
       }
       // The bundle already synchronized the retained URI inventory. Applying
       // this reply after a deferred queue load must not replay its URI list.
       final playbackSnapshot = snapshot.hasRetainedUrisPayload
           ? snapshot.copyWith(hasRetainedUrisPayload: false)
           : snapshot;
-      final session = _sessions[snapshot.sessionId]!;
       final nativePath = snapshot.resolvedPath;
       // A changed native item can refer to a catalog path outside the session
       // preview. Wait for membership information before normalizing that path.
@@ -78,6 +128,13 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
           }
         }
       }
+      if (isIdlePause &&
+          captured != null &&
+          (session.loadGeneration != captured.loadGeneration ||
+              session.playbackCommandGeneration != captured.commandGeneration ||
+              !(session.state.playing || session.playbackRequested))) {
+        continue;
+      }
       if (session.queueLoadingRequired ||
           _nativeSnapshotsWaitingForQueue.containsKey(session)) {
         await _applyNativeSnapshotAfterQueueLoad(
@@ -89,7 +146,45 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
       } else {
         _handleNativePlaybackSnapshot(playbackSnapshot);
       }
+      if (isIdlePause &&
+          identical(_sessions[session.id], session) &&
+          session.playbackRequested) {
+        session.confirmPaused();
+        _playbackFacade.publishSessionState(session.id);
+      }
       appliedLiveSnapshot = true;
+    }
+    if (syncUi && preSnapshotActive.isNotEmpty) {
+      for (final entry in preSnapshotActive.entries) {
+        if (seenSessionIds.contains(entry.key)) continue;
+        final captured = entry.value;
+        final session = captured.session;
+        if (captured.hasUnsettledLocalStart ||
+            !_isRegisteredSession(session) ||
+            session.loadGeneration != captured.loadGeneration ||
+            session.playbackCommandGeneration != captured.commandGeneration ||
+            !(session.state.playing || session.playbackRequested)) {
+          continue;
+        }
+        final wasPlaying = session.state.playing;
+        session.loadedPath = null;
+        if (session.state.processingState != ProcessingState.completed) {
+          session.setOptimisticState(
+            playing: false,
+            processingState: ProcessingState.idle,
+          );
+        }
+        session.confirmPaused();
+        if (_audibleTrackPaths.remove(session.id) != null) {
+          _onAudiblePlaybackChanged?.call();
+        }
+        _timerFacade.reconcileTrackStopTargets();
+        if (wasPlaying) _timerFacade.onNativePlaybackPaused();
+        _syncActivePlaybackCacheLease(session);
+        _playbackFacade.publishSessionState(session.id);
+        _playbackFacade.scheduleSessionStatePersistence(sessionId: session.id);
+        reconciledStoppedSession = true;
+      }
     }
     final focusedSessionId = bundle.focusedSessionId;
     if (focusedSessionId != null && _sessions.containsKey(focusedSessionId)) {
@@ -117,6 +212,7 @@ extension PlaybackCommandRestore on PlaybackCommandCoordinator {
     }
     if (syncUi &&
         (appliedLiveSnapshot ||
+            reconciledStoppedSession ||
             _notificationFacade.focusedSessionId != previousFocus)) {
       _syncNotificationState(immediateUnifiedSync: true);
       // Applying each live snapshot already publishes its session. Refresh

@@ -28,7 +28,15 @@ class SubtitleGenerationDialog extends ConsumerWidget {
       listenable: Listenable.merge([_service, _service.modelStore]),
       builder: (context, _) {
         final job = _service.generationJob;
-        if (job == null) return const SizedBox.shrink();
+        if (job == null) {
+          final handle = AppMenuHandle.readOf(context);
+          if (handle?.isActive == true) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) handle?.dismiss();
+            });
+          }
+          return const SizedBox.shrink();
+        }
         final running = job.status == SubtitleGenerationStatus.running;
         final progress = job.progress;
         final model = switch (job.kind) {

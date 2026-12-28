@@ -490,7 +490,7 @@ extension AppDatabaseSync on AppDatabase {
     // Run full-library identity indexing on the WAL read pool (including
     // background compute()) before entering the SQLite write transaction so
     // unrelated DB reads and playback writes are not blocked by the writer.
-    final localIndex = matchingWorks.isEmpty
+    final snapshotIndex = matchingWorks.isEmpty
         ? _LocalTrackIdentityIndex(const [])
         : await db.runRead(
             (readDb) async => _loadLocalTrackIdentityIndex(
@@ -519,11 +519,12 @@ extension AppDatabaseSync on AppDatabase {
         localDeviceId,
       );
 
-      // Refresh playback state for the small set of matched local tracks inside
-      // the transaction so concurrent playback writes are never overwritten.
-      if (localIndex.tracks.isNotEmpty) {
+      // Revalidate identity candidates inside the write transaction. A track
+      // can be deleted and its row id reused after the read-pool snapshot.
+      final validTracks = <_LocalTrackSyncCandidate>[];
+      if (snapshotIndex.tracks.isNotEmpty) {
         final byId = <int, _LocalTrackSyncCandidate>{
-          for (final item in localIndex.tracks) item.trackId: item,
+          for (final item in snapshotIndex.tracks) item.trackId: item,
         };
         final trackIds = byId.keys.toList(growable: false);
         for (var i = 0; i < trackIds.length; i += _sqliteInClauseBatchSize) {
@@ -533,12 +534,15 @@ extension AppDatabaseSync on AppDatabase {
           );
           final placeholders = _sqlPlaceholders(chunk.length);
           final rows = await txn.rawQuery(
-            'SELECT * FROM track_playback_state WHERE track_id IN ($placeholders)',
+            'SELECT t.id, t.path, p.* FROM tracks t '
+            'LEFT JOIN track_playback_state p ON p.track_id = t.id '
+            'WHERE t.id IN ($placeholders)',
             chunk,
           );
           for (final row in rows) {
-            final candidate = byId[(row['track_id'] as num).toInt()];
-            if (candidate == null) continue;
+            final candidate = byId[row['id']];
+            if (candidate == null || candidate.path != row['path']) continue;
+            validTracks.add(candidate);
             candidate
               ..positionMs =
                   (row['last_played_position_ms'] as num?)?.toInt() ?? 0
@@ -551,6 +555,7 @@ extension AppDatabaseSync on AppDatabase {
         }
       }
 
+      final localIndex = _LocalTrackIdentityIndex(validTracks);
       final existingSyncByKey = <String, PersistedSyncTrackRow>{
         for (final row in await _queryWhereIn(
           txn,
@@ -581,8 +586,13 @@ extension AppDatabaseSync on AppDatabase {
         final matchedLocalTracks = localIndex.findMatches(identity);
         for (final local in matchedLocalTracks) {
           if (writer.checkpoint() case final pause?) await pause;
+          final previousPlayed = local.lastPlayedAtMs ?? 0;
           if (_applyTrackState(writer.batch, local, merged)) {
             updatedTrackPaths.add(local.path);
+            final played = local.lastPlayedAtMs;
+            if (played != null && played > previousPlayed) {
+              writer.batch.rawUpdate(_advanceWorkPlayedSql, [played, played, local.path]);
+            }
           }
         }
       }
@@ -650,7 +660,7 @@ extension AppDatabaseSync on AppDatabase {
             if (writer.checkpoint() case final pause?) await pause;
             final wk = workEntry.key;
             final incomingMs = workEntry.value;
-            if (incomingMs <= 0) continue;
+            if (!_isPortableListeningWork(wk) || incomingMs <= 0) continue;
             final prevMs = peerWorks[wk] ?? 0;
             if (incomingMs > prevMs) {
               final delta = incomingMs - prevMs;
@@ -1942,6 +1952,7 @@ Future<Map<String, Map<String, Map<String, int>>>> _snapshotWorkDayLedgerInTxn(
     final dev = row['device_id'] as String;
     final date = row['date'] as String;
     final wk = row['work_key'] as String;
+    if (!_isPortableListeningWork(wk)) continue;
     final ms = (row['milliseconds'] as num).toInt();
     byDevice
             .putIfAbsent(dev, () => <String, Map<String, int>>{})
@@ -1965,7 +1976,7 @@ Future<Map<String, Map<String, Map<String, int>>>> _snapshotWorkDayLedgerInTxn(
     final date = row['date'] as String;
     final wk = row['work_key'] as String;
     // Only sync portable work keys (rj:* or asmr:*); skip platform-local paths.
-    if (!wk.startsWith('rj:') && !wk.startsWith('asmr:')) continue;
+    if (!_isPortableListeningWork(wk)) continue;
     final totalMs = (row['milliseconds'] as num).toInt();
     final peerMs = peerSumByDateWork[date]?[wk] ?? 0;
     final ownMs = totalMs - peerMs;
@@ -2349,5 +2360,9 @@ _mergeIncomingWorkStatesInTxn(
     }
   }
 
+  if (updatedDetailTargets.isNotEmpty) {
+    await writer.flush();
+    await _refreshLibrarySearchFtsForTargets(txn, updatedDetailTargets);
+  }
   return (updatedDetailTargets: updatedDetailTargets, mergedCount: mergedCount);
 }

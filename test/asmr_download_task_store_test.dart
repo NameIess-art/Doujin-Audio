@@ -12,6 +12,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_download.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1123,6 +1124,173 @@ void main() {
       expect(restored.tasks.single.task.downloadedBytes, 0);
       expect(restored.tasks.single.task.fileDownloadedBytes, isEmpty);
       expect(restored.tasks.single.task.fileEntityTags, {'track.mp3': '"v2"'});
+    },
+  );
+
+  test(
+    'transient directory failure retries and newer fallback snapshot wins on restore',
+    () async {
+      final supportDir = await Directory.systemTemp.createTemp(
+        'asmr_download_fallback_recovery_',
+      );
+      addTearDown(() async {
+        if (await supportDir.exists()) {
+          await supportDir.delete(recursive: true);
+        }
+      });
+
+      // Seed an older file snapshot on disk.
+      final initialStore = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async => supportDir,
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(initialStore.shutdown);
+      initialStore[_key(1)] = _task(1).copyWith(message: 'from_older_file');
+      initialStore.notifyTaskChanged();
+      await initialStore.flushPersistence();
+
+      // Simulate transient MissingPluginException during directory lookup.
+      var failDirectory = true;
+      final degradedStore = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async {
+          if (failDirectory) {
+            throw MissingPluginException('temporary_unavailable');
+          }
+          return supportDir;
+        },
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(degradedStore.shutdown);
+      degradedStore[_key(2)] = _task(2).copyWith(
+        workFolderName: 'Fallback Work 2',
+      );
+      degradedStore.notifyTaskChanged();
+      await degradedStore.flushPersistence();
+
+      // On next launch when directory is available again, the newer fallback
+      // snapshot must win over the older file snapshot and migrate to disk.
+      final recoveredStore = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async => supportDir,
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(recoveredStore.shutdown);
+      final restored = await recoveredStore.restorePersistedTasks();
+      expect(restored.tasks, hasLength(1));
+      expect(restored.tasks.single.task.work.id, 2);
+      expect(restored.tasks.single.task.workFolderName, 'Fallback Work 2');
+      expect(
+        await AppPreferences.getString(AppPreferences.asmrDownloadTasksKey),
+        isNull,
+      );
+
+      // And within the previously degraded instance, directory resolution
+      // recovers once the plugin becomes available instead of staying stuck.
+      failDirectory = false;
+      degradedStore[_key(3)] = _task(3).copyWith(message: 'after_dir_recovers');
+      degradedStore.notifyTaskChanged();
+      await degradedStore.flushPersistence();
+      final finalStore = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async => supportDir,
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(finalStore.shutdown);
+      final finalRestored = await finalStore.restorePersistedTasks();
+      expect(finalRestored.tasks.map((entry) => entry.task.work.id), contains(3));
+    },
+  );
+
+  test(
+    'clearing tasks after restoring from fallback does not resurrect stale preference snapshot',
+    () async {
+      final supportDir = await Directory.systemTemp.createTemp(
+        'asmr_download_clear_fallback_',
+      );
+      addTearDown(() async {
+        if (await supportDir.exists()) {
+          await supportDir.delete(recursive: true);
+        }
+      });
+
+      // Seed a fallback snapshot when directory was unavailable.
+      final degradedWriter = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async =>
+            throw MissingPluginException('temporary_unavailable'),
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(degradedWriter.shutdown);
+      degradedWriter[_key(7)] = _task(7);
+      degradedWriter.notifyTaskChanged();
+      await degradedWriter.flushPersistence();
+
+      // Restart while directory is still unavailable, restore from fallback,
+      // then directory recovers and user clears all tasks.
+      var dirAvailable = false;
+      final store = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async {
+          if (!dirAvailable) {
+            throw MissingPluginException('temporary_unavailable');
+          }
+          return supportDir;
+        },
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(store.shutdown);
+      final restored = await store.restorePersistedTasks();
+      expect(restored.tasks.single.task.work.id, 7);
+      store[_key(7)] = restored.tasks.single.task;
+      store.markPersistenceReady();
+
+      dirAvailable = true;
+      store.remove(_key(7));
+      store.notifyTaskChanged();
+      await store.flushPersistence();
+
+      expect(
+        await AppPreferences.getString(AppPreferences.asmrDownloadTasksKey),
+        isNull,
+      );
+      final nextLaunch = AsmrDownloadTaskStore(
+        persistTasks: true,
+        persistenceDirectoryProvider: () async => supportDir,
+        persistenceSnapshot: (task) => PersistedDownloadTask(
+          task: task,
+          createdOutputPaths: const {},
+          createdJsonDocuments: const {},
+        ),
+      );
+      addTearDown(nextLaunch.shutdown);
+      final nextRestored = await nextLaunch.restorePersistedTasks();
+      expect(nextRestored.tasks, isEmpty);
     },
   );
 }

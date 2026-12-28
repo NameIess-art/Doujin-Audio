@@ -75,8 +75,7 @@ void main() {
         entries.map((entry) => entry['trackPath']),
         unorderedEquals(['中文/01.mp3', '02.mp3']),
       );
-      await playback.deleteTimeSegmentLabel(first.id);
-      await playback.deleteTimeSegmentLabel(second.id);
+      await db.delete('time_segment_labels');
 
       final result = await repository.importBackupsMany([target]);
 
@@ -156,8 +155,7 @@ void main() {
       expect(json, hasLength(2));
       expect((json.first['timeSegmentLabels'] as List).single['id'], first.id);
       expect((json.last['timeSegmentLabels'] as List).single['id'], second.id);
-      await playback.deleteTimeSegmentLabel(first.id);
-      await playback.deleteTimeSegmentLabel(second.id);
+      await db.delete('time_segment_labels');
 
       await repository.importBackupsMany([firstTarget, secondTarget]);
 
@@ -208,6 +206,39 @@ void main() {
       final labels = await playback.loadTimeSegmentLabels(original.trackKey);
       expect(labels, hasLength(1));
       expect(labels.single.name, '文档更新');
+    },
+  );
+
+  test(
+    'reimport does not resurrect a deleted label with a newer tombstone',
+    () async {
+      final original = label(
+        'tombstoned',
+        PathMatcher.join(directory.path, '01.mp3'),
+      );
+      await playback.upsertTimeSegmentLabel(original);
+      await repository.save(AudioDetail.empty(target));
+      await playback.deleteTimeSegmentLabel(original.id);
+
+      await repository.importBackupsMany([target]);
+
+      expect(await playback.loadTimeSegmentLabels(original.trackKey), isEmpty);
+
+      final json =
+          jsonDecode(await document.readAsString()) as Map<String, dynamic>;
+      final entry =
+          (json['timeSegmentLabels'] as List).single as Map<String, dynamic>;
+      entry['name'] = '重新添加';
+      entry['updatedAt'] = DateTime.now()
+          .toUtc()
+          .add(const Duration(minutes: 5))
+          .toIso8601String();
+      await document.writeAsString(jsonEncode(json));
+
+      await repository.importBackupsMany([target]);
+      final restored = await playback.loadTimeSegmentLabels(original.trackKey);
+      expect(restored, hasLength(1));
+      expect(restored.single.name, '重新添加');
     },
   );
 

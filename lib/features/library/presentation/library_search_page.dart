@@ -14,6 +14,7 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/media/search_query_utils.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/app_search_page.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/library_like_cards.dart';
@@ -631,9 +632,12 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       return Center(
         child: Padding(
           padding: EdgeInsets.only(top: topInset),
-          child: AppOperationFeedback(
-            message: i18n.tr('operation_failed_retry'),
+          child: AppEmptyState(
+            key: const ValueKey<String>('library_remote_search_error_state'),
+            icon: Icons.cloud_off_rounded,
+            title: i18n.tr('operation_failed_retry'),
             actionLabel: i18n.tr('retry'),
+            actionIcon: Icons.refresh_rounded,
             onAction: onRetry,
           ),
         ),

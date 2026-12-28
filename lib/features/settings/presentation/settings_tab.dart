@@ -983,6 +983,7 @@ class _SettingsCategoryBodyState extends ConsumerState<_SettingsCategoryBody> {
         settingsController: settingsController,
         cs: cs,
         onClearApplicationCache: widget.onClearApplicationCache,
+        onRegisterLeaveGuard: widget.onRegisterLeaveGuard,
       ),
       _SettingsCategory.updatesPermissions => null,
       _SettingsCategory.about => const <_SettingsSectionCard>[],

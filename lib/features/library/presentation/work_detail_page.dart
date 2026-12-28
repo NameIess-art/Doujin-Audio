@@ -29,6 +29,7 @@ import '../../../app/presentation/work_detail_navigation.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/music_track.dart';
@@ -1377,6 +1378,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
     WorkEntryAction action,
   ) async {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    if (!(_activeRemoteWork?.playable ?? true) &&
+        (action == WorkEntryAction.play ||
+            action == WorkEntryAction.open ||
+            action == WorkEntryAction.add ||
+            action == WorkEntryAction.appendQueue)) {
+      return;
+    }
     try {
       switch (action) {
         case WorkEntryAction.open:
@@ -1639,12 +1647,17 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         initialIndex: math.max(0, index),
         currentCoverPath: currentCoverPath,
         onSetAsCover: widget.isLocal
-            ? (img) =>
-                  _setLocalImageAsCover(img.path, sourcePath: img.sourcePath)
+            ? (img) async {
+                await _setLocalImageAsCover(
+                  img.path,
+                  sourcePath: img.sourcePath,
+                );
+                return true;
+              }
             : (_activeRemoteWork?.supportsEntryMutation ?? false)
             ? (img) async {
                 final remote = _activeRemoteWork;
-                if (remote == null) return;
+                if (remote == null) return false;
                 final entry = WorkEntryItem(
                   name: img.name,
                   relativePath: img.relativePath,
@@ -1652,7 +1665,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   fullPathOrUrl: img.path,
                   imageItem: img,
                 );
-                await remote.setEntryAsCover(context, ref, entry);
+                return remote.setEntryAsCover(context, ref, entry);
               }
             : null,
       );
@@ -1781,6 +1794,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         _retireEntryLoadBatches();
         _resetDlsiteMetadata();
       });
+      if (!mounted) return;
+      WorkDetailNavigationScope.maybeOf(
+        context,
+      )?.updateIdentity(original, work.navigationKey);
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
     } catch (_) {
       if (isCurrent()) _showWorkActionFailed();
@@ -2276,6 +2293,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     unknownSizeLabel: unknownSizeLabel,
                     onAction: onAction,
                     isActiveTrack: isActiveTrack,
+                    enabled: _activeRemoteWork?.playable ?? true,
                   );
               final Widget entryTile;
               if (item.type == WorkEntryType.audio) {
@@ -3188,14 +3206,33 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
   void _copyText(BuildContext context, String rawValue) {
     final value = rawValue.trim();
     if (value.isEmpty) return;
-    Clipboard.setData(ClipboardData(text: value));
-    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    showAppSnackBar(
-      context,
-      i18n.tr('copied_to_clipboard', {'value': value}),
-      icon: Icons.content_copy_rounded,
-    );
+    unawaited(() async {
+      try {
+        await Clipboard.setData(ClipboardData(text: value));
+        if (!context.mounted) return;
+        unawaited(
+          AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+        );
+        showAppSnackBar(
+          context,
+          i18n.tr('copied_to_clipboard', {'value': value}),
+          icon: Icons.content_copy_rounded,
+        );
+      } catch (error, stackTrace) {
+        AppLogService.warning(
+          'work_detail_clipboard_copy_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (!context.mounted) return;
+        showAppSnackBar(
+          context,
+          i18n.tr('operation_failed_retry'),
+          tone: AppFeedbackTone.warning,
+        );
+      }
+    }());
   }
 }
 

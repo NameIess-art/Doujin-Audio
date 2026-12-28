@@ -69,20 +69,7 @@ internal class DocumentStorageOperations(
 
         if (uri != null) {
             paths.listChildFoldersViaDocumentsContract(uri)?.let { return it }
-            val treeRoot = DocumentFile.fromTreeUri(context, uri)
-            val root = treeRoot ?: DocumentFile.fromSingleUri(context, uri)
-                ?: throw IllegalStateException("Unable to resolve document folder.")
-            if (!root.exists()) {
-                throw IllegalStateException("Document folder does not exist.")
-            }
-            return try {
-                root.listFiles()
-                    .filter { it.isDirectory }
-                    .map { it.uri.toString() }
-                    .sortedBy { it.lowercase(Locale.US) }
-            } catch (error: Exception) {
-                throw IllegalStateException("Unable to list document folder.", error)
-            }
+            throw IllegalStateException("Unable to obtain a complete document folder listing.")
         }
 
         val root = File(folderTrimmed)

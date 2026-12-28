@@ -261,7 +261,7 @@ class _TrustPoint extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: cs.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.borderSection,
             ),
             child: Icon(
               icon,

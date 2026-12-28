@@ -927,14 +927,35 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
       circleName: circleName,
       voiceActors: voiceActors,
       onCopyCredit: (value) {
-        Clipboard.setData(ClipboardData(text: value));
-        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
         final i18n = ref.read(appLanguageProviderInstanceProvider);
-        showAppSnackBar(
-          context,
-          i18n.tr('copied_to_clipboard', {'value': value}),
-          icon: Icons.content_copy_rounded,
-        );
+        unawaited(() async {
+          try {
+            await Clipboard.setData(ClipboardData(text: value));
+            if (!context.mounted) return;
+            unawaited(
+              AppInteractionFeedback.trigger(
+                AppInteractionFeedbackType.selection,
+              ),
+            );
+            showAppSnackBar(
+              context,
+              i18n.tr('copied_to_clipboard', {'value': value}),
+              icon: Icons.content_copy_rounded,
+            );
+          } catch (error, stackTrace) {
+            AppLogService.warning(
+              'session_detail_clipboard_copy_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            if (!context.mounted) return;
+            showAppSnackBar(
+              context,
+              i18n.tr('operation_failed_retry'),
+              tone: AppFeedbackTone.warning,
+            );
+          }
+        }());
       },
       sessionId: session.id,
       progress: buildProgressBar(),

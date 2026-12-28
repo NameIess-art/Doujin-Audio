@@ -547,6 +547,342 @@ void main() {
     expect(catalog.coverReads, 0);
   });
 
+  test(
+    'reconnect settles active session when native stopped and returned empty bundle',
+    () async {
+      var notifyCount = 0;
+      var syncCount = 0;
+      var audibleChanges = 0;
+      final tracked = PlaybackCommandCoordinator(
+        library: catalog,
+        playback: playback,
+        timer: timer,
+        notifications: notifications,
+        audioPaths: _Paths(),
+        subtitles: subtitles,
+        activateAudioSession: () async => true,
+        asmrPlaybackCacheService: AsmrPlaybackCacheService(),
+        asmrPlaybackCacheEnabled: () => false,
+        notifyPlaybackChanged: () => notifyCount++,
+        syncNotificationState: ({bool immediateUnifiedSync = false}) =>
+            syncCount++,
+        onAudiblePlaybackChanged: () => audibleChanges++,
+      );
+      addTearDown(tracked.dispose);
+      final session = register('a');
+      session.loadedPath = catalog.tracks.first.path;
+      session.setOptimisticPosition(const Duration(seconds: 42));
+      tracked.handleNativeSnapshot(
+        NativePlaybackSnapshot(
+          sessionId: session.id,
+          path: catalog.tracks.first.path,
+          playing: true,
+          playWhenReady: true,
+          processingState: 'ready',
+          position: const Duration(seconds: 42),
+          bufferedPosition: const Duration(seconds: 50),
+          volume: 1,
+          boostGain: 1,
+          channelSwapEnabled: false,
+        ),
+      );
+      expect(session.state.playing, isTrue);
+      expect(session.playbackRequested, isTrue);
+      expect(audibleChanges, 1);
+
+      native.runtimeSnapshots = const [];
+      await tracked.reconcileNativeRuntime();
+
+      expect(session.state.playing, isFalse);
+      expect(session.playbackRequested, isFalse);
+      expect(session.state.processingState, ProcessingState.idle);
+      expect(session.loadedPath, isNull);
+      expect(session.position, const Duration(seconds: 42));
+      expect(audibleChanges, 2);
+      expect(notifyCount, 1);
+      expect(syncCount, 1);
+    },
+  );
+
+  test(
+    'reconnect settles active session retired to idle and stays idempotent across event order',
+    () async {
+      final session = register('a');
+      session.loadedPath = catalog.tracks.first.path;
+      session.setOptimisticState(
+        playing: true,
+        processingState: ProcessingState.ready,
+      );
+      final idleSnapshot = NativePlaybackSnapshot(
+        sessionId: session.id,
+        path: catalog.tracks.last.path,
+        playing: false,
+        playWhenReady: false,
+        processingState: 'idle',
+        position: const Duration(seconds: 31),
+        bufferedPosition: const Duration(seconds: 31),
+        volume: 1,
+        boostGain: 1,
+        channelSwapEnabled: false,
+      );
+      native.runtimeSnapshots = [idleSnapshot];
+
+      await commands.reconcileNativeRuntime();
+
+      expect(session.state.playing, isFalse);
+      expect(session.playbackRequested, isFalse);
+      expect(session.state.processingState, ProcessingState.idle);
+      expect(session.currentTrackPath, catalog.tracks.last.path);
+      expect(session.position, const Duration(seconds: 31));
+      expect(session.loadedPath, isNull);
+
+      // Replaying the same idle event from EventChannel after reconcile is a no-op.
+      commands.handleNativeSnapshot(idleSnapshot);
+      expect(session.playbackRequested, isFalse);
+      expect(session.position, const Duration(seconds: 31));
+
+      // Reverse order: EventChannel idle arrives while reconcile snapshot is in flight.
+      session.setOptimisticState(
+        playing: true,
+        processingState: ProcessingState.ready,
+      );
+      final gate = Completer<void>();
+      native.blockedSnapshot = gate.future;
+      final reconciling = commands.reconcileNativeRuntime();
+      await Future<void>.delayed(Duration.zero);
+      commands.handleNativeSnapshot(idleSnapshot);
+      expect(session.playbackRequested, isFalse);
+      gate.complete();
+      await reconciling;
+      expect(session.playbackRequested, isFalse);
+      expect(session.position, const Duration(seconds: 31));
+    },
+  );
+
+  test(
+    'reconnect does not cancel playback started while snapshot is in flight',
+    () async {
+      final session = register('a');
+      session.loadedPath = catalog.tracks.first.path;
+      session.setOptimisticState(
+        playing: true,
+        processingState: ProcessingState.ready,
+      );
+      final gate = Completer<void>();
+      native.blockedSnapshot = gate.future;
+      native.runtimeSnapshots = const [];
+
+      final reconciling = commands.reconcileNativeRuntime();
+      await Future<void>.delayed(Duration.zero);
+
+      final started = await commands.startSession(
+        session,
+        shouldStartTriggerCountdown: false,
+      );
+      expect(started, isTrue);
+      expect(session.playbackRequested, isTrue);
+
+      gate.complete();
+      await reconciling;
+
+      expect(session.state.playing, isTrue);
+      expect(session.playbackRequested, isTrue);
+    },
+  );
+
+  test(
+    'reconnect does not cancel silent showLoading=false autoPlay preparation in flight',
+    () async {
+      final session = register('a');
+      // Phase 1: before native prepare starts (pendingNativeTrackPath == null,
+      // isLoading == false, isPlaybackStarting == true, state.playing == false).
+      session.beginPreparation(showLoading: false, autoPlay: true);
+      expect(session.isLoading, isFalse);
+      expect(session.pendingNativeTrackPath, isNull);
+      expect(session.isPlaybackStarting, isTrue);
+
+      native.runtimeSnapshots = [
+        NativePlaybackSnapshot(
+          sessionId: session.id,
+          path: catalog.tracks.first.path,
+          playing: false,
+          playWhenReady: false,
+          processingState: 'idle',
+          position: Duration.zero,
+          bufferedPosition: Duration.zero,
+          volume: 1,
+          boostGain: 1,
+          channelSwapEnabled: false,
+        ),
+      ];
+      await commands.reconcileNativeRuntime();
+      expect(session.isPlaybackStarting, isTrue);
+
+      native.runtimeSnapshots = const [];
+      await commands.reconcileNativeRuntime();
+      expect(session.isPlaybackStarting, isTrue);
+
+      // Phase 2: full prepareAndPlay(showLoading: false) while blocked in native.
+      final prepareGate = Completer<void>();
+      native.blocked[session.id] = prepareGate.future;
+      final preparing = commands.prepareAndPlay(
+        session,
+        nextPath: catalog.tracks.first.path,
+        showLoading: false,
+      );
+      await native.startedFor(session.id).future;
+      expect(session.isLoading, isFalse);
+      expect(session.isPlaybackStarting, isTrue);
+
+      native.runtimeSnapshots = [
+        NativePlaybackSnapshot(
+          sessionId: session.id,
+          path: catalog.tracks.first.path,
+          playing: false,
+          playWhenReady: false,
+          processingState: 'idle',
+          position: Duration.zero,
+          bufferedPosition: Duration.zero,
+          volume: 1,
+          boostGain: 1,
+          channelSwapEnabled: false,
+        ),
+      ];
+      await commands.reconcileNativeRuntime();
+      expect(session.isPlaybackStarting, isTrue);
+
+      native.runtimeSnapshots = const [];
+      await commands.reconcileNativeRuntime();
+      expect(session.isPlaybackStarting, isTrue);
+
+      prepareGate.complete();
+      expect(await preparing, isTrue);
+      expect(session.state.playing, isTrue);
+      expect(session.playbackRequested, isTrue);
+    },
+  );
+
+  test(
+    'Android audioDeviceDisconnected event between prepare and play cancels start while allowing later manual play',
+    () async {
+      final session = register('a');
+      final fadeGate = Completer<void>();
+      native.blockedFade[session.id] = fadeGate.future;
+
+      final preparing = commands.prepareAndPlay(
+        session,
+        nextPath: catalog.tracks.first.path,
+      );
+      await native.fadeStartedFor(session.id).future;
+      expect(native.prepared, [session.id]);
+      expect(native.played, isEmpty);
+      expect(session.playbackRequested, isTrue);
+
+      // Headphones disconnect after native prepare succeeded (holdPlaybackStart)
+      // and before Dart submits the follow-up native play command.
+      commands.handleNativeSnapshot(
+        NativePlaybackSnapshot(
+          sessionId: session.id,
+          playing: false,
+          playWhenReady: false,
+          processingState: 'idle',
+          position: Duration.zero,
+          bufferedPosition: Duration.zero,
+          volume: 1,
+          boostGain: 1,
+          channelSwapEnabled: false,
+          audioDeviceDisconnectedSessionIds: [session.id],
+        ),
+      );
+      expect(session.playbackRequested, isFalse);
+      expect(session.state.playing, isFalse);
+
+      fadeGate.complete();
+      expect(await preparing, isFalse);
+      expect(native.played, isEmpty);
+      expect(session.playbackRequested, isFalse);
+      expect(session.playbackError, isNull);
+
+      // Explicit user playback after disconnect still works normally.
+      native.blockedFade.clear();
+      final restarted = await commands.startSession(
+        session,
+        shouldStartTriggerCountdown: false,
+      );
+      expect(restarted, isTrue);
+      expect(native.played, [session.id]);
+      expect(session.state.playing, isTrue);
+      expect(session.playbackRequested, isTrue);
+    },
+  );
+
+  test(
+    'reconnect keeps active session unchanged when snapshot fails and rejects malformed bundles',
+    () async {
+      final session = register('a');
+      session.setOptimisticState(
+        playing: true,
+        processingState: ProcessingState.ready,
+      );
+      native.snapshotOverride = const NativeFailure(
+        'Malformed bundle',
+        code: NativeErrorCode.platformError,
+      );
+
+      await commands.reconcileNativeRuntime();
+      expect(session.state.playing, isTrue);
+      expect(session.playbackRequested, isTrue);
+
+      expect(
+        () => NativePlaybackBundleSnapshot.fromMap(const {'focusedSessionId': 'a'}),
+        throwsFormatException,
+      );
+      expect(
+        () => NativePlaybackBundleSnapshot.fromMap(const {
+          'sessions': ['not-a-map'],
+        }),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'prepareAndPlay and startSession settle paused without retry on audio_device_disconnected',
+    () async {
+      final session = register('a');
+      native.prepareFailure = const NativeFailure(
+        'Playback was cancelled because the audio device disconnected.',
+        code: audioDeviceDisconnectedCode,
+      );
+
+      final prepared = await commands.prepareAndPlay(
+        session,
+        nextPath: catalog.tracks.first.path,
+      );
+      expect(prepared, isFalse);
+      expect(native.prepared, [session.id]);
+      expect(session.playbackRequested, isFalse);
+      expect(session.playbackError, isNull);
+
+      native.prepareFailure = null;
+      session.loadedPath = catalog.tracks.first.path;
+      native.playFailure = const NativeFailure(
+        'Playback was cancelled because the audio device disconnected.',
+        code: audioDeviceDisconnectedCode,
+      );
+
+      final started = await commands.startSession(
+        session,
+        shouldStartTriggerCountdown: false,
+      );
+      expect(started, isFalse);
+      expect(native.played, [session.id]);
+      expect(native.prepared, [session.id]);
+      expect(session.playbackRequested, isFalse);
+      expect(session.playbackError, isNull);
+    },
+  );
+
   test('cold queue replacement resets the previous track progress', () async {
     final session = register('a', queue: true);
     session.setOptimisticPosition(const Duration(seconds: 22));
@@ -1376,10 +1712,16 @@ class _Native extends NativePlaybackRepository {
   bool get handlesQueueCompletion =>
       handlesQueueCompletionValue ?? super.handlesQueueCompletion;
   List<NativePlaybackSnapshot> runtimeSnapshots = [];
+  Future<void>? blockedSnapshot;
+  NativeResult<NativePlaybackBundleSnapshot>? snapshotOverride;
+  NativeResult<NativePlaybackSnapshot>? prepareFailure;
+  NativeResult<NativePlaybackSnapshot>? playFailure;
   final blocked = <String, Future<void>>{};
   final blockedPlay = <String, Future<void>>{};
+  final blockedFade = <String, Future<void>>{};
   final _started = <String, Completer<void>>{};
   final _playStarted = <String, Completer<void>>{};
+  final _fadeStarted = <String, Completer<void>>{};
   bool coldPreparation = false;
   final startPositions = <Duration>[];
   final prepared = <String>[];
@@ -1401,6 +1743,8 @@ class _Native extends NativePlaybackRepository {
       _started.putIfAbsent(id, Completer<void>.new);
   Completer<void> playStartedFor(String id) =>
       _playStarted.putIfAbsent(id, Completer<void>.new);
+  Completer<void> fadeStartedFor(String id) =>
+      _fadeStarted.putIfAbsent(id, Completer<void>.new);
   @override
   Future<void> dispose() async {}
   @override
@@ -1410,8 +1754,11 @@ class _Native extends NativePlaybackRepository {
   }
 
   @override
-  Future<NativeResult<NativePlaybackBundleSnapshot>> snapshot() async =>
-      NativeSuccess(NativePlaybackBundleSnapshot(sessions: runtimeSnapshots));
+  Future<NativeResult<NativePlaybackBundleSnapshot>> snapshot() async {
+    await blockedSnapshot;
+    return snapshotOverride ??
+        NativeSuccess(NativePlaybackBundleSnapshot(sessions: runtimeSnapshots));
+  }
   @override
   Future<NativeResult<NativePlaybackSnapshot>> prepareSession({
     required String sessionId,
@@ -1445,6 +1792,7 @@ class _Native extends NativePlaybackRepository {
     final started = startedFor(sessionId);
     if (!started.isCompleted) started.complete();
     await blocked[sessionId];
+    if (prepareFailure != null) return prepareFailure!;
     if (deferPlayerCreation) return const NativeSuccess();
     return NativeSuccess(
       _snapshot(sessionId, processingState: coldPreparation ? 'idle' : 'ready'),
@@ -1461,9 +1809,21 @@ class _Native extends NativePlaybackRepository {
     final started = playStartedFor(sessionId);
     if (!started.isCompleted) started.complete();
     await blockedPlay[sessionId];
+    if (playFailure != null) return playFailure!;
     return NativeSuccess(
       _snapshot(sessionId, playing: true, commandId: transportCommandId),
     );
+  }
+
+  @override
+  Future<NativeResult<NativePlaybackSnapshot>> setFadeMultiplier(
+    String sessionId,
+    double multiplier,
+  ) async {
+    final started = fadeStartedFor(sessionId);
+    if (!started.isCompleted) started.complete();
+    await blockedFade[sessionId];
+    return NativeSuccess(_snapshot(sessionId));
   }
 
   @override

@@ -34,7 +34,13 @@ Future<StartupRestoreOutcome?> initializeAudioPlayerStartup({
   if (restoreOutcome?.succeeded == true) {
     final nativePlayback = NativePlaybackRepository();
     try {
-      await nativePlayback.clearAll();
+      final clearResult = await nativePlayback.clearAll();
+      if (clearResult.isFailure) {
+        AppLogService.warning(
+          'backup_restore_playback_clear_failed',
+          error: clearResult.errorCodeOrNull,
+        );
+      }
       await nativePlayback.resetUsage();
     } finally {
       await nativePlayback.dispose();
@@ -44,7 +50,7 @@ Future<StartupRestoreOutcome?> initializeAudioPlayerStartup({
     AppLogService.info('backup_restore_applied');
   } else if (restoreOutcome != null) {
     AppLogService.warning(
-      'backup_restore_failed code=${restoreOutcome.errorCode}',
+      'backup_restore_failed code=${restoreOutcome.errorCode} status=${restoreOutcome.status.name}',
     );
   }
   return restoreOutcome;

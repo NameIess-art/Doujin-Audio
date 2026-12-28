@@ -4,10 +4,16 @@ import android.content.Context
 import android.os.Handler
 import com.doujin.audio.player.session.NativePlaybackStateStore
 import com.doujin.audio.player.session.StoredNativePlaybackSession
+import com.doujin.audio.player.session.StoredPlaybackBehavior
 import java.util.concurrent.Executors
+
+internal object PlaybackCancelledByAudioDeviceException : IllegalStateException(
+    "Playback was cancelled because the audio device disconnected."
+)
 
 internal interface NativePlaybackRestoreEnvironment {
     fun loadSessions(sessionIds: Set<String>? = null, activeOnly: Boolean = false): List<StoredNativePlaybackSession>
+    fun loadPlaybackBehavior(): StoredPlaybackBehavior? = null
     fun executeBackground(task: () -> Unit)
     fun postMain(task: () -> Unit)
     fun shutdown()
@@ -23,6 +29,9 @@ internal class AndroidNativePlaybackRestoreEnvironment(
 
     override fun loadSessions(sessionIds: Set<String>?, activeOnly: Boolean): List<StoredNativePlaybackSession> =
         NativePlaybackStateStore.loadSessions(context, sessionIds, activeOnly)
+
+    override fun loadPlaybackBehavior(): StoredPlaybackBehavior =
+        NativePlaybackStateStore.loadPlaybackBehavior(context)
 
     override fun executeBackground(task: () -> Unit) = executor.execute(task)
 
@@ -55,7 +64,8 @@ internal class NativePlaybackRestoreCoordinator(
     private val logInfo: (String) -> Unit,
     private val logWarn: (String, Throwable) -> Unit = { message, error -> logInfo("$message error=$error") },
     private val prepareSessionsOnBackground: (List<StoredNativePlaybackSession>) -> Unit = {},
-    private val discardPreparedSessions: (List<StoredNativePlaybackSession>) -> Unit = {}
+    private val discardPreparedSessions: (List<StoredNativePlaybackSession>) -> Unit = {},
+    private val onPlaybackBehaviorLoaded: (StoredPlaybackBehavior) -> Unit = {}
 ) {
     private var generation = 0L
     private var latestAcceptedStartId = 0
@@ -63,7 +73,7 @@ internal class NativePlaybackRestoreCoordinator(
     private var deferredIdleExit: DeferredIdleExit? = null
     private var excludedSessionIds: MutableSet<String>? = null
     private val missingRestoreGenerations = mutableMapOf<String, Long>()
-    private val pendingCompletions = linkedSetOf<() -> Unit>()
+    private val pendingCompletions = linkedMapOf<(Result<Boolean>) -> Unit, Map<String, Long>>()
     val isRestoring: Boolean get() = excludedSessionIds != null || pendingCompletions.isNotEmpty()
 
     fun acceptStart(startId: Int) {
@@ -75,11 +85,14 @@ internal class NativePlaybackRestoreCoordinator(
         excludedSessionIds = mutableSetOf()
         environment.executeBackground {
             var storedSessions = emptyList<StoredNativePlaybackSession>()
+            var loadedBehavior: StoredPlaybackBehavior? = null
             val loaded = runCatching {
+                loadedBehavior = environment.loadPlaybackBehavior()
                 storedSessions = environment.loadSessions(activeOnly = true)
                 prepareSessionsOnBackground(storedSessions)
             }
             environment.postMain {
+                loadedBehavior?.let(onPlaybackBehaviorLoaded)
                 if (requestedGeneration != generation) {
                     discardPreparedSessions(storedSessions)
                     return@postMain
@@ -108,6 +121,16 @@ internal class NativePlaybackRestoreCoordinator(
         missingRestoreGenerations.keys.toList().forEach(::excludeSessionFromRestartRestore)
     }
 
+    fun cancelPendingPlaybackStartsForDeviceDisconnect(): List<String> {
+        val pending = pendingCompletions.toList()
+        val cancelledIds = pending.flatMap { (_, requests) ->
+            requests.filter { (id, version) -> missingRestoreGenerations[id] == version }.keys
+        }
+        cancelRestartRestore()
+        pending.forEach { (finish, _) -> finish(Result.failure(PlaybackCancelledByAudioDeviceException)) }
+        return cancelledIds
+    }
+
     fun restoreMissingSessions(
         sessionIds: List<String>,
         existingSessionIds: Set<String>,
@@ -122,19 +145,26 @@ internal class NativePlaybackRestoreCoordinator(
                 missingRestoreGenerations[sessionId] = it
             }
         }
-        val finish = pendingCompletion(Result.success(false)) { result: Result<Boolean> ->
-            result.fold(complete) { error ->
-                logWarn("missing_restore_failed", error)
-                if (onFailure != null) onFailure(error) else complete(false)
+        lateinit var finish: (Result<Boolean>) -> Unit
+        finish = { result ->
+            if (pendingCompletions.remove(finish) != null) {
+                result.fold(complete) { error ->
+                    logWarn("missing_restore_failed", error)
+                    if (onFailure != null) onFailure(error) else complete(false)
+                }
             }
         }
+        pendingCompletions[finish] = requests
         environment.executeBackground {
             var stored = emptyList<StoredNativePlaybackSession>()
+            var loadedBehavior: StoredPlaybackBehavior? = null
             val loaded = runCatching {
+                loadedBehavior = environment.loadPlaybackBehavior()
                 stored = environment.loadSessions(sessionIds = requests.keys)
                 prepareSessionsOnBackground(stored)
             }
             environment.postMain {
+                loadedBehavior?.let(onPlaybackBehaviorLoaded)
                 val restored = loaded.mapCatching {
                     val valid = stored.filter { session ->
                         requestedGeneration == generation &&
@@ -168,23 +198,8 @@ internal class NativePlaybackRestoreCoordinator(
 
     fun shutdown() {
         cancelRestartRestore()
-        pendingCompletions.toList().forEach { it() }
+        pendingCompletions.keys.toList().forEach { it(Result.success(false)) }
         environment.shutdown()
-    }
-
-    private fun <T> pendingCompletion(cancelled: T, complete: (T) -> Unit): (T) -> Unit {
-        var settled = false
-        lateinit var cancel: () -> Unit
-        val finish: (T) -> Unit = { value ->
-            if (!settled) {
-                settled = true
-                pendingCompletions.remove(cancel)
-                complete(value)
-            }
-        }
-        cancel = { finish(cancelled) }
-        pendingCompletions += cancel
-        return finish
     }
 
     private fun restoreOnMain(

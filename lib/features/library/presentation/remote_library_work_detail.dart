@@ -96,6 +96,7 @@ Future<RemoteLibraryWork?> openRemoteWorkDetailEditor(
     child: DlsiteMetadataReviewPage.edit(
       detail: buildEditableAudioDetailForRemoteWork(activeWork),
       remoteInitialCoverUrl: activeWork.coverUrl,
+      remoteCurrentCoverUrl: () => activeWork.coverUrl,
       allowRename: source?.allowEdit == true,
       remoteSaveEdits:
           (

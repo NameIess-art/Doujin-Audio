@@ -32,10 +32,14 @@ void main() {
     final fixture = AppRuntimeWidgetTestFixture();
     addTearDown(fixture.dispose);
     final clipboard = <String>[];
+    final write = Completer<void>();
+    var failWrite = false;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
         clipboard.add((call.arguments as Map)['text'] as String);
+        if (failWrite) throw PlatformException(code: 'clipboard_unavailable');
+        await write.future;
       }
       return null;
     });
@@ -74,11 +78,29 @@ void main() {
     expect(clipboard, [url]);
     expect(
       find.text(i18n.tr('copied_to_clipboard', {'value': url})),
+      findsNothing,
+    );
+    write.complete();
+    await tester.pumpAndSettle();
+    expect(
+      find.text(i18n.tr('copied_to_clipboard', {'value': url})),
       findsOneWidget,
     );
 
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    failWrite = true;
     await tapCopy(find.byTooltip(i18n.tr('element_copy')));
-    expect(clipboard, [url, '123456']);
+    expect(
+      find.textContaining(i18n.tr('operation_failed_retry'), findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text(i18n.tr('copied')), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    failWrite = false;
+    await tapCopy(find.byTooltip(i18n.tr('element_copy')));
+    expect(clipboard, [url, '123456', '123456']);
     expect(find.text(i18n.tr('copied')), findsOneWidget);
     expect(find.textContaining('123456'), findsNothing);
     expect(find.textContaining('{value}'), findsNothing);

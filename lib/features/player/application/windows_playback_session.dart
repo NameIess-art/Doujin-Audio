@@ -73,6 +73,7 @@ class _WindowsPlaybackSession {
       repeatAll = false,
       shuffle = false,
       wantsPlay = false,
+      confirmedPlaying = false,
       completed = false,
       opening = false;
   NativeAudioEffects effects = NativeAudioEffects(
@@ -931,6 +932,7 @@ class _WindowsPlaybackSession {
     cancelRetry();
     cancelIdleRelease();
     temporarySpeed = null;
+    confirmedPlaying = false;
     final current = player;
     if (current == null) return;
     if (current.state.duration > Duration.zero) {

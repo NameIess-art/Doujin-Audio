@@ -297,7 +297,16 @@ void main() {
           lastPosition.dy,
           narrow ? greaterThan(firstPosition.dy) : firstPosition.dy,
         );
+        for (final name in groups) {
+          expect(chip(name).materialTapTargetSize, MaterialTapTargetSize.shrinkWrap);
+        }
         if (narrow) {
+          final firstRowBottom = [
+            for (final name in groups)
+              if (tester.getTopLeft(group(name)).dy < lastPosition.dy)
+                tester.getBottomLeft(group(name)).dy,
+          ].reduce((a, b) => a > b ? a : b);
+          expect(lastPosition.dy - firstRowBottom, closeTo(6, 0.5));
           tester.view.physicalSize = const Size(390, 820);
           tester.platformDispatcher.textScaleFactorTestValue = 1;
           await tester.pumpAndSettle();

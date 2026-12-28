@@ -790,6 +790,11 @@ class SqliteDatabase extends SqliteExecutor {
       }
       if (readOnly || version == null) return;
       final currentVersion = await _getVersionUnlocked();
+      if (currentVersion > version) {
+        throw StateError(
+          'database_schema_version_newer_than_supported:$currentVersion>$version',
+        );
+      }
       if (currentVersion == version) return;
       final fkRows = await _execRawQueryUnlocked('PRAGMA foreign_keys');
       final restoreForeignKeys =

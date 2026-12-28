@@ -1080,6 +1080,7 @@ void main() {
           );
           addTearDown(timer.dispose);
           final globalFades = <double>[];
+          final sessionFades = <(String, double)>[];
           final finished = Completer<void>();
           timer.attachRuntime(
             hasPlayingSession: () => true,
@@ -1098,11 +1099,14 @@ void main() {
             },
             onRuntimeRestored: () {},
             applyFadeMultiplier: globalFades.add,
+            applySessionFadeMultiplier: (id, value) =>
+                sessionFades.add((id, value)),
           );
           platform.autoResumeResult.complete(TimerExecutionResult.failed);
           timer.retryOverdueAutoResume();
           await finished.future.timeout(const Duration(seconds: 1));
-          expect(globalFades, [0.0, 1.0]);
+          expect(globalFades, isEmpty);
+          expect(sessionFades, [('paused', 0.0), ('paused', 1.0)]);
           expect(service.pausedByTimerSessionIds, ['paused']);
         },
       );
@@ -1121,6 +1125,7 @@ void main() {
       );
       addTearDown(timer.dispose);
 
+      final globalFades = <double>[];
       final fadeMultipliers = <double>[];
       final resumedSessions = <String>[];
       final session = _TestSession('session-1');
@@ -1136,7 +1141,10 @@ void main() {
         },
         onStateChanged: () {},
         onRuntimeRestored: () {},
-        applyFadeMultiplier: fadeMultipliers.add,
+        applyFadeMultiplier: globalFades.add,
+        applySessionFadeMultiplier: (id, value) {
+          if (id == 'session-1') fadeMultipliers.add(value);
+        },
       );
 
       platform.autoResumeResult.complete(TimerExecutionResult.failed);
@@ -1144,6 +1152,7 @@ void main() {
 
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(resumedSessions, contains('session-1'));
+      expect(globalFades, isEmpty);
       expect(fadeMultipliers.first, 0.0);
 
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -1337,7 +1346,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(attempted, ['s1']);
-      expect(sessionFades, [('s1', 1.0)]);
+      expect(sessionFades, [('s1', 0.0), ('s1', 1.0)]);
       expect(service.pausedByTimerSessionIds, ['s2']);
     });
 
@@ -1393,6 +1402,119 @@ void main() {
         await reloadedFacade.loadPersistedState();
         expect(reloaded.timerDraftMode, TimerMode.trigger);
         expect(reloaded.timerDraftDuration, const Duration(minutes: 15));
+      },
+    );
+
+    test(
+      'native completed generation prevents foreground timer fallback from re-pausing restarted playback',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final service = TimerService()
+          ..timerMode = TimerMode.manual
+          ..timerDuration = const Duration(minutes: 5)
+          ..timerRemaining = const Duration(seconds: 1)
+          ..timerEndsAt = DateTime.now().subtract(const Duration(seconds: 10))
+          ..timerActive = true
+          ..timerGeneration = 11;
+        final platform = _ControlledPowerPlatformService()
+          ..expiryResult.complete(TimerExecutionResult.stale);
+        final timer = _createTimer(service, platform);
+        final session = _TestSession('restarted')..requested = true;
+        var paused = 0;
+        timer.attachRuntime(
+          hasPlayingSession: () => true,
+          sessions: () => [session],
+          pauseSession: (_) async {
+            paused++;
+            return true;
+          },
+          activateAudioSession: () async => true,
+          resumeSession: (_) async => true,
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: (_) {},
+        );
+
+        final sync = timer.syncRuntimeFromNative();
+        await platform.nativeRuntimeReadStarted.future;
+        platform.nativeRuntime.complete(<String, Object?>{
+          'completedGeneration': 11,
+        });
+        await sync;
+
+        expect(paused, 0);
+        expect(service.timerActive, isFalse);
+        expect(service.timerEndsAt, isNull);
+      },
+    );
+
+    test(
+      'auto-resume fade-in only mutes resumed sessions and preserves unrelated playing session volume',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final service = TimerService()
+          ..timerGeneration = 4
+          ..autoResumeEnabled = true
+          ..autoResumeAt = DateTime.now().subtract(const Duration(seconds: 5))
+          ..pausedByTimerSessionIds.add('session-a');
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: _RecordingPowerPlatformService(),
+          resumeFadeInDuration: const Duration(milliseconds: 250),
+        );
+        addTearDown(timer.dispose);
+        final sessionA = _TestSession('session-a');
+        final sessionB = _TestSession('session-b')..requested = true;
+        final globalFades = <double>[];
+        final sessionFades = <String, List<double>>{};
+        timer.attachRuntime(
+          hasPlayingSession: () => true,
+          sessions: () => [sessionA, sessionB],
+          pauseSession: (_) async => true,
+          activateAudioSession: () async => true,
+          resumeSession: (_) async => true,
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: globalFades.add,
+          applySessionFadeMultiplier: (id, value) {
+            sessionFades.putIfAbsent(id, () => <double>[]).add(value);
+          },
+        );
+
+        timer.retryOverdueAutoResume();
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+
+        expect(globalFades, isEmpty);
+        expect(sessionFades['session-b'], isNull);
+        expect(sessionFades['session-a'], isNotNull);
+        expect(sessionFades['session-a']!.first, 0.0);
+        expect(sessionFades['session-a']!.last, 1.0);
+      },
+    );
+
+    test(
+      'onNativePlaybackStarted starts trigger countdown when playback resumes from native controls',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final service = TimerService();
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: _RecordingPowerPlatformService(),
+        );
+        addTearDown(timer.dispose);
+        _attachNoopRuntime(timer);
+
+        timer.configureTimer(TimerMode.trigger, const Duration(minutes: 10));
+        expect(service.timerWaitingForPlayback, isTrue);
+        expect(service.timerActive, isFalse);
+
+        timer.onNativePlaybackStarted();
+        expect(service.timerWaitingForPlayback, isFalse);
+        expect(service.timerActive, isTrue);
+        expect(service.timerEndsAt, isNotNull);
       },
     );
   });

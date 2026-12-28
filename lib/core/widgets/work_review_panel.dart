@@ -57,7 +57,7 @@ class WorkUserReviewSection extends StatelessWidget {
     final hasNote = normalizedNote.isNotEmpty;
 
     final statusHeight = math.max(
-      isAndroid ? 44.0 : 0.0,
+      isAndroid ? 48.0 : 0.0,
       MediaQuery.textScalerOf(context).scale(12) *
               (theme.textTheme.bodyMedium?.height ?? 1.4) +
           14,
@@ -67,7 +67,7 @@ class WorkUserReviewSection extends StatelessWidget {
       starLabel: translate('work_user_rating_stars'),
       rating: userRating,
       starSize: 20,
-      minTargetHeight: isAndroid ? 44 : null,
+      minTargetHeight: isAndroid ? 48 : null,
       flushStart: true,
       keyPrefix: 'work_review_star',
       onChanged: (next) {
@@ -94,7 +94,7 @@ class WorkUserReviewSection extends StatelessWidget {
     final noteButton = ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: 156,
-        minHeight: isAndroid ? 44 : 0,
+        minHeight: isAndroid ? 48 : 0,
       ),
       child: AppEntryInkWell(
         key: const ValueKey<String>('work_review_note_button'),
@@ -288,7 +288,7 @@ Future<WorkReviewDraft?> showWorkReviewEditPanel({
     context: context,
     header: header,
     preferredHeight: null,
-    maxWidth: 520,
+    maxWidth: AppModalWidth.wide,
     surfaceKey: const ValueKey<String>('work_review_edit_panel'),
     builder: (panelContext, _) => _WorkReviewEditForm(
       header: header,
@@ -405,9 +405,9 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
                 rating: _rating,
                 starSize: 24,
                 minTargetWidth:
-                    theme.platform == TargetPlatform.android ? 44 : 32,
+                    theme.platform == TargetPlatform.android ? 48 : 32,
                 minTargetHeight:
-                    theme.platform == TargetPlatform.android ? 44 : 32,
+                    theme.platform == TargetPlatform.android ? 48 : 32,
                 keyPrefix: 'work_review_panel_star',
                 onChanged: (next) => setState(() => _rating = next),
               ),
@@ -551,7 +551,7 @@ class _StatusCapsule extends StatelessWidget {
       ),
     );
     if (!isAndroid) return pill;
-    return _CenteredVerticalHitTarget(minHeight: 44, child: pill);
+    return _CenteredVerticalHitTarget(minHeight: 48, child: pill);
   }
 }
 

@@ -372,8 +372,14 @@ internal class PowerMethodHandler(
     }
 
     private fun getNativeTimerRuntimeState(): Map<String, Any?>? {
-        val state = NativePlaybackStateStore.loadTimerRuntimeState(activity.applicationContext)
-            ?: return null
+        val appContext = activity.applicationContext
+        val state = NativePlaybackStateStore.loadTimerRuntimeState(appContext)
+        if (state == null) {
+            val completedGeneration =
+                NativePlaybackStateStore.loadCompletedTimerGeneration(appContext)
+                    ?: return null
+            return mapOf("completedGeneration" to completedGeneration)
+        }
         return mapOf(
             "timerMode" to state.timerModeIndex,
             "timerDurationMs" to state.durationMs,

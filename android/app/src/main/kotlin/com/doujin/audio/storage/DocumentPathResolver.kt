@@ -489,7 +489,11 @@ internal class DocumentPathResolver(private val context: Context) {
                 val mimeIndex = cursor.getColumnIndex(
                     DocumentsContract.Document.COLUMN_MIME_TYPE
                 )
-                if (documentIdIndex < 0 || mimeIndex < 0) return null
+                val extras = cursor.extras
+                if (extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) ||
+                    extras.containsKey(DocumentsContract.EXTRA_ERROR) ||
+                    documentIdIndex < 0 || nameIndex < 0 || mimeIndex < 0
+                ) return null
                 while (cursor.moveToNext()) {
                     val mime = cursor.getString(mimeIndex)
                     if (mime != DocumentsContract.Document.MIME_TYPE_DIR) continue

@@ -685,6 +685,7 @@ Future<Duration?> showSegmentTimeInputDialog(
     initialValue: initial == null ? '' : formatDurationCompact(initial),
     keyboardType: TextInputType.datetime,
     decoration: const InputDecoration(hintText: 'MM:SS / HH:MM:SS'),
+    invalidMessage: '${i18n.tr('network_invalid_value')} (MM:SS / HH:MM:SS)',
     cancelLabel: i18n.tr('cancel'),
     submitLabel: i18n.tr('confirm'),
     parse: parseDurationCompact,

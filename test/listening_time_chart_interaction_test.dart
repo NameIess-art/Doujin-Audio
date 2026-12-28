@@ -6,6 +6,7 @@ import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:flutter/foundation.dart';
+import 'package:doujin_audio/core/widgets/app_date_picker_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
@@ -144,20 +145,23 @@ void main() {
   Future<void> chooseDate(WidgetTester tester, DateTime date) async {
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('app_date_picker_calendar')),
+      findsOneWidget,
+    );
     final localizations = MaterialLocalizations.of(
-      tester.element(find.byType(DatePickerDialog)),
+      tester.element(find.byType(AppDatePickerDialog)),
     );
     await tester.tap(find.byTooltip(localizations.inputDateModeButtonLabel));
     await tester.pumpAndSettle();
-    expect(find.byType(InputDatePickerFormField), findsOneWidget);
+    expect(find.byKey(const ValueKey('app_date_picker_input')), findsOneWidget);
     await tester.enterText(
       find.byType(TextFormField),
       localizations.formatCompactDate(date),
     );
-    await tester.tap(find.text(localizations.okButtonLabel));
+    await tester.tap(find.text(i18n.tr('confirm')));
     await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(find.byType(AppDatePickerDialog), findsNothing);
   }
 
   final heatmapSwitch = find.byKey(const ValueKey('listening-style-heatmap'));
@@ -1097,13 +1101,14 @@ void main() {
         find.descendant(of: background, matching: find.byType(BackdropFilter)),
         findsOneWidget,
       );
-      final dialog = tester.widget<Dialog>(find.byType(Dialog));
-      expect(dialog.backgroundColor, theme.datePickerTheme.backgroundColor);
-      expect(dialog.shape, theme.datePickerTheme.shape);
+      expect(find.byType(AppDialog), findsOneWidget);
       final localizations = MaterialLocalizations.of(
-        tester.element(find.byType(DatePickerDialog)),
+        tester.element(find.byType(AppDatePickerDialog)),
       );
-      expect(find.byType(CalendarDatePicker), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('app_date_picker_calendar')),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip(localizations.inputDateModeButtonLabel));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(find.byType(TextField));
@@ -1113,10 +1118,10 @@ void main() {
         theme.inputDecorationTheme.focusedBorder,
       );
       await tester.enterText(find.byType(TextFormField), 'invalid date');
-      await tester.tap(find.text(localizations.okButtonLabel));
+      await tester.tap(find.text(i18n.tr('confirm')));
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
-      await tester.tap(find.text(localizations.cancelButtonLabel));
+      expect(find.byType(AppDatePickerDialog), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('cancel')));
       await tester.pumpAndSettle();
       expect(find.text(before!), findsOneWidget);
       expect(controller(tester).offset, 0);
@@ -1327,13 +1332,13 @@ void main() {
       await pumpChart(
         tester,
         days: [
-          ListeningDay(date: today, duration: const Duration(milliseconds: 500)),
+          ListeningDay(
+            date: today,
+            duration: const Duration(milliseconds: 500),
+          ),
         ],
       );
-      expect(
-        find.byKey(const ValueKey('listening-chart-empty')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('listening-chart-empty')), findsNothing);
       expect(
         tester
             .widget<Text>(
@@ -1367,14 +1372,8 @@ void main() {
       // Opening date picker in heatmap mode never asserts.
       await tester.tap(selector);
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
-      await tester.tap(
-        find.text(
-          MaterialLocalizations.of(
-            tester.element(find.byType(DatePickerDialog)),
-          ).cancelButtonLabel,
-        ),
-      );
+      expect(find.byType(AppDatePickerDialog), findsOneWidget);
+      await tester.tap(find.text(i18n.tr('cancel')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },

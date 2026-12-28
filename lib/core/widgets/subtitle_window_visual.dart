@@ -31,6 +31,9 @@ String? resolveSubtitleFontFamily(
   return family;
 }
 
+Color subtitleWindowBorderColor(Color background) =>
+    appReadableOnColor(background).withAlpha(0x40);
+
 abstract interface class SubtitleWindowVisualStyle {
   String get fontFamily;
   Color? get fontColor;
@@ -88,7 +91,7 @@ class SubtitleWindowVisual extends StatelessWidget {
         ),
         border: borderWidth > 0
             ? Border.all(
-                color: appReadableOnColor(backgroundColor).withAlpha(0x40),
+                color: subtitleWindowBorderColor(backgroundColor),
                 width: borderWidth,
               )
             : null,

@@ -15,6 +15,7 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_transitions.dart';
+import '../../../core/widgets/interaction_effects.dart';
 import '../../../core/widgets/destination_picker.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../domain/playback_queue.dart';
@@ -61,6 +62,8 @@ Future<void> choosePlaybackQueue(
   String? createdId;
   bool creating = false;
   bool closed = false;
+  bool committing = false;
+  AppMenuHandle? menuHandle;
   late BuildContext panel;
   late StateSetter updatePanel;
 
@@ -121,10 +124,10 @@ Future<void> choosePlaybackQueue(
     actions: AppBottomSheetActions(
       cancelLabel: lang.tr('cancel'),
       confirmLabel: lang.tr('confirm'),
-      onCancel: () => Navigator.pop(dialog),
+      onCancel: () => AppMenuHandle.dismissOf(dialog),
       onConfirm: selected == null
           ? null
-          : () => Navigator.pop(dialog, selected),
+          : () => AppMenuHandle.dismissOf(dialog, selected),
     ),
   );
 
@@ -135,38 +138,60 @@ Future<void> choosePlaybackQueue(
     avoidViewInsets: false,
     builder: (_) => StatefulBuilder(
       builder: (dialog, refresh) {
+        menuHandle ??= AppMenuHandle.maybeOf(dialog);
         panel = dialog;
         updatePanel = refresh;
         final id = createdId;
-        return AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(dialog)
-              ? Duration.zero
-              : kAppFadeDuration,
-          switchInCurve: kAppFadeCurve,
-          switchOutCurve: kAppFadeCurve,
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.center,
-            children: [
-              for (final child in [...previous, ?current])
-                KeyedSubtree(
-                  key: child.key,
-                  child: buildAppPageActivity(
-                    child,
-                    interactive: child == current && (!creating || id != null),
-                    tickersEnabled: true,
+        final effects = AppInteractionEffects.of(dialog);
+        final duration = MediaQuery.disableAnimationsOf(dialog)
+            ? Duration.zero
+            : effects.menuSwitchEnterDuration;
+        return PopScope(
+          canPop: !committing,
+          child: AnimatedSwitcher(
+            duration: duration,
+            switchInCurve: kAppFadeCurve,
+            switchOutCurve: kAppFadeCurve,
+            layoutBuilder: (current, previous) => AnimatedSize(
+              alignment: Alignment.topCenter,
+              clipBehavior: Clip.none,
+              duration: duration,
+              curve: kAppFadeCurve,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  for (final child in [...previous, ?current])
+                    KeyedSubtree(
+                      key: child.key,
+                      child: child == current
+                          ? buildAppPageActivity(
+                              child,
+                              interactive: !creating || id != null,
+                              tickersEnabled: true,
+                            )
+                          : Align(
+                              widthFactor: 0,
+                              heightFactor: 0,
+                              child: buildAppPageActivity(
+                                child,
+                                interactive: false,
+                                tickersEnabled: true,
+                              ),
+                            ),
+                    ),
+                ],
+              ),
+            ),
+            transitionBuilder: (child, animation) =>
+                AppFadeTransition(opacity: animation, child: child),
+            child: id == null
+                ? picker(dialog, refresh)
+                : PlaybackQueueEditPage(
+                    sessionId: id,
+                    mode: QueueEditMode.createdFromSelection,
+                    returnContext: context,
                   ),
-                ),
-            ],
           ),
-          transitionBuilder: (child, animation) =>
-              AppFadeTransition(opacity: animation, child: child),
-          child: id == null
-              ? picker(dialog, refresh)
-              : PlaybackQueueEditPage(
-                  sessionId: id,
-                  mode: QueueEditMode.createdFromSelection,
-                  returnContext: context,
-                ),
         );
       },
     ),
@@ -183,6 +208,8 @@ Future<void> choosePlaybackQueue(
     if (!context.mounted || (creating && closed)) return;
     final batch = await prepare();
     if (!context.mounted || batch == null || (creating && closed)) return;
+    committing = true;
+    if (!closed && panel.mounted) updatePanel(() {});
     final queueCount = playback.sessions.values.where((s) => s.isPlaybackQueue);
     final id =
         existing ??
@@ -232,8 +259,14 @@ Future<void> choosePlaybackQueue(
       stackTrace: stack,
     );
   } finally {
+    committing = false;
+    if (!closed && panel.mounted) {
+      updatePanel(() {});
+    }
     if (creating && createdId == null && !closed && panel.mounted) {
-      Navigator.pop(panel);
+      menuHandle?.dismiss();
+    } else if (!creating) {
+      menuHandle?.dismiss();
     }
   }
   if (context.mounted) {
@@ -268,17 +301,21 @@ class _QueuePreparationState<T> extends State<QueuePreparation<T>> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final route = ModalRoute.of(context)!;
-      bool cancelled() => !mounted || _cancelled || !route.isActive;
-      final result = await widget.prepare(
-        cancelled,
-        (value) => setState(() => _done = value),
-      );
+      final route = ModalRoute.of(context);
+      final handle = AppMenuHandle.readOf(context);
+      bool cancelled() =>
+          !mounted ||
+          _cancelled ||
+          !(handle?.isActive ?? route?.isActive ?? false);
+      final result = await widget.prepare(cancelled, (value) {
+        if (!mounted || cancelled()) return;
+        setState(() => _done = value);
+      });
       if (!mounted || cancelled()) return;
-      if (route.isCurrent) {
+      if (handle != null) {
+        handle.dismiss(result);
+      } else if (route?.isCurrent == true) {
         Navigator.pop(context, result);
-      } else {
-        Navigator.of(context).removeRoute(route);
       }
     });
   }
@@ -301,7 +338,12 @@ class _QueuePreparationState<T> extends State<QueuePreparation<T>> {
         AppSecondaryButton(
           onPressed: () {
             _cancelled = true;
-            Navigator.pop(context);
+            final handle = AppMenuHandle.readOf(context);
+            if (handle != null) {
+              handle.dismiss();
+            } else if (ModalRoute.of(context)?.isCurrent == true) {
+              Navigator.pop(context);
+            }
           },
           label: widget.language.tr('cancel'),
         ),

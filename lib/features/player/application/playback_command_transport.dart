@@ -18,17 +18,6 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
   }) async {
     if (!_isRegisteredSession(session)) return false;
     final preparationGeneration = session.loadGeneration;
-    final previousCommandGeneration = session.playbackCommandGeneration;
-    if (shouldStartTriggerCountdown) {
-      await _timerFacade.clearTimerPauseForManualPlayback(session.id);
-      await _nativePlaybackRepository.setFadeMultiplier(session.id, 1);
-    }
-    await _timerFacade.armTrackStopBeforePlayback(session);
-    if (!_isRegisteredSession(session) ||
-        session.loadGeneration != preparationGeneration ||
-        session.playbackCommandGeneration != previousCommandGeneration) {
-      return false;
-    }
     final generation = _playbackFacade.nextTransportCommandId();
     final token = _playbackCommandRunner.start(
       sessionId: session.id,
@@ -54,6 +43,15 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
     );
 
     try {
+      if (shouldStartTriggerCountdown) {
+        await _timerFacade.clearTimerPauseForManualPlayback(session.id);
+        if (!_isSessionCommandCurrent(session, token)) return false;
+        await _nativePlaybackRepository.setFadeMultiplier(session.id, 1);
+        if (!_isSessionCommandCurrent(session, token)) return false;
+      }
+      await _timerFacade.armTrackStopBeforePlayback(session);
+      if (!_isSessionCommandCurrent(session, token)) return false;
+
       // A cold timer restore has only a local definition. Prepare it before
       // applying the fade so its first audible play is already muted.
       if (initialFadeMultiplier != null) {
@@ -87,6 +85,11 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
       if (!playResult.isOk) {
         final errorCode = playResult.errorCodeOrNull;
         final errorMessage = playResult.errorOrNull;
+        if (errorCode == audioDeviceDisconnectedCode) {
+          session.failTransportCommand(generation);
+          _notifyPlaybackChanged(session.id);
+          return false;
+        }
         if (errorMessage == headphonesRequired) {
           session.failTransportCommand(generation, error: headphonesRequired);
           _notifyPlaybackChanged(session.id);
@@ -246,14 +249,27 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
     if (nextTarget.path == session.currentTrackPath &&
         (nextTarget.queueIndex == null ||
             nextTarget.queueIndex == session.currentQueueIndex)) {
+      var seekSucceeded = false;
       try {
-        await _nativePlaybackRepository.seek(session.id, Duration.zero);
+        final seekResult = await _nativePlaybackRepository.seek(
+          session.id,
+          Duration.zero,
+        );
         if (!_isRegisteredSession(session) ||
             session.playbackCommandGeneration != completionGeneration ||
             !session.isPreparationCurrent(preparationGeneration)) {
           return;
         }
-        session.setOptimisticPosition(Duration.zero);
+        if (seekResult.isOk) {
+          seekSucceeded = true;
+          session.setOptimisticPosition(Duration.zero);
+        } else {
+          AppLogService.warning(
+            'PlaybackCommandCoordinator.handleSessionCompleted: '
+            'seek to zero failed (${seekResult.errorCodeOrNull}: '
+            '${seekResult.errorOrNull}); re-preparing session ${session.id}.',
+          );
+        }
       } finally {
         if (_isRegisteredSession(session) &&
             session.playbackCommandGeneration == completionGeneration &&
@@ -269,10 +285,20 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
       if (_isRegisteredSession(session) &&
           session.playbackCommandGeneration == completionGeneration &&
           session.isPreparationCurrent(preparationGeneration)) {
-        await _startSessionPlayback(
-          session,
-          shouldStartTriggerCountdown: false,
-        );
+        if (seekSucceeded) {
+          await _startSessionPlayback(
+            session,
+            shouldStartTriggerCountdown: false,
+          );
+        } else {
+          session.loadedPath = null;
+          await prepareAndPlay(
+            session,
+            nextPath: nextTarget.path,
+            targetQueueIndex: nextTarget.queueIndex,
+            forceStartAtZero: true,
+          );
+        }
       }
     } else {
       await prepareAndPlay(

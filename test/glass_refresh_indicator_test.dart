@@ -528,4 +528,26 @@ void main() {
       expect(controller.offset, greaterThan(0));
     },
   );
+
+  testWidgets('show future completes cleanly when widget is disposed mid-snap', (
+    tester,
+  ) async {
+    final refresh = Completer<void>();
+    final key = GlobalKey<GlassRefreshIndicatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GlassRefreshIndicator(
+            key: key,
+            onRefresh: () => refresh.future,
+            child: ListView(children: const [SizedBox(height: 800)]),
+          ),
+        ),
+      ),
+    );
+    final pending = key.currentState!.show();
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pending;
+  });
 }

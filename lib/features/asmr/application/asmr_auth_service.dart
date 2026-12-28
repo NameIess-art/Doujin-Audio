@@ -497,11 +497,14 @@ class AsmrAuthService {
   Future<AsmrAuthSession> login(String name, String password) async {
     final generation = ++_generation;
     final session = await _apiService.login(name: name, password: password);
-    await _saveAccount(generation, (
+    final saved = await _saveAccount(generation, (
       token: session.token,
       name: name,
       password: password,
     ));
+    if (!saved) {
+      throw const _StoredAsmrAccountChanged();
+    }
     return session;
   }
 

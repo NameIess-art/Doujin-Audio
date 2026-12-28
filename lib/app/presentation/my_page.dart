@@ -16,7 +16,7 @@ import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../../core/ui/visual_settings_providers.dart';
 import '../../core/widgets/app_buttons.dart';
-import '../../core/widgets/app_dialog.dart';
+import '../../core/widgets/app_date_picker_dialog.dart';
 import '../../core/widgets/operation_feedback.dart' show AppEmptyState;
 import '../../core/widgets/shimmer_loading.dart';
 import '../../core/widgets/app_entry_ink_well.dart';

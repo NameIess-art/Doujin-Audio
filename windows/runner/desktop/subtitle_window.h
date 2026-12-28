@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <flutter/encodable_value.h>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -9,7 +10,11 @@ class SubtitleWindow {
  public:
   explicit SubtitleWindow(HINSTANCE instance);
   ~SubtitleWindow();
-  void Show(bool visible);
+  bool Show(bool visible);
+  double CurrentLogicalWidth() const;
+  void SetWidthChangedCallback(std::function<void(double)> callback) {
+    on_width_changed_ = std::move(callback);
+  }
   struct Entry {
     std::wstring text;
     std::wstring source;
@@ -38,6 +43,7 @@ class SubtitleWindow {
   void ReleaseSurface();
   void ClearStripCache();
   void SyncHoverState();
+  bool HasContent() const;
   void SyncHitTesting();
   void PaintBackground(DWORD* target, size_t stride, int width, int rows, double scale);
   void RestoreBackgroundRect(DWORD* target, size_t stride, int width, int rows,
@@ -82,7 +88,9 @@ class SubtitleWindow {
   HWND window_ = nullptr;
   std::vector<Entry> entries_;
   bool has_cues_ = false;
+  bool entries_have_kana_ = false;
   bool has_fitted_cue_ = false;
+  std::function<void(double)> on_width_changed_;
   std::wstring family_ = L"Segoe UI";
   std::string language_;
   double font_size_ = 16;

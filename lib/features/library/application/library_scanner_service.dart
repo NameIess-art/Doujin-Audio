@@ -835,6 +835,12 @@ class LibraryScannerService {
           source: 'import_files',
         );
       }
+      if (candidates.isEmpty) {
+        return LibraryScanOutcome(
+          code: LibraryScanOutcomeCode.noAudio,
+          source: 'import_files',
+        );
+      }
       if (_rules.areAnyTracksAlreadyInLibrary(
         trackPaths: candidates.map((track) => track.path),
         watchedFolders: provider.watchedFolders,

@@ -58,9 +58,11 @@ class _FloatingMenuState extends State<_FloatingMenu> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final timeStyle = _floatingTimeStyle(colors);
-    final radius = BorderRadius.circular(10);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final timeStyle = _floatingTimeStyle(theme);
+    const radius = AppRadius.borderMedium;
     Widget buildRow(BuildContext context, int index) {
       final row = widget.row(index);
       final selected = widget.selected == index;
@@ -111,13 +113,14 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                       row.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: selected ? ink : colors.onSurface,
-                      ),
+                      style: (textTheme.bodyMedium ?? const TextStyle())
+                          .copyWith(
+                            fontSize: 13,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selected ? ink : colors.onSurface,
+                          ),
                     ),
                   ),
                   if (row.duration.isNotEmpty)
@@ -188,7 +191,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                       widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: _floatingTitleStyle(colors),
+                      style: _floatingTitleStyle(theme),
                     ),
                   ),
                   Text(widget.countLabel, style: timeStyle),

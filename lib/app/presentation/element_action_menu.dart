@@ -121,12 +121,31 @@ class ElementActionMenu extends StatelessWidget {
       if (onCopy case final copy?) {
         copy();
       } else {
-        unawaited(Clipboard.setData(ClipboardData(text: value)));
-        showAppSnackBar(
-          context,
-          copiedLabel.replaceAll('{value}', value),
-          icon: Icons.content_copy_rounded,
+        final failedLabel = _labelFor(
+          _elementActionLabelsFor(context),
+          'operation_failed_retry',
         );
+        try {
+          await Clipboard.setData(ClipboardData(text: value));
+          if (!context.mounted) return;
+          showAppSnackBar(
+            context,
+            copiedLabel.replaceAll('{value}', value),
+            icon: Icons.content_copy_rounded,
+          );
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            'element_action_clipboard_copy_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          if (!context.mounted) return;
+          showAppSnackBar(
+            context,
+            failedLabel,
+            tone: AppFeedbackTone.warning,
+          );
+        }
       }
       return;
     }
@@ -592,8 +611,10 @@ class _RenderWorkCardElementAction extends RenderProxyBox
         return;
       }
       // Primary mouse clicks open the parent work card rather than the element
-      // context menu; only touch/stylus long-press opens the element menu.
+      // context menu; on Windows, touch/stylus long-press also belongs to the
+      // parent work card selection gesture rather than opening the element menu.
       if (event.buttons != kPrimaryButton) return;
+      if (_platform == TargetPlatform.windows) return;
       if (event.kind != PointerDeviceKind.touch &&
           event.kind != PointerDeviceKind.stylus &&
           event.kind != PointerDeviceKind.invertedStylus) {

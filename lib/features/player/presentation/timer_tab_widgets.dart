@@ -158,12 +158,14 @@ class _TimerPanelCard extends StatelessWidget {
               )
             : null);
 
+    if (elevated) {
+      return AppModalSurface(border: effectiveBorder, child: child);
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
-        color: elevated ? appFloatingSurfaceColor(cs) : cs.surfaceContainerLow,
+        color: cs.surfaceContainerLow,
         border: effectiveBorder,
-        boxShadow: elevated ? appOverlayBoxShadows(cs) : null,
       ),
       child: Material(
         type: MaterialType.transparency,

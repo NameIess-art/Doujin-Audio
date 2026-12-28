@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -216,11 +217,13 @@ class BackupMergeResult {
     required this.syncSummary,
     required this.accountSynced,
     required this.portableSettingsSynced,
+    this.settingsSyncFailed = false,
   });
 
   final CrossPlatformSyncSummary syncSummary;
   final bool accountSynced;
   final bool portableSettingsSynced;
+  final bool settingsSyncFailed;
 }
 
 class PendingRestoreJournal {
@@ -228,32 +231,61 @@ class PendingRestoreJournal {
     required this.phase,
     required this.createdAt,
     this.candidateId,
+    this.hadOriginalDatabase,
   });
 
   final String phase;
   final DateTime createdAt;
   final String? candidateId;
+  final bool? hadOriginalDatabase;
 
   Map<String, Object> toJson() => <String, Object>{
     'phase': phase,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'candidateId': ?candidateId,
+    'hadOriginalDatabase': ?hadOriginalDatabase,
   };
 }
 
 class StartupRestoreOutcome {
-  const StartupRestoreOutcome._({required this.succeeded, this.errorCode});
+  const StartupRestoreOutcome._({
+    required this.succeeded,
+    this.errorCode,
+    required this.status,
+  });
 
-  const StartupRestoreOutcome.succeeded() : this._(succeeded: true);
+  const StartupRestoreOutcome.succeeded()
+    : this._(succeeded: true, status: StartupRestoreStatus.succeeded);
   const StartupRestoreOutcome.failed(String errorCode)
-    : this._(succeeded: false, errorCode: errorCode);
+    : this._(
+        succeeded: false,
+        errorCode: errorCode,
+        status: errorCode == 'restore_validation_failed'
+            ? StartupRestoreStatus.validationFailed
+            : StartupRestoreStatus.rolledBack,
+      );
+  const StartupRestoreOutcome.rollbackFailed()
+    : this._(
+        succeeded: false,
+        errorCode: 'backup_restore_rollback_failed',
+        status: StartupRestoreStatus.rollbackFailed,
+      );
 
   final bool succeeded;
   final String? errorCode;
+  final StartupRestoreStatus status;
+}
+
+enum StartupRestoreStatus {
+  succeeded,
+  validationFailed,
+  rolledBack,
+  rollbackFailed,
 }
 
 class DataBackupService {
   static final Map<String, Future<void>> _workDirectoryCleanup = {};
+  static final Map<String, Completer<void>> _restoreQueues = {};
   static const int defaultMaximumArchiveBytes =
       _defaultMaximumBackupArchiveBytes;
 
@@ -409,27 +441,31 @@ class DataBackupService {
 
       var portableSettingsSynced = false;
       var accountSynced = false;
+      var settingsSyncFailed = false;
       if (syncAccountAndPortableSettings) {
-        final existingPreferences = await AppPreferences.snapshot();
         final touchedPreferences = <String, Object?>{};
-        final hasDbSettings =
-            extracted.asmrContentLanguage != null ||
-            (extracted.asmrVisibleCategories?.isNotEmpty ?? false);
-        final previousAsmrLanguage = hasDbSettings
-            ? await _database.loadAppSetting('asmr_content_language_v1')
-            : null;
-        final previousAsmrCategories = hasDbSettings
-            ? await _database.loadAsmrVisibleCategoryNames()
-            : const <String>[];
-        final hasAccount =
-            decoded.account.hasCredentials ||
-            (decoded.account.token?.trim().isNotEmpty ?? false);
-        final previousAccount = hasAccount
-            ? await _accountStore.exportBackupSnapshot()
-            : null;
+        String? previousAsmrLanguage;
+        late final List<String> previousAsmrCategories;
+        AsmrAccountBackupSnapshot? previousAccount;
         var dbSettingsMutated = false;
         var accountAttempted = false;
         try {
+          final existingPreferences = await AppPreferences.snapshot();
+          final hasDbSettings =
+              extracted.asmrContentLanguage != null ||
+              (extracted.asmrVisibleCategories?.isNotEmpty ?? false);
+          previousAsmrLanguage = hasDbSettings
+              ? await _database.loadAppSetting('asmr_content_language_v1')
+              : null;
+          previousAsmrCategories = hasDbSettings
+              ? await _database.loadAsmrVisibleCategoryNames()
+              : const <String>[];
+          final hasAccount =
+              decoded.account.hasCredentials ||
+              (decoded.account.token?.trim().isNotEmpty ?? false);
+          previousAccount = hasAccount
+              ? await _accountStore.exportBackupSnapshot()
+              : null;
           portableSettingsSynced = await _mergePortablePreferences(
             decoded.preferences,
             existingPreferences: existingPreferences,
@@ -449,6 +485,9 @@ class DataBackupService {
             accountSynced = true;
           }
         } catch (error, stackTrace) {
+          settingsSyncFailed = true;
+          portableSettingsSynced = false;
+          accountSynced = false;
           if (accountAttempted && previousAccount != null) {
             try {
               await _accountStore.restoreSnapshotForRollback(previousAccount);
@@ -488,7 +527,11 @@ class DataBackupService {
               );
             }
           }
-          Error.throwWithStackTrace(error, stackTrace);
+          AppLogService.warning(
+            'backup_merge_optional_settings_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
         }
       }
 
@@ -496,6 +539,7 @@ class DataBackupService {
         syncSummary: summary,
         accountSynced: accountSynced,
         portableSettingsSynced: portableSettingsSynced,
+        settingsSyncFailed: settingsSyncFailed,
       );
     } finally {
       await prepared.dispose();
@@ -514,98 +558,158 @@ class DataBackupService {
       if (decoded.manifest.platform != _platformName) {
         throw const FormatException('incompatible_backup');
       }
-      final restoreDirectory = await _restoreDirectory();
-      await restoreDirectory.create(recursive: true);
       final source = decoded.databaseFile.parent;
-      final candidateId = 'candidate_${path.basename(source.path)}';
-      final candidate = Directory(
-        path.join(restoreDirectory.path, candidateId),
-      );
-      final pending = File(
-        path.join(restoreDirectory.path, 'pending.dabackup'),
-      );
-      final temporary = File('${pending.path}.$candidateId.part');
       final existingManifestEntries = <String, Map<String, Object>>{
         for (final entry in decoded.manifest.files.entries)
           entry.key: entry.value.toJson(),
       };
-      final entries = IOOverrides.current == null
-          ? await Isolate.run(
-              () => _flushAndRecordRestoreEntries(
-                source.path,
-                existingManifestEntries,
-              ),
-            )
-          : await _flushAndRecordRestoreEntries(
-              source.path,
-              existingManifestEntries,
-            );
+      final entries = await _prepareRestoreEntries(
+        source.path,
+        existingManifestEntries,
+      );
+      return await _withRestoreDirectory((restoreDirectory) async {
+        final previous = await _readJournal(restoreDirectory);
+        if (previous?.phase == 'committing') {
+          throw StateError('restore_commit_in_progress');
+        }
+        await restoreDirectory.create(recursive: true);
 
-      var published = false;
-      try {
-        await source.rename(candidate.path);
-        final descriptor = jsonEncode({
-          'candidateId': candidateId,
-          'databaseSchemaVersion': AppDatabase.schemaVersion,
-          'files': entries,
-        });
-        await temporary.writeAsString(
-          '$_stagedRestorePrefix$descriptor',
-          flush: true,
+        final candidateId = 'candidate_${path.basename(source.path)}';
+        final candidate = Directory(
+          path.join(restoreDirectory.path, candidateId),
         );
-        // This pointer is the commit marker. A journal from an older candidate
-        // cannot mark the newly published candidate as already committed.
-        await temporary.rename(pending.path);
-        published = true;
-        await _writeJournal(
-          restoreDirectory,
-          PendingRestoreJournal(
+        final pending = File(
+          path.join(restoreDirectory.path, 'pending.dabackup'),
+        );
+        final temporary = File('${pending.path}.$candidateId.part');
+        var moved = false;
+        var published = false;
+        try {
+          await source.rename(candidate.path);
+          moved = true;
+          final preparedJournal = PendingRestoreJournal(
             phase: 'prepared',
             createdAt: _clock(),
             candidateId: candidateId,
-          ),
-        );
-      } finally {
-        if (await temporary.exists()) await temporary.delete();
-        if (!published) await _deleteDirectory(candidate);
-      }
-      return BackupValidationResult(manifest: decoded.manifest);
+          );
+          final descriptor = jsonEncode({
+            ...preparedJournal.toJson(),
+            'databaseSchemaVersion': AppDatabase.schemaVersion,
+            'files': entries,
+          });
+          await temporary.writeAsString(
+            '$_stagedRestorePrefix$descriptor',
+            flush: true,
+          );
+          final preparedFile = File(
+            path.join(candidate.path, 'journal.json.part'),
+          );
+          await preparedFile.writeAsString(
+            jsonEncode(preparedJournal.toJson()),
+            flush: true,
+          );
+          // The pointer and prepared phase are one atomic publication. Older
+          // readers also expect a separate journal, matched by candidate ID.
+          await temporary.rename(pending.path);
+          published = true;
+          try {
+            await preparedFile.rename(
+              path.join(restoreDirectory.path, 'journal.json'),
+            );
+          } on FileSystemException catch (error, stackTrace) {
+            AppLogService.warning(
+              'backup_restore_prepared_journal_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+        } finally {
+          if (await temporary.exists()) await temporary.delete();
+          if (moved && !published) await _deleteDirectory(candidate);
+        }
+        return BackupValidationResult(manifest: decoded.manifest);
+      });
     } finally {
       await prepared.dispose();
     }
   }
 
-  Future<StartupRestoreOutcome?> applyAtStartup() async {
-    final support = await _supportDirectoryProvider();
-    final restoreDirectory = Directory(
-      path.join(support.path, 'backup_restore'),
-    );
-    final pending = File(path.join(restoreDirectory.path, 'pending.dabackup'));
-    if (!await pending.exists()) return null;
+  Future<T> _withRestoreDirectory<T>(
+    Future<T> Function(Directory directory) operation,
+  ) async {
+    final directory = await _restoreDirectory();
+    final key = PathMatcher.equivalenceKey(path.absolute(directory.path));
+    final previous = _restoreQueues[key];
+    final release = Completer<void>();
+    _restoreQueues[key] = release;
+    try {
+      await previous?.future;
+      return await operation(directory);
+    } finally {
+      if (_restoreQueues[key] == release) _restoreQueues.remove(key);
+      release.complete();
+    }
+  }
 
+  Future<StartupRestoreOutcome?> applyAtStartup() =>
+      _withRestoreDirectory(_applyAtStartup);
+
+  Future<StartupRestoreOutcome?> _applyAtStartup(
+    Directory restoreDirectory,
+  ) async {
+    final pending = File(path.join(restoreDirectory.path, 'pending.dabackup'));
     final rollbackDirectory = Directory(
       path.join(restoreDirectory.path, 'rollback'),
     );
-    var commitStarted = false;
+    final rollbackDatabase = File(
+      path.join(rollbackDirectory.path, AppDatabase.fileName),
+    );
+    PendingRestoreJournal? activeJournal;
     try {
-      final recordedJournal = await _readJournal(restoreDirectory);
-      commitStarted =
-          recordedJournal?.phase == 'committing' &&
-          await File(
-            path.join(rollbackDirectory.path, _preferencesName),
-          ).exists() &&
-          await File(path.join(rollbackDirectory.path, _accountName)).exists();
+      activeJournal = await _readJournal(restoreDirectory);
+    } catch (error, stackTrace) {
+      AppLogService.error(
+        'backup_restore_journal_unreadable',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const StartupRestoreOutcome.rollbackFailed();
+    }
+    final resumeCommit = activeJournal?.phase == 'committing';
+    var commitStarted = resumeCommit;
+    var validatingCandidate = false;
+    try {
+      if (resumeCommit &&
+          (!await File(
+                path.join(rollbackDirectory.path, _preferencesName),
+              ).exists() ||
+              !await File(
+                path.join(rollbackDirectory.path, _accountName),
+              ).exists() ||
+              (activeJournal!.hadOriginalDatabase != false &&
+                  !await rollbackDatabase.exists()))) {
+        AppLogService.error('backup_restore_rollback_material_missing');
+        return const StartupRestoreOutcome.rollbackFailed();
+      }
+      if (!await pending.exists()) {
+        if (!resumeCommit) return null;
+        AppLogService.error('backup_restore_pending_missing');
+        return const StartupRestoreOutcome.rollbackFailed();
+      }
+      validatingCandidate = true;
       final staged = await _readStagedCandidate(pending);
       final candidateId = staged?['candidateId'] as String?;
-      final journal = recordedJournal?.candidateId == candidateId
-          ? recordedJournal
-          : null;
-      if (journal?.phase == 'committed') {
+      if (activeJournal?.candidateId != candidateId) {
+        if (resumeCommit) {
+          AppLogService.error('backup_restore_commit_candidate_mismatch');
+          return const StartupRestoreOutcome.rollbackFailed();
+        }
+        activeJournal = null;
+      }
+      if (activeJournal?.phase == 'committed') {
         await _cleanupCommittedRestoreDirectory(restoreDirectory);
         return const StartupRestoreOutcome.succeeded();
       }
-      final resumeCommit = commitStarted && journal?.phase == 'committing';
-      commitStarted = resumeCommit;
       final decodeDirectory = Directory(
         path.join(restoreDirectory.path, 'decoded'),
       );
@@ -617,13 +721,17 @@ class DataBackupService {
               candidateId!,
               staged,
             );
+      validatingCandidate = false;
       final currentDatabase = await _database.resolveDatabaseFile(
         databasesPathProvider: _databasesPathProvider,
       );
-      final rollbackDatabase = File(
-        path.join(rollbackDirectory.path, AppDatabase.fileName),
-      );
       if (!resumeCommit) {
+        activeJournal = PendingRestoreJournal(
+          phase: 'committing',
+          createdAt: _clock(),
+          candidateId: candidateId,
+          hadOriginalDatabase: await currentDatabase.exists(),
+        );
         await _deleteDirectory(rollbackDirectory);
         await rollbackDirectory.create(recursive: true);
         final previousPreferences = await AppPreferences.snapshot();
@@ -676,15 +784,10 @@ class DataBackupService {
           decoded.databaseFile.path,
         );
       }
-      await _writeJournal(
-        restoreDirectory,
-        PendingRestoreJournal(
-          phase: 'committing',
-          createdAt: _clock(),
-          candidateId: candidateId,
-        ),
-      );
-      commitStarted = true;
+      if (!resumeCommit) {
+        await _writeJournal(restoreDirectory, activeJournal!);
+        commitStarted = true;
+      }
       await _database.replaceDatabaseFile(
         candidate: decoded.databaseFile,
         target: currentDatabase,
@@ -702,17 +805,36 @@ class DataBackupService {
       );
       await _cleanupCommittedRestoreDirectory(restoreDirectory);
       return const StartupRestoreOutcome.succeeded();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogService.error(
+        commitStarted
+            ? 'backup_restore_apply_failed'
+            : 'backup_restore_preparation_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!commitStarted) {
         await _deleteDirectory(restoreDirectory);
-        return const StartupRestoreOutcome.failed('restore_validation_failed');
+        return StartupRestoreOutcome.failed(
+          validatingCandidate && error is FormatException
+              ? 'restore_validation_failed'
+              : 'restore_failed_rolled_back',
+        );
       }
       try {
-        await _rollback(rollbackDirectory);
+        await _rollback(
+          rollbackDirectory,
+          hadOriginalDatabase: activeJournal?.hadOriginalDatabase,
+        );
         await _deleteDirectory(restoreDirectory);
         return const StartupRestoreOutcome.failed('restore_failed_rolled_back');
-      } catch (_) {
-        throw StateError('backup_restore_rollback_failed');
+      } catch (rollbackError, rollbackStackTrace) {
+        AppLogService.error(
+          'backup_restore_rollback_failed',
+          error: rollbackError,
+          stackTrace: rollbackStackTrace,
+        );
+        return const StartupRestoreOutcome.rollbackFailed();
       }
     }
   }
@@ -830,7 +952,10 @@ class DataBackupService {
     }
   }
 
-  Future<void> _rollback(Directory rollbackDirectory) async {
+  Future<void> _rollback(
+    Directory rollbackDirectory, {
+    required bool? hadOriginalDatabase,
+  }) async {
     final preferencesFile = File(
       path.join(rollbackDirectory.path, _preferencesName),
     );
@@ -845,13 +970,15 @@ class DataBackupService {
       path.join(rollbackDirectory.path, AppDatabase.fileName),
     );
     await _database.close();
-    if (await rollbackDatabase.exists()) {
+    if (hadOriginalDatabase == false) {
+      await _database.deleteDatabaseFiles(currentDatabase);
+    } else if (await rollbackDatabase.exists()) {
       await _database.backupDatabaseFiles(
         source: rollbackDatabase,
         destination: currentDatabase,
       );
     } else {
-      await _database.deleteDatabaseFiles(currentDatabase);
+      throw StateError('restore_rollback_database_missing');
     }
     await AppPreferences.replaceSnapshot(
       Map<String, Object?>.from(
@@ -965,14 +1092,19 @@ class DataBackupService {
     final source = await file.exists() ? file : File('${file.path}.part');
     if (!await source.exists()) return null;
     final json = jsonDecode(await source.readAsString());
-    if (json is! Map) return null;
+    if (json is! Map) throw const FormatException('invalid_restore_journal');
     final phase = json['phase'];
     final createdAt = DateTime.tryParse(json['createdAt']?.toString() ?? '');
-    if (phase is! String || createdAt == null) return null;
+    if (phase is! String || createdAt == null) {
+      throw const FormatException('invalid_restore_journal');
+    }
     return PendingRestoreJournal(
       phase: phase,
       createdAt: createdAt,
       candidateId: json['candidateId'] as String?,
+      hadOriginalDatabase: json['hadOriginalDatabase'] is bool
+          ? json['hadOriginalDatabase'] as bool
+          : null,
     );
   }
 
@@ -1669,6 +1801,14 @@ CrossPlatformSyncBundle _buildBackupSyncBundle({
       ),
   ],
 );
+
+// Keep the isolate closure separate from the queue callback and its live database.
+Future<Map<String, Object>> _prepareRestoreEntries(
+  String sourcePath,
+  Map<String, Map<String, Object>> manifest,
+) => IOOverrides.current == null
+    ? Isolate.run(() => _flushAndRecordRestoreEntries(sourcePath, manifest))
+    : _flushAndRecordRestoreEntries(sourcePath, manifest);
 
 Future<Map<String, Object>> _flushAndRecordRestoreEntries(
   String sourceDirPath,

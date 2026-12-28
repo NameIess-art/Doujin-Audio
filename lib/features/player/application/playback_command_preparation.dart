@@ -51,15 +51,17 @@ class _PlaybackPreparationTarget {
 class _NativePreparationResult {
   const _NativePreparationResult.success(this.snapshot)
     : error = null,
+      errorCode = null,
       succeeded = true;
 
-  const _NativePreparationResult.failure(this.error)
+  const _NativePreparationResult.failure(this.error, {this.errorCode})
     : snapshot = null,
       succeeded = false;
 
   final bool succeeded;
   final NativePlaybackSnapshot? snapshot;
   final String? error;
+  final String? errorCode;
 }
 
 typedef _NativeQueueTrack = ({
@@ -313,22 +315,29 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
           session.loadedPath == null;
 
       if (shouldPrepareNativeTrack) {
+        final preparedSpeed = session.speed;
+        final preparedVolume = session.volume;
         session.markNativePreparation(generation, target.resolvedPath);
         _syncActivePlaybackCacheLease(session);
+        final nativeAutoPlay =
+            autoPlay &&
+            !_nativePlaybackRepository.handlesQueueCompletion &&
+            initialFadeMultiplier == null;
         final nativeResult = await _prepareNativeTrackWithRetry(
           session,
           target,
           generation: generation,
           targetQueueIndex: targetQueueIndex,
-          autoPlay:
-              autoPlay &&
-              !_nativePlaybackRepository.handlesQueueCompletion &&
-              initialFadeMultiplier == null,
+          autoPlay: nativeAutoPlay,
         );
         if (!_isSessionLoadCurrent(session, generation)) return false;
         if (!nativeResult.succeeded) {
           final failureMessage =
               nativeResult.error ?? 'Failed to prepare the selected track.';
+          if (nativeResult.errorCode == audioDeviceDisconnectedCode) {
+            session.loadedPath = null;
+            return false;
+          }
           if (failureMessage == headphonesRequired) {
             session.loadedPath = null;
             preparationError = failureMessage;
@@ -358,13 +367,45 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         );
         session.loadedPath = target.resolvedPath;
         session.markNativePreparation(generation, null);
+        final speedChangedDuringPrepare =
+            (session.speed - preparedSpeed).abs() >= 0.001;
+        final volumeChangedDuringPrepare =
+            (session.volume - preparedVolume).abs() >= 0.001;
         final snapshot = nativeResult.snapshot;
         if (snapshot != null) {
           _handleNativePlaybackSnapshot(
             snapshot.copyWith(
               volume: session.volume,
+              speed: speedChangedDuringPrepare ? session.speed : null,
               audioEffects: session.audioEffects,
               channelSwapEnabled: session.channelSwapEnabled,
+            ),
+          );
+          if (nativeAutoPlay && !snapshot.playWhenReady && !snapshot.playing) {
+            session.cancelPlaybackStart(generation);
+          }
+        }
+        if (speedChangedDuringPrepare &&
+            session.speedCommandCompletion == null) {
+          unawaited(
+            _playbackFacade.setSessionSpeed(
+              session.id,
+              session.speed,
+              persist: false,
+              notify: false,
+              force: true,
+            ),
+          );
+        }
+        if (volumeChangedDuringPrepare &&
+            session.volumeCommandCompletion == null) {
+          unawaited(
+            _playbackFacade.setSessionVolume(
+              session.id,
+              session.volume,
+              persist: false,
+              notify: false,
+              force: true,
             ),
           );
         }
@@ -381,7 +422,19 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         }
         if (!_isSessionLoadCurrent(session, generation)) return false;
         if (forceStartAtZero) {
-          await _nativePlaybackRepository.seek(session.id, Duration.zero);
+          final seekResult = await _nativePlaybackRepository.seek(
+            session.id,
+            Duration.zero,
+          );
+          if (!_isSessionLoadCurrent(session, generation)) {
+            return false;
+          }
+          if (seekResult.isFailure) {
+            preparationError =
+                seekResult.errorOrNull ??
+                'Failed to seek to the beginning of the track.';
+            return false;
+          }
         }
         if (!_isSessionLoadCurrent(session, generation)) {
           return false;
@@ -617,6 +670,7 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
   }) async {
     const maxAttempts = 2;
     String? lastError;
+    String? lastErrorCode;
     var tryReuseQueue = _canReuseExistingNativeQueue(
       session,
       targetResolvedPath: target.resolvedPath,
@@ -685,7 +739,11 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
         if (reuseResult.errorCodeOrNull !=
             nativePlaybackQueueResyncRequiredCode) {
           lastError = reuseResult.errorOrNull;
-          if (lastError == headphonesRequired) break;
+          lastErrorCode = reuseResult.errorCodeOrNull;
+          if (lastError == headphonesRequired ||
+              lastErrorCode == audioDeviceDisconnectedCode) {
+            break;
+          }
           AppLogService.warning(
             'PlaybackCommandCoordinator.prepareAndPlay: attempt ${attempt + 1} failed: '
             '${reuseResult.errorOrNull ?? "unknown error"}.',
@@ -759,13 +817,17 @@ extension PlaybackCommandPreparation on PlaybackCommandCoordinator {
       }
       session.syncedNativeQueueBaseKey = null;
       lastError = result.errorOrNull;
-      if (lastError == headphonesRequired) break;
+      lastErrorCode = result.errorCodeOrNull;
+      if (lastError == headphonesRequired ||
+          lastErrorCode == audioDeviceDisconnectedCode) {
+        break;
+      }
       AppLogService.warning(
         'PlaybackCommandCoordinator.prepareAndPlay: attempt ${attempt + 1} failed: '
         '${result.errorOrNull ?? "unknown error"}.',
       );
     }
-    return _NativePreparationResult.failure(lastError);
+    return _NativePreparationResult.failure(lastError, errorCode: lastErrorCode);
   }
 
   Future<bool> _restorePreviousNativeTrack(

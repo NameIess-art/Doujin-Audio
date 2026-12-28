@@ -194,7 +194,9 @@ class _DlsiteMetadataBatchPageState
     final folderName = w.folderName.trim().isNotEmpty
         ? w.folderName.trim()
         : w.title;
-    final target = AudioDetailTarget.libraryRootFolder(folderName);
+    final target = AudioDetailTarget.libraryRootFolder(
+      '/${w.sourceId}/${w.workId}/$folderName',
+    );
     final detail = AudioDetail(
       target: target,
       rjCode: w.rjCode,

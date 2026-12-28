@@ -136,34 +136,38 @@ class FloatingPlaybackPanel extends ConsumerStatefulWidget {
       _FloatingPlaybackPanelState();
 }
 
-TextStyle _floatingTitleStyle(ColorScheme colors, {bool compact = false}) =>
-    TextStyle(
+TextStyle _floatingTitleStyle(ThemeData theme, {bool compact = false}) =>
+    (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
       fontSize: 13,
       fontWeight: FontWeight.w600,
       height: compact ? 1.2 : null,
       color: sessionDetailForeground(
-        colors,
+        theme.colorScheme,
         SessionDetailForegroundLevel.strong,
       ),
     );
 
-TextStyle _floatingSubtitleStyle(ColorScheme colors) => TextStyle(
-  fontSize: 12,
-  fontWeight: FontWeight.w500,
-  height: 1.2,
-  color: colors.onSurfaceVariant,
-);
+TextStyle _floatingSubtitleStyle(ThemeData theme) =>
+    (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+      height: 1.2,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
-TextStyle _floatingTimeStyle(ColorScheme colors) => TextStyle(
-  fontSize: 11,
-  fontWeight: FontWeight.w500,
-  color: sessionDetailForeground(
-    colors,
-    SessionDetailForegroundLevel.muted,
-    darkFallback: colors.onSurfaceVariant.withValues(alpha: 0.86),
-  ),
-  fontFeatures: const [FontFeature.tabularFigures()],
-);
+TextStyle _floatingTimeStyle(ThemeData theme) =>
+    (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(
+      fontSize: 11,
+      fontWeight: FontWeight.w500,
+      color: sessionDetailForeground(
+        theme.colorScheme,
+        SessionDetailForegroundLevel.muted,
+        darkFallback: theme.colorScheme.onSurfaceVariant.withValues(
+          alpha: 0.86,
+        ),
+      ),
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
 enum _Hold { drag, menu, playlist, seek, volume, focus }
 
@@ -418,7 +422,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
           final colors = theme.colorScheme;
           final tokens = AppDesignTokens.of(context);
           final isDark = theme.brightness == Brightness.dark;
-          final titleStyle = _floatingTitleStyle(colors);
+          final titleStyle = _floatingTitleStyle(theme);
           final surfaceColor = tokens.pureBlack && isDark
               ? colors.surface
               : appFloatingSurfaceColor(colors);
@@ -1377,7 +1381,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                         ),
                         child: Text(
                           "${i18n.tr('volume')} $_hint%",
-                          style: _floatingTitleStyle(colors).copyWith(
+                          style: _floatingTitleStyle(theme).copyWith(
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -1417,7 +1421,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: colors.primary.withValues(alpha: .08),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.borderSection,
             ),
             child: ValueListenableBuilder<int?>(
               valueListenable: _dragVolumePercent,
@@ -1502,7 +1506,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                             maxLines: 1,
                             textAlign: TextAlign.right,
                             style: _floatingTimeStyle(
-                              colors,
+                              Theme.of(context),
                             ).copyWith(color: colors.onSurfaceVariant),
                           ),
                         ),
@@ -1573,7 +1577,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               children: [
                 MarqueeText(
                   text: widget.title,
-                  style: _floatingTitleStyle(colors, compact: true),
+                  style: _floatingTitleStyle(Theme.of(context), compact: true),
                   edgePadding: 0,
                 ),
                 _subtitle(),
@@ -1619,7 +1623,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                         alignment: Alignment.centerRight,
                         child: Text(
                           formatDurationCompact(Duration(seconds: seconds)),
-                          style: _floatingTimeStyle(colors),
+                          style: _floatingTimeStyle(Theme.of(context)),
                         ),
                       ),
                     ),
@@ -1712,7 +1716,6 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       session: widget.session,
       positionGate: _progress,
       builder: (context, text) {
-        final colors = Theme.of(context).colorScheme;
         final line = widget.showSubtitles
             ? text?.replaceAll(_subtitleWhitespace, ' ').trim() ?? ''
             : '';
@@ -1734,7 +1737,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                   child: MarqueeText(
                     text: line,
                     edgePadding: 0,
-                    style: _floatingSubtitleStyle(colors),
+                    style: _floatingSubtitleStyle(Theme.of(context)),
                   ),
                 ),
         );

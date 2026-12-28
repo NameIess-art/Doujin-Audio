@@ -219,4 +219,57 @@ void main() {
       expect(service.state.isHidden(secondKey), isTrue);
     },
   );
+
+  test(
+    'queued commitPending snapshots only items staged before it was called',
+    () async {
+      final service = UndoableRemovalService();
+      addTearDown(service.dispose);
+      final releaseFirst = Completer<void>();
+      final calls = <String>[];
+      const firstKey = UndoableRemovalKey('test', 'a');
+      const secondKey = UndoableRemovalKey('test', 'b');
+      const thirdKey = UndoableRemovalKey('test', 'c');
+
+      await service.stage(
+        UndoableRemovalAction(
+          key: firstKey,
+          commit: () async {
+            calls.add('commit:a');
+            await releaseFirst.future;
+          },
+          undo: () => calls.add('undo:a'),
+        ),
+      );
+      final firstCommit = service.commitPending();
+      await Future<void>.delayed(Duration.zero);
+
+      await service.stage(
+        UndoableRemovalAction(
+          key: secondKey,
+          commit: () => calls.add('commit:b'),
+          undo: () => calls.add('undo:b'),
+        ),
+      );
+      final secondCommit = service.commitPending();
+
+      await service.stage(
+        UndoableRemovalAction(
+          key: thirdKey,
+          commit: () => calls.add('commit:c'),
+          undo: () => calls.add('undo:c'),
+        ),
+      );
+
+      releaseFirst.complete();
+      expect(await firstCommit, 0);
+      expect(await secondCommit, 0);
+
+      expect(calls, <String>['commit:a', 'commit:b']);
+      expect(service.state.pendingCount, 1);
+      expect(service.state.isHidden(thirdKey), isTrue);
+      expect(await service.undoPending(), 0);
+      expect(calls, <String>['commit:a', 'commit:b', 'undo:c']);
+    },
+  );
 }

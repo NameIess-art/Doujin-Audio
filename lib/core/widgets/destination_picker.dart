@@ -67,9 +67,11 @@ class DestinationPicker extends StatelessWidget {
           ),
         if (emptyLabel case final label?)
           Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg + AppSpacing.md,
-              vertical: AppSpacing.md,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.xs,
             ),
             child: Text(label),
           ),

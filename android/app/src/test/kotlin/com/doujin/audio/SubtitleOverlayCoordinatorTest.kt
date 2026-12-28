@@ -39,16 +39,19 @@ class SubtitleOverlayCoordinatorTest {
     fun `stop before connection unbinds pending service without starting it and ignores late binder`() {
         val context = OverlayContext()
         val coordinator = SubtitleOverlayCoordinator(context)
-        assertTrue(coordinator.start())
+        val replies = mutableListOf<Boolean>()
+        coordinator.start { replies += it }
+        assertTrue(replies.isEmpty())
         val oldConnection = context.bound.single()
         assertEquals(0, context.starts)
 
         coordinator.stop()
         oldConnection.onServiceConnected(null, null)
 
+        assertEquals(listOf(false), replies)
         assertEquals(listOf(oldConnection), context.unbound)
         assertEquals(0, context.stops)
-        assertTrue(coordinator.start())
+        coordinator.start { replies += it }
         oldConnection.onServiceConnected(null, null)
         oldConnection.onServiceDisconnected(null)
         coordinator.stop()
@@ -60,14 +63,17 @@ class SubtitleOverlayCoordinatorTest {
     fun `repeated start does not register another pending binding and dispose cleanly unbinds`() {
         val context = OverlayContext()
         val coordinator = SubtitleOverlayCoordinator(context)
-        assertTrue(coordinator.start())
-        assertTrue(coordinator.start())
+        val replies = mutableListOf<Boolean>()
+        coordinator.start { replies += it }
+        coordinator.start { replies += it }
+        assertTrue(replies.isEmpty())
         assertEquals(1, context.bound.size)
         assertEquals(0, context.starts)
 
         coordinator.dispose()
         coordinator.dispose()
         context.bound.single().onServiceConnected(null, null)
+        assertEquals(listOf(false, false), replies)
 
         assertEquals(context.bound, context.unbound)
         assertEquals(0, context.starts)
@@ -78,13 +84,13 @@ class SubtitleOverlayCoordinatorTest {
     fun `disconnected service clears connection so subsequent start can rebind`() {
         val context = OverlayContext()
         val coordinator = SubtitleOverlayCoordinator(context)
-        assertTrue(coordinator.start())
+        coordinator.start { assertFalse(it) }
         val firstConnection = context.bound.single()
 
         firstConnection.onServiceDisconnected(null)
         assertEquals(listOf(firstConnection), context.unbound)
 
-        assertTrue(coordinator.start())
+        coordinator.start { assertFalse(it) }
         assertEquals(2, context.bound.size)
         coordinator.stop()
         assertEquals(context.bound, context.unbound)
@@ -95,13 +101,15 @@ class SubtitleOverlayCoordinatorTest {
     fun `failed binding reports false unbinds connection without startService and can retry`() {
         val context = OverlayContext().apply { bindResult = false }
         val coordinator = SubtitleOverlayCoordinator(context)
-        assertFalse(coordinator.start())
+        val replies = mutableListOf<Boolean>()
+        coordinator.start { replies += it }
+        assertEquals(listOf(false), replies)
         assertEquals(0, context.starts)
         assertEquals(0, context.stops)
         assertEquals(context.bound, context.unbound)
 
         context.bindResult = true
-        assertTrue(coordinator.start())
+        coordinator.start { assertFalse(it) }
         coordinator.stop()
         assertEquals(context.bound, context.unbound)
         assertEquals(0, context.starts)
@@ -112,11 +120,13 @@ class SubtitleOverlayCoordinatorTest {
         val context = OverlayContext()
         val coordinator = SubtitleOverlayCoordinator(context)
         ShadowSettings.setCanDrawOverlays(false)
-        assertFalse(coordinator.start())
+        val replies = mutableListOf<Boolean>()
+        coordinator.start { replies += it }
+        assertEquals(listOf(false), replies)
         assertTrue(context.bound.isEmpty())
 
         ShadowSettings.setCanDrawOverlays(true)
-        assertTrue(coordinator.start())
+        coordinator.start { replies += it }
         val firstConnection = context.bound.single()
 
         // Simulate permission lost before the service finishes attaching its overlay view.
@@ -125,15 +135,17 @@ class SubtitleOverlayCoordinatorTest {
         try {
             val binder = serviceController.get().onBind(null)
             firstConnection.onServiceConnected(null, binder)
+            assertEquals(listOf(false, false), replies)
             assertEquals(listOf(firstConnection), context.unbound)
 
             // Once permission is granted again, start() binds fresh instead of wedging.
             ShadowSettings.setCanDrawOverlays(true)
-            assertTrue(coordinator.start())
+            coordinator.start { replies += it }
             assertEquals(2, context.bound.size)
             context.bound.last().onServiceConnected(null, binder)
             assertEquals(1, context.unbound.size)
-            assertTrue(coordinator.start())
+            coordinator.start { replies += it }
+            assertEquals(listOf(false, false, true, true), replies)
             coordinator.stop()
             assertEquals(context.bound, context.unbound)
         } finally {

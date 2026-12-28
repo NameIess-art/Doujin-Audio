@@ -82,8 +82,28 @@ void main() {
           entry.value,
           reason: '${language.key}:${entry.key}',
         );
+        expect(
+          entry.value,
+          isNot(contains('???')),
+          reason: 'corrupted encoding at ${language.key}:${entry.key}',
+        );
+        expect(
+          entry.value,
+          isNot(contains('...')),
+          reason: 'use Unicode ellipsis … at ${language.key}:${entry.key}',
+        );
       }
     }
+  });
+
+  test('wiki failure copy is distinct from GitHub project failure copy', () {
+    for (final table in [appLanguageZh, appLanguageEn, appLanguageJa]) {
+      expect(
+        table['about_wiki_open_failed'],
+        isNot(table['about_github_open_failed']),
+      );
+    }
+    expect(appLanguageJa['my_folders'], 'コレクション');
   });
 
   test('about page localization keys are present in every language', () {

@@ -399,9 +399,10 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
         if (!next.empty()) EraseRecentDefaultLocked(next);
         if (!current_.empty() && current_ != next) {
           // Probe the old device off the UI thread and remember it briefly in
-          // case its state transition arrives after the probe.
-          RecordRecentDefaultLocked(current_, now);
-          previous_defaults_.push_back(std::move(current_));
+          // case its state transition arrives before the probe finishes.
+          const uint64_t generation = ++generation_;
+          RecordRecentDefaultLocked(current_, generation, now);
+          previous_defaults_.push_back(PendingDefault{std::move(current_), generation});
           probe_callback = on_default_changed_;
         }
         current_ = next;
@@ -414,35 +415,50 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
   // Runs CoreAudio GetDevice/GetState RPCs on a background threadpool worker
   // and posts kAudioEndpointChanged to the UI thread only if disconnected.
   void ProbePreviousDefaults(IMMDeviceEnumerator* enumerator) {
-    std::vector<std::wstring> previous_defaults;
+    std::vector<PendingDefault> previous_defaults;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       previous_defaults.swap(previous_defaults_);
     }
     if (previous_defaults.empty() || !enumerator) return;
-    std::vector<std::wstring> confirmed_disconnected;
-    for (const auto& id : previous_defaults) {
+    std::vector<PendingDefault> confirmed_disconnected;
+    std::vector<PendingDefault> confirmed_active;
+    for (const auto& entry : previous_defaults) {
       Microsoft::WRL::ComPtr<IMMDevice> device;
-      const auto result = enumerator->GetDevice(id.c_str(), &device);
+      const auto result = enumerator->GetDevice(entry.id.c_str(), &device);
       if (result == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
-        confirmed_disconnected.push_back(id);
+        confirmed_disconnected.push_back(entry);
         continue;
       }
       DWORD state = 0;
-      if (SUCCEEDED(result) && SUCCEEDED(device->GetState(&state)) &&
-          state != DEVICE_STATE_ACTIVE) {
-        confirmed_disconnected.push_back(id);
+      if (SUCCEEDED(result) && SUCCEEDED(device->GetState(&state))) {
+        if (state != DEVICE_STATE_ACTIVE) {
+          confirmed_disconnected.push_back(entry);
+        } else {
+          confirmed_active.push_back(entry);
+        }
       }
     }
-    if (confirmed_disconnected.empty()) return;
+    if (confirmed_disconnected.empty() && confirmed_active.empty()) return;
     HWND target = nullptr;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      for (const auto& id : confirmed_disconnected) {
-        EraseRecentDefaultLocked(id);
+      // A previous default that is still active after the switch was a manual
+      // output change, not an unplug; clear its pending window so unplugging it
+      // later does not falsely pause playback on the new default device.
+      for (const auto& entry : confirmed_active) {
+        EraseRecentDefaultByGenerationLocked(entry.id, entry.generation);
       }
-      disconnected_ = true;
-      target = window_;
+      bool should_notify = false;
+      for (const auto& entry : confirmed_disconnected) {
+        if (EraseRecentDefaultByGenerationLocked(entry.id, entry.generation)) {
+          should_notify = true;
+        }
+      }
+      if (should_notify) {
+        disconnected_ = true;
+        target = window_;
+      }
     }
     if (target) PostMessage(target, kAudioEndpointChanged, 0, 0);
   }
@@ -456,8 +472,14 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
   static constexpr ULONGLONG kRecentDefaultWindowMs = 5000;
   static constexpr size_t kMaxRecentDefaults = 8;
 
+  struct PendingDefault {
+    std::wstring id;
+    uint64_t generation;
+  };
+
   struct RecentDefault {
     std::wstring id;
+    uint64_t generation;
     ULONGLONG expires_at_ms;
   };
 
@@ -479,10 +501,24 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
     return true;
   }
 
-  void RecordRecentDefaultLocked(const std::wstring& id, ULONGLONG now) {
+  bool EraseRecentDefaultByGenerationLocked(const std::wstring& id,
+                                            uint64_t generation) {
+    const auto it = std::find_if(
+        recent_defaults_.begin(), recent_defaults_.end(),
+        [&id, generation](const RecentDefault& entry) {
+          return entry.id == id && entry.generation == generation;
+        });
+    if (it == recent_defaults_.end()) return false;
+    recent_defaults_.erase(it);
+    return true;
+  }
+
+  void RecordRecentDefaultLocked(const std::wstring& id, uint64_t generation,
+                                 ULONGLONG now) {
     const ULONGLONG expires_at = now + kRecentDefaultWindowMs;
     for (auto& entry : recent_defaults_) {
       if (entry.id == id) {
+        entry.generation = generation;
         entry.expires_at_ms = expires_at;
         return;
       }
@@ -490,13 +526,14 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
     if (recent_defaults_.size() >= kMaxRecentDefaults) {
       recent_defaults_.erase(recent_defaults_.begin());
     }
-    recent_defaults_.push_back(RecentDefault{id, expires_at});
+    recent_defaults_.push_back(RecentDefault{id, generation, expires_at});
   }
 
   HWND window_;
   std::wstring current_;
   std::mutex mutex_;
-  std::vector<std::wstring> previous_defaults_;
+  uint64_t generation_ = 0;
+  std::vector<PendingDefault> previous_defaults_;
   std::vector<RecentDefault> recent_defaults_;
   std::function<void()> on_default_changed_;
   bool disconnected_ = false;

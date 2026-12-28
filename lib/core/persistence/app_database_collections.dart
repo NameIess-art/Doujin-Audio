@@ -133,6 +133,72 @@ extension AppDatabaseCollections on AppDatabase {
   }
 }
 
+// Rename and rollback share the transaction that moves path-based labels.
+// Keep the original owner even after a restore has rotated the local device ID.
+Future<bool> _retargetCollectionBindings(
+  Transaction txn,
+  String from,
+  String to, {
+  required bool isFolder,
+}) async {
+  final batch = txn.batch();
+  for (final row in await txn.query('work_collection_bindings')) {
+    final rawData = row['data'];
+    if (rawData is! String || rawData.isEmpty) {
+      AppLogService.warning(
+        'work_collection_binding_retarget_invalid_data '
+        'id=${row['id']} type=${rawData.runtimeType}',
+      );
+      continue;
+    }
+    final Map<String, Object?> data;
+    try {
+      final decoded = jsonDecode(rawData);
+      if (decoded is! Map) {
+        AppLogService.warning(
+          'work_collection_binding_retarget_invalid_json id=${row['id']}',
+        );
+        continue;
+      }
+      data = <String, Object?>{
+        for (final entry in decoded.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+    } catch (error) {
+      AppLogService.warning(
+        'work_collection_binding_retarget_decode_failed '
+        'id=${row['id']} type=${error.runtimeType}',
+      );
+      continue;
+    }
+    final path = data['path'];
+    if (path is! String || path.isEmpty) {
+      AppLogService.warning(
+        'work_collection_binding_retarget_invalid_path '
+        'id=${row['id']} type=${path.runtimeType}',
+      );
+      continue;
+    }
+    if (isFolder
+        ? !PathMatcher.isWithinOrEqual(path, from)
+        : !PathMatcher.equalsNormalized(path, from)) {
+      continue;
+    }
+    data['path'] = PathMatcher.normalize(
+      PathMatcher.replaceWithinOrEqual(path, from, to),
+    );
+    batch.update(
+      'work_collection_bindings',
+      {'data': jsonEncode(data)},
+      where: 'id = ?',
+      whereArgs: [row['id']],
+    );
+  }
+  if (batch.length == 0) return false;
+  await batch.commit(noResult: true);
+  return true;
+}
+
 Map<String, String> _collectionData(String json) =>
     Map<String, String>.from(jsonDecode(json) as Map);
 

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import 'app_bottom_sheet.dart';
 import 'app_buttons.dart';
 import 'app_dialog.dart';
+import 'interaction_effects.dart';
 import 'app_transitions.dart';
 import 'windows_smooth_scroll_controller.dart';
 import 'unified_popup_menu.dart';
@@ -17,7 +17,7 @@ Future<T?> showAppInputPanel<T>({
   required BuildContext context,
   required AppEditPanelHeader header,
   double? preferredHeight = _singleFieldPanelHeight,
-  double maxWidth = 420,
+  double maxWidth = AppModalWidth.compact,
   Key? surfaceKey,
   required Widget Function(BuildContext context, double? height) builder,
 }) => showAppDialog<T>(
@@ -51,6 +51,8 @@ Future<T?> showAppTextInputPanel<T>({
   required String cancelLabel,
   required String submitLabel,
   required T? Function(String) parse,
+  String? Function(String)? validator,
+  String? invalidMessage,
   TextInputType? keyboardType,
   InputDecoration decoration = const InputDecoration(),
   Key? inputKey,
@@ -68,10 +70,16 @@ Future<T?> showAppTextInputPanel<T>({
     decoration: decoration,
     cancelLabel: cancelLabel,
     submitLabel: submitLabel,
-    onCancel: () => Navigator.pop(panelContext),
-    onSubmit: (text) {
+    onCancel: () => AppMenuHandle.dismissOf(panelContext),
+    onSubmitValidated: (text) {
+      final validationError = validator?.call(text);
+      if (validationError != null) return validationError;
       final result = parse(text);
-      if (result != null) Navigator.pop(panelContext, result);
+      if (result != null) {
+        AppMenuHandle.dismissOf(panelContext, result);
+        return null;
+      }
+      return invalidMessage;
     },
   ),
 );
@@ -114,6 +122,7 @@ class AppEditPanel extends StatelessWidget {
 
         final reducedMotion =
             MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        final effects = AppInteractionEffects.of(context);
         // Follow OS-animated keyboard insets directly without a chasing tween;
         // only animate panel-mode transitions when the keyboard is settled.
         final content = Align(
@@ -126,7 +135,9 @@ class AppEditPanel extends StatelessWidget {
         return AnimatedPadding(
           duration: reducedMotion || keyboardHeight > 0
               ? Duration.zero
-              : kAppMotionFast,
+              : editingInput
+              ? effects.menuSwitchEnterDuration
+              : effects.menuSwitchExitDuration,
           curve: kAppSpringCurve,
           padding: EdgeInsets.only(top: top),
           child: content,
@@ -144,27 +155,7 @@ class AppEditPanelSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final tokens = AppDesignTokens.of(context);
-    final radius = BorderRadius.circular(tokens.radiusOverlay);
-    return DecoratedBox(
-      key: surfaceKey,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: appOverlayBoxShadows(colors),
-      ),
-      child: Material(
-        color: appFloatingSurfaceColor(colors),
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(
-            color: appOverlayBorderColor(colors, tokens, elevated: true),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: child,
-      ),
-    );
+    return AppModalSurface(surfaceKey: surfaceKey, child: child);
   }
 }
 
@@ -193,11 +184,13 @@ class AppEditInput extends StatefulWidget {
     required this.initialValue,
     this.keyboardType,
     this.decoration = const InputDecoration(),
+    this.validator,
     required this.cancelLabel,
     required this.submitLabel,
     required this.onCancel,
-    required this.onSubmit,
-  });
+    this.onSubmit,
+    this.onSubmitValidated,
+  }) : assert(onSubmit != null || onSubmitValidated != null);
 
   final double? height;
   final AppEditPanelHeader header;
@@ -205,10 +198,12 @@ class AppEditInput extends StatefulWidget {
   final String initialValue;
   final TextInputType? keyboardType;
   final InputDecoration decoration;
+  final String? Function(String)? validator;
   final String cancelLabel;
   final String submitLabel;
   final VoidCallback onCancel;
-  final ValueChanged<String> onSubmit;
+  final ValueChanged<String>? onSubmit;
+  final String? Function(String)? onSubmitValidated;
 
   @override
   State<AppEditInput> createState() => _AppEditInputState();
@@ -216,11 +211,31 @@ class AppEditInput extends StatefulWidget {
 
 class _AppEditInputState extends State<AppEditInput> {
   late final _controller = TextEditingController(text: widget.initialValue);
+  final _focusNode = FocusNode();
+  String? _errorText;
 
   @override
   void dispose() {
     _controller.dispose();
+    _focusNode.dispose();
     super.dispose();
+  }
+
+  void _handleSubmit(String text) {
+    final error = widget.onSubmitValidated != null
+        ? widget.onSubmitValidated!(text)
+        : widget.validator?.call(text);
+    if (error != null && error.isNotEmpty) {
+      setState(() => _errorText = error);
+      _focusNode.requestFocus();
+      return;
+    }
+    if (_errorText != null) {
+      setState(() => _errorText = null);
+    }
+    if (widget.onSubmitValidated == null) {
+      widget.onSubmit?.call(text);
+    }
   }
 
   @override
@@ -233,21 +248,27 @@ class _AppEditInputState extends State<AppEditInput> {
         contextMenuBuilder: buildAppEditableTextMenu,
         key: widget.inputKey,
         controller: _controller,
+        focusNode: _focusNode,
         autofocus: true,
         keyboardType: widget.keyboardType,
-        decoration: widget.decoration,
+        decoration: widget.decoration.copyWith(
+          errorText: _errorText ?? widget.decoration.errorText,
+        ),
         textInputAction: TextInputAction.done,
-        onSubmitted: widget.onSubmit,
+        onChanged: (_) {
+          if (_errorText != null) setState(() => _errorText = null);
+        },
+        onSubmitted: _handleSubmit,
       ),
       cancelLabel: widget.cancelLabel,
       submitLabel: widget.submitLabel,
       onCancel: widget.onCancel,
-      onSubmit: () => widget.onSubmit(_controller.text),
+      onSubmit: () => _handleSubmit(_controller.text),
     );
   }
 }
 
-class AppEditPanelForm extends StatelessWidget {
+class AppEditPanelForm extends StatefulWidget {
   const AppEditPanelForm({
     super.key,
     this.height,
@@ -270,41 +291,72 @@ class AppEditPanelForm extends StatelessWidget {
   final VoidCallback? onSubmit;
 
   @override
+  State<AppEditPanelForm> createState() => _AppEditPanelFormState();
+}
+
+class _AppEditPanelFormState extends State<AppEditPanelForm> {
+  final GlobalKey _fieldsKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
-    final padding = scrollable
+    final padding = widget.scrollable
         ? const EdgeInsets.all(AppSpacing.lg)
         : const EdgeInsets.symmetric(
             horizontal: AppSpacing.lg,
             vertical: AppSpacing.sm,
           );
-    final headerGap = scrollable ? AppSpacing.md : AppSpacing.sm;
-    final footerGap = scrollable ? AppSpacing.lg : AppSpacing.sm;
+    final headerGap = widget.scrollable ? AppSpacing.md : AppSpacing.sm;
+    final footerGap = widget.scrollable ? AppSpacing.lg : AppSpacing.sm;
     final actions = AppBottomSheetActions(
-      cancelLabel: cancelLabel,
-      confirmLabel: submitLabel,
-      onCancel: onCancel,
-      onConfirm: onSubmit,
+      cancelLabel: widget.cancelLabel,
+      confirmLabel: widget.submitLabel,
+      onCancel: widget.onCancel,
+      onConfirm: widget.onSubmit,
     );
+    // Keep field state and focus intact when dynamic IME insets cross the
+    // compact height threshold.
+    final keyedFields = KeyedSubtree(key: _fieldsKey, child: widget.fields);
     return SizedBox(
       width: double.infinity,
-      height: height,
+      height: widget.height,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final hasBoundedHeight = constraints.hasBoundedHeight;
+          // On very short viewports (such as landscape mobile + IME), scroll
+          // header, field, and action buttons together to avoid overflow.
+          if (hasBoundedHeight && constraints.maxHeight < 176) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.xs,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  widget.header,
+                  const SizedBox(height: AppSpacing.xs),
+                  keyedFields,
+                  const SizedBox(height: AppSpacing.xs),
+                  actions,
+                ],
+              ),
+            ).withWindowsSmoothScroll();
+          }
           final fieldArea = hasBoundedHeight
               ? Flexible(
                   child: SingleChildScrollView(
-                    child: fields,
+                    child: keyedFields,
                   ).withWindowsSmoothScroll(),
                 )
-              : fields;
+              : keyedFields;
           return Padding(
             padding: padding,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                header,
+                widget.header,
                 SizedBox(height: headerGap),
                 fieldArea,
                 SizedBox(height: footerGap),

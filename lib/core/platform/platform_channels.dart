@@ -181,6 +181,8 @@ abstract final class SubtitleOverlayMethod {
   static const String stopOverlay = 'stopOverlay';
   static const String updateSubtitle = 'updateSubtitle';
   static const String updateStyle = 'updateStyle';
+  static const String getWindowWidth = 'getWindowWidth';
+  static const String windowWidthChanged = 'windowWidthChanged';
 }
 
 // ---------------------------------------------------------------------------

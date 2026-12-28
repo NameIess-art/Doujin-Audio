@@ -343,10 +343,15 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
     position.correctBy(0);
   }
 
-  Widget _searchError() => AppOperationFeedback(
-    message: _i18n.tr('operation_failed_retry'),
-    actionLabel: _i18n.tr('retry'),
-    onAction: () => setState(() => _request = null),
+  Widget _searchError() => Center(
+    child: AppEmptyState(
+      key: const ValueKey<String>('collection_search_error_state'),
+      icon: Icons.cloud_off_rounded,
+      title: _i18n.tr('operation_failed_retry'),
+      actionLabel: _i18n.tr('retry'),
+      actionIcon: Icons.refresh_rounded,
+      onAction: () => setState(() => _request = null),
+    ),
   );
 
   Widget _buildTile(WorkGroup group, CollectionWork work, double? width) {

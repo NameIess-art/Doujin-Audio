@@ -102,36 +102,57 @@ extension AppDatabaseAudioDetails on AppDatabase {
     });
   }
 
-  Future<void> upsertAudioDetailRecord(AudioDetailRecord detail) async {
-    await _runDatabaseWrite((db) async {
-      await db.transaction((transaction) async {
-        final batch = transaction.batch();
-        _writeAudioDetailRecordToBatch(batch, detail);
-        await batch.commit(noResult: true);
-        await _refreshLibrarySearchFtsForTargets(transaction, [
-          (detail.targetType, detail.targetPath),
-        ]);
-      });
-    });
+  Future<void> upsertAudioDetailRecord(AudioDetailRecord detail) =>
+      upsertAudioDetailRecords([detail]);
+
+  Future<void> upsertAudioDetailRecords(Iterable<AudioDetailRecord> details) {
+    final values = details.toList(growable: false);
+    if (values.isEmpty) return Future.value();
+    return _runDatabaseWrite(
+      (db) => db.transaction((txn) => _saveDetails(txn, values)),
+    );
   }
 
-  Future<void> upsertAudioDetailRecords(
-    Iterable<AudioDetailRecord> details,
-  ) async {
-    final values = details.toList(growable: false);
-    if (values.isEmpty) return;
-    await _runDatabaseWrite((db) async {
-      await db.transaction((transaction) async {
-        final batch = transaction.batch();
-        for (final detail in values) {
-          _writeAudioDetailRecordToBatch(batch, detail);
-        }
-        await batch.commit(noResult: true);
-        await _refreshLibrarySearchFtsForTargets(transaction, [
-          for (final detail in values) (detail.targetType, detail.targetPath),
-        ]);
-      });
-    });
+  Future<void> _saveDetails(Transaction txn, Iterable<AudioDetailRecord> details) async {
+    final byTarget = {
+      for (final detail in details)
+        (detail.targetType, PathMatcher.normalize(detail.targetPath)): detail,
+    };
+    if (byTarget.isEmpty) return;
+    final previous = {
+      for (final row in await _queryWhereIn(
+        txn, 'audio_details', 'target_path', byTarget.keys.map((key) => key.$2).toSet(),
+        columns: const ['target_type', 'target_path', 'rj_code'],
+      ))
+        (row['target_type'], row['target_path']): row['rj_code'],
+    };
+    final batch = txn.batch();
+    for (final detail in byTarget.values) {
+      _writeAudioDetailRecordToBatch(batch, detail);
+    }
+    await batch.commit(noResult: true);
+    await _refreshLibrarySearchFtsForTargets(txn, byTarget.keys);
+    final paths = <String>{};
+    for (final target in byTarget.keys) {
+      if ((previous[target] ?? '') == byTarget[target]!.rjCode) continue;
+      final rows = await _queryTimeSegmentLabelRowsForTarget(
+        txn, target.$2, isFolder: target.$1 == 'libraryRootFolder',
+        columns: const ['track_key'],
+      );
+      paths.addAll(rows.map((row) => row['track_key'] as String));
+    }
+    if (paths.isEmpty) return;
+    final identities = await _loadTimeSegmentPortableKeys(txn, paths);
+    final updates = txn.batch();
+    for (final path in paths) {
+      updates.update('time_segment_labels',
+        _timeSegmentPortableKeyFields(identities[path]),
+        where: 'track_match_key = ? AND track_key = ?',
+        whereArgs: [PathMatcher.equivalenceKey(path), path],
+      );
+    }
+    await updates.commit(noResult: true);
+    _hasPortableTimeSegmentLabels = null;
   }
 
   Future<void> deleteAudioDetailRecord({
@@ -185,16 +206,7 @@ extension AppDatabaseAudioDetails on AppDatabase {
     Iterable<TimeSegmentLabelRecord> labels,
   ) => _runDatabaseWrite(
     (db) => db.transaction((transaction) async {
-      final batch = transaction.batch();
-      final detailTargets = <(String, String)>[];
-      for (final detail in details) {
-        _writeAudioDetailRecordToBatch(batch, detail);
-        detailTargets.add((detail.targetType, detail.targetPath));
-      }
-      await batch.commit(noResult: true);
-      if (detailTargets.isNotEmpty) {
-        await _refreshLibrarySearchFtsForTargets(transaction, detailTargets);
-      }
+      await _saveDetails(transaction, details);
       final labelList = [
         for (final label in labels)
           (
@@ -209,7 +221,18 @@ extension AppDatabaseAudioDetails on AppDatabase {
         labelList.map((item) => item.label.trackKey),
       );
       final existingById = <String, ({String trackKey, int updatedAtMs})?>{};
+      final deletedAtById = <String, int>{};
       Future<void> loadConflicts(Iterable<String> batchIds) async {
+        for (final row in await _queryWhereIn(
+          transaction,
+          'sync_deleted_time_segments',
+          'id',
+          batchIds,
+          columns: const ['id', 'deleted_at_ms'],
+        )) {
+          deletedAtById[row['id'] as String] =
+              (row['deleted_at_ms'] as num).toInt();
+        }
         for (final id in batchIds) {
           existingById[id] = null;
         }
@@ -243,7 +266,7 @@ extension AppDatabaseAudioDetails on AppDatabase {
         if (existing == null) {
           final mappedId = '$id$suffix';
           final mappedExisting = existingById[mappedId];
-          if (mappedExisting != null) {
+          if (mappedExisting != null || deletedAtById.containsKey(mappedId)) {
             id = mappedId;
             existing = mappedExisting;
           }
@@ -255,8 +278,18 @@ extension AppDatabaseAudioDetails on AppDatabase {
           if (!existingById.containsKey(id)) await loadConflicts([id]);
           existing = existingById[id];
         }
+        final deletedAt = deletedAtById[id];
+        if (deletedAt != null && deletedAt >= label.updatedAtMs) continue;
         if (existing != null && existing.updatedAtMs >= label.updatedAtMs) {
           continue;
+        }
+        if (deletedAt != null) {
+          labelBatch.delete(
+            'sync_deleted_time_segments',
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+          deletedAtById.remove(id);
         }
         existingById[id] = (
           trackKey: label.trackKey,
@@ -415,7 +448,7 @@ extension AppDatabaseAudioDetails on AppDatabase {
     required String newTrackKey,
   }) async {
     if (oldTrackKey == newTrackKey) return;
-    await _runDatabaseWrite(
+    final changed = await _runDatabaseWrite(
       (db) => db.transaction((txn) async {
         final rows = await _queryTimeSegmentLabelRowsForTarget(
           txn,
@@ -425,7 +458,8 @@ extension AppDatabaseAudioDetails on AppDatabase {
         );
         final batch = txn.batch();
         final newMatchKey = PathMatcher.equivalenceKey(newTrackKey);
-        if (rows.isEmpty) return;
+        final changed = await _retargetCollectionBindings(txn, oldTrackKey, newTrackKey, isFolder: false);
+        if (rows.isEmpty) return changed;
         final identity = (await _loadTimeSegmentPortableKeys(txn, [
           newTrackKey,
         ]))[newTrackKey];
@@ -450,14 +484,18 @@ extension AppDatabaseAudioDetails on AppDatabase {
           await batch.commit(noResult: true);
           _hasPortableTimeSegmentLabels = null;
         }
+        return changed;
       }),
     );
+    if (changed) _collectionChanges.add(null);
   }
 
   Future<void> retargetTimeSegmentLabelsWithinPath({
     required String oldRoot,
     required String newRoot,
-  }) => _runDatabaseWrite(
+  }) async {
+    if (oldRoot == newRoot) return;
+    final changed = await _runDatabaseWrite(
     (db) => db.transaction((txn) async {
       final rows = await _queryTimeSegmentLabelRowsForTarget(
         txn,
@@ -491,8 +529,11 @@ extension AppDatabaseAudioDetails on AppDatabase {
       if (paths.isNotEmpty) {
         _hasPortableTimeSegmentLabels = null;
       }
+      return _retargetCollectionBindings(txn, oldRoot, newRoot, isFolder: true);
     }),
   );
+    if (changed) _collectionChanges.add(null);
+  }
 }
 
 Future<Iterable<Map<String, Object?>>> _queryTimeSegmentLabelRowsForTarget(

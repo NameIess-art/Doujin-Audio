@@ -187,32 +187,37 @@ final class UndoableRemovalService {
     });
   }
 
-  Future<int> commitPending() => _serialize(() async {
-    if (_pending.isEmpty) return 0;
+  Future<int> commitPending() {
+    if (_disposed || _pending.isEmpty) return Future<int>.value(0);
+    // Snapshot the expiring batch immediately so items staged while an earlier
+    // commit is still running keep their own undo window.
     final actions = _pending.toList(growable: false);
+    final batchKeys = _pendingKeys.toList(growable: false);
     _pending.clear();
-    _committing.addAll(_pendingKeys);
     _pendingKeys.clear();
+    _committing.addAll(batchKeys);
     _emit(batchChanged: true);
-    final failed = <UndoableRemovalKey>[];
-    for (final action in actions) {
-      try {
-        await action.commit();
-      } catch (_) {
-        failed.addAll(action.keys);
+    return _serialize(() async {
+      final failed = <UndoableRemovalKey>[];
+      for (final action in actions) {
         try {
-          if (action.undo != null) await action.undo!();
+          await action.commit();
         } catch (_) {
-          // The original failure remains authoritative.
+          failed.addAll(action.keys);
+          try {
+            if (action.undo != null) await action.undo!();
+          } catch (_) {
+            // The original failure remains authoritative.
+          }
         }
       }
-    }
-    // Commits run serially. Keep the entire batch hidden until the last
-    // operation settles so consumers never observe partial snapshots.
-    _committing.clear();
-    _emit(restoredKeys: failed);
-    return failed.length;
-  });
+      // Commits run serially. Keep the batch hidden until its last operation
+      // settles, and release only this batch's keys so newer batches stay hidden.
+      _committing.removeAll(batchKeys);
+      _emit(restoredKeys: failed);
+      return failed.length;
+    });
+  }
 
   Future<T> _serialize<T>(Future<T> Function() operation) {
     final result = Completer<T>();

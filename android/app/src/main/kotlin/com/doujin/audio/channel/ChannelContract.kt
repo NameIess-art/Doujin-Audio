@@ -10,6 +10,7 @@ internal object ChannelErrorCodes {
     const val QUEUE_RESYNC_REQUIRED = "queue_resync_required"
     const val PLATFORM_ERROR = "platform_error"
     const val UNEXPECTED = "unexpected"
+    const val AUDIO_DEVICE_DISCONNECTED = "audio_device_disconnected"
 }
 
 internal fun channelSuccess(value: Any?): Map<String, Any?> = mapOf(

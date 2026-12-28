@@ -155,6 +155,22 @@ class NativePlaybackFocusRecoveryCoordinatorTest {
     }
 
     @Test
+    fun `disconnect reports held and cancelled starts after the resumable playback batch`() {
+        val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("playing", "held"))
+        host.deviceTargets = listOf("playing", "held")
+        host.batchTargets = listOf("playing")
+        host.pendingStarts = listOf("held", "preparing", "restoring")
+
+        NativePlaybackFocusRecoveryCoordinator(host, FakeAudioFocusAccess(isHeld = true))
+            .onAudioDeviceDisconnected()
+
+        assertEquals(listOf("playing", "held"), host.paused)
+        assertEquals(listOf(listOf("playing")), host.devicePauseBatches)
+        assertEquals(listOf("playing", "held", "preparing", "restoring"), host.disconnectEvents.single())
+        assertEquals(listOf("sessions", "resumePauseBatch", "audioDeviceDisconnected"), host.publications)
+    }
+
+    @Test
     fun `headphones only overrides continue and blocks a pending focus resume on speaker`() {
         val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a", "b"))
         host.behavior = host.behavior.copy(headphonesOnly = true, pauseOnAudioDeviceDisconnect = false)
@@ -171,13 +187,16 @@ class NativePlaybackFocusRecoveryCoordinatorTest {
     @Test
     fun `device disconnect with pause disabled leaves playback and recovery alone`() {
         val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a"))
-        host.behavior = host.behavior.copy(pauseOnAudioDeviceDisconnect = false)
+        host.behavior = host.behavior.copy(headphonesOnly = false, pauseOnAudioDeviceDisconnect = false)
+        host.pendingStarts = listOf("preparing")
         val coordinator = NativePlaybackFocusRecoveryCoordinator(host, FakeAudioFocusAccess())
 
         coordinator.onAudioDeviceDisconnected()
 
         assertTrue(host.paused.isEmpty())
         assertTrue(host.devicePauseBatches.isEmpty())
+        assertTrue(host.disconnectEvents.isEmpty())
+        assertEquals(listOf("preparing"), host.pendingStarts)
     }
 
     @Test
@@ -237,6 +256,8 @@ private class FakeAudioFocusAccess(
 private class FakeFocusRecoveryHost(
     val activeIds: LinkedHashSet<String>
 ) : NativePlaybackFocusRecoveryHost {
+    var deviceTargets: List<String>? = null
+    var batchTargets: List<String>? = null
     override fun outputAllowed() = !behavior.headphonesOnly
     override var behavior = StoredPlaybackBehavior()
     override var playbackSuspended = false
@@ -245,8 +266,13 @@ private class FakeFocusRecoveryHost(
     val duckMultipliers = mutableListOf<Float>()
     val clearedIntents = mutableListOf<String>()
     val devicePauseBatches = mutableListOf<List<String>>()
+    var pendingStarts = emptyList<String>()
+    val disconnectEvents = mutableListOf<List<String>>()
+    val publications = mutableListOf<String>()
     var clearAllRecoveryCount = 0
     override fun activePlaybackSessionIds(): List<String> = activeIds.toList()
+    override fun devicePauseTargets(): List<String> = deviceTargets ?: activePlaybackSessionIds()
+    override fun devicePauseBatchTargets(): List<String> = batchTargets ?: devicePauseTargets()
     override fun sessionExists(sessionId: String): Boolean = sessionId in activeIds
     override fun pause(sessionId: String) { paused += sessionId }
     override fun play(sessionId: String) { played += sessionId }
@@ -254,8 +280,17 @@ private class FakeFocusRecoveryHost(
     override fun clearPlaybackIntent(sessionId: String) { clearedIntents += sessionId }
     override fun clearAllPlaybackRecovery() { clearAllRecoveryCount += 1 }
     override fun applyFocusDuckMultiplier(multiplier: Float) { duckMultipliers += multiplier }
-    override fun publishDevicePauseBatch(sessionIds: List<String>) { devicePauseBatches += sessionIds }
-    override fun publishAllSessions() = Unit
+    override fun cancelPendingPlaybackStartsForDeviceDisconnect() =
+        pendingStarts.also { pendingStarts = emptyList() }
+    override fun publishDevicePauseBatch(sessionIds: List<String>) {
+        publications += "resumePauseBatch"
+        devicePauseBatches += sessionIds
+    }
+    override fun publishAudioDeviceDisconnected(sessionIds: List<String>) {
+        publications += "audioDeviceDisconnected"
+        disconnectEvents += sessionIds
+    }
+    override fun publishAllSessions() { publications += "sessions" }
     override fun persistNow() = Unit
     override fun schedulePersist() = Unit
     override fun syncForeground() = Unit

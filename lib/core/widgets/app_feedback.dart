@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
@@ -23,6 +24,9 @@ enum AppFeedbackTone { info, success, warning, destructive }
 enum AppFeedbackDismissReason { timeout, action, swipe, replaced, updated }
 
 const Duration kUndoableRemovalFeedbackDuration = Duration(seconds: 5);
+const Duration kAccessibleUndoableRemovalFeedbackDuration = Duration(
+  seconds: 30,
+);
 const String _undoableRemovalFeedbackGroup = 'undoable-removal';
 
 class _FeedbackPayload {
@@ -229,7 +233,9 @@ void showAppSnackBar(
       iconWidget: iconWidget,
       iconColor: iconColor,
       duration: isUndoAction
-          ? kUndoableRemovalFeedbackDuration
+          ? (MediaQuery.accessibleNavigationOf(context)
+                ? kAccessibleUndoableRemovalFeedbackDuration
+                : kUndoableRemovalFeedbackDuration)
           : duration ??
                 (tone == AppFeedbackTone.destructive
                     ? const Duration(seconds: 5)
@@ -476,13 +482,19 @@ void _showPendingUndoableRemovalOnOverlay(
       explicitOverlay ??
       MobileOverlayInset.menuOverlayOf(context) ??
       Overlay.of(context);
+  final accessibleNavigation = MediaQuery.accessibleNavigationOf(context);
+  final feedbackDuration = accessibleNavigation
+      ? kAccessibleUndoableRemovalFeedbackDuration
+      : kUndoableRemovalFeedbackDuration;
   final nextMessage = count == 1 ? message : batchMessage(count);
-  if (_activeFeedbackReplacementGroup == _undoableRemovalFeedbackGroup &&
+  if (_activeFeedbackEntry != null &&
+      _activeFeedbackEntry!.mounted &&
+      _activeFeedbackReplacementGroup == _undoableRemovalFeedbackGroup &&
       identical(_activeFeedbackReplacementOwner, service) &&
       _activeFeedbackOverlay == targetOverlay &&
       _activeFeedbackUpdateMessage != null) {
     _activeFeedbackUpdateMessage!(nextMessage);
-    _activeFeedbackResetDuration?.call(kUndoableRemovalFeedbackDuration, true);
+    _activeFeedbackResetDuration?.call(feedbackDuration, true);
     return;
   }
   _showTopFeedback(
@@ -491,7 +503,7 @@ void _showPendingUndoableRemovalOnOverlay(
       message: nextMessage,
       tone: AppFeedbackTone.destructive,
       icon: icon,
-      duration: kUndoableRemovalFeedbackDuration,
+      duration: feedbackDuration,
       actionLabel: undoLabel,
       onAction: () => unawaited(
         service.undoPending().then((failures) {
@@ -1018,11 +1030,15 @@ class _FeedbackAnimationWrapper extends StatefulWidget {
 }
 
 class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   late final Animation<double> _opacity;
   late final Animation<Offset> _slide;
   late final Animation<double> _scale;
+  final FocusNode _focusNode = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   Timer? _expiryTimer;
   Timer? _countdownTimer;
   int? _remainingSeconds;
@@ -1030,14 +1046,18 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   Duration? _remainingDuration;
   final Stopwatch _activeDurationStopwatch = Stopwatch();
   bool _pausedByDrag = false;
+  bool _pausedByFocus = false;
+  bool get _isPaused => _pausedByDrag || _pausedByFocus;
   late bool _currentShowCountdown;
   bool _dismissing = false;
   bool _tickerModeEnabled = true;
+  bool _accessibleNavigation = false;
   VoidCallback? _onDismissed;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentShowCountdown = widget.showCountdown;
     _controller = AnimationController(
       vsync: this,
@@ -1078,6 +1098,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _accessibleNavigation = MediaQuery.accessibleNavigationOf(context);
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     _handleAnimationStatus(_controller.status);
     if (!_tickerModeEnabled && _dismissing) {
@@ -1085,6 +1106,37 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
       _onDismissed = null;
       if (onDismissed != null) scheduleMicrotask(onDismissed);
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant _FeedbackAnimationWrapper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.transitionDuration != widget.transitionDuration) {
+      _controller.duration = widget.transitionDuration;
+    }
+    if (oldWidget.reverseTransitionDuration !=
+        widget.reverseTransitionDuration) {
+      _controller.reverseDuration = widget.reverseTransitionDuration;
+      if (_dismissing && widget.reverseTransitionDuration == Duration.zero) {
+        final onDismissed = _onDismissed;
+        _onDismissed = null;
+        if (onDismissed != null) scheduleMicrotask(onDismissed);
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    // Release transient hover/focus pause when the window loses focus so a
+    // missed exit event cannot freeze the undo window indefinitely.
+    if (!_accessibleNavigation && _focusNode.hasFocus) {
+      _focusNode.unfocus();
+    }
+    _updatePausedState(
+      drag: false,
+      focus: _accessibleNavigation ? null : false,
+    );
   }
 
   void _startDuration(Duration? duration, bool showCountdown) {
@@ -1101,8 +1153,23 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     final totalSeconds = (duration.inMilliseconds / 1000).ceil();
     _totalSeconds = totalSeconds > 0 ? totalSeconds : 1;
     _remainingSeconds = _totalSeconds;
-    if (!_pausedByDrag) {
+    if (!_focusNode.hasFocus) {
+      _pausedByFocus = false;
+    }
+    if (!_isPaused) {
       _scheduleActiveTimers(duration, showCountdown);
+    }
+  }
+
+  void _syncRemainingSeconds(Duration remaining) {
+    if (!_currentShowCountdown || _totalSeconds <= 1 || !mounted) return;
+    final next = (remaining.inMilliseconds / 1000)
+        .ceil()
+        .clamp(1, _totalSeconds);
+    if (_remainingSeconds != next) {
+      setState(() {
+        _remainingSeconds = next;
+      });
     }
   }
 
@@ -1113,7 +1180,7 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
       ..reset()
       ..start();
     if (showCountdown && _totalSeconds > 1) {
-      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      void tickCountdown() {
         if (!mounted) return;
         final current = _remainingSeconds;
         if (current != null && current > 1) {
@@ -1121,7 +1188,24 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
             _remainingSeconds = current - 1;
           });
         }
-      });
+      }
+
+      final remainderMs = remaining.inMilliseconds % 1000;
+      if (remainderMs > 0) {
+        _countdownTimer = Timer(Duration(milliseconds: remainderMs), () {
+          if (!mounted) return;
+          tickCountdown();
+          _countdownTimer = Timer.periodic(
+            const Duration(seconds: 1),
+            (_) => tickCountdown(),
+          );
+        });
+      } else {
+        _countdownTimer = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => tickCountdown(),
+        );
+      }
     }
     // Undo expires on its wall-clock deadline even if rendering is paused.
     _expiryTimer = Timer(remaining, () {
@@ -1129,12 +1213,18 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     });
   }
 
-  void _handlePauseChanged(bool paused) {
-    if (_pausedByDrag == paused || _dismissing || _remainingDuration == null) {
+  void _updatePausedState({bool? drag, bool? focus}) {
+    final wasPaused = _isPaused;
+    if (drag != null) _pausedByDrag = drag;
+    if (focus != null) _pausedByFocus = focus;
+    final nowPaused = _isPaused;
+    if (!mounted ||
+        wasPaused == nowPaused ||
+        _dismissing ||
+        _remainingDuration == null) {
       return;
     }
-    _pausedByDrag = paused;
-    if (paused) {
+    if (nowPaused) {
       _activeDurationStopwatch.stop();
       final elapsed = _activeDurationStopwatch.elapsed;
       final left = _remainingDuration! - elapsed;
@@ -1143,9 +1233,22 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
           : const Duration(milliseconds: 250);
       _expiryTimer?.cancel();
       _countdownTimer?.cancel();
+      _syncRemainingSeconds(_remainingDuration!);
     } else {
+      _syncRemainingSeconds(_remainingDuration!);
       _scheduleActiveTimers(_remainingDuration!, _currentShowCountdown);
     }
+  }
+
+  void _handlePauseChanged(bool paused) => _updatePausedState(drag: paused);
+
+  void _handleFocusPauseChanged(bool hasFocus) {
+    final allowFocusPause =
+        hasFocus &&
+        (_accessibleNavigation ||
+            FocusManager.instance.highlightMode ==
+                FocusHighlightMode.traditional);
+    _updatePausedState(focus: allowFocusPause);
   }
 
   void resetDuration(Duration? duration, bool showCountdown) {
@@ -1162,7 +1265,9 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     if (_dismissing) return;
     _expiryTimer?.cancel();
     _countdownTimer?.cancel();
-    if (widget.transitionDuration == Duration.zero || !_tickerModeEnabled) {
+    if (widget.transitionDuration == Duration.zero ||
+        widget.reverseTransitionDuration == Duration.zero ||
+        !_tickerModeEnabled) {
       onComplete();
       return;
     }
@@ -1178,10 +1283,12 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _expiryTimer?.cancel();
     _onDismissed = null;
     UiInteractionCoordinator.instance.cancelInteraction(this);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1204,16 +1311,38 @@ class _FeedbackAnimationWrapperState extends State<_FeedbackAnimationWrapper>
     );
     return IgnorePointer(
       ignoring: _dismissing,
-      child: ExcludeFocus(
-        excluding: _dismissing,
-        child: ExcludeSemantics(
+      child: TapRegion(
+        onTapOutside: (_) {
+          if (_focusNode.hasFocus) {
+            _focusNode.unfocus();
+          }
+        },
+        child: ExcludeFocus(
           excluding: _dismissing,
-          child: appearance == null || !widget.effects.animateDecorativeScale
-              ? content
-              : SlideTransition(
-                  position: _slide,
-                  child: ScaleTransition(scale: _scale, child: content),
-                ),
+          child: Focus(
+            focusNode: _focusNode,
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: _handleFocusPauseChanged,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape &&
+                  _focusNode.hasFocus) {
+                _focusNode.unfocus();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: ExcludeSemantics(
+              excluding: _dismissing,
+              child: appearance == null || !widget.effects.animateDecorativeScale
+                  ? content
+                  : SlideTransition(
+                      position: _slide,
+                      child: ScaleTransition(scale: _scale, child: content),
+                    ),
+            ),
+          ),
         ),
       ),
     );
@@ -1247,6 +1376,7 @@ class _VerticalSwipeDismissWrapperState
     transformer: (value) => (1.0 + value / 100.0).clamp(0.0, 1.0),
   );
   bool _isOffsetActive = false;
+  bool _dragActive = false;
 
   @override
   void initState() {
@@ -1272,23 +1402,30 @@ class _VerticalSwipeDismissWrapperState
 
   @override
   void dispose() {
+    if (_dragActive) {
+      _dragActive = false;
+      widget.onDragActiveChanged?.call(false);
+    }
     _resetController.dispose();
     _offsetY.dispose();
     super.dispose();
   }
 
   void _handleDragStart(DragStartDetails _) {
+    _dragActive = true;
     widget.onDragActiveChanged?.call(true);
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
     _resetController.stop();
+    _dragActive = true;
     widget.onDragActiveChanged?.call(true);
     final next = (_offsetY.value + details.delta.dy).clamp(-120.0, 0.0);
     _setOffset(next);
   }
 
   void _handleDragEnd(DragEndDetails details) {
+    _dragActive = false;
     widget.onDragActiveChanged?.call(false);
     final velocity = details.velocity.pixelsPerSecond.dy;
     final currentOffset = _offsetY.value;

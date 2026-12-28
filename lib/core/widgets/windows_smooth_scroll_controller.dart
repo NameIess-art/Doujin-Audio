@@ -146,13 +146,12 @@ class _WindowsSmoothScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   void pointerScroll(double delta) {
+    final current = activity;
+    if (current is DragScrollActivity) return;
     if (delta == 0 || _disableAnimations) {
       super.pointerScroll(delta);
       return;
     }
-
-    final current = activity;
-    if (current is DragScrollActivity) return;
 
     // A reversal starts from the visible offset and drops the untraveled
     // distance in the old direction.

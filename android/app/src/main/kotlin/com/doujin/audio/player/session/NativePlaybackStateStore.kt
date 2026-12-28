@@ -121,11 +121,14 @@ object NativePlaybackStateStore {
     private val revisionLock = Any()
     private val stagedLock = Any()
     private val playbackBehaviorLock = Any()
+    private val playbackBehaviorCacheLock = Any()
     @PublishedApi internal val timerStateLock = Any()
     @Volatile private var cachedTimerRuntimeState: CachedSnapshot<StoredPlaybackTimerRuntimeState?>? = null
+    @Volatile private var cachedCompletedTimerGeneration: CachedSnapshot<Int?>? = null
     @Volatile private var cachedPausedSessionIds: CachedSnapshot<List<String>>? = null
     @Volatile private var cachedTimerCandidateSessionIds: CachedSnapshot<List<String>>? = null
     @Volatile private var cachedPlaybackBehavior: CachedSnapshot<StoredPlaybackBehavior>? = null
+    private val playbackBehaviorWriteSequence = AtomicLong()
     private val temporarySessions = ConcurrentHashMap<String, StoredNativePlaybackSession>()
     private val stagedSessions = mutableMapOf<String, StoredNativePlaybackSession>()
     private val persistedRevisions = mutableMapOf<String, Long>()
@@ -139,21 +142,6 @@ object NativePlaybackStateStore {
     internal fun cachedPlaybackBehavior(context: Context): StoredPlaybackBehavior? {
         val owner = context.applicationContext
         return cachedPlaybackBehavior?.takeIf { it.owner === owner }?.value
-    }
-
-    internal fun resolvePlaybackBehaviorOnCreate(
-        context: Context,
-        onLoadedAsync: (StoredPlaybackBehavior) -> Unit
-    ): StoredPlaybackBehavior {
-        cachedPlaybackBehavior(context)?.let { cached ->
-            preloadAsync(context)
-            return cached
-        }
-        if (android.os.Build.FINGERPRINT == "robolectric") {
-            return loadPlaybackBehavior(context)
-        }
-        preloadAsync(context, onLoadedAsync)
-        return StoredPlaybackBehavior()
     }
 
     internal fun preloadAsync(
@@ -380,10 +368,36 @@ object NativePlaybackStateStore {
     private const val keyPausedSessionIds = "paused_session_ids"
     private const val keyTimerCandidateSessionIds = "timer_candidate_session_ids"
     private const val keyTimerRuntimeState = "timer_runtime_state_v3"
+    private const val keyLastCompletedTimerGeneration = "last_completed_timer_generation_v1"
     private const val keyPlaybackBehavior = "playback_behavior_v1"
 
     fun savePlaybackBehavior(context: Context, behavior: StoredPlaybackBehavior) {
         val owner = context.applicationContext
+        val sequence = synchronized(playbackBehaviorCacheLock) {
+            cachedPlaybackBehavior = CachedSnapshot(owner, behavior)
+            playbackBehaviorWriteSequence.incrementAndGet()
+        }
+        synchronized(playbackBehaviorLock) {
+            if (playbackBehaviorWriteSequence.get() != sequence) return
+            writePlaybackBehaviorToPrefs(owner, behavior)
+        }
+    }
+
+    fun savePlaybackBehaviorAsync(context: Context, behavior: StoredPlaybackBehavior) {
+        val owner = context.applicationContext
+        val sequence = synchronized(playbackBehaviorCacheLock) {
+            cachedPlaybackBehavior = CachedSnapshot(owner, behavior)
+            playbackBehaviorWriteSequence.incrementAndGet()
+        }
+        executeOnPersistenceExecutor {
+            synchronized(playbackBehaviorLock) {
+                if (playbackBehaviorWriteSequence.get() != sequence) return@synchronized
+                writePlaybackBehaviorToPrefs(owner, behavior)
+            }
+        }
+    }
+
+    private fun writePlaybackBehaviorToPrefs(owner: Context, behavior: StoredPlaybackBehavior) {
         val encoded = JSONObject()
             .put("privatePlayback", behavior.privatePlayback)
             .put("headphonesOnly", behavior.headphonesOnly)
@@ -394,23 +408,33 @@ object NativePlaybackStateStore {
                 "resumeAfterTransientAudioFocusGain",
                 behavior.resumeAfterTransientAudioFocusGain
             )
-        synchronized(playbackBehaviorLock) {
-            cachedPlaybackBehavior = CachedSnapshot(owner, behavior)
-            owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-                .edit()
-                .putString(keyPlaybackBehavior, encoded.toString())
-                .apply()
-        }
+        owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            .edit()
+            .putString(keyPlaybackBehavior, encoded.toString())
+            .apply()
     }
 
     fun loadPlaybackBehavior(context: Context): StoredPlaybackBehavior {
         val owner = context.applicationContext
         cachedPlaybackBehavior?.let { if (it.owner === owner) return it.value }
         return synchronized(playbackBehaviorLock) {
-            cachedPlaybackBehavior?.let { if (it.owner === owner) return@synchronized it.value }
+            var cached: StoredPlaybackBehavior? = null
+            var sequenceBefore = 0L
+            synchronized(playbackBehaviorCacheLock) {
+                cached = cachedPlaybackBehavior?.takeIf { it.owner === owner }?.value
+                sequenceBefore = playbackBehaviorWriteSequence.get()
+            }
+            cached?.let { return@synchronized it }
             val loaded = readPlaybackBehaviorFromPrefs(owner)
-            cachedPlaybackBehavior = CachedSnapshot(owner, loaded)
-            loaded
+            synchronized(playbackBehaviorCacheLock) {
+                val newer = cachedPlaybackBehavior?.takeIf { it.owner === owner }?.value
+                if (newer != null && playbackBehaviorWriteSequence.get() != sequenceBefore) {
+                    newer
+                } else {
+                    cachedPlaybackBehavior = CachedSnapshot(owner, loaded)
+                    loaded
+                }
+            }
         }
     }
 
@@ -667,6 +691,40 @@ object NativePlaybackStateStore {
         owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
             .edit()
             .remove(keyTimerRuntimeState)
+            .apply()
+    }
+
+    fun recordCompletedTimerGeneration(context: Context, generation: Int) = withTimerState {
+        val owner = context.applicationContext
+        cachedCompletedTimerGeneration = CachedSnapshot(owner, generation)
+        owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(keyLastCompletedTimerGeneration, generation)
+            .apply()
+    }
+
+    fun loadCompletedTimerGeneration(context: Context): Int? {
+        val owner = context.applicationContext
+        cachedCompletedTimerGeneration?.let { if (it.owner === owner) return it.value }
+        return withTimerState {
+            cachedCompletedTimerGeneration?.let { if (it.owner === owner) return@withTimerState it.value }
+            val prefs = owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            val loaded = if (prefs.contains(keyLastCompletedTimerGeneration)) {
+                prefs.getInt(keyLastCompletedTimerGeneration, 0)
+            } else {
+                null
+            }
+            cachedCompletedTimerGeneration = CachedSnapshot(owner, loaded)
+            loaded
+        }
+    }
+
+    fun clearCompletedTimerGeneration(context: Context) = withTimerState {
+        val owner = context.applicationContext
+        cachedCompletedTimerGeneration = CachedSnapshot(owner, null)
+        owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            .edit()
+            .remove(keyLastCompletedTimerGeneration)
             .apply()
     }
 }

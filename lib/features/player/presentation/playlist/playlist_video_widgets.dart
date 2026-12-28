@@ -1596,8 +1596,8 @@ class _SessionVideoFullscreenPageState
                                   'fullscreen_video_feedback_card',
                                 ),
                                 color: Colors.black.withValues(alpha: 0.72),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
+                                shape: const RoundedRectangleBorder(
+                                  borderRadius: AppRadius.borderSection,
                                 ),
                                 clipBehavior: Clip.antiAlias,
                                 child: Padding(

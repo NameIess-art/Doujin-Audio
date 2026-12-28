@@ -22,6 +22,10 @@ bool mergedLibraryTrackHasChanges(MusicTrack existing, MusicTrack scanned) {
 }
 
 MusicTrack mergeLibraryTrackState(MusicTrack existing, MusicTrack scanned) {
+  final changed = existing.fileSizeBytes != null && scanned.fileSizeBytes != null &&
+          existing.fileSizeBytes != scanned.fileSizeBytes ||
+      existing.modifiedAt != null && scanned.modifiedAt != null &&
+          existing.modifiedAt!.millisecondsSinceEpoch != scanned.modifiedAt!.millisecondsSinceEpoch;
   return MusicTrack(
     path: existing.path,
     displayName: scanned.displayName,
@@ -46,8 +50,8 @@ MusicTrack mergeLibraryTrackState(MusicTrack existing, MusicTrack scanned) {
     remoteMetadataKind:
         existing.remoteMetadataKind ?? scanned.remoteMetadataKind,
     remoteMetadata: existing.remoteMetadata ?? scanned.remoteMetadata,
-    duration: existing.duration == Duration.zero
-        ? scanned.duration
+    duration: changed || existing.duration <= Duration.zero
+        ? (scanned.duration > Duration.zero ? scanned.duration : Duration.zero)
         : existing.duration,
   );
 }

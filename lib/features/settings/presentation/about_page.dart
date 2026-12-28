@@ -327,7 +327,7 @@ class _AboutVersionTile extends StatelessWidget {
       trailing: FutureBuilder<AppVersionInfo>(
         future: versionFuture,
         builder: (context, snapshot) => Text(
-          snapshot.data?.versionName ?? '...',
+          snapshot.data?.versionName ?? '…',
           softWrap: true,
           textAlign: TextAlign.end,
           style: theme.textTheme.bodyMedium?.copyWith(

@@ -326,6 +326,11 @@ class NativePlaybackService : MediaSessionService() {
             ),
             prepareSessionsOnBackground = sessionRestorer::prepareQueues,
             discardPreparedSessions = sessionRestorer::discardPreparedQueues,
+            onPlaybackBehaviorLoaded = { loaded ->
+                if (!playbackBehaviorExplicitlySet && instance === this) {
+                    applyPlaybackBehavior(loaded, persist = false)
+                }
+            },
             restoreSessions = sessionRestorer::restore,
             startBootstrap = foregroundCoordinator::startBootstrap,
             resetRestoreState = { playbackSuspended = false },
@@ -379,14 +384,27 @@ class NativePlaybackService : MediaSessionService() {
                 override fun activePlaybackSessionIds(): List<String> =
                     sessionManager.activePlaybackSessionIds()
                 override fun devicePauseTargets(): List<String> =
-                    if (playbackBehavior.headphonesOnly) {
-                        sessionManager.playbackIntentBySessionId(playbackRecovery::isIntended)
-                            .filterValues { it }.keys.toList()
-                    } else activePlaybackSessionIds()
+                    sessionManager.allSessions.filter { session ->
+                        val player = session.playerOrNull()
+                        playbackRecovery.isIntended(session.sessionId) ||
+                            player?.playWhenReady == true || player?.isPlaying == true ||
+                            session.lastPlayWhenReady || session.lastIsPlaying ||
+                            foregroundCoordinator.isHoldingPlaybackStart(session.sessionId)
+                    }.map { it.sessionId }
+                override fun devicePauseBatchTargets(): List<String> =
+                    sessionManager.allSessions.filter { session ->
+                        val player = session.playerOrNull()
+                        playbackRecovery.isIntended(session.sessionId) ||
+                            player?.playWhenReady == true || player?.isPlaying == true ||
+                            session.lastPlayWhenReady || session.lastIsPlaying
+                    }.map { it.sessionId }
                 override fun sessionExists(sessionId: String): Boolean =
                     sessionManager.contains(sessionId)
                 override fun pause(sessionId: String) {
-                    sessionManager.get(sessionId)?.playerOrNull()?.pause()
+                    sessionManager.get(sessionId)?.let { session ->
+                        session.pauseForAudioDeviceDisconnect()
+                        sessionManager.updateProgressSession(sessionId)
+                    }
                 }
                 override fun play(sessionId: String) {
                     sessionManager.get(sessionId)?.let { ensureFocusedPlayer(it).play() }
@@ -400,6 +418,11 @@ class NativePlaybackService : MediaSessionService() {
                 }
                 override fun publishDevicePauseBatch(sessionIds: List<String>) =
                     statePublisher.publishResumePauseBatch(sessionIds)
+                override fun publishAudioDeviceDisconnected(sessionIds: List<String>) =
+                    statePublisher.publishAudioDeviceDisconnected(sessionIds)
+                override fun cancelPendingPlaybackStartsForDeviceDisconnect(): List<String> =
+                    queuePreparation.cancelPlaybackPreparations() +
+                        restoreCoordinator.cancelPendingPlaybackStartsForDeviceDisconnect()
                 override fun publishAllSessions() = statePublisher.publishAllSessionStates()
                 override fun persistNow() = statePersistence.persistNow()
                 override fun schedulePersist() = statePersistence.schedulePersist()
@@ -438,9 +461,13 @@ class NativePlaybackService : MediaSessionService() {
                     queue: List<NativeMediaItemDescriptor>,
                     isCurrent: () -> Boolean,
                     complete: (Result<NativePlaybackQueue>) -> Unit
-                ) = queuePreparation.prepare(sessionId, queue, {
-                    controller() === this@NativePlaybackService && isCurrent()
-                }, complete)
+                ) = queuePreparation.prepare(
+                    sessionId = sessionId,
+                    queue = queue,
+                    isCurrent = { controller() === this@NativePlaybackService && isCurrent() },
+                    kind = NativePlaybackQueuePreparation.RequestKind.PLAYBACK_PREPARATION,
+                    complete = complete
+                )
                 override fun onPlaybackRecoveryAbandoned(sessionId: String) {
                     // This track can no longer reach its end. Let the other timer targets finish.
                     timerExecution.generationFor(sessionId)?.let { removeTimerPlaybackTarget(sessionId, it) }
@@ -510,13 +537,28 @@ class NativePlaybackService : MediaSessionService() {
     }
     private var attemptedStickyPlaybackRestore = false
     private var playbackBehavior = StoredPlaybackBehavior()
+    private var playbackBehaviorReady = false
     private var playbackBehaviorExplicitlySet = false
     override fun onCreate() {
         super.onCreate()
         NativePlaybackUsageLedger.get(this).preloadAsync()
         NativePlaybackMediaCache.prewarmAsync(applicationContext)
-        playbackBehavior = NativePlaybackStateStore.resolvePlaybackBehaviorOnCreate(applicationContext) { loaded ->
-            mainHandler.post { if (!playbackBehaviorExplicitlySet && instance === this) applyPlaybackBehavior(loaded, persist = false) }
+        val cachedBehavior = NativePlaybackStateStore.cachedPlaybackBehavior(applicationContext)
+        if (cachedBehavior != null) {
+            playbackBehavior = cachedBehavior
+            playbackBehaviorReady = true
+            NativePlaybackStateStore.preloadAsync(applicationContext)
+        } else if (android.os.Build.FINGERPRINT == "robolectric") {
+            playbackBehavior = NativePlaybackStateStore.loadPlaybackBehavior(applicationContext)
+            playbackBehaviorReady = true
+        } else {
+            NativePlaybackStateStore.preloadAsync(applicationContext) { loaded ->
+                mainHandler.post {
+                    if (!playbackBehaviorExplicitlySet && instance === this) {
+                        applyPlaybackBehavior(loaded, persist = false)
+                    }
+                }
+            }
         }
         audioDeviceDisconnectMonitor.start()
         audioDeviceDisconnectMonitor.watchHeadphones(playbackBehavior.headphonesOnly)
@@ -574,10 +616,19 @@ class NativePlaybackService : MediaSessionService() {
     internal fun updateWidgetCover(id: String, path: String, colors: Map<*, *>?) =
         notificationHost.updateWidgetCover(id, path, colors)
 
+    private fun ensurePlaybackBehaviorReady() {
+        if (playbackBehaviorReady || playbackBehaviorExplicitlySet) return
+        applyPlaybackBehavior(
+            NativePlaybackStateStore.loadPlaybackBehavior(applicationContext),
+            persist = false
+        )
+    }
+
     private fun applyPlaybackBehavior(next: StoredPlaybackBehavior, persist: Boolean) {
         val privacyChanged = next.privatePlayback != playbackBehavior.privatePlayback
         playbackBehavior = next
-        if (persist) NativePlaybackStateStore.savePlaybackBehavior(applicationContext, next)
+        playbackBehaviorReady = true
+        if (persist) NativePlaybackStateStore.savePlaybackBehaviorAsync(applicationContext, next)
         audioDeviceDisconnectMonitor.watchHeadphones(next.headphonesOnly)
         enforcePlaybackOutput()
         if (!privacyChanged) return
@@ -751,6 +802,7 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     internal fun prepareSession(args: NativePrepareSessionArguments): Map<String, Any?> {
+        ensurePlaybackBehaviorReady()
         if (args.autoPlay && !isPlaybackOutputAllowed()) return rejectSpeakerPlayback(args.sessionId)
         val sessionId = args.sessionId
         val nativeSession = if (args.reuseExistingQueue) {
@@ -823,7 +875,14 @@ class NativePlaybackService : MediaSessionService() {
             controller() === this && NativePlaybackStateStore.sessionRevision(args.sessionId) == args.definitionRevision
         }) { prepared ->
             complete(prepared.fold(::prepareSession,
-                { errorResult(it.message ?: "Playback preparation failed.") }))
+                { error ->
+                    if (error === PlaybackPreparationCancelledException) {
+                        channelFailure(
+                            ChannelErrorCodes.AUDIO_DEVICE_DISCONNECTED,
+                            "Playback was cancelled because the audio device disconnected."
+                        )
+                    } else errorResult(error.message ?: "Playback preparation failed.")
+                }))
         }
     }
 
@@ -831,7 +890,18 @@ class NativePlaybackService : MediaSessionService() {
         sessionId: String, transportCommandId: Long, exclusive: Boolean,
         complete: (Map<String, Any?>) -> Unit
     ) {
-        restoreCoordinator.restoreMissingSessions(listOf(sessionId), sessionManager.sessionIds) { valid ->
+        restoreCoordinator.restoreMissingSessions(
+            sessionIds = listOf(sessionId),
+            existingSessionIds = sessionManager.sessionIds,
+            onFailure = { error ->
+                complete(if (error === PlaybackCancelledByAudioDeviceException) {
+                    channelFailure(
+                        ChannelErrorCodes.AUDIO_DEVICE_DISCONNECTED,
+                        "Playback was cancelled because the audio device disconnected."
+                    )
+                } else errorResult(error.message ?: "Playback service is no longer available."))
+            }
+        ) { valid ->
             complete(if (valid && controller() === this) play(sessionId, transportCommandId, exclusive)
                 else errorResult("Playback service is no longer available."))
         }
@@ -926,6 +996,7 @@ class NativePlaybackService : MediaSessionService() {
         transportCommandId: Long = 0L,
         exclusive: Boolean = false
     ): Map<String, Any?> {
+        ensurePlaybackBehaviorReady()
         if (!isPlaybackOutputAllowed()) return rejectSpeakerPlayback(sessionId)
         val session = sessionManager.get(sessionId) ?: run {
             syncForegroundState()
@@ -970,6 +1041,12 @@ class NativePlaybackService : MediaSessionService() {
             playbackRecovery.retryNow(sessionId, "user_retry")
         } else {
             ensureFocusedPlayer(session).play()
+        }
+        if (transportCommandId == 0L) {
+            PlaybackTimerAlarmScheduler.startWaitingTriggerTimerIfNeeded(
+                applicationContext,
+                sessionId
+            )
         }
         evictPlayersIfNeeded()
         pausedSessionIds.forEach { statePublisher.publishSessionState(it, includePositionChange = true) }
@@ -1360,6 +1437,7 @@ class NativePlaybackService : MediaSessionService() {
     fun cancelTimerStopAfterCurrentTrack() = timerExecution.cancel()
 
     internal fun resumeSessionsForTimer(sessionIds: List<String>): NativeTimerResumeResult {
+        ensurePlaybackBehaviorReady()
         if (sessionIds.isEmpty() || !isPlaybackOutputAllowed()) {
             return NativeTimerResumeResult(emptyList(), audioFocusDenied = false)
         }

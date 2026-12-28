@@ -41,12 +41,15 @@ final class TimerFacade {
 
   final Duration resumeFadeInDuration;
   Timer? _resumeFadeTimer;
+  final _resumeFadeSessionIds = <String>{};
+  double _resumeFadeMultiplier = 1.0;
   final _activeAutoResumes = <(int, int)>{};
   int _autoResumeSettingsRevision = 0;
   Timer? _trackEndFadeTimer;
   final _trackEndFades = <String, double>{};
   final _pendingTrackEndFades = <String>{};
   double _fadeMultiplier = 1.0;
+  bool _trackEndBackgroundProgressActive = false;
   final TimerService _service;
   final PowerPlatformService powerPlatformService;
   final Future<SharedPreferences> Function() _persistencePreferencesLoader;
@@ -77,6 +80,8 @@ final class TimerFacade {
   void Function(double multiplier) _applyFadeMultiplier = _noopFade;
   void Function(String sessionId, double multiplier)
   _applySessionFadeMultiplier = _noopSessionFade;
+  void Function(bool active) _onBackgroundProgressRequirementChanged =
+      _noopBool;
   Future<void> Function(String sessionId) _flushSessionPersistence =
       _noopSessionPersistence;
 
@@ -112,6 +117,7 @@ final class TimerFacade {
     Future<bool> Function(String sessionId, bool enabled)? setNativeTrackStop,
     void Function(String sessionId, double multiplier)?
     applySessionFadeMultiplier,
+    void Function(bool active)? onBackgroundProgressRequirementChanged,
   }) {
     _hasPlayingSession = hasPlayingSession;
     _sessions = sessions;
@@ -126,11 +132,20 @@ final class TimerFacade {
     _setNativeTrackStop = setNativeTrackStop ?? _noopTrackStop;
     _applySessionFadeMultiplier =
         applySessionFadeMultiplier ?? _noopSessionFade;
+    _onBackgroundProgressRequirementChanged =
+        onBackgroundProgressRequirementChanged ?? _noopBool;
+    _trackEndBackgroundProgressActive = false;
+    _syncTrackEndBackgroundProgress();
   }
 
   void detachRuntime() {
     _clearTrackEndTargets();
     _cancelPendingTrackEndFade();
+    _cancelResumeFadeIn(restoreSessions: false);
+    if (_trackEndBackgroundProgressActive) {
+      _trackEndBackgroundProgressActive = false;
+      _onBackgroundProgressRequirementChanged(false);
+    }
     _hasPlayingSession = () => false;
     _sessions = _emptySessions;
     _pauseSession = _falseSession;
@@ -140,6 +155,7 @@ final class TimerFacade {
     _onRuntimeRestored = _noop;
     _applyFadeMultiplier = _noopFade;
     _applySessionFadeMultiplier = _noopSessionFade;
+    _onBackgroundProgressRequirementChanged = _noopBool;
     _flushSessionPersistence = _noopSessionPersistence;
     _setNativeTrackStop = _noopTrackStop;
   }
@@ -282,6 +298,13 @@ final class TimerFacade {
     unawaited(syncNativeAlarms());
   }
 
+  void _syncTrackEndBackgroundProgress() {
+    final required = _trackEndTargets.isNotEmpty;
+    if (_trackEndBackgroundProgressActive == required) return;
+    _trackEndBackgroundProgressActive = required;
+    _onBackgroundProgressRequirementChanged(required);
+  }
+
   void _clearTrackEndTargets() {
     if (_trackEndTargets.isEmpty) return;
     final previousTargets = _trackEndTargets.keys.toList();
@@ -290,6 +313,7 @@ final class TimerFacade {
     }
     _trackEndTargets.clear();
     _armedTrackEndTargets.clear();
+    _syncTrackEndBackgroundProgress();
     _queueTrackStops(previousTargets, false, ++_trackEndGeneration);
     _cancelPendingTrackEndFade();
   }
@@ -334,6 +358,7 @@ final class TimerFacade {
           } else {
             _trackEndTargets.remove(id);
             _restoreTrackEndFade(id);
+            _syncTrackEndBackgroundProgress();
           }
         }
       }
@@ -375,6 +400,7 @@ final class TimerFacade {
         _queueTrackStops([entry.key], false, _trackEndGeneration);
       }
     }
+    _syncTrackEndBackgroundProgress();
     if (_trackEndTargets.isEmpty) _finishTrackEndWait();
   }
 
@@ -384,6 +410,7 @@ final class TimerFacade {
       return;
     }
     _trackEndTargets[session.id] = session.currentTrackPath;
+    _syncTrackEndBackgroundProgress();
     _queueTrackStops([session.id], true, _trackEndGeneration);
     await pendingTrackStopSync;
   }
@@ -393,6 +420,7 @@ final class TimerFacade {
     _trackEndTargets.remove(sessionId);
     _armedTrackEndTargets.remove(sessionId);
     _restoreTrackEndFade(sessionId);
+    _syncTrackEndBackgroundProgress();
     _queueTrackStops([sessionId], false, _trackEndGeneration);
     if (_trackEndTargets.isEmpty) _finishTrackEndWait();
     await pendingTrackStopSync;
@@ -447,10 +475,22 @@ final class TimerFacade {
     _pendingTrackEndFades.clear();
   }
 
+  double _effectiveSessionFade(String sessionId) {
+    var effective = _fadeMultiplier;
+    final trackEndFade = _trackEndFades[sessionId];
+    if (trackEndFade != null) {
+      effective = math.min(effective, trackEndFade);
+    }
+    if (_resumeFadeSessionIds.contains(sessionId)) {
+      effective = math.min(effective, _resumeFadeMultiplier);
+    }
+    return effective;
+  }
+
   void _restoreTrackEndFade(String sessionId) {
     _pendingTrackEndFades.remove(sessionId);
     if (_trackEndFades.remove(sessionId) != null) {
-      _applySessionFadeMultiplier(sessionId, _fadeMultiplier);
+      _applySessionFadeMultiplier(sessionId, _effectiveSessionFade(sessionId));
     }
   }
 
@@ -458,8 +498,9 @@ final class TimerFacade {
     _cancelPendingTrackEndFade();
     _fadeMultiplier = multiplier;
     _applyFadeMultiplier(multiplier);
-    for (final entry in _trackEndFades.entries) {
-      _applySessionFadeMultiplier(entry.key, math.min(multiplier, entry.value));
+    final overridden = <String>{..._trackEndFades.keys, ..._resumeFadeSessionIds};
+    for (final sessionId in overridden) {
+      _applySessionFadeMultiplier(sessionId, _effectiveSessionFade(sessionId));
     }
   }
 
@@ -516,12 +557,51 @@ final class TimerFacade {
     startCountdown();
   }
 
+  void onNativePlaybackStarted() {
+    if (_service.timerMode != TimerMode.trigger ||
+        _service.timerDuration == null ||
+        _service.timerActive ||
+        !_service.timerWaitingForPlayback) {
+      return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final generation = _service.timerGeneration;
+      unawaited(_syncTriggeredCountdownFromNative(generation));
+      return;
+    }
+    maybeStartTriggerCountdown();
+  }
+
+  Future<void> _syncTriggeredCountdownFromNative(int generation) async {
+    await _pendingNativeAlarmSync;
+    if (!_isCurrentGeneration(generation) ||
+        !_service.timerWaitingForPlayback ||
+        _service.timerActive) {
+      return;
+    }
+    await _loadNativeRuntime(
+      expectedGeneration: generation,
+      canApply: () => _isCurrentGeneration(generation),
+    );
+    if (_isCurrentGeneration(generation) &&
+        _service.timerWaitingForPlayback &&
+        !_service.timerActive) {
+      maybeStartTriggerCountdown();
+    }
+  }
+
   /// Releases a session that the completed timer paused when the user starts
   /// it again manually.
   ///
   /// This is completed before issuing the playback command so the native
   /// timer alarm cannot race a user-initiated restart with stale pause state.
   Future<void> clearTimerPauseForManualPlayback(String sessionId) async {
+    if (_resumeFadeSessionIds.remove(sessionId)) {
+      _applySessionFadeMultiplier(sessionId, _effectiveSessionFade(sessionId));
+      if (_resumeFadeSessionIds.isEmpty) {
+        _cancelResumeFadeIn(restoreSessions: false);
+      }
+    }
     final removedPaused = _service.pausedByTimerSessionIds.remove(sessionId);
     final removedRestored = _restoredCountdownSessions.remove(sessionId);
     if (!removedPaused && !removedRestored) return;
@@ -543,33 +623,70 @@ final class TimerFacade {
     await syncNativeAlarms();
   }
 
-  void _startResumeFadeIn() {
+  void _startResumeFadeIn(Iterable<String> sessionIds) {
     _cancelResumeFadeIn();
+    final targets = sessionIds.toSet();
+    if (targets.isEmpty) return;
     if (resumeFadeInDuration <= Duration.zero) {
-      _setFadeMultiplier(1.0);
+      for (final sessionId in targets) {
+        _applySessionFadeMultiplier(
+          sessionId,
+          _effectiveSessionFade(sessionId),
+        );
+      }
       return;
     }
-    _setFadeMultiplier(0.0);
+    _resumeFadeSessionIds
+      ..clear()
+      ..addAll(targets);
+    _resumeFadeMultiplier = 0.0;
+    for (final sessionId in _resumeFadeSessionIds) {
+      _applySessionFadeMultiplier(sessionId, _effectiveSessionFade(sessionId));
+    }
     final stopwatch = Stopwatch()..start();
     final durationMs = resumeFadeInDuration.inMilliseconds;
     const interval = Duration(milliseconds: 100);
 
     _resumeFadeTimer = Timer.periodic(interval, (timer) {
       final elapsed = stopwatch.elapsedMilliseconds;
-      if (elapsed >= durationMs) {
-        _setFadeMultiplier(1.0);
+      if (elapsed >= durationMs || _resumeFadeSessionIds.isEmpty) {
         timer.cancel();
         _resumeFadeTimer = null;
+        final completed = _resumeFadeSessionIds.toList(growable: false);
+        _resumeFadeSessionIds.clear();
+        _resumeFadeMultiplier = 1.0;
+        for (final sessionId in completed) {
+          _applySessionFadeMultiplier(
+            sessionId,
+            _effectiveSessionFade(sessionId),
+          );
+        }
       } else {
-        final fraction = (elapsed / durationMs).clamp(0.0, 1.0);
-        _setFadeMultiplier(fraction);
+        _resumeFadeMultiplier = (elapsed / durationMs).clamp(0.0, 1.0);
+        for (final sessionId in _resumeFadeSessionIds) {
+          _applySessionFadeMultiplier(
+            sessionId,
+            _effectiveSessionFade(sessionId),
+          );
+        }
       }
     });
   }
 
-  void _cancelResumeFadeIn() {
+  void _cancelResumeFadeIn({bool restoreSessions = true}) {
     _resumeFadeTimer?.cancel();
     _resumeFadeTimer = null;
+    final fading = _resumeFadeSessionIds.toList(growable: false);
+    _resumeFadeSessionIds.clear();
+    _resumeFadeMultiplier = 1.0;
+    if (restoreSessions) {
+      for (final sessionId in fading) {
+        _applySessionFadeMultiplier(
+          sessionId,
+          _effectiveSessionFade(sessionId),
+        );
+      }
+    }
   }
 
   void resetRuntimeState({
@@ -679,11 +796,19 @@ final class TimerFacade {
     if (result == TimerExecutionResult.stale) {
       // A missing native runtime means the alarm was never synchronized (or
       // was cleared by the OS). Keep the user-visible timer semantics by
-      // applying the local fallback, while still ignoring a stale generation
-      // after a newly configured timer.
+      // applying the local fallback, while honoring a native completion marker
+      // or stale generation so already-executed alarms never re-pause playback.
       final nativeRuntime = await _loadNativeRuntime(
         expectedGeneration: generation,
       );
+      if (nativeRuntime == NativeTimerRuntimeLoadResult.completed) {
+        if (_isCurrentGeneration(generation)) {
+          _maybeResetTimerAfterExpiry();
+          _changed();
+          unawaited(saveRuntime());
+        }
+        return;
+      }
       if (nativeRuntime == NativeTimerRuntimeLoadResult.empty ||
           nativeRuntime == NativeTimerRuntimeLoadResult.failed) {
         await _applyLocalTimerExpiryFallback(generation);
@@ -720,8 +845,10 @@ final class TimerFacade {
         }
       }
       if (_trackEndTargets.isEmpty) {
+        _syncTrackEndBackgroundProgress();
         _finishTrackEndWait();
       } else {
+        _syncTrackEndBackgroundProgress();
         _queueTrackStops(
           _trackEndTargets.keys.toList(),
           true,
@@ -907,10 +1034,13 @@ final class TimerFacade {
       await syncNativeAlarms();
       return;
     }
-    _setFadeMultiplier(0.0);
+    _cancelResumeFadeIn();
     final resumedSessionIds = <String>[];
+    final mutedSessionIds = <String>{};
     for (final session in resumableSessions) {
       if (!_service.pausedByTimerSessionIds.contains(session.id)) continue;
+      mutedSessionIds.add(session.id);
+      _applySessionFadeMultiplier(session.id, 0.0);
       var resumed = false;
       try {
         resumed = await _resumeSession(session);
@@ -927,7 +1057,6 @@ final class TimerFacade {
         }
         if (_isCurrentGeneration(generation) && !_service.timerActive) {
           // The command in flight may already have started with volume zero.
-          _setFadeMultiplier(1.0);
           _service.pausedByTimerSessionIds.removeWhere(
             resumedSessionIds.contains,
           );
@@ -940,13 +1069,10 @@ final class TimerFacade {
           unawaited(saveRuntime());
           unawaited(syncNativeAlarms());
         }
-        for (final sessionId in resumedSessionIds) {
-          final trackEndFade = _trackEndFades[sessionId];
+        for (final sessionId in mutedSessionIds) {
           _applySessionFadeMultiplier(
             sessionId,
-            trackEndFade == null
-                ? _fadeMultiplier
-                : math.min(_fadeMultiplier, trackEndFade),
+            _effectiveSessionFade(sessionId),
           );
         }
         return;
@@ -954,6 +1080,11 @@ final class TimerFacade {
       if (resumed) {
         resumedSessionIds.add(session.id);
         _service.pausedByTimerSessionIds.remove(session.id);
+      } else {
+        _applySessionFadeMultiplier(
+          session.id,
+          _effectiveSessionFade(session.id),
+        );
       }
     }
     final sessionIds = sessions.map((session) => session.id).toSet();
@@ -972,9 +1103,7 @@ final class TimerFacade {
     }
     final currentGeneration = _service.timerGeneration;
     if (resumedSessionIds.isNotEmpty) {
-      _startResumeFadeIn();
-    } else {
-      _setFadeMultiplier(1.0);
+      _startResumeFadeIn(resumedSessionIds);
     }
     _changed();
     await saveRuntime();
@@ -999,6 +1128,12 @@ final class TimerFacade {
       expectedGeneration: onlyCurrentGeneration ? generation : null,
       canApply: isCurrent,
     );
+    if (result == NativeTimerRuntimeLoadResult.completed && isCurrent()) {
+      resetRuntimeState();
+      _changed();
+      await saveRuntime();
+      return;
+    }
     if (result == NativeTimerRuntimeLoadResult.empty &&
         isCurrent() &&
         _service.stopAfterCurrentTrack &&
@@ -1098,6 +1233,7 @@ final class TimerFacade {
 }
 
 void _noop() {}
+void _noopBool(bool _) {}
 void _noopFade(double _) {}
 void _noopSessionFade(String _, double _) {}
 Iterable<PlaybackSession> _emptySessions() => const <PlaybackSession>[];

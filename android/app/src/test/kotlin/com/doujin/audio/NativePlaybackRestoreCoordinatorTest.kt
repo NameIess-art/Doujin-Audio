@@ -2,6 +2,7 @@ package com.doujin.audio
 
 import com.doujin.audio.player.service.*
 import com.doujin.audio.player.session.StoredNativePlaybackSession
+import com.doujin.audio.player.session.StoredPlaybackBehavior
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +112,33 @@ class NativePlaybackRestoreCoordinatorTest {
         environment.runAll()
         assertTrue(restored.isEmpty())
         assertEquals(false, accepted)
+    }
+
+    @Test
+    fun `audio device disconnect cancels missing restore without later completion`() {
+        val environment = FakeRestoreEnvironment().apply {
+            sessions = listOf(storedSession("disconnect"))
+        }
+        val failures = mutableListOf<Throwable>()
+        var completed: Boolean? = null
+        val coordinator = coordinator(environment)
+
+        coordinator.restoreMissingSessions(
+            sessionIds = listOf("disconnect", "existing", "removed"),
+            existingSessionIds = setOf("existing"),
+            onFailure = failures::add
+        ) { completed = it }
+        coordinator.excludeSessionFromRestartRestore("removed")
+        assertEquals(listOf("disconnect"), coordinator.cancelPendingPlaybackStartsForDeviceDisconnect())
+        assertTrue(coordinator.cancelPendingPlaybackStartsForDeviceDisconnect().isEmpty())
+
+        assertEquals(listOf(PlaybackCancelledByAudioDeviceException), failures)
+        assertEquals(null, completed)
+
+        environment.runAll()
+
+        assertEquals(listOf(PlaybackCancelledByAudioDeviceException), failures)
+        assertEquals(null, completed)
     }
 
     @Test
@@ -319,7 +347,8 @@ class NativePlaybackRestoreCoordinatorTest {
             NativePlaybackForegroundStartResult.STARTED
         },
         prepareQueues: (List<StoredNativePlaybackSession>) -> Unit = {},
-        discardQueues: (List<StoredNativePlaybackSession>) -> Unit = {}
+        discardQueues: (List<StoredNativePlaybackSession>) -> Unit = {},
+        onPlaybackBehaviorLoaded: (StoredPlaybackBehavior) -> Unit = {}
     ) = NativePlaybackRestoreCoordinator(
         environment = environment,
         restoreSessions = restore,
@@ -335,16 +364,84 @@ class NativePlaybackRestoreCoordinatorTest {
         resumeRestartSession = resumeRestartSession,
         logInfo = {},
         prepareSessionsOnBackground = prepareQueues,
-        discardPreparedSessions = discardQueues
+        discardPreparedSessions = discardQueues,
+        onPlaybackBehaviorLoaded = onPlaybackBehaviorLoaded
     )
+
+    @Test
+    fun `cold restart restore applies stored playback behavior before restoring and resuming sessions`() {
+        val behavior = StoredPlaybackBehavior(headphonesOnly = true, privatePlayback = true)
+        val environment = FakeRestoreEnvironment().apply {
+            sessions = listOf(storedSession("active"))
+            playbackBehavior = behavior
+        }
+        val events = mutableListOf<String>()
+        val coordinator = coordinator(
+            environment,
+            onPlaybackBehaviorLoaded = { loaded ->
+                assertEquals(behavior, loaded)
+                events += "behavior"
+            },
+            startBootstrap = {
+                events += "bootstrap"
+                NativePlaybackForegroundStartResult.STARTED
+            },
+            restore = { stored, _, onRestored ->
+                events += "restore"
+                stored.map {
+                    onRestored(it.sessionId)
+                    it.sessionId
+                }
+            },
+            resumeRestartSession = { events += "resume:$it" }
+        )
+
+        coordinator.restoreAfterServiceRestart(startId = 9)
+        environment.runBackground()
+        assertTrue(events.isEmpty())
+        environment.runMain()
+
+        assertEquals(listOf("behavior", "bootstrap", "restore", "resume:active"), events)
+    }
+
+    @Test
+    fun `missing-session restore applies playback behavior on main thread before restoring sessions`() {
+        val behavior = StoredPlaybackBehavior(headphonesOnly = true, privatePlayback = true)
+        val environment = FakeRestoreEnvironment().apply {
+            sessions = listOf(storedSession("missing"))
+            playbackBehavior = behavior
+        }
+        val events = mutableListOf<String>()
+        val coordinator = coordinator(
+            environment,
+            onPlaybackBehaviorLoaded = { loaded ->
+                assertEquals(behavior, loaded)
+                events += "behavior"
+            },
+            restore = { stored, _, _ ->
+                events += "restore:${stored.single().sessionId}"
+                stored.map { it.sessionId }
+            },
+            onMissingSessionsRestored = { ids -> events += "done:${ids.joinToString(",")}" }
+        )
+
+        coordinator.restoreMissingSessions(listOf("missing"), emptySet())
+        environment.runBackground()
+        assertTrue(events.isEmpty())
+        environment.runMain()
+
+        assertEquals(listOf("behavior", "restore:missing", "done:missing"), events)
+    }
 }
 
 private class FakeRestoreEnvironment : NativePlaybackRestoreEnvironment {
     var sessions = emptyList<StoredNativePlaybackSession>()
+    var playbackBehavior: StoredPlaybackBehavior? = null
     var loadCount = 0
     var loadFailure: Throwable? = null
     private val background = ArrayDeque<() -> Unit>()
     private val main = ArrayDeque<() -> Unit>()
+    override fun loadPlaybackBehavior(): StoredPlaybackBehavior? = playbackBehavior
     override fun loadSessions(sessionIds: Set<String>?, activeOnly: Boolean): List<StoredNativePlaybackSession> {
         loadCount += 1
         loadFailure?.let { throw it }

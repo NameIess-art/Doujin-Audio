@@ -22,6 +22,68 @@ import kotlin.math.cos
 
 class NativePlaybackSessionStateTest {
     @Test
+    fun `audio device disconnect pauses a cold session and preserves its persisted state`() {
+        val session = NativePlaybackSession(
+            sessionId = "cold-disconnect",
+            createPlayer = { _, _ -> error("disconnect must not create a player") },
+            logWarn = { _, _, _ -> },
+            elapsedRealtimeMs = { 2_000L }
+        )
+        session.path = "/episode.mp3"
+        session.uri = "file:///episode.mp3"
+        session.lastPositionMs = 12_345L
+        session.lastBufferedPositionMs = 15_000L
+        session.lastDurationMs = 60_000L
+        session.lastPlaybackState = "completed"
+        session.lastPlayWhenReady = true
+        session.lastIsPlaying = true
+
+        session.pauseForAudioDeviceDisconnect()
+
+        assertEquals(false, session.lastPlayWhenReady)
+        assertEquals(false, session.lastIsPlaying)
+        val snapshot = session.snapshot()
+        assertEquals(false, snapshot["playWhenReady"])
+        assertEquals(false, snapshot["playing"])
+        assertEquals("/episode.mp3", snapshot["path"])
+        assertEquals("file:///episode.mp3", snapshot["uri"])
+        assertEquals(12_345L, snapshot["positionMs"])
+        assertEquals(15_000L, snapshot["bufferedPositionMs"])
+        assertEquals(60_000L, snapshot["durationMs"])
+        assertEquals("completed", snapshot["processingState"])
+        val anchor = session.progressAnchorSnapshot()
+        assertEquals(false, anchor.playWhenReady)
+        assertEquals(false, anchor.isPlaying)
+        assertEquals(12_345L, anchor.positionMs)
+        assertEquals(15_000L, anchor.bufferedPositionMs)
+        assertEquals(60_000L, anchor.durationMs)
+        val stored = session.storedSnapshot()
+        assertEquals("/episode.mp3", stored.path)
+        assertEquals(12_345L, stored.positionMs)
+        assertEquals(true, stored.completed)
+    }
+
+    @Test
+    fun `audio device disconnect pauses a cold idle session with playback intent`() {
+        val session = NativePlaybackSession(
+            sessionId = "idle-disconnect",
+            createPlayer = { _, _ -> error("disconnect must not create a player") },
+            logWarn = { _, _, _ -> },
+            elapsedRealtimeMs = { 2_000L }
+        )
+        session.lastPlaybackState = "idle"
+        session.lastPlayWhenReady = true
+        session.lastIsPlaying = false
+
+        session.pauseForAudioDeviceDisconnect()
+
+        assertEquals(false, session.lastPlayWhenReady)
+        assertEquals(false, session.lastIsPlaying)
+        assertEquals(false, session.snapshot()["playWhenReady"])
+        assertEquals(false, session.progressAnchorSnapshot().playWhenReady)
+    }
+
+    @Test
     fun `track stop snapshot preserves independent reasons and the final boundary`() {
         val session = NativePlaybackSession(
             sessionId = "stop", createPlayer = { _, _ -> error("snapshot must not create a player") },

@@ -45,7 +45,7 @@ const collectionLabelsZh = <String, String>{
   'collection_invalid_code': '请输入有效的 RJ 号',
 };
 const collectionLabelsEn = <String, String>{
-  'collection_title': 'Work collections',
+  'collection_title': 'Work Collections',
   'collection_collect': 'Collect',
   'collection_collected': 'Collected',
   'collection_add_playlist': 'Add to playlist',
@@ -122,7 +122,7 @@ const collectionLabelsJa = <String, String>{
   'collection_by_name': '名前順',
   'collection_from_local': 'ローカル作品を選択',
   'collection_from_online': 'オンライン作品を選択',
-  'collection_by_code': 'RJ 番号で追加',
+  'collection_by_code': 'RJ番号で追加',
   'collection_no_results': '該当する作品がありません',
   'collection_empty_items': 'グループに作品がありません',
   'collection_duplicate': '別の項目に連携済みです',
@@ -134,5 +134,5 @@ const collectionLabelsJa = <String, String>{
   'collection_queue_created': '再生キュー「{name}」を作成しました',
   'collection_queue_paused': 'キューを作成しましたが、再生できませんでした',
   'collection_pick_count': '確定（{count}）',
-  'collection_invalid_code': '有効な RJ 番号を入力してください',
+  'collection_invalid_code': '有効なRJ番号を入力してください',
 };

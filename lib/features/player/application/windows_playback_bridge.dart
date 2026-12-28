@@ -15,6 +15,7 @@ import '../../../core/errors/native_result.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/immutable_collections.dart';
 import '../../../core/media/media_file_support.dart';
+import '../../../core/media/path_matcher.dart';
 import '../../../core/media/playback_media_reference.dart';
 import '../../../core/network/app_network.dart';
 import '../../../core/platform/windows_desktop_service.dart';
@@ -405,6 +406,31 @@ class WindowsPlaybackBridge
         session.lastProgressElapsed = null;
       }
     }
+  }
+
+  @override
+  Duration? currentAuthoritativePosition(
+    String sessionId, {
+    String? expectedPath,
+  }) {
+    final session = _sessions[sessionId];
+    if (session == null ||
+        session.opening ||
+        session.pendingStart != null ||
+        session.queue.isEmpty) {
+      return null;
+    }
+    if (expectedPath != null && expectedPath.isNotEmpty) {
+      final currentPath =
+          session.index >= 0 && session.index < session.queue.length
+          ? session.queue[session.index]['path'] as String?
+          : null;
+      if (currentPath == null ||
+          !PathMatcher.equalsNormalized(currentPath, expectedPath)) {
+        return null;
+      }
+    }
+    return session.position;
   }
 
   void _emit(_WindowsPlaybackSession session) {
@@ -905,6 +931,7 @@ class WindowsPlaybackBridge
 
   Future<Never> _blockOutput(_WindowsPlaybackSession session, Player player) async {
     session.wantsPlay = false;
+    session.confirmedPlaying = false;
     session.cancelRetry();
     session.error = headphonesRequired;
     try {
@@ -926,6 +953,14 @@ class WindowsPlaybackBridge
         session.wantsPlay && identical(session.player, player) &&
         (!_headphonesOnly || session.pinnedOutput != null)) {
       await player.play();
+      if (_isCurrent(session) &&
+          generation == session.generation &&
+          identical(session.player, player) &&
+          session.wantsPlay &&
+          session.error == null &&
+          player.state.playing) {
+        session.confirmedPlaying = true;
+      }
     }
   }
 
@@ -983,6 +1018,7 @@ class WindowsPlaybackBridge
   Future<void> _jump(_WindowsPlaybackSession session, Player player) async {
     session.cancelIdleRelease();
     session.opening = true;
+    session.confirmedPlaying = false;
     session.error = null;
     session.pendingStart = null;
     session.lastProgressPosition = null;
@@ -1058,6 +1094,7 @@ class WindowsPlaybackBridge
     final player = session.player ??= _createPlayer();
     if (session.subscriptions.isEmpty) _subscribe(session, player);
     session.opening = true;
+    session.confirmedPlaying = false;
     session.error = null;
     session.lastProgressPosition = null;
     session.lastProgressElapsed = null;
@@ -1401,7 +1438,53 @@ class WindowsPlaybackBridge
           }),
         );
       }),
-      player.stream.playing.listen((_) => _emit(session)),
+      player.stream.playing.listen((playing) {
+        if (_isCurrent(session) && identical(session.player, player)) {
+          if (playing) {
+            if (session.wantsPlay &&
+                session.pendingStart == null &&
+                session.error == null) {
+              session.confirmedPlaying = true;
+            }
+          } else if (session.confirmedPlaying &&
+              session.wantsPlay &&
+              !session.opening &&
+              session.pendingStart == null &&
+              session.error == null &&
+              !session.completed &&
+              !player.state.completed &&
+              !player.state.buffering &&
+              session.retryTimer?.isActive != true) {
+            // mpv paused externally after reaching stable playback (e.g. audio
+            // output pause/disconnect). Converge playback intent so UI and
+            // system media controls do not remain stuck in the playing state.
+            session.confirmedPlaying = false;
+            session.wantsPlay = false;
+            session.cancelRetry();
+            final generation = session.generation;
+            unawaited(
+              _change(session.id, (current) async {
+                if (current.generation != generation ||
+                    !identical(current.player, player) ||
+                    current.wantsPlay) {
+                  return;
+                }
+                if (current.player != null &&
+                    !_shouldRetainPausedPlayer(current)) {
+                  if (_idleReleaseDelay <= Duration.zero) {
+                    await _releaseIfIdle(current);
+                  } else {
+                    _scheduleIdleRelease(current);
+                  }
+                }
+              }, markPlaybackError: false),
+            );
+          } else {
+            session.confirmedPlaying = false;
+          }
+        }
+        _emit(session);
+      }),
       player.stream.completed.listen((completed) {
         if (!_isCurrent(session) ||
             !identical(session.player, player) ||
@@ -1419,6 +1502,7 @@ class WindowsPlaybackBridge
                     player.state.playlist.medias.length - 1);
         if (completed && continues) return;
         if (completed && session.error == null) {
+          session.confirmedPlaying = false;
           session.wantsPlay = false;
           session.completed = true;
         } else if (!completed) {
@@ -1513,6 +1597,7 @@ class WindowsPlaybackBridge
 
   void _handleError(_WindowsPlaybackSession session, String error) {
     if (!_isCurrent(session)) return;
+    session.confirmedPlaying = false;
     session.error = error;
     _emit(session);
     if (!session.wantsPlay || session.retryTimer?.isActive == true) return;
@@ -1680,6 +1765,7 @@ class WindowsPlaybackBridge
     }
     final generation = current.generation;
     current.wantsPlay = true;
+    current.confirmedPlaying = false;
     if (transportCommandId > 0) current.commandId = transportCommandId;
     current.cancelIdleRelease();
     _focus(sessionId);
@@ -1733,6 +1819,7 @@ class WindowsPlaybackBridge
     if (current != null) {
       if (transportCommandId > 0) current.commandId = transportCommandId;
       current.wantsPlay = false;
+      current.confirmedPlaying = false;
       current.cancelRetry();
       current.cancelIdleRelease();
     }
@@ -1762,6 +1849,7 @@ class WindowsPlaybackBridge
   Future<NativeResult<NativePlaybackSnapshot>> stop(String sessionId) {
     final current = _sessions[sessionId];
     current?.wantsPlay = false;
+    current?.confirmedPlaying = false;
     current?.cancelRetry();
     current?.cancelIdleRelease();
     return _change(sessionId, (session) async {
@@ -2055,6 +2143,7 @@ class WindowsPlaybackBridge
             final player = current.player;
             if (player == null) return;
             if (headphonesOnly && player.state.playing) {
+              current.confirmedPlaying = false;
               try {
                 await player.pause();
               } catch (_) {

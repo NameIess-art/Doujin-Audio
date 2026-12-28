@@ -67,7 +67,7 @@ class WorkImageViewerPage extends ConsumerStatefulWidget {
   final List<WorkImageItem> images;
   final int initialIndex;
   final String? currentCoverPath;
-  final Future<void> Function(WorkImageItem image)? onSetAsCover;
+  final Future<bool> Function(WorkImageItem image)? onSetAsCover;
 
   @override
   ConsumerState<WorkImageViewerPage> createState() =>
@@ -437,8 +437,8 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
       _isSettingCover = true;
     });
     try {
-      await onSetAsCover(currentImage);
-      if (!mounted) return;
+      final result = await onSetAsCover(currentImage);
+      if (!mounted || result == false) return;
       _selectedCoverPath = currentImage.sourcePath ?? currentImage.path;
       final i18n = ref.read(appLanguageProviderInstanceProvider);
       showAppSnackBar(

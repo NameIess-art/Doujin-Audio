@@ -839,7 +839,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       ),
       codeblockDecoration: BoxDecoration(
         color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: AppRadius.borderSmall,
       ),
     );
     final mediaPadding = MediaQuery.paddingOf(context);

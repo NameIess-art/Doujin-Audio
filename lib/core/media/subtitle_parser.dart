@@ -773,10 +773,42 @@ int _fractionToMilliseconds(String raw) {
   return int.parse(raw.substring(0, 3));
 }
 
+final RegExp _htmlEntityPattern = RegExp(
+  r'&(#x[0-9a-fA-F]+|#[0-9]+|nbsp|amp|lt|gt|quot|apos);',
+);
+
+String _decodeHtmlEntities(String text) {
+  if (!text.contains('&')) return text;
+  return text.replaceAllMapped(_htmlEntityPattern, (match) {
+    final entity = match.group(1)!;
+    if (entity.startsWith('#x') || entity.startsWith('#X')) {
+      final code = int.tryParse(entity.substring(2), radix: 16);
+      if (code != null && code > 0 && code <= 0x10FFFF) {
+        return String.fromCharCode(code);
+      }
+      return match.group(0)!;
+    }
+    if (entity.startsWith('#')) {
+      final code = int.tryParse(entity.substring(1));
+      if (code != null && code > 0 && code <= 0x10FFFF) {
+        return String.fromCharCode(code);
+      }
+      return match.group(0)!;
+    }
+    return switch (entity) {
+      'nbsp' => ' ',
+      'amp' => '&',
+      'lt' => '<',
+      'gt' => '>',
+      'quot' => '"',
+      'apos' => "'",
+      _ => match.group(0)!,
+    };
+  });
+}
+
 String _normalizeCueText(String text) {
-  return text
-      .replaceAll('&nbsp;', ' ')
-      .replaceAll(_htmlTagPattern, '')
+  return _decodeHtmlEntities(text.replaceAll(_htmlTagPattern, ''))
       .split('\n')
       .map((line) => line.trim())
       .where((line) => line.isNotEmpty)

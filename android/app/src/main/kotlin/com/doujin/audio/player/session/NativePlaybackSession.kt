@@ -285,6 +285,17 @@ internal class NativePlaybackSession(
 
     fun isPlaying(): Boolean = _player?.isPlaying ?: lastIsPlaying
 
+    fun pauseForAudioDeviceDisconnect() {
+        _player?.let { player ->
+            player.pause()
+            player.playWhenReady = false
+            capturePlayerState(player)
+        }
+        lastIsPlaying = false
+        lastPlayWhenReady = false
+        refreshProgressAnchor()
+    }
+
     fun seekTo(positionMs: Long) {
         val nonNegativePositionMs = positionMs.coerceAtLeast(0L)
         val p = _player

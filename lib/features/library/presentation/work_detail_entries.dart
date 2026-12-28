@@ -180,8 +180,8 @@ class IndexedLocalWorkDirectory implements BrowsableWorkDirectory {
           path: entry.sourcePath,
           fileSizeBytes: entry.sizeBytes,
         );
-        texts.add(text);
         if (text.isSubtitle) continue;
+        texts.add(text);
       } else if (type == WorkEntryType.image) {
         image = WorkImageItem(
           name: entry.name,

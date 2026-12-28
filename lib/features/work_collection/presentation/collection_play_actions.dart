@@ -216,7 +216,6 @@ Future<CollectionQueueOptions?> _chooseQueue(
   return showAppInputPanel<CollectionQueueOptions>(
     context: context,
     header: header,
-    preferredHeight: null,
     builder: (dialog, _) => StatefulBuilder(
       builder: (context, refresh) {
         void submit() {

@@ -455,11 +455,11 @@ void main() {
         final longestLabel = tester.renderObject<RenderParagraph>(
           find.text('Select multiple'),
         );
-        expect(tester.getRect(item).height, closeTo(32, 0.01));
+        expect(tester.getRect(item).height, closeTo(44 * 0.75, 0.01));
         expect(
           tester.getRect(item).width,
           closeTo(
-            longestLabel.getMaxIntrinsicWidth(double.infinity) + 20 + 16 + 8,
+            (longestLabel.getMaxIntrinsicWidth(double.infinity) + 24 + 20 + 12) * 0.75,
             1,
           ),
         );
@@ -471,7 +471,7 @@ void main() {
           IconTheme.of(iconContext).color,
           label == 'Remove' ? colors.error : colors.primary,
         );
-        expect(IconTheme.of(iconContext).size, inInclusiveRange(16, 19));
+        expect(IconTheme.of(iconContext).size, 20);
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
       }

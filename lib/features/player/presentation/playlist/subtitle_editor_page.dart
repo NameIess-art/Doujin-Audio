@@ -373,7 +373,6 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final next = await showAppInputPanel<(Duration, Duration)>(
       context: context,
       header: header,
-      preferredHeight: null,
       builder: (panelContext, height) => _SubtitleTimeEditForm(
         height: height,
         header: header,

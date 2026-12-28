@@ -98,7 +98,6 @@ class AppSearchFiltersPanel extends StatelessWidget {
     final selected = await showAppInputPanel<Duration>(
       context: context,
       header: header,
-      preferredHeight: null,
       builder: (context, _) => AppEditPanelForm(
         header: header,
         fields: Form(

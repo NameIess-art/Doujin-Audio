@@ -284,7 +284,6 @@ Future<WorkReviewDraft?> showWorkReviewEditPanel({
   return showAppInputPanel<WorkReviewDraft>(
     context: context,
     header: header,
-    preferredHeight: null,
     maxWidth: AppModalWidth.wide,
     surfaceKey: const ValueKey<String>('work_review_edit_panel'),
     builder: (panelContext, _) => _WorkReviewEditForm(

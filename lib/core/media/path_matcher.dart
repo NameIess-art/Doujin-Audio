@@ -134,10 +134,13 @@ abstract final class PathMatcher {
     if (normalized != value && isRemoteUri(normalized)) {
       return 'remote:$normalized';
     }
-    final canonical = normalized.replaceAll('\\', '/');
     final windows = normalized == value
         ? identical(context, _windowsContext)
         : _isWindowsAbsolutePath(normalized);
+    // On POSIX a backslash belongs to the filename, not the directory tree.
+    final canonical = windows || context?.style == path.Style.windows
+        ? normalized.replaceAll('\\', '/')
+        : normalized;
     return windows ? 'windows:${canonical.toLowerCase()}' : 'file:$canonical';
   }
 

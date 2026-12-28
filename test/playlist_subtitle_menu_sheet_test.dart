@@ -1004,9 +1004,9 @@ void main() {
     await tester.pumpWidget(_subtitleApp(
       language: language, service: service,
       body: Builder(builder: (context) => TextButton(
-        onPressed: () => showSubtitleMenuBottomSheet(
-          context: context, session: _createSnapshot(trackPath: cached),
-          onToggleGlobalSubtitle: null,
+        onPressed: () => AppBottomSheet.show<void>(
+          context: context,
+          builder: (_) => ClipRect(child: _generationMenu(cached)),
         ),
         child: const Text('Open'),
       )),

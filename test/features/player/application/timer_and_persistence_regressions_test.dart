@@ -167,7 +167,11 @@ void main() {
           },
           onStateChanged: () {},
           onRuntimeRestored: () {},
-          applyFadeMultiplier: multipliers.add,
+          applyFadeMultiplier: (_) {},
+          applySessionFadeMultiplier: (id, multiplier) {
+            expectSync(id, session.id);
+            multipliers.add(multiplier);
+          },
         );
 
         service

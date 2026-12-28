@@ -674,7 +674,13 @@ class DlsiteMetadataService implements LibraryMetadataSource {
               if (reservedRestore) {
                 try {
                   if (await destination.exists()) await destination.delete();
-                } catch (_) {}
+                } catch (cleanupError, cleanupStack) {
+                  AppLogService.warning(
+                    'dlsite_cover_restore_cleanup_failed',
+                    error: cleanupError,
+                    stackTrace: cleanupStack,
+                  );
+                }
               }
               preserveBackup = true;
               AppLogService.warning(

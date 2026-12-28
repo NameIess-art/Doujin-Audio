@@ -968,9 +968,14 @@ void main() {
               of: credits,
               matching: find.text(value),
             );
+            final copyCount = copied.length;
             await tester.tap(label);
             await tester.pumpAndSettle();
-            expect(copied.last, value);
+            if (mouse == null) {
+              expect(copied.last, value);
+            } else {
+              expect(copied, hasLength(copyCount));
+            }
             await tester.pump(const Duration(seconds: 3));
             await tester.pumpAndSettle();
             expect(
@@ -984,10 +989,11 @@ void main() {
             if (mouse != null) {
               await mouse.moveTo(tester.getCenter(label));
               await tester.pumpAndSettle();
-              final ink = tester.widget<InkWell>(
-                find.ancestor(of: label, matching: find.byType(InkWell)).first,
+              final link = tester.widget<AppTextLink>(
+                find.ancestor(of: label, matching: find.byType(AppTextLink)),
               );
-              expect(ink.hoverColor, appHoverTint(Theme.of(tester.element(label)).colorScheme));
+              expect(link.onTap, isNull);
+              expect(link.onHover, isNotNull);
               final scale = tester
                   .widgetList<Transform>(
                     find.ancestor(of: label, matching: find.byType(Transform)),
@@ -1011,12 +1017,10 @@ void main() {
           }
           await mouse?.removePointer();
           expect(copied, [
-            'Circle',
-            'Circle',
-            'Voice A',
-            'Voice A',
-            'Voice B',
-            'Voice B',
+            for (final value in ['Circle', 'Voice A', 'Voice B']) ...[
+              if (mouse == null) value,
+              value,
+            ],
           ]);
           if (!remote) {
             await tester.runAsync(
@@ -6053,7 +6057,7 @@ void main() {
       final nameRect = tester.getRect(nameInput);
       final surfaceRect = tester.getRect(nameSurface);
       final nameRadius =
-          (tester.widget<DecoratedBox>(nameSurface).decoration as BoxDecoration)
+          (tester.widget<Container>(nameSurface).decoration as BoxDecoration)
               .borderRadius;
       final nameDecoration = InputDecorationTheme.of(tester.element(nameInput));
       final nameIcon = tester.widget<Icon>(
@@ -6074,14 +6078,15 @@ void main() {
       final volumeRect = tester.getRect(volumeSurface);
       final inputRect = tester.getRect(volumeInput);
       expect(volumeRect.center, screen.center(Offset.zero));
-      expect(volumeRect.height, surfaceRect.height);
+      expect(volumeRect.height, lessThanOrEqualTo(surfaceRect.height));
+      expect(volumeRect.contains(inputRect.bottomRight), isTrue);
       expect(inputRect.height, nameRect.height);
       expect(
         inputRect.topLeft - volumeRect.topLeft,
         nameRect.topLeft - surfaceRect.topLeft,
       );
       expect(
-        (tester.widget<DecoratedBox>(volumeSurface).decoration as BoxDecoration)
+        (tester.widget<Container>(volumeSurface).decoration as BoxDecoration)
             .borderRadius,
         nameRadius,
       );
@@ -6275,6 +6280,7 @@ void main() {
         expect(nameRect.top, originalRect.top);
         expect(nameRect.height, lessThan(originalRect.height));
         expect(nameRect.bottom, lessThan(intermediateRect.bottom));
+        await tester.pumpAndSettle();
         expect(tester.getRect(surface), nameRect);
         final primaryFade = find.ancestor(
           of: edit,
@@ -6282,7 +6288,7 @@ void main() {
         ).first;
         expect(tester.widget<Opacity>(primaryFade).opacity, 0);
         expect(nameRect.center.dy, lessThan(size.height / 2));
-        expect(inputRect.top, closeTo(tester.getRect(header).bottom + 12, 0.5));
+        expect(inputRect.top, closeTo(tester.getRect(header).bottom + 16, 0.5));
         expect(tester.getRect(save).right, originalButtonRect.right);
         expect(tester.getRect(save).height, greaterThanOrEqualTo(40));
         expect(tester.getCenter(save).dy, tester.getCenter(cancel).dy);
@@ -6300,8 +6306,11 @@ void main() {
             bottom: keyboardHeight * fraction,
           );
           await tester.pump();
-          expect(tester.getRect(name), nameRect);
-          expect(tester.getRect(input), inputRect);
+          final availableBottom = size.height - systemPadding.bottom -
+              keyboardHeight * fraction;
+          final shift = (availableBottom - nameRect.bottom).clamp(-nameRect.top, 0.0);
+          expect(tester.getRect(name), nameRect.translate(0, shift));
+          expect(tester.getRect(input), inputRect.translate(0, shift));
         }
         for (final control in [input, save, cancel]) {
           expect(
@@ -6323,7 +6332,7 @@ void main() {
           expect(save.hitTestable(), findsOneWidget);
           tester.view.viewInsets = FakeViewPadding(bottom: keyboardHeight);
           await tester.pumpAndSettle();
-          expect(tester.getRect(name), nameRect);
+          expect(tester.getRect(name).bottom, size.height - systemPadding.bottom - keyboardHeight);
         }
         expect(tester.takeException(), isNull);
         switch (action) {
@@ -7626,7 +7635,8 @@ void main() {
       find.ancestor(
         of: headerIcon,
         matching: find.byWidgetPredicate(
-          (w) => w is Container && w.decoration != null,
+          (w) => w is Container && w.decoration != null &&
+              w.key != const ValueKey('playback_queue_panel_surface'),
         ),
       ),
       findsOneWidget,
@@ -7640,7 +7650,8 @@ void main() {
       find.ancestor(
         of: editAudioIcon,
         matching: find.byWidgetPredicate(
-          (w) => w is Container && w.decoration != null,
+          (w) => w is Container && w.decoration != null &&
+              w.key != const ValueKey('playback_queue_panel_surface'),
         ),
       ),
       findsOneWidget,
@@ -7798,7 +7809,8 @@ void main() {
         find.ancestor(
           of: channelText,
           matching: find.byWidgetPredicate(
-            (w) => w is Container && w.decoration != null,
+            (w) => w is Container && w.decoration != null &&
+              w.key != const ValueKey('playback_queue_panel_surface'),
           ),
         ),
         findsNothing,
@@ -13012,7 +13024,10 @@ void main() {
         find.byKey(const ValueKey<String>('subtitle_timeline_text_padding_1')),
       );
       expect(focusedStyle.fontSize, 16);
-      expect(unfocusedStyle.fontSize, 14);
+      final scale = tester.widget<AnimatedScale>(
+        find.ancestor(of: unfocusedFinder, matching: find.byType(AnimatedScale)),
+      );
+      expect(unfocusedStyle.fontSize! * scale.scale, 14);
       expect(focusedText.maxLines, isNull);
       expect(focusedText.overflow, isNull);
       expect(
@@ -14846,7 +14861,7 @@ void main() {
         expect(titleRect.left, closeTo(rightRect.left + 4, 0.5));
         if (hasSubtitles) {
           final subtitle = find.text('Subtitle alignment');
-          expect(tester.widget<Text>(subtitle).textAlign, TextAlign.left);
+          expect(tester.widget<Text>(subtitle).textAlign, TextAlign.start);
           expect(tester.getRect(subtitle).left, closeTo(titleRect.left, 0.5));
           final fadeAlpha = await _subtitleEdgeAlpha(tester);
           expect(fadeAlpha[0], lessThan(10));

@@ -16,6 +16,7 @@ import 'package:doujin_audio/core/immutable_collections.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/cover_image_resolution.dart';
 import 'package:doujin_audio/core/ui/cover_image_retention.dart';
+import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/app_bottom_sheet.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -707,9 +708,16 @@ void main() {
         expect(tester.widget<AsyncRemoteCoverImage>(detail).initialPath, cover.path);
         final detailKey = await imageKey(detail);
         expect(detailKey, isNot(cardKey));
+        final detailContext = tester.element(detail);
+        final viewportWidth = MediaQuery.sizeOf(detailContext).width;
+        final maxWidth = AppDesignTokens.of(detailContext).readableContentMaxWidth;
         expect(
           tester.widget<AsyncRemoteCoverImage>(detail).cacheWidth,
-          coverCacheWidthForResolution(resolution),
+          coverThumbnailCacheWidth(
+            logicalWidth: viewportWidth.clamp(0.0, maxWidth),
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(detailContext),
+            resolution: resolution,
+          ),
         );
         Navigator.of(tester.element(find.byType(WorkDetailPage))).pop();
         await tester.pumpAndSettle();
@@ -787,7 +795,14 @@ void main() {
           findsNothing,
         );
         await tester.pumpAndSettle();
-        expect(await imageKey(find.byKey(ValueKey<String>('artwork_${session.id}'))), detailKey);
+        expect(
+          await imageKey(playbackArtwork),
+          await resizeFileImageIfNeeded(
+            path: cover.path,
+            cacheWidth: coverCacheWidthForResolution(resolution),
+            useDefaultCacheWidth: false,
+          ).obtainKey(ImageConfiguration.empty),
+        );
         Navigator.of(tester.element(find.byKey(ValueKey<String>('artwork_${session.id}')))).pop();
         await tester.pumpAndSettle();
 
@@ -1000,7 +1015,8 @@ void main() {
       final text = find.text('Test circle');
       await tester.ensureVisible(text);
       await tester.tap(text);
-      expect(copied, ['Test circle']);
+      await tester.pumpAndSettle();
+      expect(copied, defaultTargetPlatform == TargetPlatform.windows ? isEmpty : ['Test circle']);
       final i18n = fixture.languageProvider;
       for (final (key, value) in const [
         ('work_detail_title_copy', 'Test work'),
@@ -1500,7 +1516,7 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.search);
         await tester.pumpAndSettle();
       }
-      await tester.longPress(find.byKey(ValueKey('asmr-work-${works.last.workKey}')));
+      await tester.longPress(find.text(works.last.title, findRichText: true));
       await tester.pumpAndSettle();
       await _tapAndSettle(tester, find.byKey(ValueKey('asmr-work-${works.first.workKey}')));
       await tester.tap(find.byKey(ValueKey('${keyPrefix}_batch_play_button')));
@@ -1528,7 +1544,7 @@ void main() {
       await tester.pumpAndSettle();
       await _openBatchHistory(tester, inSearch: inSearch);
       await pumpUntilFound(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
-      await tester.longPress(find.byKey(ValueKey('asmr-work-${work.workKey}')));
+      await tester.longPress(find.text(work.title, findRichText: true));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey<String>('${keyPrefix}_batch_selection_header')), findsOneWidget);
 
@@ -1558,9 +1574,9 @@ void main() {
         await _pumpTab(tester, fixture, controller, coordinator: coordinator);
         await tester.pumpAndSettle();
         await _openBatchHistory(tester, inSearch: inSearch);
-        await tester.longPress(find.byKey(ValueKey('asmr-work-${first.workKey}')));
+        await tester.longPress(find.text(first.title, findRichText: true));
         await tester.pumpAndSettle();
-        await tester.longPress(find.byKey(ValueKey('asmr-work-${failed.workKey}')));
+        await tester.longPress(find.text(failed.title, findRichText: true));
         await tester.pumpAndSettle();
         expect(
           find.bySemanticsLabel(fixture.languageProvider.tr('selected_count', {'count': '2'})),
@@ -1641,7 +1657,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         await _openBatchHistory(tester, inSearch: inSearch);
-        await tester.longPress(find.byKey(ValueKey('asmr-work-${works.first.workKey}')));
+        await tester.longPress(find.text(works.first.title, findRichText: true));
         await tester.pumpAndSettle();
         for (final work in works.skip(1)) {
           await _tapAndSettle(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
@@ -1680,7 +1696,7 @@ void main() {
       await tester.pumpAndSettle();
       await _openBatchHistory(tester, inSearch: inSearch);
       await pumpUntilFound(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
-      await tester.longPress(find.byKey(ValueKey('asmr-work-${work.workKey}')));
+      await tester.longPress(find.text(work.title, findRichText: true));
       await tester.pumpAndSettle();
 
       await _tapAndSettle(tester, find.byKey(ValueKey<String>('${keyPrefix}_batch_favorite_button')));

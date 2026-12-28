@@ -407,6 +407,11 @@ final class SubtitleOverlayController {
     });
   }
 
+  Stream<double> get windowsOverlayWidthChanges =>
+      _platform.windowsOverlayWidthChanges;
+
+  Future<double?> getWindowsOverlayWidth() => _platform.getWindowsOverlayWidth();
+
   Future<bool> canDrawOverlays() => _platform.canDrawOverlays();
 
   Future<bool> openOverlaySettings() => _platform.openOverlaySettings();

@@ -14,6 +14,7 @@ import 'package:doujin_audio/features/work_collection/presentation/collection_pi
 import 'package:doujin_audio/features/work_collection/presentation/collection_tile.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/interaction_effects.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -454,7 +455,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(editor, findsOneWidget);
-      await tester.pump(kAppFadeDuration ~/ 2);
+      final effects = AppInteractionEffects.of(tester.element(editor));
+      await tester.pump(effects.menuSwitchEnterDuration ~/ 2);
       expect(find.byType(AppModalBackground), findsOneWidget);
       expect(ModalRoute.of(tester.element(editor)), same(route));
       for (final child in [create, editor]) {
@@ -466,7 +468,7 @@ void main() {
           tester
               .widgetList<AppFadeTransition>(fades)
               .map((fade) => fade.opacity.value),
-          contains(inExclusiveRange(0.1, 0.9)),
+          contains(closeTo(kAppFadeCurve.transform(0.5), 0.03)),
           reason: child.toString(),
         );
       }

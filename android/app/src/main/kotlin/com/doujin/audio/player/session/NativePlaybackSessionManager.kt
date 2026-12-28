@@ -63,6 +63,17 @@ internal class NativePlaybackSessionManager(
 
     fun hasActivePlayback(): Boolean = sessions.values.any { it.isPlaybackActive() }
 
+    fun devicePauseTargets(
+        isIntended: (String) -> Boolean,
+        isStarting: (String) -> Boolean = { false }
+    ): List<String> = sessions.values.filter { session ->
+        val player = session.playerOrNull()
+        isIntended(session.sessionId) ||
+            player?.playWhenReady == true || player?.isPlaying == true ||
+            session.lastPlayWhenReady || session.lastIsPlaying ||
+            isStarting(session.sessionId)
+    }.map { it.sessionId }
+
     fun hasNetworkPlaybackToKeepAlive(isIntended: (String) -> Boolean): Boolean =
         sessions.values.any { session ->
             (session.isPlaybackActive() || isIntended(session.sessionId)) &&

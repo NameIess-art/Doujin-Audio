@@ -3997,27 +3997,25 @@ void main() {
     );
     await pull.moveBy(const Offset(0, 60));
     await tester.pump();
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey(AsmrCategoryType.collected)),
-        matching: find.byType(RefreshProgressIndicator),
-      ),
-      findsNothing,
+    final indicator = find.descendant(
+      of: find.byKey(const ValueKey(AsmrCategoryType.collected)),
+      matching: find.byType(RefreshProgressIndicator),
     );
+    final initialProgress = tester.widget<RefreshProgressIndicator>(indicator).value!;
+    expect(initialProgress, inExclusiveRange(0.0, 1.0));
     await pull.moveBy(const Offset(0, 60));
     await tester.pump();
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey(AsmrCategoryType.collected)),
-        matching: find.byType(RefreshProgressIndicator),
-      ),
-      findsOneWidget,
+      tester.widget<RefreshProgressIndicator>(indicator).value,
+      greaterThan(initialProgress),
     );
     await pull.moveBy(const Offset(0, -20));
     await tester.pump();
     expect(collectedController?.offset, 0);
     await pull.up();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
 
     await tester.tap(
       find.text(harness.languageProvider.tr('asmr_category_recommendation')),
@@ -5126,6 +5124,7 @@ void main() {
   });
 
   testWidgets('ASMR work cards blend into the page surface', (tester) async {
+    setTestViewport(tester, const Size(360, 800));
     final controller = _QueuedEmptyAsmrLibraryController(
       services: createTestAsmrServices(),
     );
@@ -5430,15 +5429,14 @@ void main() {
       findsNothing,
     );
 
+    final trackScroll = Scrollable.of(
+      tester.element(builtRows.first),
+      axis: Axis.vertical,
+    );
     await tester.scrollUntilVisible(
       find.text('Large ASMR track 1999', findRichText: true),
       600,
-      scrollable: find
-          .descendant(
-            of: find.byType(WorkDetailPage),
-            matching: find.byType(Scrollable),
-          )
-          .first,
+      scrollable: find.byElementPredicate((element) => element == trackScroll.context),
       maxScrolls: 400,
     );
     expect(

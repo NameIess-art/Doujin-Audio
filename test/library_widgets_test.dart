@@ -2001,6 +2001,8 @@ void main() {
   testWidgets('library shows persisted cards before startup scan completes', (
     WidgetTester tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final fixture = _createFixture();
     final runtimeGraph = fixture.runtimeGraph;
     mockMethodChannel(fileCacheChannel, (call) async {
@@ -2621,13 +2623,20 @@ void main() {
           useDefaultCacheWidth: false,
         ).obtainKey(ImageConfiguration.empty);
         expect(detailKey, isNot(cardKey));
+        final detailContext = tester.element(detailSurface);
+        final viewportWidth = MediaQuery.sizeOf(detailContext).width;
+        final maxWidth = AppDesignTokens.of(detailContext).readableContentMaxWidth;
         expect(
           coverCacheWidth(
             resolution: resolution,
             cacheWidth: detail.cacheWidth,
             useDefaultCacheWidth: detail.useDefaultCacheWidth,
           ),
-          coverCacheWidthForResolution(resolution),
+          coverThumbnailCacheWidth(
+            logicalWidth: viewportWidth.clamp(0.0, maxWidth),
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(detailContext),
+            resolution: resolution,
+          ),
         );
         Navigator.of(tester.element(find.byType(WorkDetailPage))).pop();
         await pumpAndSettleWithAsync(tester);
@@ -2966,16 +2975,14 @@ void main() {
     await tester.pump();
     await tester.pump(kAppMotionFast);
 
-    final detailScrollable = find.descendant(
-      of: find.byType(WorkDetailPage),
-      matching: find.byWidgetPredicate(
-        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-      ),
+    final trackScroll = Scrollable.of(
+      tester.element(find.text('Lazy track 0000', findRichText: true)),
+      axis: Axis.vertical,
     );
     await tester.scrollUntilVisible(
       find.text('Lazy track 1999', findRichText: true),
       600,
-      scrollable: detailScrollable,
+      scrollable: find.byElementPredicate((element) => element == trackScroll.context),
       maxScrolls: 400,
     );
     expect(find.text('Lazy track 1999', findRichText: true), findsOneWidget);
@@ -6521,7 +6528,7 @@ void main() {
           fixture.languageProvider.tr('deselect_all'),
         );
         await tester.tap(deselectAll);
-        await tester.pumpAndSettle();
+        await pumpAndSettleWithAsync(tester);
         expect(
           find.byKey(const ValueKey('library_batch_selection_header')),
           findsNothing,

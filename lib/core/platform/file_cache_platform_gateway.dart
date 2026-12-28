@@ -1125,7 +1125,13 @@ class FileCachePlatformGateway {
             if (reservedRestore) {
               try {
                 if (await primary.exists()) await primary.delete();
-              } on Object catch (_) {}
+              } on Object catch (cleanupError, cleanupStack) {
+                AppLogService.warning(
+                  'transcribed_subtitle_restore_cleanup_failed',
+                  error: cleanupError,
+                  stackTrace: cleanupStack,
+                );
+              }
             }
             AppLogService.warning(
               'transcribed_subtitle_backup_restore_failed',
@@ -1289,7 +1295,13 @@ class FileCachePlatformGateway {
               if (await destinationFile.exists()) {
                 await destinationFile.delete();
               }
-            } on Object catch (_) {}
+            } on Object catch (cleanupError, cleanupStack) {
+              AppLogService.warning(
+                'subtitle_restore_cleanup_failed',
+                error: cleanupError,
+                stackTrace: cleanupStack,
+              );
+            }
           }
           AppLogService.warning(
             'subtitle_backup_restore_failed',

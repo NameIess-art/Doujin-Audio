@@ -171,7 +171,7 @@ void main() {
   }
 
   testWidgets(
-    'browse cover retains its 300ms fade while scrolling without blocking the next decode',
+    'scrolling skips the cover fade without blocking the next decode',
     (tester) async {
       final maxVisible =
           defaultTargetPlatform == TargetPlatform.windows ? 4 : 2;
@@ -231,43 +231,17 @@ void main() {
       await tester.pump();
       await tester.pump();
       final placeholder = find.byKey(ValueKey(first));
-      final fade = find
-          .ancestor(of: placeholder, matching: find.bySubtype<FadeTransition>())
-          .first;
-      expect(fade, findsOneWidget);
-      expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+      expect(placeholder, findsNothing);
       expect(interaction.isVisualUpdateDeferred, isFalse);
       final imageElement = tester.element(find.byType(Image).first);
-      final halfTransition = kPlaceholderContentTransitionDuration ~/ 2;
-      await tester.pump(halfTransition);
-      expect(
-        second.loads,
-        1,
-        reason: 'A fading cover must not hold the decode budget',
-      );
-      expect(
-        tester.widget<FadeTransition>(fade).opacity.value,
-        closeTo(1 - kAppSpringCurve.transform(0.5), 0.001),
-      );
       ScrollUpdateNotification(
         metrics: metrics(100),
         context: scope,
         scrollDelta: 100,
       ).dispatch(scope);
-      await tester.pump(
-        kPlaceholderContentTransitionDuration -
-            halfTransition -
-            const Duration(milliseconds: 1),
-      );
-      expect(placeholder, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(second.loads, 1);
       expect(tester.element(find.byType(Image).first), same(imageElement));
-      await tester.pump(const Duration(milliseconds: 1));
-      await tester.pump();
-      expect(
-        tester.widget<FadeTransition>(fade).opacity.value,
-        closeTo(0, 0.001),
-      );
-      await tester.pumpAndSettle();
       expect(placeholder, findsNothing);
       for (final filler in fillers) {
         await filler.complete(tester);

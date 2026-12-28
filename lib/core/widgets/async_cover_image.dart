@@ -1340,8 +1340,13 @@ class _RetryingImageState extends State<RetryingImage> {
     final old = _requestedProvider;
     if (old == null || isCurrentCoverImage(old)) return;
     unawaited(old.evict());
-    _gaplessImageEpoch++;
-    _resetRequest(keepLiveFrame: false);
+    // A live background can keep its decoded frame until the new revision
+    // arrives. Browse thumbnails must drop invalidated pixels immediately.
+    final keepFrame = widget.gaplessAcrossRetryKey &&
+        !widget.browseThumbnail &&
+        _hasDisplayedFrame;
+    if (!keepFrame) _gaplessImageEpoch++;
+    _resetRequest(keepLiveFrame: keepFrame);
     setState(() {});
   }
 

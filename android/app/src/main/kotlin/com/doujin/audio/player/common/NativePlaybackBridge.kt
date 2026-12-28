@@ -501,7 +501,7 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                         channelSuccess(null)
                     },
                     dispatchAsync = { service, complete ->
-                        service.prepareSessionAsync(versionedForLive(), complete)
+                        service.commandPreparation.prepareSessionAsync(versionedForLive(), complete)
                     }
                 ) { service ->
                     service.prepareSession(versionedForLive())
@@ -515,7 +515,7 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                     liveRevision = NativePlaybackStateStore.invalidateSession(prepared.sessionId)
                 },
                 dispatchAsync = { service, complete ->
-                    service.prepareSessionAsync(versionedForLive(), complete)
+                    service.commandPreparation.prepareSessionAsync(versionedForLive(), complete)
                 }
             ) { service ->
                 service.prepareSession(versionedForLive())
@@ -530,7 +530,7 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             val exclusive = arguments.requiredBoolean("exclusive")
             ParsedPlaybackCommand(sessionId = sessionId,
                 canStartService = true, requireForegroundBootstrap = true,
-                dispatchAsync = { service, complete -> service.playAsync(sessionId, transportCommandId, exclusive, complete) }
+                dispatchAsync = { service, complete -> service.commandPreparation.playAsync(sessionId, transportCommandId, exclusive, complete) }
             ) { service ->
                 service.play(sessionId, transportCommandId, exclusive)
             }
@@ -588,13 +588,13 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
         NativePlaybackMethods.SET_REPEAT_ONE -> {
             val repeat = NativePlaybackCommandPayloads.parseRepeatOne(call.argumentsMap())
             ParsedPlaybackCommand(dispatchAsync = { service, complete ->
-                service.setRepeatOneAsync(repeat, complete)
+                service.commandPreparation.setRepeatOneAsync(repeat, complete)
             }) { service -> service.setRepeatOne(repeat) }
         }
         NativePlaybackMethods.UPDATE_QUEUE -> {
             val queue = NativePlaybackCommandPayloads.parseUpdateQueue(call.argumentsMap())
             ParsedPlaybackCommand(dispatchAsync = { service, complete ->
-                service.updateQueueAsync(queue, complete)
+                service.commandPreparation.updateQueueAsync(queue, complete)
             }) { service -> service.updateQueue(queue) }
         }
         NativePlaybackMethods.UPDATE_PLAYBACK_SUBTITLE -> {

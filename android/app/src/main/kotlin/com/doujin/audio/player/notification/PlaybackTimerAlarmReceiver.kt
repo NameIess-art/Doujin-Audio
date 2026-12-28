@@ -566,7 +566,7 @@ object PlaybackTimerAlarmScheduler {
                 complete(resultStale)
                 return
             }
-            service.restoreSessionsForTimer(pausedSessionIds) { restored ->
+            service.commandPreparation.restoreSessionsForTimer(pausedSessionIds) { restored ->
                 val valid = try {
                     restored.getOrThrow()
                 } catch (error: Throwable) {

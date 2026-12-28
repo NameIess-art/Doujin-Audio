@@ -10,11 +10,11 @@ import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/theme/theme_provider.dart';
 import '../../../core/platform/app_platform.dart';
-import '../../../core/platform/subtitle_overlay_platform_service.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/subtitle_window_visual.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
+import '../../player/presentation/playback_providers.dart';
 
 class SubtitleWindowPreviewCard extends StatefulWidget {
   const SubtitleWindowPreviewCard({
@@ -57,18 +57,22 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_windowsWidthSyncStarted &&
+    if (widget.settings == null &&
+        !_windowsWidthSyncStarted &&
         AppPlatform.isWindows &&
         Theme.of(context).platform == TargetPlatform.windows) {
       _windowsWidthSyncStarted = true;
-      final overlayService = SubtitleOverlayPlatformService();
-      _windowsWidthSubscription = overlayService.windowsOverlayWidthChanges
+      final overlay = ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(subtitleOverlayControllerProvider);
+      _windowsWidthSubscription = overlay.windowsOverlayWidthChanges
           .listen((width) {
             if (!mounted || width == _windowsOverlayWidth) return;
             setState(() => _windowsOverlayWidth = width);
           });
       unawaited(
-        overlayService.getWindowsOverlayWidth().then((width) {
+        overlay.getWindowsOverlayWidth().then((width) {
           if (!mounted || width == null || width == _windowsOverlayWidth) {
             return;
           }

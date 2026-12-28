@@ -646,7 +646,7 @@ void main() {
                 ),
                 matching: find.byType(PlaylistSelectionIndicator),
               ),
-              matching: find.byType(RepaintBoundary),
+              matching: find.byType(CustomPaint),
             ),
             findsOneWidget,
           );

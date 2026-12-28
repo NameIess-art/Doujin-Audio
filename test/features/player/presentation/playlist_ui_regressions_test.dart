@@ -1092,8 +1092,10 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         final focusedCue = find.byKey(const ValueKey('subtitle_timeline_text_1'));
         final dashes = find.byKey(const ValueKey('subtitle_timeline_seek_dashes'));
         expect(
-          find.ancestor(of: focusedCue, matching: find.byType(AnimatedScale)),
-          findsNothing,
+          tester.widget<AnimatedScale>(
+            find.ancestor(of: focusedCue, matching: find.byType(AnimatedScale)),
+          ).scale,
+          1.0,
         );
         final focusedCueRect = tester.getRect(focusedCue);
         final dashesRect = tester.getRect(dashes);

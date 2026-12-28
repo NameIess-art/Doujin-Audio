@@ -762,14 +762,9 @@ final class LibraryFacade
     return _mutationCoordinator.libraryRootForTrack(trackPath) != null;
   }
 
-  void setInteractionPaused(bool paused) {
-    if (_interactionPaused == paused) return;
-    _interactionPaused = paused;
-  }
+  void setInteractionPaused(bool paused) => _interactionPaused = paused;
 
-  void setBackgroundMode(bool value) {
-    _background = value;
-  }
+  void setBackgroundMode(bool value) => _background = value;
 
   String? libraryEntryDisplayNameForPath(
     String libraryPath,
@@ -868,15 +863,12 @@ final class LibraryFacade
   void removeWatchedLibrary(String folderPath, {bool notify = true}) =>
       _catalogWrites.removeWatchedLibrary(folderPath, notify: notify);
 
-  void configurePersistence({required bool enabled}) {
-    _persistenceCoordinator.configure(enabled: enabled);
-  }
+  void configurePersistence({required bool enabled}) =>
+      _persistenceCoordinator.configure(enabled: enabled);
 
   void attachTrackRemovalHandler(
     void Function(List<String> removedPaths) handler,
-  ) {
-    _catalogWrites.attachTrackRemovalHandler(handler);
-  }
+  ) => _catalogWrites.attachTrackRemovalHandler(handler);
 
   void attachCoverChangeHandler(void Function() handler) {
     _coverChangeHandler ??= handler;
@@ -1263,9 +1255,8 @@ final class LibraryFacade
     snapshotCacheService.trimMemory();
   }
 
-  void syncPresentationState({bool? isInitialized}) {
-    _syncStateSlice(isInitialized: isInitialized);
-  }
+  void syncPresentationState({bool? isInitialized}) =>
+      _syncStateSlice(isInitialized: isInitialized);
 
   @override
   void updateTrackDuration(String trackPath, Duration duration) =>

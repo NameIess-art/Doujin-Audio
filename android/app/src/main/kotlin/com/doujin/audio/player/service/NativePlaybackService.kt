@@ -383,21 +383,11 @@ class NativePlaybackService : MediaSessionService() {
                     get() = this@NativePlaybackService.playbackSuspended
                 override fun activePlaybackSessionIds(): List<String> =
                     sessionManager.activePlaybackSessionIds()
-                override fun devicePauseTargets(): List<String> =
-                    sessionManager.allSessions.filter { session ->
-                        val player = session.playerOrNull()
-                        playbackRecovery.isIntended(session.sessionId) ||
-                            player?.playWhenReady == true || player?.isPlaying == true ||
-                            session.lastPlayWhenReady || session.lastIsPlaying ||
-                            foregroundCoordinator.isHoldingPlaybackStart(session.sessionId)
-                    }.map { it.sessionId }
-                override fun devicePauseBatchTargets(): List<String> =
-                    sessionManager.allSessions.filter { session ->
-                        val player = session.playerOrNull()
-                        playbackRecovery.isIntended(session.sessionId) ||
-                            player?.playWhenReady == true || player?.isPlaying == true ||
-                            session.lastPlayWhenReady || session.lastIsPlaying
-                    }.map { it.sessionId }
+                override fun devicePauseTargets() = sessionManager.devicePauseTargets(
+                    playbackRecovery::isIntended, foregroundCoordinator::isHoldingPlaybackStart
+                )
+                override fun devicePauseBatchTargets() =
+                    sessionManager.devicePauseTargets(playbackRecovery::isIntended)
                 override fun sessionExists(sessionId: String): Boolean =
                     sessionManager.contains(sessionId)
                 override fun pause(sessionId: String) {
@@ -866,75 +856,9 @@ class NativePlaybackService : MediaSessionService() {
         }
     }
 
-    internal fun prepareSessionAsync(
-        args: NativePrepareSessionArguments,
-        complete: (Map<String, Any?>) -> Unit
-    ) {
-        playbackRecovery.resetHealth(args.sessionId, "prepare_session", cancelRecovery = true)
-        queuePreparation.prepareSession(args, sessionManager, {
-            controller() === this && NativePlaybackStateStore.sessionRevision(args.sessionId) == args.definitionRevision
-        }) { prepared ->
-            complete(prepared.fold(::prepareSession,
-                { error ->
-                    if (error === PlaybackPreparationCancelledException) {
-                        channelFailure(
-                            ChannelErrorCodes.AUDIO_DEVICE_DISCONNECTED,
-                            "Playback was cancelled because the audio device disconnected."
-                        )
-                    } else errorResult(error.message ?: "Playback preparation failed.")
-                }))
-        }
+    internal val commandPreparation by lazy {
+        NativePlaybackCommandPreparation(this, sessionManager, queuePreparation, playbackRecovery, restoreCoordinator)
     }
-
-    internal fun playAsync(
-        sessionId: String, transportCommandId: Long, exclusive: Boolean,
-        complete: (Map<String, Any?>) -> Unit
-    ) {
-        restoreCoordinator.restoreMissingSessions(
-            sessionIds = listOf(sessionId),
-            existingSessionIds = sessionManager.sessionIds,
-            onFailure = { error ->
-                complete(if (error === PlaybackCancelledByAudioDeviceException) {
-                    channelFailure(
-                        ChannelErrorCodes.AUDIO_DEVICE_DISCONNECTED,
-                        "Playback was cancelled because the audio device disconnected."
-                    )
-                } else errorResult(error.message ?: "Playback service is no longer available."))
-            }
-        ) { valid ->
-            complete(if (valid && controller() === this) play(sessionId, transportCommandId, exclusive)
-                else errorResult("Playback service is no longer available."))
-        }
-    }
-
-    internal fun setRepeatOneAsync(
-        args: NativeRepeatOneArguments,
-        complete: (Map<String, Any?>) -> Unit
-    ) {
-        if (args.queue.isNotEmpty()) {
-            playbackRecovery.resetHealth(args.sessionId, "replace_queue", cancelRecovery = true)
-        }
-        queuePreparation.prepareRepeatOne(args, sessionManager, { controller() === this }) { prepared ->
-            complete(prepared.fold(::setRepeatOne,
-                { errorResult(it.message ?: "Playback queue preparation failed.") }))
-        }
-    }
-
-    internal fun updateQueueAsync(
-        args: NativeUpdateQueueArguments,
-        complete: (Map<String, Any?>) -> Unit
-    ) {
-        sessionManager.get(args.sessionId)?.let { session ->
-            if (args.queueRevision >= session.queueRevision) {
-                playbackRecovery.resetHealth(args.sessionId, "update_queue", cancelRecovery = true)
-            }
-        }
-        queuePreparation.prepareUpdate(args, sessionManager, { controller() === this }) { prepared ->
-            complete(prepared.fold({ updateQueue(args, it) },
-                { errorResult(it.message ?: "Playback queue preparation failed.") }))
-        }
-    }
-
     internal fun updateQueue(
         args: NativeUpdateQueueArguments,
         prepared: NativePlaybackQueue? = null
@@ -1143,13 +1067,6 @@ class NativePlaybackService : MediaSessionService() {
         val snapshot = statePublisher.publishSessionState(sessionId, includePositionChange = includePositionChange)
         statePersistence.schedulePersist()
         return okResult(snapshot)
-    }
-
-    internal fun restoreSessionsForTimer(sessionIds: List<String>, complete: (Result<Boolean>) -> Unit) {
-        restoreCoordinator.restoreMissingSessions(sessionIds, sessionManager.sessionIds,
-            onFailure = { complete(Result.failure(it)) }) { valid ->
-            complete(Result.success(valid && controller() === this))
-        }
     }
 
     fun setVolume(sessionId: String, volume: Float): Map<String, Any?> {

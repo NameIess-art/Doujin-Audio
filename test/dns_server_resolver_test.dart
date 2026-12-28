@@ -311,6 +311,7 @@ class _DnsFixture {
   final RawDatagramSocket socket;
   final Future<List<int>?> Function(String, int) answer;
   final queries = <String, int>{};
+  final _replies = <Datagram>[];
   int ttl = 30;
   bool _closed = false;
 
@@ -323,6 +324,7 @@ class _DnsFixture {
     );
     final fixture = _DnsFixture(socket, answer);
     socket.listen((event) {
+      if (event == RawSocketEvent.write) fixture._flushReplies();
       if (event != RawSocketEvent.read) return;
       Datagram? packet;
       while ((packet = socket.receive()) != null) {
@@ -384,7 +386,20 @@ class _DnsFixture {
       address.length,
       ...address,
     ]);
-    socket.send(response, packet.address, packet.port);
+    _replies.add(Datagram(response, packet.address, packet.port));
+    _flushReplies();
+  }
+
+  void _flushReplies() {
+    // Windows can temporarily reject the second of two simultaneous A/AAAA replies.
+    while (!_closed && _replies.isNotEmpty) {
+      final reply = _replies.first;
+      if (socket.send(reply.data, reply.address, reply.port) == 0) {
+        socket.writeEventsEnabled = true;
+        return;
+      }
+      _replies.removeAt(0);
+    }
   }
 
   void close() {

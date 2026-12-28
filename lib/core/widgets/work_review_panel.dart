@@ -57,17 +57,17 @@ class WorkUserReviewSection extends StatelessWidget {
     final hasNote = normalizedNote.isNotEmpty;
 
     final statusHeight = math.max(
-      isAndroid ? 48.0 : 0.0,
+      isAndroid ? 34.0 : 0.0,
       MediaQuery.textScalerOf(context).scale(12) *
               (theme.textTheme.bodyMedium?.height ?? 1.4) +
-          14,
+          12,
     );
 
     final ratingStars = _InteractiveStarBar(
       starLabel: translate('work_user_rating_stars'),
       rating: userRating,
       starSize: 20,
-      minTargetHeight: isAndroid ? 48 : null,
+      minTargetHeight: isAndroid ? 36 : null,
       flushStart: true,
       keyPrefix: 'work_review_star',
       onChanged: (next) {
@@ -94,17 +94,14 @@ class WorkUserReviewSection extends StatelessWidget {
     final noteButton = ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: 156,
-        minHeight: isAndroid ? 48 : 0,
+        minHeight: isAndroid ? 36 : 0,
       ),
       child: AppEntryInkWell(
         key: const ValueKey<String>('work_review_note_button'),
         onTap: onOpenNoteEditor,
         borderRadius: BorderRadius.circular(tokens.radiusSmall),
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: isAndroid ? 10 : 6,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -202,7 +199,7 @@ class WorkUserReviewSection extends StatelessWidget {
         SizedBox(height: isAndroid ? 0 : 4),
         ratingControls,
         if (hasNote) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Builder(
             builder: (context) {
               final cardRadius = BorderRadius.circular(tokens.radiusSmall);
@@ -551,7 +548,7 @@ class _StatusCapsule extends StatelessWidget {
       ),
     );
     if (!isAndroid) return pill;
-    return _CenteredVerticalHitTarget(minHeight: 48, child: pill);
+    return _CenteredVerticalHitTarget(minHeight: 34, child: pill);
   }
 }
 

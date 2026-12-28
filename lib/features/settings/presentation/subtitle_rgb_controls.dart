@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
+import '../../../core/ui/color_contrast.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 
 const List<Color> _subtitleColorPresets = <Color>[
@@ -102,9 +104,7 @@ class SubtitleRgbControls extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: resolvedColor,
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: appOverlayBorderColor(cs, tokens),
-                  ),
+                  border: Border.all(color: appOverlayBorderColor(cs, tokens)),
                 ),
               ),
             ],
@@ -112,8 +112,8 @@ class SubtitleRgbControls extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Wrap(
-          spacing: 8,
-          runSpacing: 6,
+          spacing: 4,
+          runSpacing: 4,
           children: [
             for (final preset in _subtitleColorPresets)
               _SubtitleColorPresetDot(
@@ -177,26 +177,34 @@ class _SubtitleColorPresetDot extends StatelessWidget {
         message: hex,
         child: Material(
           type: MaterialType.transparency,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
+          child: AppEntryInkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(3),
-              child: AnimatedContainer(
-                duration: tokens.motionFast,
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected
-                        ? cs.primary
-                        : appOverlayBorderColor(cs, tokens),
-                    width: selected ? 2.5 : 1,
+            child: SizedBox.square(
+              dimension: 40,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: tokens.motionFast,
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected
+                          ? cs.primary
+                          : appOverlayBorderColor(cs, tokens),
+                      width: selected ? 2 : 1,
+                    ),
                   ),
+                  child: selected
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 14,
+                          color: appReadableOnColor(color),
+                        )
+                      : null,
                 ),
               ),
             ),
@@ -267,11 +275,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
   }
 
   void _handleFocusChange() {
-    if (_focusNode.hasFocus) {
-      _editing = true;
-    } else {
-      _submit();
-    }
+    if (!_focusNode.hasFocus) _submit();
   }
 
   void _submit() {
@@ -287,10 +291,14 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
     } else {
       _syncControllerText(widget.value.toString());
     }
+    widget.onChangeEnd();
   }
 
   void _handleTextChanged(String text) {
-    _editing = true;
+    if (!_editing) {
+      _editing = true;
+      widget.onChangeStart();
+    }
     final parsed = int.tryParse(text.trim());
     if (parsed != null &&
         parsed >= 0 &&
@@ -309,7 +317,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
     final channelAccent = switch (widget.label) {
       'R' => widget.cs.error,
       'G' => tokens.success,
-      _ => const Color(0xFF3B7DDD),
+      _ => widget.cs.primary,
     };
     return Row(
       children: [
@@ -336,6 +344,7 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
                 max: 255,
                 divisions: 255,
                 onChangeStart: (_) {
+                  _submit();
                   _focusNode.unfocus();
                   widget.onChangeStart();
                 },
@@ -348,7 +357,10 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
           ),
         ),
         SizedBox(
-          width: math.max(58.0, 54.0 * MediaQuery.textScalerOf(context).scale(1)),
+          width: math.max(
+            58.0,
+            54.0 * MediaQuery.textScalerOf(context).scale(1),
+          ),
           child: MergeSemantics(
             child: Semantics(
               label: channel,

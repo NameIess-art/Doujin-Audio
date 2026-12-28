@@ -1342,11 +1342,9 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                             HeaderActionPill(
                                               shrinkSpacingToFit: true,
                                               forceStandardButtons: true,
-                                              dividerBefore: isLandscape
-                                                  ? const {1, 3}
-                                                  : const {2},
+                                              dividerBefore: const {1, 3},
                                               children: [
-                                                if (isLandscape) refreshButton,
+                                                refreshButton,
                                                 searchButton,
                                                 const WorkPageTranslationButton(
                                                   buttonKey: 'asmr_translation',

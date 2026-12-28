@@ -255,7 +255,7 @@ extension _TimerTabBody on _TimerTabState {
                 builder: (context, duration, _) {
                   final presetDuration = Duration(minutes: minutes);
                   final selected = duration == presetDuration;
-                  final radius = BorderRadius.circular(999);
+                  const radius = AppRadius.borderCapsule;
                   return Material(
                     color: selected
                         ? cs.primaryContainer
@@ -469,45 +469,48 @@ extension _TimerTabBody on _TimerTabState {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
-                                  Consumer(
-                                    builder: (context, ref, _) {
-                                      final remaining =
-                                          ref.watch(
-                                            timerStateProvider.select(
-                                              (state) => state.value?.remaining,
-                                            ),
-                                          ) ??
-                                          ref
-                                              .read(timerFacadeProvider)
-                                              .state
-                                              .remaining;
-                                      final duration =
-                                          remaining ?? timerSlice.duration;
-                                      if (duration != null) {
-                                        return _TimerSummaryChip(
-                                          icon: Icons.timer_rounded,
-                                          text: _fmtDuration(duration),
+                                  if (timerActive || timerWaitingTrigger) ...[
+                                    Consumer(
+                                      builder: (context, ref, _) {
+                                        final remaining =
+                                            ref.watch(
+                                              timerStateProvider.select(
+                                                (state) => state.value?.remaining,
+                                              ),
+                                            ) ??
+                                            ref
+                                                .read(timerFacadeProvider)
+                                                .state
+                                                .remaining;
+                                        final duration =
+                                            remaining ?? timerSlice.duration;
+                                        if (duration != null) {
+                                          return _TimerSummaryChip(
+                                            icon: Icons.timer_rounded,
+                                            text: _fmtDuration(duration),
+                                          );
+                                        }
+                                        return ValueListenableBuilder<Duration>(
+                                          valueListenable: _durationDraft,
+                                          builder: (_, draft, _) =>
+                                              _TimerSummaryChip(
+                                                icon: Icons.timer_rounded,
+                                                text: _fmtDuration(draft),
+                                              ),
                                         );
-                                      }
-                                      return ValueListenableBuilder<Duration>(
-                                        valueListenable: _durationDraft,
-                                        builder: (_, draft, _) =>
-                                            _TimerSummaryChip(
-                                              icon: Icons.timer_rounded,
-                                              text: _fmtDuration(draft),
-                                            ),
-                                      );
-                                    },
-                                  ),
-                                  _TimerSummaryChip(
-                                    icon: summaryMode == TimerMode.manual
-                                        ? Icons.play_arrow_rounded
-                                        : Icons.sensors_rounded,
-                                    text: draftModeTitle,
-                                  ),
+                                      },
+                                    ),
+                                    _TimerSummaryChip(
+                                      icon: summaryMode == TimerMode.manual
+                                          ? Icons.play_arrow_rounded
+                                          : Icons.sensors_rounded,
+                                      text: draftModeTitle,
+                                    ),
+                                  ],
                                 ],
                               ),
-                              const SizedBox(height: 14),
+                              if (timerActive || timerWaitingTrigger)
+                                const SizedBox(height: 14),
                               AppDeferredFade(
                                 visible:
                                     timerActive ||

@@ -602,92 +602,94 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                         top: isLandscape ? 0 : portraitCoverTop,
                         child: ValueListenableBuilder<bool>(
                           valueListenable: _coverOverlaysVisible,
-                          builder: (context, coverOverlaysVisible, _) => Consumer(
-                            builder: (context, ref, child) {
-                              final effectiveCoverPreview =
-                                  _detailRoute?.coverPreviewFor(
-                                    session.currentTrackPath,
-                                  ) ??
-                                  widget.coverPreview;
-                              final coverPreviewHighRes =
-                                  _detailRoute?.hasHighResCoverPreview(
-                                    session.currentTrackPath,
-                                  ) ??
-                                  false;
-                              final artworkWidget = SessionHeroArtwork(
-                                key: ValueKey('artwork_${session.id}'),
-                                session: session,
-                                height: constraints.maxHeight,
-                                track: track,
-                                coverPathFuture: coverPathFuture,
-                                initialCoverPath: widget.initialCoverPath,
-                                coverAnchorKey: widget.detailCoverKey,
-                                coverPreview: effectiveCoverPreview,
-                                coverPreviewHighRes: coverPreviewHighRes,
-                                coverLanded: coverOverlaysVisible,
-                                // Keep the poster through entry while the native
-                                // surface is still unmounted. Retain it for exit.
-                                mountVideoSurface: coverOverlaysVisible,
-                              );
+                          builder: (context, coverOverlaysVisible, _) {
+                            final effectiveCoverPreview =
+                                _detailRoute?.coverPreviewFor(
+                                  session.currentTrackPath,
+                                ) ??
+                                widget.coverPreview;
+                            final coverPreviewHighRes =
+                                _detailRoute?.hasHighResCoverPreview(
+                                  session.currentTrackPath,
+                                ) ??
+                                false;
+                            final artworkWidget = SessionHeroArtwork(
+                              key: ValueKey('artwork_${session.id}'),
+                              session: session,
+                              height: constraints.maxHeight,
+                              track: track,
+                              coverPathFuture: coverPathFuture,
+                              initialCoverPath: widget.initialCoverPath,
+                              coverAnchorKey: widget.detailCoverKey,
+                              coverPreview: effectiveCoverPreview,
+                              coverPreviewHighRes: coverPreviewHighRes,
+                              coverLanded: coverOverlaysVisible,
+                              // Keep the poster through entry while the native
+                              // surface is still unmounted. Retain it for exit.
+                              mountVideoSurface: coverOverlaysVisible,
+                            );
 
-                              final landscapeHorizontalPadding =
-                                  compactLandscape
-                                  ? 16.0
-                                  : isWindows
-                                  ? 36.0
-                                  : 28.0;
-                              final detailPadding = EdgeInsets.fromLTRB(
-                                isLandscape ? landscapeHorizontalPadding : 20,
-                                isLandscape ? landscapeContentTop : 0,
-                                isLandscape ? landscapeHorizontalPadding : 20,
-                                isLandscape ? (compactLandscape ? 12 : 24) : 16,
-                              );
-                              final subtitleSettings = ref.watch(
-                                subtitleSettingsProvider.select(
-                                  (state) => (
-                                    state.isShowEnabled(session.id),
-                                    state.isGlobalEnabled(session.id),
-                                  ),
-                                ),
-                              );
-                              return SessionDetailContent(
-                                transitionActive: widget.transitionActive,
-                                showCoverOverlays: coverOverlaysVisible,
-                                session: session,
-                                segmentPanelExpandedNotifier:
-                                    widget.segmentPanelExpandedNotifier,
-                                isLandscape: isLandscape,
-                                compactLandscape: compactLandscape,
-                                artworkWidget: artworkWidget,
-                                statusIndicators: statusIndicators,
-                                detailPadding: detailPadding,
-                                hasSubtitle: _hasSubtitle,
-                                subtitleEnabled: subtitleSettings.$1,
-                                subtitleGlobalEnabled: subtitleSettings.$2,
-                                onToggleSubtitle: _hasSubtitle
-                                    ? () {
-                                        ref
-                                            .read(
-                                              subtitleSettingsProvider.notifier,
-                                            )
-                                            .toggleShowSubtitles(session.id);
-                                      }
-                                    : null,
-                                onToggleGlobalSubtitle: () {
-                                  final notifier = ref.read(
-                                    subtitleSettingsProvider.notifier,
-                                  );
-                                  unawaited(
-                                    _toggleGlobalSubtitleDisplay(
-                                      notifier,
-                                      ref.read(subtitleSettingsProvider),
-                                      session.id,
+                            final landscapeHorizontalPadding =
+                                compactLandscape
+                                ? 16.0
+                                : isWindows
+                                ? 36.0
+                                : 28.0;
+                            final detailPadding = EdgeInsets.fromLTRB(
+                              isLandscape ? landscapeHorizontalPadding : 20,
+                              isLandscape ? landscapeContentTop : 0,
+                              isLandscape ? landscapeHorizontalPadding : 20,
+                              isLandscape ? (compactLandscape ? 12 : 24) : 16,
+                            );
+                            return Consumer(
+                              builder: (context, ref, _) {
+                                final subtitleSettings = ref.watch(
+                                  subtitleSettingsProvider.select(
+                                    (state) => (
+                                      state.isShowEnabled(session.id),
+                                      state.isGlobalEnabled(session.id),
                                     ),
-                                  );
-                                },
-                              );
-                            },
-                          ),
+                                  ),
+                                );
+                                return SessionDetailContent(
+                                  transitionActive: widget.transitionActive,
+                                  showCoverOverlays: coverOverlaysVisible,
+                                  session: session,
+                                  segmentPanelExpandedNotifier:
+                                      widget.segmentPanelExpandedNotifier,
+                                  isLandscape: isLandscape,
+                                  compactLandscape: compactLandscape,
+                                  artworkWidget: artworkWidget,
+                                  statusIndicators: statusIndicators,
+                                  detailPadding: detailPadding,
+                                  hasSubtitle: _hasSubtitle,
+                                  subtitleEnabled: subtitleSettings.$1,
+                                  subtitleGlobalEnabled: subtitleSettings.$2,
+                                  onToggleSubtitle: _hasSubtitle
+                                      ? () {
+                                          ref
+                                              .read(
+                                                subtitleSettingsProvider.notifier,
+                                              )
+                                              .toggleShowSubtitles(session.id);
+                                        }
+                                      : null,
+                                  onToggleGlobalSubtitle: () {
+                                    final notifier = ref.read(
+                                      subtitleSettingsProvider.notifier,
+                                    );
+                                    unawaited(
+                                      _toggleGlobalSubtitleDisplay(
+                                        notifier,
+                                        ref.read(subtitleSettingsProvider),
+                                        session.id,
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
+                            );
+                          },
                         ),
                       ),
                     ],

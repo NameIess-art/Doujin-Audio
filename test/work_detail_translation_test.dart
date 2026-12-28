@@ -407,12 +407,19 @@ void main() {
           subtitle.center.dy,
           tester.getRect(find.text('RJ123456')).center.dy,
         );
-        final width = tester.view.physicalSize.width;
-        final maxWidth = AppDesignTokens.of(
-          tester.element(find.byKey(_button)),
-        ).readableContentMaxWidth;
-        final inset = width > maxWidth ? (width - maxWidth) / 2 : 0.0;
-        expect(subtitle.right, width - inset - 16);
+        final summaryRail = find.byKey(
+          const ValueKey('work_detail_summary_rail'),
+        );
+        if (summaryRail.evaluate().isNotEmpty) {
+          expect(subtitle.right, tester.getRect(summaryRail).right - 16);
+        } else {
+          final width = tester.view.physicalSize.width;
+          final maxWidth = AppDesignTokens.of(
+            tester.element(find.byKey(_button)),
+          ).readableContentMaxWidth;
+          final inset = width > maxWidth ? (width - maxWidth) / 2 : 0.0;
+          expect(subtitle.right, width - inset - 16);
+        }
         expect(button.top, lessThan(80));
         await tester.tap(find.byKey(_button));
         await _batch(tester);

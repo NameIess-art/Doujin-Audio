@@ -594,7 +594,7 @@ class RootFolderCardContent extends StatelessWidget {
               ),
             ),
             Positioned(
-              right: -2,
+              right: coverOverlay != null ? 44 : -2,
               top: -2,
               child: LibraryPinnedIndicator(
                 isPinned: isPinned,
@@ -1015,7 +1015,7 @@ class SingleMediaFileCardContent extends StatelessWidget {
               ),
             ),
             Positioned(
-              right: -2,
+              right: coverOverlay != null ? 44 : -2,
               top: -2,
               child: LibraryPinnedIndicator(
                 isPinned: isPinned,

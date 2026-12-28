@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/asmr_media_sources.dart';
 import '../domain/asmr_models.dart';
 import '../domain/asmr_search_suggestions.dart';
 import 'asmr_api_service.dart';
@@ -16,7 +17,7 @@ export '../domain/asmr_search_suggestions.dart';
 class JapaneseAsmrApiService {
   JapaneseAsmrApiService({HttpClient? httpClient, Uri? baseUri})
     : _client = httpClient ?? HttpClient(),
-      _baseUri = baseUri ?? Uri.parse('https://earaasmr.com/') {
+      _baseUri = baseUri ?? japaneseAsmrBaseUri {
     try {
       _client.connectionTimeout = _timeout;
     } catch (_) {
@@ -39,10 +40,8 @@ class JapaneseAsmrApiService {
     AsmrRequestCancellationToken? cancellationToken,
   }) async {
     final bytes = await _get(
-      'search-suggestions',
-      const {},
+      _baseUri.resolve('api/search-suggestions'),
       cancellationToken,
-      endpointPath: 'api/search-suggestions',
     );
     final result = await compute(
       _decodeSearchSuggestions,
@@ -58,12 +57,15 @@ class JapaneseAsmrApiService {
     int pageSize = 40,
     AsmrRequestCancellationToken? cancellationToken,
   }) async {
-    final bytes = await _get('search', {
-      'q': keyword.trim(),
-      'limit': '$pageSize',
-      'offset': '${(page - 1) * pageSize}',
-      'sort': 'release',
-    }, cancellationToken);
+    final bytes = await _get(
+      japaneseAsmrSearchUri(
+        baseUri: _baseUri,
+        keyword: keyword,
+        page: page,
+        pageSize: pageSize,
+      ),
+      cancellationToken,
+    );
     final result = await compute(_decodeJapaneseWorkPage, (
       data: TransferableTypedData.fromList(<Uint8List>[bytes]),
       page: page,
@@ -82,7 +84,12 @@ class JapaneseAsmrApiService {
     if (code.isEmpty) {
       throw const FormatException('Japanese ASMR work is missing its code.');
     }
-    final bytes = await _get('tracks', {'rj': code}, cancellationToken);
+    final bytes = await _get(
+      _baseUri
+          .resolve('api/jp-asmr/tracks')
+          .replace(queryParameters: {'rj': code}),
+      cancellationToken,
+    );
     final result = await compute(_decodeJapaneseTrackTree, (
       data: TransferableTypedData.fromList(<Uint8List>[bytes]),
       work: work,
@@ -92,16 +99,11 @@ class JapaneseAsmrApiService {
   }
 
   Future<Uint8List> _get(
-    String operation,
-    Map<String, String> query,
-    AsmrRequestCancellationToken? cancellationToken, {
-    String? endpointPath,
-  }) async {
+    Uri uri,
+    AsmrRequestCancellationToken? cancellationToken,
+  ) async {
     if (_closed) throw StateError('Japanese ASMR client is closed.');
     cancellationToken?.throwIfCancelled();
-    final uri = _baseUri
-        .resolve(endpointPath ?? 'api/jp-asmr/$operation')
-        .replace(queryParameters: query);
     HttpClientRequest? request;
     StreamSubscription<List<int>>? subscription;
     var retired = false;

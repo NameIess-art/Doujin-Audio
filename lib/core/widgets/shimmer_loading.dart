@@ -151,6 +151,7 @@ class _RenderShimmerMask extends RenderShaderMask {
     if (_gradient != gradient || _travel != travel) {
       _gradient = gradient;
       _travel = travel;
+      _invalidateShaders();
       markNeedsPaint();
     }
   }
@@ -166,11 +167,21 @@ class _RenderShimmerMask extends RenderShaderMask {
   void detach() {
     _scrolling?.removeListener(_syncActivity);
     _pause();
+    _invalidateShaders();
     super.detach();
   }
 
   @override
   bool get alwaysNeedsCompositing => child != null;
+
+  static const int _shaderSteps = 32;
+  final Map<int, Shader> _cachedShaders = <int, Shader>{};
+  Size? _cachedShaderSize;
+
+  void _invalidateShaders() {
+    _cachedShaders.clear();
+    _cachedShaderSize = null;
+  }
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -179,12 +190,20 @@ class _RenderShimmerMask extends RenderShaderMask {
       layer = null;
       return;
     }
-    // Clear both corners at the loop boundary for any aspect ratio.
-    final shift = (_phase * 2 - 1) * _travel;
-    final bounds = Offset.zero & size;
-    final shader = _gradient.createShader(
-      bounds.shift(Offset(bounds.width, bounds.height) * shift),
-    );
+    if (_cachedShaderSize != size) {
+      _cachedShaders.clear();
+      _cachedShaderSize = size;
+    }
+    // Quantize shimmer shift so 60-120fps frames reuse cached Shader handles.
+    final step = (_phase * _shaderSteps).round().clamp(0, _shaderSteps);
+    final shader = _cachedShaders.putIfAbsent(step, () {
+      final quantizedPhase = step / _shaderSteps;
+      final shift = (quantizedPhase * 2 - 1) * _travel;
+      final bounds = Offset.zero & size;
+      return _gradient.createShader(
+        bounds.shift(Offset(bounds.width, bounds.height) * shift),
+      );
+    });
     layer ??= ShaderMaskLayer();
     layer!
       ..shader = shader

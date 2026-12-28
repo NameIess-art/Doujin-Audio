@@ -1028,8 +1028,16 @@ class _DlsiteMetadataReviewPageState
     final coverUrl = !widget.editing && widget.detail.target.isLibraryRootFolder
         ? metadata?.coverUrl
         : null;
-    final coverCacheWidth = coverCacheWidthForResolution(
-      ref.watch(coverImageResolutionProvider),
+    final coverResolution = ref.watch(coverImageResolutionProvider);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final logicalCoverWidth = math.min(
+      viewportWidth > 0 ? viewportWidth : 400.0,
+      AppDesignTokens.of(context).readableContentMaxWidth,
+    );
+    final coverCacheWidth = coverThumbnailCacheWidth(
+      logicalWidth: logicalCoverWidth,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      resolution: coverResolution,
     );
 
     final mediaPadding = MediaQuery.paddingOf(context);
@@ -1159,7 +1167,6 @@ class _DlsiteMetadataReviewPageState
                         _remoteCoverFutureFor(url, force: true),
                     fit: BoxFit.cover,
                     cacheWidth: coverCacheWidth,
-                    useDefaultCacheWidth: coverCacheWidth != null,
                     loadingBuilder: (_) => const CoverLoadingArtwork(
                       placeholder: CoverFallbackArtwork(),
                     ),

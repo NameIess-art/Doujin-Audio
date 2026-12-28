@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/localization/app_language_en.dart';
+import '../../../app/localization/app_language_ja.dart';
+import '../../../app/localization/app_language_zh.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../app/theme/theme_provider.dart';
@@ -10,6 +13,7 @@ import '../../../core/platform/app_platform.dart';
 import '../../../core/platform/subtitle_overlay_platform_service.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/subtitle_window_visual.dart';
+import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 
 class SubtitleWindowPreviewCard extends StatefulWidget {
@@ -105,7 +109,7 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
         child: AnimatedContainer(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : const Duration(milliseconds: 180),
+              : tokens.motionFast,
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             borderRadius: cardRadius,
@@ -176,18 +180,14 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                                               TargetPlatform.windows
                                           ? FontWeight.w600
                                           : FontWeight.w900,
-                                      color: isDark
-                                          ? Colors.white
-                                          : Colors.black87,
+                                      color: previewColors.onSurface,
                                     ),
                               ),
                             ),
                             IconButton(
                               style: appCompactIconButtonStyle(
                                 size: AppControlMetrics.compactIconButtonSize,
-                                foregroundColor: isDark
-                                    ? Colors.white
-                                    : Colors.black87,
+                                foregroundColor: previewColors.onSurface,
                               ),
                               tooltip: isDark
                                   ? widget.lightTooltip
@@ -197,7 +197,7 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                                 duration:
                                     MediaQuery.disableAnimationsOf(context)
                                     ? Duration.zero
-                                    : const Duration(milliseconds: 160),
+                                    : tokens.motionFast,
                                 child: Icon(
                                   isDark
                                       ? Icons.light_mode_rounded
@@ -235,23 +235,66 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                                 ) {
                                   final horizontalChrome =
                                       40.0 + activeSettings.borderDepth * 8.0;
-                                  final visual = FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: SubtitleWindowVisual(
-                                      settings: activeSettings,
-                                      text: widget.sampleText,
-                                      maxTextWidth:
-                                          windowWidth - horizontalChrome,
-                                      animateChanges: animate,
-                                      fallbackBackgroundColor: Colors.black,
-                                    ),
+                                  final windows = Theme.of(context).platform ==
+                                      TargetPlatform.windows;
+                                  final visual = SubtitleWindowVisual(
+                                    settings: activeSettings,
+                                    text: widget.sampleText,
+                                    maxTextWidth: windowWidth - horizontalChrome,
+                                    fixedWidth: windows ? windowWidth : null,
+                                    enforceWindowsBaselineHeight: windows,
+                                    animateChanges: animate,
                                   );
-                                  return widget.maxHeight == null
-                                      ? visual
+                                  final backdrop = Color.lerp(
+                                    previewColors.surfaceContainerLow,
+                                    previewColors.surfaceContainerHighest,
+                                    0.5,
+                                  )!;
+                                  final background = Color.alphaBlend(
+                                    visual.effectiveBackgroundColor,
+                                    backdrop,
+                                  );
+                                  final contrast = appColorContrastRatio(
+                                    Color.alphaBlend(
+                                      visual.effectiveTextColor,
+                                      background,
+                                    ),
+                                    background,
+                                  );
+                                  final fitted = FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: visual,
+                                  );
+                                  final content = widget.maxHeight == null
+                                      ? fitted
                                       : SingleChildScrollView(
-                                          primary: false,
-                                          child: visual,
-                                        );
+                                          primary: windows ? null : false,
+                                          child: fitted,
+                                        ).withWindowsSmoothScroll();
+                                  if (contrast >= 3.0) return content;
+                                  final language = Localizations.localeOf(
+                                    context,
+                                  ).languageCode;
+                                  final labels = switch (language) {
+                                    'zh' => appLanguageZh,
+                                    'ja' => appLanguageJa,
+                                    _ => appLanguageEn,
+                                  };
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(child: content),
+                                      const SizedBox(width: 4),
+                                      Tooltip(
+                                        message: labels['subtitle_low_contrast']!,
+                                        child: Icon(
+                                          Icons.warning_amber_rounded,
+                                          size: 16,
+                                          color: previewColors.error,
+                                        ),
+                                      ),
+                                    ],
+                                  );
                                 }
 
                                 final providedSettings = widget.settings;

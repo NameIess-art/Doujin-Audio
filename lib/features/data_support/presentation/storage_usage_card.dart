@@ -125,6 +125,7 @@ class _StorageUsageCardState extends ConsumerState<StorageUsageCard> {
           card = _StorageUsageUnavailableCard(
             onRetry: _reloadStorageUsage,
             noLocalDrives: snapshot.data?.noLocalDrives ?? false,
+            cacheBytes: snapshot.data?.totalCacheBytes,
           );
           phase = 'unavailable';
         }
@@ -154,9 +155,11 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
   const _StorageUsageUnavailableCard({
     required this.onRetry,
     required this.noLocalDrives,
+    required this.cacheBytes,
   });
 
   final bool noLocalDrives;
+  final int? cacheBytes;
 
   final VoidCallback onRetry;
 
@@ -180,12 +183,21 @@ class _StorageUsageUnavailableCard extends StatelessWidget {
           ),
         ),
         title: Text(i18n.tr('storage_usage_title')),
-        subtitle: Text(
-          i18n.tr(
-            noLocalDrives
-                ? 'storage_usage_no_drives'
-                : 'storage_usage_unavailable',
-          ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              i18n.tr(
+                noLocalDrives
+                    ? 'storage_usage_no_drives'
+                    : 'storage_usage_unavailable',
+              ),
+            ),
+            if (noLocalDrives && cacheBytes != null)
+              Text(i18n.tr('storage_usage_cache_total', {
+                'size': AppCacheService.formatBytes(cacheBytes!),
+              })),
+          ],
         ),
         trailing: IconButton(
           onPressed: onRetry,
@@ -219,9 +231,7 @@ class _StorageUsageCard extends StatelessWidget {
     final tokens = AppDesignTokens.of(context);
     final current = snapshot;
     final isLoaded = current != null;
-    final titleWeight = theme.platform == TargetPlatform.windows
-        ? FontWeight.w600
-        : FontWeight.w700;
+    const titleWeight = FontWeight.w700;
 
     final isDark = theme.brightness == Brightness.dark;
     final primaryHsl = HSLColor.fromColor(cs.primary);
@@ -263,7 +273,11 @@ class _StorageUsageCard extends StatelessWidget {
     final applicationCacheSegment = (
       bytes: current?.applicationCacheBytes ?? 0,
       color: cacheColor,
-      label: i18n.tr('storage_usage_app_cache'),
+      label: i18n.tr(
+        current != null && current.cacheOutsideLibraryBytes > 0
+            ? 'storage_usage_library_drive_cache'
+            : 'storage_usage_app_cache',
+      ),
       key: 'app-cache',
     );
     final otherUsedSegment = (
@@ -460,6 +474,15 @@ class _StorageUsageCard extends StatelessWidget {
                 );
               },
             ),
+            if (current != null && current.cacheOutsideLibraryBytes > 0) ...[
+              const SizedBox(height: 10),
+              Text(
+                i18n.tr('storage_usage_cache_total', {
+                  'size': AppCacheService.formatBytes(current.totalCacheBytes),
+                }),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           ],
         ),
       ),
@@ -522,7 +545,13 @@ class _StorageUsageLegendRow extends StatelessWidget {
         if (value == null)
           const ShimmerLoader(child: ShimmerContainer(width: 56, height: 14))
         else
-          Text(value!, style: textStyle?.copyWith(fontWeight: FontWeight.w600)),
+          Text(
+            value!,
+            style: textStyle?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
       ],
     );
   }

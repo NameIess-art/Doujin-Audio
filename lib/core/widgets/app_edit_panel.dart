@@ -11,7 +11,7 @@ import 'unified_popup_menu.dart';
 
 export 'app_dialog.dart' show AppEditPanelHeader;
 
-const double _singleFieldPanelHeight = 192;
+const double _singleFieldPanelHeight = 228;
 
 Future<T?> showAppInputPanel<T>({
   required BuildContext context,
@@ -299,14 +299,9 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = widget.scrollable
-        ? const EdgeInsets.all(AppSpacing.lg)
-        : const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.sm,
-          );
-    final headerGap = widget.scrollable ? AppSpacing.md : AppSpacing.sm;
-    final footerGap = widget.scrollable ? AppSpacing.lg : AppSpacing.sm;
+    const padding = EdgeInsets.all(AppSpacing.lg);
+    const headerGap = AppSpacing.md;
+    const footerGap = AppSpacing.lg;
     final actions = AppBottomSheetActions(
       cancelLabel: widget.cancelLabel,
       confirmLabel: widget.submitLabel,
@@ -324,7 +319,7 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
           final hasBoundedHeight = constraints.hasBoundedHeight;
           // On very short viewports (such as landscape mobile + IME), scroll
           // header, field, and action buttons together to avoid overflow.
-          if (hasBoundedHeight && constraints.maxHeight < 176) {
+          if (hasBoundedHeight && constraints.maxHeight < 208) {
             return SingleChildScrollView(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.lg,
@@ -343,12 +338,13 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
               ),
             ).withWindowsSmoothScroll();
           }
+          final scrollableFields = SingleChildScrollView(
+            child: keyedFields,
+          ).withWindowsSmoothScroll();
           final fieldArea = hasBoundedHeight
-              ? Flexible(
-                  child: SingleChildScrollView(
-                    child: keyedFields,
-                  ).withWindowsSmoothScroll(),
-                )
+              ? widget.height != null
+                    ? Expanded(child: scrollableFields)
+                    : Flexible(child: scrollableFields)
               : keyedFields;
           return Padding(
             padding: padding,
@@ -357,9 +353,9 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 widget.header,
-                SizedBox(height: headerGap),
+                const SizedBox(height: headerGap),
                 fieldArea,
-                SizedBox(height: footerGap),
+                const SizedBox(height: footerGap),
                 actions,
               ],
             ),

@@ -357,7 +357,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: _SearchButtonCircleBorder(highlightInset),
+                      shape: AppInsetCircleBorder(inset: highlightInset),
                     ),
                     null,
                     fill == null,
@@ -813,7 +813,7 @@ class AppSearchCapsule extends StatelessWidget {
           decoration: ShapeDecoration(
             shape: StadiumBorder(
               side: focusNode.hasFocus
-                  ? BorderSide(color: accent, width: 2)
+                  ? appInputFocusBorderSide(cs, theme.platform, accent: accent)
                   : BorderSide.none,
             ),
           ),
@@ -870,29 +870,6 @@ class AppSearchCapsule extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SearchButtonCircleBorder extends CircleBorder {
-  const _SearchButtonCircleBorder(this.inset);
-
-  final double inset;
-
-  Rect _insetRect(Rect rect) {
-    final radius = (rect.shortestSide / 2 - inset).clamp(0.0, double.infinity);
-    return Rect.fromCircle(center: rect.center, radius: radius);
-  }
-
-  @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
-      super.getOuterPath(_insetRect(rect), textDirection: textDirection);
-
-  @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
-      super.getInnerPath(_insetRect(rect), textDirection: textDirection);
-
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
-      super.paint(canvas, _insetRect(rect), textDirection: textDirection);
 }
 
 @immutable

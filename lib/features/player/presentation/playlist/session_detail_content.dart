@@ -904,15 +904,9 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
       Directionality.of(context),
     );
 
-    final hasWaveform =
-        track?.isVideo != true &&
-        ref.watch(
-          settingsStateProvider.select(
-            (s) => s.value?.audioWaveformEnabled == true,
-          ),
-        );
-
-    return SessionDetailLayout(
+    final progress = buildProgressBar();
+    final transport = buildTransportControls();
+    Widget layout(bool hasWaveform) => SessionDetailLayout(
       isVideo: track?.isVideo == true,
       hasTimeSegments: visibleSegmentLabels.isNotEmpty,
       hasWaveform: hasWaveform,
@@ -958,7 +952,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         }());
       },
       sessionId: session.id,
-      progress: buildProgressBar(),
+      progress: progress,
       primaryTransport: PrimaryPlaybackControls(
         key: const ValueKey('session_detail_primary_controls'),
         session: session,
@@ -966,7 +960,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         isLandscape: widget.isLandscape,
         compactLandscape: widget.compactLandscape ?? false,
       ),
-      transport: buildTransportControls(),
+      transport: transport,
       subtitle: SessionSubtitlePanel(
         transitionActive: widget.transitionActive,
         session: session,
@@ -998,6 +992,16 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         onDelete: _deleteSegment,
         onToggleLoop: _toggleSegmentLoop,
         onClose: collapseSegmentPanel,
+      ),
+    );
+    return Consumer(
+      builder: (context, ref, _) => layout(
+        track?.isVideo != true &&
+            ref.watch(
+              settingsStateProvider.select(
+                (state) => state.value?.audioWaveformEnabled == true,
+              ),
+            ),
       ),
     );
   }

@@ -552,12 +552,11 @@ void main() {
   testWidgets('storage overview publishes synchronous cached results', (
     tester,
   ) async {
+    final language = AppLanguageProvider();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appLanguageProviderInstanceProvider.overrideWithValue(
-            AppLanguageProvider(),
-          ),
+          appLanguageProviderInstanceProvider.overrideWithValue(language),
           dataSupportStorageUsageServiceProvider.overrideWithValue(
             _SynchronousStorageUsageService(),
           ),
@@ -566,6 +565,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text(language.tr('storage_usage_library_drive_cache')), findsOneWidget);
+    expect(
+      find.text(language.tr('storage_usage_cache_total', {'size': '3 MB'})),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('data-support-storage-card')),
       findsOneWidget,
@@ -1010,11 +1014,13 @@ class _SynchronousStorageUsageService extends StorageUsageService {
   @override
   Future<StorageUsageSnapshot> load() => SynchronousFuture(
     const StorageUsageSnapshot(
-      totalBytes: 1024,
+      drives: ['D:'],
+      totalBytes: 8 * 1024 * 1024,
       audioLibraryBytes: 0,
-      applicationCacheBytes: 128,
-      otherUsedBytes: 384,
-      availableBytes: 512,
+      applicationCacheBytes: 1024 * 1024,
+      cacheOutsideLibraryBytes: 2 * 1024 * 1024,
+      otherUsedBytes: 3 * 1024 * 1024,
+      availableBytes: 4 * 1024 * 1024,
     ),
   );
 }

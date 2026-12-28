@@ -31,9 +31,14 @@ import '../../settings/presentation/settings_providers.dart';
 import 'dlsite_metadata_batch_review_page.dart';
 
 class DlsiteMetadataBatchResultsPage extends ConsumerStatefulWidget {
-  const DlsiteMetadataBatchResultsPage({super.key, required this.session});
+  const DlsiteMetadataBatchResultsPage({
+    super.key,
+    required this.session,
+    this.ownsSession = true,
+  });
 
   final DlsiteMetadataBatchSession session;
+  final bool ownsSession;
 
   @override
   ConsumerState<DlsiteMetadataBatchResultsPage> createState() =>
@@ -67,7 +72,9 @@ class _DlsiteMetadataBatchResultsPageState
   void dispose() {
     UiInteractionCoordinator.instance.cancelCommit(_commitKey);
     widget.session.removeListener(_scheduleResultsUpdate);
-    widget.session.dispose();
+    if (widget.ownsSession) {
+      widget.session.dispose();
+    }
     super.dispose();
   }
 

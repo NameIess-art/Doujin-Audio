@@ -177,12 +177,10 @@ class _MyPageState extends ConsumerState<MyPage>
   late final Listenable _interestSectionListenable = Listenable.merge([
     _interestRevisionNotifier,
     _selectedWorkIdsNotifier,
-    _category,
   ]);
   late final Listenable _worksSectionListenable = Listenable.merge([
     _statusNotifier,
     _selectedWorkIdsNotifier,
-    _category,
   ]);
 
   void _exitSelection() {

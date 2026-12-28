@@ -63,7 +63,7 @@ class AppModalBackground extends StatefulWidget {
 }
 
 class _AppModalBackgroundState extends State<AppModalBackground> {
-  static const double _blurSigma = 8.0;
+  static const double _blurSigma = AppGlassBlur.modal;
   static const int _blurSteps = 16;
 
   CurvedAnimation? _scrimCurved;
@@ -649,7 +649,6 @@ class _AppModalLayout extends StatelessWidget {
     final safePadding = avoidViewInsets
         ? MediaQuery.viewPaddingOf(context)
         : MediaQuery.paddingOf(context);
-    final media = MediaQuery.of(context);
     // Apply OS-driven keyboard viewInsets directly without an extra implicit
     // tween chase that lags behind platform IME frames.
     return CustomSingleChildLayout(
@@ -659,22 +658,23 @@ class _AppModalLayout extends StatelessWidget {
         insets: insets,
         alignment: alignment,
       ),
-      child: MediaQuery(
-        data: avoidViewInsets
-            ? media.removeViewInsets(
-                removeLeft: true,
-                removeTop: true,
-                removeRight: true,
-                removeBottom: true,
-              )
-            : media.removePadding(
-                removeLeft: true,
-                removeTop: true,
-                removeRight: true,
-                removeBottom: true,
-              ),
-        child: child,
-      ),
+      child: avoidViewInsets
+          ? MediaQuery.removeViewInsets(
+              context: context,
+              removeLeft: true,
+              removeTop: true,
+              removeRight: true,
+              removeBottom: true,
+              child: child,
+            )
+          : MediaQuery.removePadding(
+              context: context,
+              removeLeft: true,
+              removeTop: true,
+              removeRight: true,
+              removeBottom: true,
+              child: child,
+            ),
     );
   }
 }
@@ -1326,7 +1326,8 @@ class AppModalSurface extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             shape: RoundedRectangleBorder(borderRadius: borderRadius),
-            clipBehavior: clipBehavior ?? Clip.antiAlias,
+            // AppGlassSurface already clips to borderRadius; avoid double AA clip.
+            clipBehavior: clipBehavior ?? Clip.none,
             child: child,
           ),
         ),

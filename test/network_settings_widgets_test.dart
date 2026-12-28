@@ -144,6 +144,7 @@ void main() {
           );
         }
         expectStatusFont(find.text(i18n.tr('network_untested')));
+        final probeUrls = <Uri>[];
         HttpOverrides.runZoned(
           () {
             for (final button in tester.widgetList<FilledButton>(
@@ -152,9 +153,19 @@ void main() {
               button.onPressed!();
             }
           },
-          createHttpClient: (_) => _ProbeClient(),
+          createHttpClient: (_) => _ProbeClient(probeUrls),
         );
         await tester.pumpAndSettle();
+        final japanese = probeUrls.singleWhere(
+          (uri) => uri.host == 'earaasmr.com',
+        );
+        expect(japanese.path, '/api/jp-asmr/search');
+        expect(japanese.queryParameters, {
+          'q': '',
+          'limit': '1',
+          'offset': '0',
+          'sort': 'release',
+        });
         expectStatusFont(find.textContaining(RegExp(r'^\d+ ms$')));
         for (final site in ['DLsite', 'Japanese ASMR']) {
           final row = find.widgetWithText(ListTile, site);
@@ -501,11 +512,18 @@ class _RunningLanServer extends LanMediaServerService {
 }
 
 class _ProbeClient extends Fake implements HttpClient {
+  _ProbeClient(this.urls);
+
+  final List<Uri> urls;
+
   @override
   set connectionTimeout(Duration? value) {}
 
   @override
-  Future<HttpClientRequest> getUrl(Uri url) async => _ProbeRequest();
+  Future<HttpClientRequest> getUrl(Uri url) async {
+    urls.add(url);
+    return _ProbeRequest();
+  }
 
   @override
   void close({bool force = false}) {}

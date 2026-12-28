@@ -21,14 +21,15 @@ List<_SettingsSectionCard> _buildSettingsPlaybackSection({
           onSave: settings.setAllowVideoPlayback,
           contentPadding: null,
         ),
-        _SettingsSwitchTile(
-          title: i18n.tr('asmr_playback_cache'),
-          icon: Icons.cached_rounded,
-          iconColor: cs.primary,
-          select: (s) => s?.asmrPlaybackCacheEnabled ?? true,
-          onSave: settings.setAsmrPlaybackCacheEnabled,
-          contentPadding: null,
-        ),
+        if (isNotWindows)
+          _SettingsSwitchTile(
+            title: i18n.tr('asmr_playback_cache'),
+            icon: Icons.cached_rounded,
+            iconColor: cs.primary,
+            select: (s) => s?.asmrPlaybackCacheEnabled ?? true,
+            onSave: settings.setAsmrPlaybackCacheEnabled,
+            contentPadding: null,
+          ),
         _SettingsSwitchTile(
           tileKey: const ValueKey<String>('private_playback_switch'),
           title: i18n.tr('private_playback'),

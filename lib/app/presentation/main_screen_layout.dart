@@ -419,6 +419,7 @@ extension _MainScreenLayout on _MainScreenState {
     List<PlaybackSessionSnapshot> overlaySessions, {
     required bool isMenuCollapsed,
     bool canToggleMenu = true,
+    bool isOverlayDrawer = false,
   }) {
     final destinations = ref.watch(_mainDestinationsProvider);
     final canOpenFloatingPlayer =
@@ -433,6 +434,7 @@ extension _MainScreenLayout on _MainScreenState {
       i18n: i18n,
       overlaySessions: overlaySessions,
       destinations: destinations,
+      isOverlayDrawer: isOverlayDrawer,
       isMenuCollapsed: isMenuCollapsed,
       expandAnimation: _sidebarExpandCurve,
       activePageIndex: _activePageIndex,

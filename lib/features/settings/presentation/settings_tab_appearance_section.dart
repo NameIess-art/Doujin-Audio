@@ -855,58 +855,65 @@ class _HslColorSliderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final labelStyle = theme.textTheme.labelSmall?.copyWith(
+      color: cs.onSurfaceVariant,
+      fontWeight: FontWeight.w600,
+    );
+    final slider = SliderTheme(
+      data: appCompactSliderTheme(context).copyWith(
+        activeTrackColor: appReadableAccentColor(
+          activeColor,
+          cs.surfaceContainerLow,
+        ),
+        thumbColor: appReadableAccentColor(
+          activeColor,
+          cs.surfaceContainerLow,
+        ),
+      ),
+      child: Slider(
+        min: min,
+        max: max,
+        value: value.clamp(min, max),
+        onChanged: onChanged,
+      ),
+    );
+    final valueText = ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 44),
+      child: Text(
+        valueLabel,
+        textAlign: TextAlign.end,
+        style: labelStyle?.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+    final labelText = Text(label, style: labelStyle);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 40),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: SliderTheme(
-              data: appCompactSliderTheme(context).copyWith(
-                activeTrackColor: appReadableAccentColor(
-                  activeColor,
-                  cs.surfaceContainerLow,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 260 ||
+              MediaQuery.textScalerOf(context).scale(12) >= 12 * 1.25) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  spacing: AppSpacing.xs,
+                  children: [Expanded(child: labelText), valueText],
                 ),
-                thumbColor: appReadableAccentColor(
-                  activeColor,
-                  cs.surfaceContainerLow,
-                ),
-              ),
-              child: Slider(
-                min: min,
-                max: max,
-                value: value.clamp(min, max),
-                onChanged: onChanged,
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 38),
-            child: Text(
-              valueLabel,
-              maxLines: 1,
-              textAlign: TextAlign.right,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
+                slider,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 2, child: labelText),
+              Expanded(flex: 3, child: slider),
+              const SizedBox(width: 4),
+              valueText,
+            ],
+          );
+        },
       ),
     );
   }

@@ -102,7 +102,7 @@ void main() {
     'SubtitleRgbControls commits keyboard-focused edits and normalizes out-of-range text',
     (tester) async {
       Color? currentColor;
-      final changes = <Color>[];
+      final changes = <Object>[];
       late StateSetter updateColor;
 
       await tester.pumpWidget(
@@ -124,8 +124,8 @@ void main() {
                         changes.add(color);
                         updateColor(() => currentColor = color);
                       },
-                      onChangeStart: () {},
-                      onChangeEnd: () {},
+                      onChangeStart: () => changes.add('start'),
+                      onChangeEnd: () => changes.add('end'),
                       onReset: () => updateColor(() => currentColor = null),
                     ),
                     const TextField(key: ValueKey('other_field')),
@@ -157,16 +157,30 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(rTextField.controller!.text, '255');
-      expect(changes, isEmpty);
+      expect(changes, ['start', 'end']);
+      changes.clear();
 
       // Editing via keyboard focus and blurring commits the new value.
+      tester.testTextInput.enterText('12');
+      await tester.pump();
       tester.testTextInput.enterText('120');
       await tester.pump();
-      FocusScope.of(tester.element(find.byKey(const ValueKey('other_field'))))
-          .unfocus();
+      expect(changes, [
+        'start',
+        const Color(0xFF0CFFFF),
+        const Color(0xFF78FFFF),
+      ]);
+      FocusScope.of(
+        tester.element(find.byKey(const ValueKey('other_field'))),
+      ).unfocus();
       await tester.pump();
       expect(rTextField.controller!.text, '120');
-      expect(changes, [const Color(0xFF78FFFF)]);
+      expect(changes, [
+        'start',
+        const Color(0xFF0CFFFF),
+        const Color(0xFF78FFFF),
+        'end',
+      ]);
     },
   );
 
@@ -321,10 +335,16 @@ void main() {
           .first;
       expect(tester.getSize(rField).width, closeTo(81.0, 0.5));
 
-      await tester.tap(find.byTooltip('#FFE57F'));
+      final preset = find.byTooltip('#FFE57F');
+      expect(tester.getSize(preset), const Size.square(40));
+      await tester.tapAt(tester.getTopLeft(preset) + const Offset(2, 2));
       await tester.pump();
       expect(selected, const Color(0xFFFFE57F));
       expect(find.text('#FFE57F'), findsOneWidget);
+      expect(
+        find.descendant(of: preset, matching: find.byIcon(Icons.check_rounded)),
+        findsOneWidget,
+      );
     },
   );
 

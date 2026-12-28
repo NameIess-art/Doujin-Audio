@@ -1164,11 +1164,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                         HeaderFloatingButton(
                           child: IconButton(
                             key: const ValueKey('subtitle_redo_button'),
-                            tooltip: switch (i18n.locale.languageCode) {
-                              'ja' => 'やり直す',
-                              'en' => 'Redo',
-                              _ => '重做',
-                            },
+                            tooltip: i18n.tr('redo'),
                             onPressed: _canRedo ? _redo : null,
                             icon: const Icon(Icons.redo_rounded),
                           ),

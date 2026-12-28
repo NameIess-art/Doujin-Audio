@@ -38,6 +38,7 @@ class DesktopMainNavigation extends StatefulWidget {
     this.expandAnimation,
     this.pageDragPosition,
     this.onOpenFloatingPlayer,
+    this.isOverlayDrawer = false,
   });
 
   static const double landscapeCollapsedWidth = 80.0;
@@ -65,6 +66,7 @@ class DesktopMainNavigation extends StatefulWidget {
   final ValueChanged<int> onSwitchPage;
   final VoidCallback? onToggleMenu;
   final VoidCallback? onOpenFloatingPlayer;
+  final bool isOverlayDrawer;
   final GlobalKey playbackGeometryKey;
   final void Function({
     required bool dockCollapsed,
@@ -986,13 +988,34 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
         ? ValueListenableBuilder<double>(
             valueListenable: _landscapeContainerWidthAnimation,
             child: sidebarContent,
-            builder: (context, animatedWidth, child) => Container(
-              key: const ValueKey<bool>(true),
-              width: animatedWidth,
-              padding: const EdgeInsets.all(8),
-              decoration: sidebarDecoration,
-              child: child,
-            ),
+            builder: (context, animatedWidth, child) {
+              final overlayExpanded =
+                  widget.isOverlayDrawer &&
+                  animatedWidth >
+                      DesktopMainNavigation.landscapeCollapsedWidth + 0.5;
+              final effectiveDecoration = overlayExpanded
+                  ? BoxDecoration(
+                      color: landscapeNavigationBackground(cs),
+                      border: Border(
+                        right: BorderSide(
+                          color: appOverlayBorderColor(
+                            cs,
+                            tokens,
+                            elevated: true,
+                          ),
+                        ),
+                      ),
+                      boxShadow: AppElevationShadows.menu(cs),
+                    )
+                  : sidebarDecoration;
+              return Container(
+                key: const ValueKey<bool>(true),
+                width: animatedWidth,
+                padding: const EdgeInsets.all(8),
+                decoration: effectiveDecoration,
+                child: child,
+              );
+            },
           )
         : Padding(
             padding: const EdgeInsets.fromLTRB(

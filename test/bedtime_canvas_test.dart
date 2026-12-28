@@ -317,6 +317,46 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final highContrast in [false, true]) {
+      testWidgets(
+        'bottom hint stays readable with high contrast $highContrast',
+        (tester) async {
+          await tester.pumpWidget(
+            fixture.build(
+              Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    highContrast: highContrast,
+                    disableAnimations: true,
+                  ),
+                  child: const BedtimeCanvasPage(),
+                ),
+              ),
+            ),
+          );
+          final hintText = find.text(
+            fixture.languageProvider.tr('bedtime_controls_hint'),
+          );
+          final hintFade = find.byKey(
+            const ValueKey<String>('bedtime_bottom_hint_fade'),
+          );
+          double effectiveOpacity() =>
+              tester.widget<Text>(hintText).style!.color!.a *
+              tester.widget<AnimatedOpacity>(hintFade).opacity;
+
+          expect(
+            effectiveOpacity(),
+            closeTo(highContrast ? 0.72 : 0.36, 0.001),
+          );
+          await tester.pump(BedtimeCanvasPage.idleDimDelay);
+          expect(
+            effectiveOpacity(),
+            closeTo(highContrast ? 0.48 : 0.18, 0.001),
+          );
+        },
+      );
+    }
+
     testWidgets('opens above a nested navigator and manages keepScreenOn', (
       tester,
     ) async {

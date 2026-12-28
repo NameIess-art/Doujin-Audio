@@ -76,15 +76,12 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
       listenable: Listenable.merge([widget.controller, _focusNode]),
       builder: (context, _) {
         final hasText = widget.controller.text.isNotEmpty;
+        final focusSide = _focusNode.hasFocus
+            ? appInputFocusBorderSide(cs, Theme.of(context).platform)
+            : BorderSide.none;
         return DecoratedBox(
           position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(
-            shape: StadiumBorder(
-              side: _focusNode.hasFocus
-                  ? BorderSide(color: cs.primary, width: 2)
-                  : BorderSide.none,
-            ),
-          ),
+          decoration: ShapeDecoration(shape: StadiumBorder(side: focusSide)),
           child: HeaderFloatingSurface(
             clipContent: true,
             child: MediaQuery.withClampedTextScaling(

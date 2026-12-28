@@ -1215,7 +1215,7 @@ void main() {
             final scroll = tester
                 .widget<CustomScrollView>(find.byType(CustomScrollView))
                 .controller!;
-            for (final value in [320.0, 560.0, 800.0, 390.0]) {
+            for (final value in [320.0, 560.0, 620.0, 390.0]) {
               scroll.jumpTo(0);
               width.value = value;
               await tester.pump();
@@ -1224,6 +1224,21 @@ void main() {
               expect(size, Size(value, math.min(value * 3 / 4, 404.0)));
               expect(tester.getTopLeft(cover).dx, closeTo(1280 - value, 0.001));
             }
+            width.value = 800.0;
+            await tester.pump();
+            await tester.pump();
+            expect(
+              find.byKey(const ValueKey('work_detail_two_column_layout')),
+              findsOneWidget,
+            );
+            final twoColumnCover = tester.getSize(cover);
+            expect(
+              twoColumnCover.width / twoColumnCover.height,
+              closeTo(4 / 3, 0.01),
+            );
+            width.value = 390.0;
+            await tester.pump();
+            await tester.pump();
             scroll.jumpTo(40);
             await tester.pump();
             expect(
@@ -1803,7 +1818,7 @@ void main() {
             find.byKey(const ValueKey('work_detail_entries_skeleton')),
             findsNothing,
           );
-          await tester.binding.setSurfaceSize(const Size(800, 400));
+          await tester.binding.setSurfaceSize(const Size(600, 320));
           await tester.pump();
           await tester.drag(scroll, const Offset(0, -250));
           await tester.pump(const Duration(milliseconds: 300));
@@ -2846,7 +2861,7 @@ void main() {
       await tester.tap(find.text(fixture.languageProvider.tr('rename')));
       await _settleDetail(tester);
       final renameForm = find.byType(AppEditPanelForm);
-      expect(tester.getSize(renameForm).height, 192);
+      expect(tester.getSize(renameForm).height, 228);
       final nameInput = find.descendant(
         of: renameForm,
         matching: find.byType(TextField),

@@ -846,12 +846,15 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                       final listWidth = showWeekdayAxis
                           ? math.max(1.0, constraints.maxWidth - 20)
                           : constraints.maxWidth;
-                      final cellSize = math.min(
-                        listWidth,
-                        (constraints.maxHeight -
-                                monthHeaderHeight -
-                                _heatmapGap * (_heatmapRows - 1)) /
-                            _heatmapRows,
+                      final cellSize = math.max(
+                        4.0,
+                        math.min(
+                          listWidth,
+                          (constraints.maxHeight -
+                                  monthHeaderHeight -
+                                  _heatmapGap * (_heatmapRows - 1)) /
+                              _heatmapRows,
+                        ),
                       );
                       var itemExtent = _barExtent(constraints.maxWidth);
                       var itemCount = periods.length;
@@ -1304,34 +1307,46 @@ class _BarListeningChartState extends State<_BarListeningChart>
                       ],
                     );
                   }
-                  return Align(
-                    alignment: Alignment.topCenter,
-                    child: SizedBox(
-                      height: _axisHeaderHeight,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: Text(
-                              key: const ValueKey('listening-chart-window-max'),
-                              _compactAxisDuration(
-                                widget.i18n,
-                                Duration(milliseconds: windowMaxMs),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: widget.labelStyle.copyWith(
-                                color: colors.onSurfaceVariant,
+                  final midLineColor = colors.outlineVariant.withValues(
+                    alpha: 0.20,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: _axisHeaderHeight,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: Text(
+                                key: const ValueKey(
+                                  'listening-chart-window-max',
+                                ),
+                                _compactAxisDuration(
+                                  widget.i18n,
+                                  Duration(milliseconds: windowMaxMs),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: widget.labelStyle.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Container(height: 1, color: lineColor),
-                        ],
+                            const SizedBox(height: 2),
+                            Container(height: 1, color: lineColor),
+                          ],
+                        ),
                       ),
-                    ),
+                      Expanded(
+                        child: Center(
+                          child: Container(height: 1, color: midLineColor),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),

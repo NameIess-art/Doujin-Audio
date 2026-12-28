@@ -447,6 +447,10 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
 
   Widget _buildContent(double clockFontSize, bool compactHeight) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final highContrast = _highContrast ?? false;
+    final hintColor = _bedtimeWarmForeground.withValues(
+      alpha: highContrast ? 0.72 : 0.36,
+    );
     final hint = Semantics(
       container: true,
       button: true,
@@ -454,7 +458,9 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
       onTap: _confirmExit,
       child: AnimatedOpacity(
         key: const ValueKey<String>('bedtime_bottom_hint_fade'),
-        opacity: _showBackBlockedHint ? 1.0 : (_isIdleDimmed ? 0.5 : 1.0),
+        opacity: _isIdleDimmed && !_showBackBlockedHint
+            ? (highContrast ? 2 / 3 : 0.5)
+            : 1.0,
         duration: _disableAnimations == true
             ? Duration.zero
             : const Duration(milliseconds: 900),
@@ -468,7 +474,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                 key: const ValueKey<String>('bedtime_back_blocked_hint'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: _bedtimeWarmForeground.withValues(alpha: 0.36),
+                  color: hintColor,
                   fontSize: 12,
                   letterSpacing: 0.4,
                 ),
@@ -479,7 +485,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
               i18n.tr('bedtime_controls_hint'),
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: _bedtimeWarmForeground.withValues(alpha: 0.36),
+                color: hintColor,
                 fontSize: 12,
                 letterSpacing: 0.5,
               ),
@@ -488,7 +494,6 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         ),
       ),
     );
-    final highContrast = _highContrast ?? false;
     final staticIdleOpacity = highContrast ? 0.38 : 0.22;
     final staticActiveOpacity = highContrast ? 0.56 : 0.36;
     final clock = RepaintBoundary(

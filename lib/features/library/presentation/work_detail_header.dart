@@ -30,6 +30,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.coverLeftInset = 0.0,
     this.coverRightInset = 0.0,
     this.subtitleStatus,
+    this.textScaler,
+    this.devicePixelRatio,
   });
 
   final double topSafeArea;
@@ -50,6 +52,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
   final double coverLeftInset;
   final double coverRightInset;
   final Widget? subtitleStatus;
+  final TextScaler? textScaler;
+  final double? devicePixelRatio;
 
   static const double _barHorizontalPadding = 16.0;
   static const double _linkHorizontalPadding = 6.0;
@@ -358,6 +362,50 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     );
   }
 
+  /// Renders a non-sliver cover + title + metadata bar for the desktop
+  /// two-column summary rail, sharing identical artwork, typography, and
+  /// copy/translation behavior with the collapsible sliver header.
+  Widget buildStaticSummaryHeader(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final effectiveDpr =
+        devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _barHorizontalPadding),
+          child: AspectRatio(
+            aspectRatio: kStandardCoverAspectRatio,
+            child: CoverArtworkFrame(
+              key: const ValueKey('work_detail_cover_bounds'),
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+              showBorder: true,
+              showShadow: false,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(child: coverWidget),
+                  Positioned.fill(
+                    bottom: -1 / effectiveDpr,
+                    child: _coverGradient,
+                  ),
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 10,
+                    child: _titleForMaxLines(3),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: rjBarHeight, child: _rjBar),
+      ],
+    );
+  }
+
   @override
   double get maxExtent => topSafeArea + coverMaxHeight + rjBarHeight;
 
@@ -374,8 +422,11 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
     final currentCoverHeight =
         coverMaxHeight -
         (shrinkOffset).clamp(0.0, coverMaxHeight - coverMinHeight);
+    final effectiveTextScaler = textScaler ?? MediaQuery.textScalerOf(context);
+    final effectiveDpr =
+        devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
     final availableTitleHeight = currentCoverHeight - topOverlayClearance - 10;
-    final titleLineHeight = MediaQuery.textScalerOf(context).scale(15) * 1.25;
+    final titleLineHeight = effectiveTextScaler.scale(15) * 1.25;
     final maxTitleLines = titleLineHeight > 0
         ? (availableTitleHeight / titleLineHeight).floor().clamp(1, 3)
         : 1;
@@ -442,7 +493,7 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                   // Keep the gradient's antialiased edge outside the artwork
                   // clip so fractional heights cannot expose a bright row.
                   Positioned.fill(
-                    bottom: -1 / MediaQuery.devicePixelRatioOf(context),
+                    bottom: -1 / effectiveDpr,
                     child: _coverGradient,
                   ),
                   // Work title (max 3 lines) at the bottom of the cover.
@@ -494,6 +545,8 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.rjCode != rjCode ||
         oldDelegate.circleName != circleName ||
         oldDelegate.subtitleStatus != subtitleStatus ||
+        oldDelegate.textScaler != textScaler ||
+        oldDelegate.devicePixelRatio != devicePixelRatio ||
         oldDelegate.coverWidget != coverWidget ||
         oldDelegate.accentColor != accentColor ||
         oldDelegate.surfaceColor != surfaceColor;

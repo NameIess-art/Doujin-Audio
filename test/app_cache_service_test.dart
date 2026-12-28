@@ -174,6 +174,8 @@ void main() {
   );
 
   test('volume estimates exclude cache roots on other storage', () async {
+    expect(AppCacheService.formatBytes(0), '0 MB');
+    expect(AppCacheService.formatBytes(1024), '<1 MB');
     await file(temporary, 'exports/local.bin', 7);
     await file(external, 'exports/sd-card.bin', 11);
     await file(support, '$coverArtworkStoreDirectoryName/cover.image', 13);
@@ -187,6 +189,8 @@ void main() {
       13,
     );
     expect(await AppCacheService.estimateCacheBytes(storageRoots: []), 0);
+    expect(await AppCacheService.estimateCacheOutside([temporary.path]), 24);
+    expect(await AppCacheService.estimateCacheOutside([]), 31);
     expect(await AppCacheService.estimateCacheBytes(), 31);
   });
 

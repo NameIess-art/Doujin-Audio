@@ -55,6 +55,7 @@ Future<GlobalKey<NavigatorState>> _pumpHost(
   TargetPlatform platform, {
   bool reducedMotion = false,
   bool dockCollapsed = true,
+  bool? showAsmrOne,
   Size? viewportSize,
   EdgeInsets padding = EdgeInsets.zero,
   Widget? home,
@@ -74,7 +75,14 @@ Future<GlobalKey<NavigatorState>> _pumpHost(
     tester.view.resetDevicePixelRatio();
     tester.view.resetPhysicalSize();
   });
-  final fixture = AppRuntimeWidgetTestFixture();
+  final fixture = AppRuntimeWidgetTestFixture(
+    configureSettingsRepository: (settings) {
+      if (showAsmrOne == null) return;
+      settings.showAsmrOne = showAsmrOne;
+      settings.showLocalLibrary = true;
+      settings.showMyPage = true;
+    },
+  );
   addTearDown(fixture.dispose);
   final session = PlaybackSession(
     id: 'dock_session',
@@ -208,6 +216,30 @@ void main() {
     messenger.setMockMethodCallHandler(notificationsChannel, null);
     UiInteractionCoordinator.instance.resetForTest();
   });
+
+  for (final (width, showAsmr, expectedWidth) in [
+    (350.0, true, 342.0),
+    (350.0, false, 326.0 * 0.96),
+    (360.0, true, 336.0 * 0.96),
+  ]) {
+    testWidgets('portrait dock at $width with ASMR enabled = $showAsmr', (
+      tester,
+    ) async {
+      final navigator = await _pumpHost(
+        tester,
+        TargetPlatform.android,
+        viewportSize: Size(width, 820),
+        showAsmrOne: showAsmr,
+      );
+      unawaited(navigator.currentState!.push(_detailRoute(navigator)));
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(_dock);
+      expect(bounds.width, closeTo(expectedWidth, 0.01));
+      expect(bounds.center.dx, closeTo(width / 2, 0.01));
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('returning during a dock replacement starts at its visible size', (
     tester,

@@ -92,16 +92,16 @@ class _MainContentNavigatorState extends State<MainContentNavigator> {
   );
 }
 
-class WorkDetailPane extends StatelessWidget {
+class WorkDetailPane extends StatefulWidget {
   static const mainWidthFraction = 5 / 8;
   static const detailWidthFraction = 3 / 8;
   static const _dividerWidth = 1.0;
 
   static (double, double) _detailWidthBoundsFor(double available) {
     // Keep both pages usable in compact windows while leaving room to resize.
-    final minDetail = math.max(
-      available * 0.30,
-      math.min(300.0, available * 0.35),
+    final minDetail = math.min(
+      620.0,
+      math.max(available * 0.30, math.min(300.0, available * 0.35)),
     );
     final minMain = math.max(
       available * 0.45,
@@ -114,12 +114,15 @@ class WorkDetailPane extends StatelessWidget {
     double contentWidth, {
     double? detailFraction,
   }) {
-    final available = math.max(0.0, contentWidth - _dividerWidth);
+    final available = math.max(0.0, contentWidth - WorkDetailPane._dividerWidth);
     if (detailFraction != null) {
       final (min, max) = _detailWidthBoundsFor(available);
       return (available * detailFraction).clamp(min, max);
     }
     final proportional = available * detailWidthFraction;
+    if (available > 1200) {
+      return math.min(proportional, 620.0);
+    }
     if (available <= 560) return proportional;
     final targetMinUsable = math.min(340.0, available * 0.48);
     final t = ((available - 560.0) / 140.0).clamp(0.0, 1.0);
@@ -131,7 +134,7 @@ class WorkDetailPane extends StatelessWidget {
     double contentWidth, {
     double? detailFraction,
   }) {
-    final available = math.max(0.0, contentWidth - _dividerWidth);
+    final available = math.max(0.0, contentWidth - WorkDetailPane._dividerWidth);
     return available -
         detailPaneWidthFor(contentWidth, detailFraction: detailFraction);
   }
@@ -152,6 +155,23 @@ class WorkDetailPane extends StatelessWidget {
   final ValueListenable<double>? sidebarWidthListenable;
   final ValueNotifier<double?>? detailWidthPreference;
   final PlaybackDockGeometryController? geometry;
+
+  @override
+  State<WorkDetailPane> createState() => _WorkDetailPaneState();
+}
+
+class _WorkDetailPaneState extends State<WorkDetailPane> {
+  final _detailWidthListenableCache = _WorkDetailListenableCache();
+  final _outlineListenableCache = _WorkDetailListenableCache();
+
+  Widget get child => widget.child;
+  bool get isLandscape => widget.isLandscape;
+  double get sidebarWidth => widget.sidebarWidth;
+  ValueListenable<double>? get sidebarWidthListenable =>
+      widget.sidebarWidthListenable;
+  ValueNotifier<double?>? get detailWidthPreference =>
+      widget.detailWidthPreference;
+  PlaybackDockGeometryController? get geometry => widget.geometry;
 
   @override
   Widget build(BuildContext context) {
@@ -175,7 +195,7 @@ class WorkDetailPane extends StatelessWidget {
             (size.width - currentSidebarWidth).clamp(0.0, size.width);
         double paneWidthFor(double currentSidebarWidth) {
           return isLandscape
-              ? detailPaneWidthFor(
+              ? WorkDetailPane.detailPaneWidthFor(
                   contentWidthFor(currentSidebarWidth),
                   detailFraction: preference?.value,
                 )
@@ -193,13 +213,16 @@ class WorkDetailPane extends StatelessWidget {
           child: const SizedBox.shrink(),
         );
         final detailWidthAnimation = isOpen && isLandscape
-            ? Listenable.merge([sidebarWidthListenable, preference])
+            ? _detailWidthListenableCache.merge(
+                sidebarWidthListenable,
+                preference,
+              )
             : kAlwaysDismissedAnimation;
-        final outlineAnimation = Listenable.merge([
+        final outlineAnimation = _outlineListenableCache.merge(
           isOpen ? detailWidthAnimation : sidebarWidthListenable,
           coveringAnimation ??
               (isOpen ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation),
-        ]);
+        );
         // This PopScope owns both nested stacks. A child returning to its
         // first route must not tell Android to exit while the other stack
         // still has a page; only the owning route should publish back state.
@@ -348,9 +371,9 @@ class WorkDetailPane extends StatelessWidget {
                               final contentWidth = contentWidthFor(
                                 currentSidebarWidth,
                               );
-                              final available = contentWidth - _dividerWidth;
+                              final available = contentWidth - WorkDetailPane._dividerWidth;
                               if (available <= 1) return;
-                              final (min, max) = _detailWidthBoundsFor(
+                              final (min, max) = WorkDetailPane._detailWidthBoundsFor(
                                 available,
                               );
                               final currentWidth = paneWidthFor(
@@ -370,9 +393,9 @@ class WorkDetailPane extends StatelessWidget {
                               );
                               final available = math.max(
                                 1.0,
-                                contentWidth - _dividerWidth,
+                                contentWidth - WorkDetailPane._dividerWidth,
                               );
-                              final (min, max) = _detailWidthBoundsFor(
+                              final (min, max) = WorkDetailPane._detailWidthBoundsFor(
                                 available,
                               );
                               final currentWidth = paneWidthFor(
@@ -438,7 +461,7 @@ class WorkDetailPane extends StatelessWidget {
                                 return Positioned(
                                   right:
                                       paneWidth +
-                                      (_dividerWidth - handleWidth) / 2,
+                                      (WorkDetailPane._dividerWidth - handleWidth) / 2,
                                   width: handleWidth,
                                   top: 0,
                                   bottom: 0,
@@ -669,6 +692,26 @@ String _resolveResizeDetailPaneLabel(BuildContext context) {
   return labels['resize_detail_pane'] ??
       appLanguageEn['resize_detail_pane'] ??
       'resize_detail_pane';
+}
+
+class _WorkDetailListenableCache {
+  Listenable? _first;
+  Listenable? _second;
+  Listenable? _merged;
+
+  Listenable merge(Listenable? first, Listenable? second) {
+    if (identical(first, _first) &&
+        identical(second, _second) &&
+        _merged != null) {
+      return _merged!;
+    }
+    _first = first;
+    _second = second;
+    _merged = Listenable.merge(
+      <Listenable?>[first, second].whereType<Listenable>(),
+    );
+    return _merged!;
+  }
 }
 
 class _ContentPaneOutlinePainter extends CustomPainter {

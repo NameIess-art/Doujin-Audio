@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import '../../../core/widgets/app_buttons.dart';
 import 'package:flutter/foundation.dart';
@@ -514,9 +515,19 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
     if (!_loading && (_images.isEmpty || _pageController == null)) {
       return const SizedBox.shrink();
     }
+    final coverResolution = ref.watch(coverImageResolutionProvider);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final logicalCoverWidth = math.min(
+      viewportWidth > 0 ? viewportWidth : 400.0,
+      tokens.readableContentMaxWidth,
+    );
     final coverCacheWidth = _loading
         ? null
-        : coverCacheWidthForResolution(ref.watch(coverImageResolutionProvider));
+        : coverThumbnailCacheWidth(
+            logicalWidth: logicalCoverWidth,
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            resolution: coverResolution,
+          );
 
     return Column(
       key: _loading

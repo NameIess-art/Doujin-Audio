@@ -1124,10 +1124,12 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                 valueListenable: _tooltipContent,
                 builder: (context, content, _) => content == null
                     ? const SizedBox.shrink()
-                    : _TimeSegmentDragTooltip(
-                        labels: content.labels,
-                        hoverTimeText: content.hoverTimeText,
-                        compact: widget.floating,
+                    : RepaintBoundary(
+                        child: _TimeSegmentDragTooltip(
+                          labels: content.labels,
+                          hoverTimeText: content.hoverTimeText,
+                          compact: widget.floating,
+                        ),
                       ),
               ),
             ),
@@ -1167,11 +1169,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
           : widget.tooltipOnly
           ? slider
           : widget.inlineTimecodes
-          ? ValueListenableBuilder<_ProgressTimecodeValue>(
-              valueListenable: widget.timecodeValue,
-              builder: _buildInlineTimecodes,
-              child: slider,
-            )
+          ? _buildInlineTimecodes(slider)
           : Column(
               children: [
                 slider,
@@ -1191,23 +1189,23 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
     );
   }
 
-  Widget _buildInlineTimecodes(
-    BuildContext context,
-    _ProgressTimecodeValue value,
-    Widget? slider,
-  ) {
+  Widget _buildInlineTimecodes(Widget slider) {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (!widget.floating && constraints.maxWidth < 240) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              slider!,
+              slider,
               Transform.translate(
                 offset: SliderTheme.of(context).trackShape is AudioWaveformTrack
                     ? Offset.zero
                     : const Offset(0, -8),
-                child: _ProgressTimecodeRow(value: value),
+                child: ValueListenableBuilder<_ProgressTimecodeValue>(
+                  valueListenable: widget.timecodeValue,
+                  builder: (context, value, _) =>
+                      _ProgressTimecodeRow(value: value),
+                ),
               ),
             ],
           );
@@ -1215,11 +1213,14 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
         final tight = constraints.maxWidth < 260;
         final gap = tight ? 4.0 : 8.0;
         Widget timecode({required bool remaining}) {
-          final label = TimecodeLabel(
-            compact: widget.floating,
-            text: remaining ? value.remainingText : value.elapsedText,
-            reserveText: remaining ? '-${value.widthText}' : value.widthText,
-            alignEnd: remaining,
+          final label = ValueListenableBuilder<_ProgressTimecodeValue>(
+            valueListenable: widget.timecodeValue,
+            builder: (context, value, _) => TimecodeLabel(
+              compact: widget.floating,
+              text: remaining ? value.remainingText : value.elapsedText,
+              reserveText: remaining ? '-${value.widthText}' : value.widthText,
+              alignEnd: remaining,
+            ),
           );
           if (!tight) return label;
           return ConstrainedBox(
@@ -1240,7 +1241,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
           children: [
             timecode(remaining: false),
             SizedBox(width: gap),
-            Expanded(child: slider!),
+            Expanded(child: slider),
             SizedBox(width: gap),
             timecode(remaining: true),
           ],
@@ -1362,6 +1363,16 @@ class _TimeSegmentProgressPainter extends CustomPainter {
   final String? selectedSegmentId;
   final ColorScheme colorScheme;
   final Map<int, Color> _readableColors = <int, Color>{};
+  final Paint _fillPaint = Paint();
+  late final Paint _segmentOutlinePaint = Paint()
+    ..color = colorScheme.onSurface.withValues(alpha: 0.78)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.2;
+  late final Paint _markerOutlinePaint = Paint()
+    ..color = colorScheme.surface
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
+  final Path _markerPointer = Path();
   double? _markerWidth;
   List<({double x, double top})> _markers = const [];
   @visibleForTesting
@@ -1457,18 +1468,10 @@ class _TimeSegmentProgressPainter extends CustomPainter {
       );
       canvas.drawRRect(
         rrect,
-        Paint()
-          ..color = color.withValues(alpha: selected ? 0.72 : 0.38)
-          ..style = PaintingStyle.fill,
+        _fillPaint..color = color.withValues(alpha: selected ? 0.72 : 0.38),
       );
       if (selected) {
-        canvas.drawRRect(
-          rrect,
-          Paint()
-            ..color = colorScheme.onSurface.withValues(alpha: 0.78)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2,
-        );
+        canvas.drawRRect(rrect, _segmentOutlinePaint);
       }
     }
 
@@ -1499,21 +1502,16 @@ class _TimeSegmentProgressPainter extends CustomPainter {
       Rect.fromCenter(center: Offset(x, top + 3), width: 10, height: 6),
       const Radius.circular(2),
     );
-    final fillPaint = Paint()..color = color;
-    final pointer = Path()
+    _fillPaint.color = color;
+    _markerPointer
+      ..reset()
       ..moveTo(x - 3, top + 6)
       ..lineTo(x + 3, top + 6)
       ..lineTo(x, pointerTipY)
       ..close();
-    canvas.drawPath(pointer, fillPaint);
-    canvas.drawRRect(body, fillPaint);
-    canvas.drawRRect(
-      body,
-      Paint()
-        ..color = colorScheme.surface
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
+    canvas.drawPath(_markerPointer, _fillPaint);
+    canvas.drawRRect(body, _fillPaint);
+    canvas.drawRRect(body, _markerOutlinePaint);
   }
 
   @override

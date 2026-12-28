@@ -216,7 +216,9 @@ class _TimerSummaryChip extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(allowWrap ? 18 : 999),
+        borderRadius: allowWrap
+            ? BorderRadius.circular(18)
+            : AppRadius.borderCapsule,
         border: Border.all(color: cs.outlineVariant),
       ),
       child: Row(

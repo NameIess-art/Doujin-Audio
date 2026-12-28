@@ -13,6 +13,7 @@ import '../ui/app_styles.dart';
 import 'app_buttons.dart'
     show appCompactIconButtonStyle, appHoverTint, appPressedTint;
 import 'app_dialog.dart';
+import 'app_edge_fade_mask.dart';
 import 'app_entry_ink_well.dart';
 import 'app_feedback.dart';
 import 'app_glass_surface.dart';
@@ -320,8 +321,8 @@ class _UnifiedPopupMenuButtonState<T> extends State<UnifiedPopupMenuButton<T>>
   VoidCallback? _dismissCallback;
   VoidCallback? _stopTrackingHover;
 
-  AnimationController _ensureController() =>
-      _controller ??= AnimationController(
+  AnimationController _ensureController() => _controller ??=
+      AnimationController(
         vsync: this,
         duration: AppInteractionEffects.of(context).menuEnterDuration,
         reverseDuration: AppInteractionEffects.of(context).menuExitDuration,
@@ -1067,145 +1068,14 @@ class _CompactVerticalEdgeFadeState extends State<_CompactVerticalEdgeFade> {
         child: widget.child,
       ),
     );
-    return _VerticalEdgeMask(
-      enabled: _fadeTop || _fadeBottom,
-      fadeTop: _fadeTop,
-      fadeBottom: _fadeBottom,
-      fadeExtent: _fadeExtent,
+    return AppDirectionalEdgeFadeMask(
+      axis: Axis.vertical,
+      fadeStart: _fadeTop,
+      fadeEnd: _fadeBottom,
+      fadeFraction: 0.35,
+      maximumFadeExtent: _fadeExtent,
       child: content,
     );
-  }
-}
-
-// Keep the menu scrollable's element and scroll offset intact when overflow
-// changes, and cache the vertical edge shader across scroll ticks.
-class _VerticalEdgeMask extends SingleChildRenderObjectWidget {
-  const _VerticalEdgeMask({
-    required this.enabled,
-    required this.fadeTop,
-    required this.fadeBottom,
-    required this.fadeExtent,
-    required super.child,
-  });
-
-  final bool enabled;
-  final bool fadeTop;
-  final bool fadeBottom;
-  final double fadeExtent;
-
-  @override
-  _RenderVerticalEdgeMask createRenderObject(BuildContext context) =>
-      _RenderVerticalEdgeMask(
-        enabled: enabled,
-        fadeTop: fadeTop,
-        fadeBottom: fadeBottom,
-        fadeExtent: fadeExtent,
-      );
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderVerticalEdgeMask renderObject,
-  ) {
-    renderObject.updateMask(
-      enabled: enabled,
-      fadeTop: fadeTop,
-      fadeBottom: fadeBottom,
-      fadeExtent: fadeExtent,
-    );
-  }
-}
-
-class _RenderVerticalEdgeMask extends RenderProxyBox {
-  _RenderVerticalEdgeMask({
-    required bool enabled,
-    required bool fadeTop,
-    required bool fadeBottom,
-    required double fadeExtent,
-  }) : _enabled = enabled,
-       _fadeTop = fadeTop,
-       _fadeBottom = fadeBottom,
-       _fadeExtent = fadeExtent;
-
-  bool _enabled;
-  bool _fadeTop;
-  bool _fadeBottom;
-  double _fadeExtent;
-  Shader? _cachedShader;
-  Size? _cachedSize;
-
-  void updateMask({
-    required bool enabled,
-    required bool fadeTop,
-    required bool fadeBottom,
-    required double fadeExtent,
-  }) {
-    final enabledChanged = _enabled != enabled;
-    final maskChanged =
-        _fadeTop != fadeTop ||
-        _fadeBottom != fadeBottom ||
-        _fadeExtent != fadeExtent;
-    if (!enabledChanged && !maskChanged) return;
-    _enabled = enabled;
-    _fadeTop = fadeTop;
-    _fadeBottom = fadeBottom;
-    _fadeExtent = fadeExtent;
-    if (maskChanged) {
-      _cachedShader = null;
-    }
-    if (enabledChanged) {
-      markNeedsCompositingBitsUpdate();
-    }
-    markNeedsPaint();
-  }
-
-  @override
-  bool get alwaysNeedsCompositing => _enabled;
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final content = child;
-    if (!_enabled || content == null) {
-      layer = null;
-      if (content != null) context.paintChild(content, offset);
-      return;
-    }
-    if (_cachedShader == null || _cachedSize != size) {
-      final bounds = Offset.zero & size;
-      final height = bounds.height;
-      if (height <= 0) {
-        _cachedShader = const LinearGradient(
-          colors: [Colors.white, Colors.white],
-        ).createShader(bounds);
-      } else {
-        final topStop = _fadeTop
-            ? (_fadeExtent / height).clamp(0.0, 0.35)
-            : 0.0;
-        final bottomStop = _fadeBottom
-            ? (1.0 - (_fadeExtent / height).clamp(0.0, 0.35))
-            : 1.0;
-        _cachedShader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            _fadeTop ? Colors.transparent : Colors.white,
-            Colors.white,
-            Colors.white,
-            _fadeBottom ? Colors.transparent : Colors.white,
-          ],
-          stops: [0.0, topStop, bottomStop, 1.0],
-        ).createShader(bounds);
-      }
-      _cachedSize = size;
-    }
-    layer ??= ShaderMaskLayer();
-    (layer! as ShaderMaskLayer)
-      ..shader = _cachedShader
-      ..maskRect = offset & size
-      ..blendMode = BlendMode.dstIn;
-    context.pushLayer(layer!, (context, offset) {
-      context.paintChild(content, offset);
-    }, offset);
   }
 }
 
@@ -1319,10 +1189,7 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
                 entry.icon != null ||
                 entry.iconWidget != null) ...[
               IconTheme(
-                data: IconThemeData(
-                  size: opticalSize,
-                  color: iconColor,
-                ),
+                data: IconThemeData(size: opticalSize, color: iconColor),
                 child: reserveIconSpace
                     ? SizedBox.square(
                         dimension: iconSize,

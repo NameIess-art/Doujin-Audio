@@ -86,6 +86,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   );
   bool _isMenuCollapsed = false;
   bool _sidebarForcedCollapsed = false;
+  bool _overlayDrawerExpanded = false;
   bool _sidebarDisableAnimations = false;
   Orientation _mediaOrientation = Orientation.portrait;
   (bool, bool)? _previousNavigationLayout;
@@ -433,7 +434,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
   }
 
   void _syncSidebarExpand({required bool animate}) {
-    final target = (_isMenuCollapsed || _sidebarForcedCollapsed) ? 0.0 : 1.0;
+    final expanded = _sidebarForcedCollapsed
+        ? _overlayDrawerExpanded
+        : !_isMenuCollapsed;
+    final target = expanded ? 1.0 : 0.0;
     if (!animate || _sidebarDisableAnimations) {
       if (_sidebarExpandController.value != target ||
           _sidebarExpandController.isAnimating) {
@@ -465,9 +469,15 @@ class _MainScreenState extends ConsumerState<MainScreen>
         _previousNavigationLayout != navigationLayout;
     _previousNavigationLayout = navigationLayout;
     final detailOpen = _observedDetailOpenListenable?.value ?? false;
-    final forcedCollapsed = isLandscape && detailOpen && width < 1120;
+    final forcedCollapsed =
+        isLandscape &&
+        ((!isWindows && width > 0 && width < 760) ||
+            (detailOpen && width < 1120));
     final forcedChanged = forcedCollapsed != _sidebarForcedCollapsed;
     _sidebarForcedCollapsed = forcedCollapsed;
+    if ((layoutChanged || !forcedCollapsed) && _overlayDrawerExpanded) {
+      _overlayDrawerExpanded = false;
+    }
     if (layoutChanged || forcedChanged || _sidebarDisableAnimations) {
       _syncSidebarExpand(animate: false);
     }
@@ -708,6 +718,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
     _openTimerSettingsPage(context, timerState);
   }
 
+  void _dismissOverlayDrawer() {
+    if (!_overlayDrawerExpanded) return;
+    setState(() => _overlayDrawerExpanded = false);
+    _syncSidebarExpand(animate: true);
+  }
+
   void _toggleMenuCollapsed() {
     // Rail destination spacing stays fixed during extension; sample it once.
     for (final destination in MainDestinationType.values) {
@@ -719,6 +735,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
           box.size.center(Offset.zero),
         );
       }
+    }
+    if (_sidebarForcedCollapsed) {
+      setState(() {
+        _overlayDrawerExpanded = !_overlayDrawerExpanded;
+      });
+      _syncSidebarExpand(animate: true);
+      return;
     }
     setState(() {
       _isMenuCollapsed = !_isMenuCollapsed;
@@ -1065,6 +1088,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
         !UiInteractionCoordinator.instance.navigationInputAllowed.value) {
       return;
     }
+    if (_overlayDrawerExpanded) {
+      setState(() => _overlayDrawerExpanded = false);
+      _syncSidebarExpand(animate: true);
+    }
     if (index == _activePageIndex.value) {
       unawaited(
         AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
@@ -1313,16 +1340,21 @@ class _MainScreenState extends ConsumerState<MainScreen>
           : _emptyListenable,
       builder: (context, _) {
         final splitContent = isLandscape && (detailNavigation?.isOpen ?? false);
-        final forcedCollapsed = splitContent && width < 1120;
-        final menuCollapsed = _isMenuCollapsed || forcedCollapsed;
+        final forcedCollapsed =
+            isLandscape &&
+            ((!isWindows && width > 0 && width < 760) ||
+                (splitContent && width < 1120));
+        final menuCollapsed = forcedCollapsed
+            ? !_overlayDrawerExpanded
+            : _isMenuCollapsed;
         final sidebarWidth = isDesktop
             ? (isLandscape
-                  ? (menuCollapsed
+                  ? ((_isMenuCollapsed || forcedCollapsed)
                         ? DesktopMainNavigation.landscapeCollapsedWidth
                         : DesktopMainNavigation.landscapeExpandedWidthFor(
                             Theme.of(context).platform,
                           ))
-                  : (menuCollapsed ? 92.0 : 292.0))
+                  : (_isMenuCollapsed ? 92.0 : 292.0))
             : 0.0;
         final navigatorContent = _wrapMobileOverlayInset(
           isDesktop: isDesktop,
@@ -1343,6 +1375,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
             ],
           ),
         );
+        final tokens = AppDesignTokens.of(context);
+        final cs = Theme.of(context).colorScheme;
         final mainContent = Column(
           children: [
             Expanded(child: navigatorContent),
@@ -1351,13 +1385,26 @@ class _MainScreenState extends ConsumerState<MainScreen>
         );
         final regionContent = ColoredBox(
           color: isLandscape
-              ? landscapeNavigationBackground(Theme.of(context).colorScheme)
+              ? landscapeNavigationBackground(cs)
               : Colors.transparent,
-          child: ClipRRect(
-            key: const ValueKey('main_content_clip'),
-            borderRadius: contentRadius,
-            clipBehavior: isLandscape ? Clip.antiAlias : Clip.none,
-            child: mainContent,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: isLandscape && tokens.pureBlack
+                ? BoxDecoration(
+                    borderRadius: contentRadius,
+                    border: Border(
+                      left: BorderSide(
+                        color: appOverlayBorderColor(cs, tokens),
+                      ),
+                    ),
+                  )
+                : const BoxDecoration(),
+            child: ClipRRect(
+              key: const ValueKey('main_content_clip'),
+              borderRadius: contentRadius,
+              clipBehavior: isLandscape ? Clip.antiAlias : Clip.none,
+              child: mainContent,
+            ),
           ),
         );
         final bodyChild = Stack(
@@ -1436,22 +1483,27 @@ class _MainScreenState extends ConsumerState<MainScreen>
                               ),
                             ),
                           ),
-                          if (isDesktop)
+                          if (isDesktop && isLandscape)
+                            forcedCollapsed
+                                ? SizedBox(width: sidebarWidth)
+                                : ValueListenableBuilder<double>(
+                                    valueListenable: _landscapeSidebarWidth,
+                                    builder: (_, animatedWidth, _) =>
+                                        SizedBox(width: animatedWidth),
+                                  )
+                          else if (isDesktop)
                             Consumer(
                               builder: (context, ref, _) {
-                                final overlaySessions = isLandscape
-                                    ? const <PlaybackSessionSnapshot>[]
-                                    : ref.watch(
-                                        mainOverlayUiProvider.select(
-                                          (state) => state.overlaySessions,
-                                        ),
-                                      );
+                                final overlaySessions = ref.watch(
+                                  mainOverlayUiProvider.select(
+                                    (state) => state.overlaySessions,
+                                  ),
+                                );
                                 return _buildDesktopNavigation(
                                   context,
                                   i18n,
                                   overlaySessions,
                                   isMenuCollapsed: menuCollapsed,
-                                  canToggleMenu: !forcedCollapsed,
                                 );
                               },
                             ),
@@ -1470,15 +1522,50 @@ class _MainScreenState extends ConsumerState<MainScreen>
           child: Scaffold(
             resizeToAvoidBottomInset: false,
             backgroundColor: Theme.of(context).colorScheme.surface,
-            body: WorkDetailPane(
-              isLandscape: isLandscape,
-              sidebarWidth: sidebarWidth,
-              sidebarWidthListenable: isDesktop && isLandscape
-                  ? _landscapeSidebarWidth
-                  : null,
-              detailWidthPreference: _detailWidthPreference,
-              geometry: widget.playbackDockGeometry,
-              child: bodyChild,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                WorkDetailPane(
+                  isLandscape: isLandscape,
+                  sidebarWidth: sidebarWidth,
+                  sidebarWidthListenable:
+                      isDesktop && isLandscape && !forcedCollapsed
+                      ? _landscapeSidebarWidth
+                      : null,
+                  detailWidthPreference: _detailWidthPreference,
+                  geometry: widget.playbackDockGeometry,
+                  child: bodyChild,
+                ),
+                if (isDesktop &&
+                    isLandscape &&
+                    forcedCollapsed &&
+                    _overlayDrawerExpanded)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      key: const ValueKey<String>(
+                        'desktop_overlay_drawer_scrim',
+                      ),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _dismissOverlayDrawer,
+                      child: ColoredBox(
+                        color: cs.scrim.withValues(alpha: 0.24),
+                      ),
+                    ),
+                  ),
+                if (isDesktop && isLandscape)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: _buildDesktopNavigation(
+                      context,
+                      i18n,
+                      const <PlaybackSessionSnapshot>[],
+                      isMenuCollapsed: menuCollapsed,
+                      isOverlayDrawer: forcedCollapsed,
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -1494,6 +1581,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
     return defaultTargetPlatform == TargetPlatform.windows
         ? CallbackShortcuts(
             bindings: {
+              if (_overlayDrawerExpanded)
+                const SingleActivator(LogicalKeyboardKey.escape):
+                    _dismissOverlayDrawer,
               for (final (index, key) in [
                 LogicalKeyboardKey.digit1,
                 LogicalKeyboardKey.digit2,

@@ -9,8 +9,8 @@ import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 
 const EdgeInsets _workMetadataChipPadding = EdgeInsets.symmetric(
-  horizontal: 10,
-  vertical: 6,
+  horizontal: 9,
+  vertical: 4,
 );
 
 class WorkDetailMetadata extends StatelessWidget {
@@ -19,10 +19,12 @@ class WorkDetailMetadata extends StatelessWidget {
     required this.voiceActors,
     required this.tags,
     required this.onCopy,
+    this.wrapLayout = false,
   });
   final List<String> voiceActors;
   final List<String> tags;
   final ValueChanged<String> onCopy;
+  final bool wrapLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -34,11 +36,17 @@ class WorkDetailMetadata extends StatelessWidget {
         // Voice Actors row
         if (voiceActors.isNotEmpty) ...[
           Row(
+            crossAxisAlignment: wrapLayout
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
-              Icon(
-                Icons.record_voice_over_rounded,
-                size: 16,
-                color: rowIconColor,
+              Padding(
+                padding: EdgeInsets.only(top: wrapLayout ? 4 : 0),
+                child: Icon(
+                  Icons.record_voice_over_rounded,
+                  size: 16,
+                  color: rowIconColor,
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -46,19 +54,29 @@ class WorkDetailMetadata extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
 
         // Tags row
         if (tags.isNotEmpty) ...[
           Row(
+            crossAxisAlignment: wrapLayout
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
-              Icon(Icons.local_offer_rounded, size: 16, color: rowIconColor),
+              Padding(
+                padding: EdgeInsets.only(top: wrapLayout ? 4 : 0),
+                child: Icon(
+                  Icons.local_offer_rounded,
+                  size: 16,
+                  color: rowIconColor,
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(child: _buildTagScroller(context, cs, tags)),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
       ],
     );
@@ -92,12 +110,16 @@ class WorkDetailMetadata extends StatelessWidget {
           color: cs.secondary,
         ),
         const SizedBox(width: 4),
-        Text(
-          voiceActor,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: cs.onSecondaryContainer,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+        Flexible(
+          child: Text(
+            voiceActor,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: cs.onSecondaryContainer,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],
@@ -237,6 +259,14 @@ class WorkDetailMetadata extends StatelessWidget {
     required List<String> items,
     required Widget Function(String) itemBuilder,
   }) {
+    if (wrapLayout) {
+      return Wrap(
+        key: ValueKey<String>('work_detail_${keyPrefix}_wrap'),
+        spacing: 6,
+        runSpacing: 6,
+        children: [for (final item in items) itemBuilder(item)],
+      );
+    }
     final lineHeight = Theme.of(context).textTheme.bodyMedium?.height ?? 1.5;
     final height =
         math.max(

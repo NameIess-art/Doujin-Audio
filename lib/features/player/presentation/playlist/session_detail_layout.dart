@@ -70,7 +70,7 @@ class SessionDetailLayout extends StatelessWidget {
     final effectiveCompactLandscape =
         compactLandscape ??
         (isLandscape && (phoneLandscape || viewSize.height < 520));
-    final titleOverArtwork = !isLandscape && !segmentPanelExpanded;
+    final titleOverArtwork = !isLandscape && !segmentPanelExpanded && !isVideo;
     final roomyLandscapeHeading =
         isLandscape && !titleOverArtwork && !effectiveCompactLandscape;
     Widget buildHeading({
@@ -95,7 +95,7 @@ class SessionDetailLayout extends StatelessWidget {
                 )
               : overArtwork
               ? const EdgeInsets.fromLTRB(16, 28, 16, 12)
-              : const EdgeInsets.fromLTRB(76, 8, 20, 4),
+              : const EdgeInsetsDirectional.fromSTEB(76, 8, 20, 4),
           decoration: overArtwork
               ? const BoxDecoration(
                   gradient: LinearGradient(
@@ -120,29 +120,31 @@ class SessionDetailLayout extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: MarqueeText(
-                      key: primarySlot
-                          ? ValueKey('title_marquee_$sessionId')
-                          : null,
-                      text: title,
-                      animateOnAndroid: primarySlot,
-                      edgePadding: 0,
-                      pauseDuration: const Duration(seconds: 1),
-                      style:
-                          (roomyLandscapeHeading
-                                  ? Theme.of(context).textTheme.titleLarge
-                                        ?.copyWith(fontSize: 20, height: 1.25)
-                                  : Theme.of(context).textTheme.titleMedium)
-                              ?.copyWith(
-                                color: overArtwork
-                                    ? Colors.white
-                                    : sessionDetailForeground(
-                                        cs,
-                                        SessionDetailForegroundLevel.strong,
-                                        darkFallback: cs.onSurface,
-                                      ),
-                                fontWeight: FontWeight.w700,
-                              ),
+                    child: RepaintBoundary(
+                      child: MarqueeText(
+                        key: primarySlot
+                            ? ValueKey('title_marquee_$sessionId')
+                            : null,
+                        text: title,
+                        animateOnAndroid: primarySlot,
+                        edgePadding: 0,
+                        pauseDuration: const Duration(seconds: 1),
+                        style:
+                            (roomyLandscapeHeading
+                                    ? Theme.of(context).textTheme.titleLarge
+                                          ?.copyWith(fontSize: 20, height: 1.25)
+                                    : Theme.of(context).textTheme.titleMedium)
+                                ?.copyWith(
+                                  color: overArtwork
+                                      ? Colors.white
+                                      : sessionDetailForeground(
+                                          cs,
+                                          SessionDetailForegroundLevel.strong,
+                                          darkFallback: cs.onSurface,
+                                        ),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      ),
                     ),
                   ),
                   if (statusIndicators != null)
@@ -193,7 +195,7 @@ class SessionDetailLayout extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         artwork,
-        if (!isLandscape)
+        if (!isLandscape && !isVideo)
           Positioned(
             left: 0,
             right: 0,
@@ -215,6 +217,7 @@ class SessionDetailLayout extends StatelessWidget {
                 Theme.of(context).platform == TargetPlatform.android &&
                 viewSize.shortestSide < 600,
             compactLandscape: effectiveCompactLandscape,
+            isVideo: isVideo,
             topPadding: padding.top,
             bottomPadding: padding.bottom,
             estimatedProgressHeight: SessionProgressBar.preferredHeight(
@@ -234,7 +237,7 @@ class SessionDetailLayout extends StatelessWidget {
                 child: Align(
                   key: const ValueKey('session_detail_cover_area'),
                   child: AspectRatio(
-                    aspectRatio: 4 / 3,
+                    aspectRatio: isVideo ? 16 / 9 : 4 / 3,
                     child: CoverArtworkFrame(
                       borderRadius: BorderRadius.circular(
                         AppDesignTokens.of(context).radiusSection,
@@ -301,7 +304,11 @@ class SessionDetailLayout extends StatelessWidget {
         final disableAnimations = MediaQuery.disableAnimationsOf(context);
         const coverHorizontalInset = 16.0;
         final expandedCoverHeight = min(
-          max(0.0, (constraints.maxWidth - coverHorizontalInset * 2) * 3 / 4),
+          max(
+            0.0,
+            (constraints.maxWidth - coverHorizontalInset * 2) *
+                (isVideo ? 9 / 16 : 3 / 4),
+          ),
           max(
             0.0,
             constraints.maxHeight -
@@ -557,10 +564,13 @@ class _PortraitDetailLayoutDelegate extends MultiChildLayoutDelegate {
         width: max(0.0, size.width - panelInset * 2),
       ).copyWith(maxHeight: remainingHeight),
     );
+    final maxArtworkHeight = panel.height > 0
+        ? remainingHeight - panel.height
+        : max(0.0, remainingHeight - _portraitMinSubtitleHeight);
     final artwork = layoutChild(
       _PortraitDetailSlot.artwork,
       fullWidth.copyWith(
-        maxHeight: min(expandedCoverHeight, remainingHeight - panel.height),
+        maxHeight: min(expandedCoverHeight, maxArtworkHeight),
       ),
     );
     positionChild(_PortraitDetailSlot.artwork, Offset.zero);
@@ -612,6 +622,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   _LandscapeDetailLayoutDelegate({
     required this.phoneLandscape,
     required this.compactLandscape,
+    required this.isVideo,
     required this.topPadding,
     required this.bottomPadding,
     required this.estimatedProgressHeight,
@@ -619,6 +630,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
 
   final bool phoneLandscape;
   final bool compactLandscape;
+  final bool isVideo;
   final double topPadding;
   final double bottomPadding;
   final double estimatedProgressHeight;
@@ -669,7 +681,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     );
     final stageCoverWidth = min(
       maxStageWidthByRight,
-      estimatedStageHeight * 4 / 3,
+      estimatedStageHeight * (isVideo ? 16 / 9 : 4 / 3),
     ).floorToDouble();
 
     final coverScale = compactHeight || phoneLandscape ? 0.86 : 0.88;
@@ -741,7 +753,10 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
       0.0,
       progressTop - topPadding - coverToProgressGap,
     );
-    final coverHeight = min(stageAvailableHeight, coverWidth * 3 / 4);
+    final coverHeight = min(
+      stageAvailableHeight,
+      coverWidth * (isVideo ? 9 / 16 : 3 / 4),
+    );
     final coverLeft = stageLeft + (stageCoverWidth - coverWidth) / 2;
     // Center in the detail viewport unless that would crowd the progress bar.
     final latestCoverTop = topPadding + (stageAvailableHeight - coverHeight);
@@ -758,7 +773,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
     );
 
     final segmentsGap = compactHeight ? 8.0 : 14.0;
-    final segmentsTop = topPadding + 44;
+    final segmentsTop = topPadding + 44 + (compactHeight ? 8 : 0);
     final segmentsHeight = max(0.0, progressTop - segmentsTop - segmentsGap);
 
     layoutChild(
@@ -802,6 +817,7 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
   bool shouldRelayout(_LandscapeDetailLayoutDelegate oldDelegate) =>
       phoneLandscape != oldDelegate.phoneLandscape ||
       compactLandscape != oldDelegate.compactLandscape ||
+      isVideo != oldDelegate.isVideo ||
       topPadding != oldDelegate.topPadding ||
       bottomPadding != oldDelegate.bottomPadding ||
       estimatedProgressHeight != oldDelegate.estimatedProgressHeight;

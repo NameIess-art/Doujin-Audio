@@ -6,7 +6,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/material.dart';
 
@@ -42,7 +41,7 @@ const Duration _kIndicatorScaleDuration = Duration(milliseconds: 260);
 typedef RefreshCallback = Future<void> Function();
 
 /// Indicates current status of Material `RefreshIndicator`.
-enum GlassGlassRefreshIndicatorStatus {
+enum GlassRefreshIndicatorStatus {
   /// Pointer is down.
   drag,
 
@@ -62,6 +61,9 @@ enum GlassGlassRefreshIndicatorStatus {
   canceled,
 }
 
+@Deprecated('Use GlassRefreshIndicatorStatus instead.')
+typedef GlassGlassRefreshIndicatorStatus = GlassRefreshIndicatorStatus;
+
 /// Used to configure how [RefreshIndicator] can be triggered.
 enum GlassRefreshIndicatorTriggerMode {
   /// The indicator can be triggered regardless of the scroll position
@@ -72,8 +74,6 @@ enum GlassRefreshIndicatorTriggerMode {
   /// when the drag starts.
   onEdge,
 }
-
-enum _IndicatorType { material, adaptive, noSpinner }
 
 /// Keeps a clamped list in place while its pull-to-refresh indicator is visible.
 class GlassRefreshIndicatorScrollPhysics extends ClampingScrollPhysics {
@@ -158,10 +158,6 @@ class GlassRefreshIndicatorScrollPhysics extends ClampingScrollPhysics {
 ///  * [GlassRefreshIndicatorState], can be used to programmatically show the refresh indicator.
 ///  * [RefreshProgressIndicator], widget used by [RefreshIndicator] to show
 ///    the inner circular progress spinner during refreshes.
-///  * [CupertinoSliverRefreshControl], an iOS equivalent of the pull-to-refresh pattern.
-///    Must be used as a sliver inside a [CustomScrollView] instead of wrapping
-///    around a [ScrollView] because it's a part of the scrollable instead of
-///    being overlaid on top of it.
 class GlassRefreshIndicator extends StatefulWidget {
   /// Creates a refresh indicator.
   ///
@@ -187,25 +183,10 @@ class GlassRefreshIndicator extends StatefulWidget {
     this.triggerMode = GlassRefreshIndicatorTriggerMode.onEdge,
     this.lockChildWhileRefreshing = false,
     required this.child,
-  }) : _indicatorType = _IndicatorType.material,
+  }) : _showSpinner = true,
        onStatusChange = null;
 
-  /// Creates an adaptive [RefreshIndicator] based on whether the target
-  /// platform is iOS or macOS, following Material design's
-  /// [Cross-platform guidelines](https://material.io/design/platform-guidance/cross-platform-adaptation.html).
-  ///
-  /// When the descendant overscrolls, a different spinning progress indicator
-  /// is shown depending on platform. On iOS and macOS,
-  /// [CupertinoActivityIndicator] is shown, but on all other platforms,
-  /// [CircularProgressIndicator] appears.
-  ///
-  /// If a [CupertinoActivityIndicator] is shown, the following parameters are ignored:
-  /// [backgroundColor], [semanticsLabel], [semanticsValue], [strokeWidth].
-  ///
-  /// The target platform is based on the current [Theme]: [ThemeData.platform].
-  ///
-  /// Notably the scrollable widget itself will have slightly different behavior
-  /// from [CupertinoSliverRefreshControl], due to a difference in structure.
+  /// Creates the glass refresh indicator for the current theme.
   const GlassRefreshIndicator.adaptive({
     super.key,
     this.displacement = 40.0,
@@ -220,7 +201,7 @@ class GlassRefreshIndicator extends StatefulWidget {
     this.triggerMode = GlassRefreshIndicatorTriggerMode.onEdge,
     this.lockChildWhileRefreshing = false,
     required this.child,
-  }) : _indicatorType = _IndicatorType.adaptive,
+  }) : _showSpinner = true,
        onStatusChange = null;
 
   /// Creates a [RefreshIndicator] with no spinner and calls `onRefresh` when
@@ -236,10 +217,7 @@ class GlassRefreshIndicator extends StatefulWidget {
     this.semanticsValue,
     this.triggerMode = GlassRefreshIndicatorTriggerMode.onEdge,
     required this.child,
-  }) : _indicatorType = _IndicatorType.noSpinner,
-       // The following parameters aren't used because [_IndicatorType.noSpinner] is being used,
-       // which involves showing no spinner, hence the following parameters are useless since
-       // their only use is to change the spinner's appearance.
+  }) : _showSpinner = false,
        displacement = 0.0,
        edgeOffset = 0.0,
        color = null,
@@ -290,7 +268,7 @@ class GlassRefreshIndicator extends StatefulWidget {
 
   /// Called to get the current status of the [RefreshIndicator] to update the UI as needed.
   /// This is an optional parameter, used to fine tune app cases.
-  final ValueChanged<GlassGlassRefreshIndicatorStatus?>? onStatusChange;
+  final ValueChanged<GlassRefreshIndicatorStatus?>? onStatusChange;
 
   /// The progress indicator's foreground color. The current theme's
   /// [ColorScheme.primary] by default.
@@ -321,7 +299,7 @@ class GlassRefreshIndicator extends StatefulWidget {
   /// By default, the value of [strokeWidth] is 2.0 pixels.
   final double strokeWidth;
 
-  final _IndicatorType _indicatorType;
+  final bool _showSpinner;
 
   /// Defines how this [RefreshIndicator] can be triggered when users overscroll.
   ///
@@ -348,7 +326,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     with TickerProviderStateMixin<GlassRefreshIndicator> {
   bool get isIndicatorVisible =>
       _status != null &&
-      (_status != GlassGlassRefreshIndicatorStatus.drag ||
+      (_status != GlassRefreshIndicatorStatus.drag ||
           _positionController.value > 0);
 
   late AnimationController _positionController;
@@ -360,7 +338,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
   late Animation<double> _value;
   late Animation<Color?> _valueColor;
 
-  GlassGlassRefreshIndicatorStatus? _status;
+  GlassRefreshIndicatorStatus? _status;
   late Future<void> _pendingRefreshFuture;
   bool? _isIndicatorAtTop;
   double? _dragOffset;
@@ -422,9 +400,9 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
 
   void _syncRefreshInteraction() {
     final interaction = UiInteractionCoordinator.instance;
-    if ((_status == GlassGlassRefreshIndicatorStatus.snap ||
-            _status == GlassGlassRefreshIndicatorStatus.refresh ||
-            _status == GlassGlassRefreshIndicatorStatus.done) &&
+    if ((_status == GlassRefreshIndicatorStatus.snap ||
+            _status == GlassRefreshIndicatorStatus.refresh ||
+            _status == GlassRefreshIndicatorStatus.done) &&
         TickerMode.valuesOf(context).enabled &&
         ModalRoute.isCurrentOf(context) != false) {
       interaction.beginInteraction(this);
@@ -499,7 +477,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     }
     if (_shouldStart(notification)) {
       setState(() {
-        _status = GlassGlassRefreshIndicatorStatus.drag;
+        _status = GlassRefreshIndicatorStatus.drag;
         widget.onStatusChange?.call(_status);
       });
       return false;
@@ -510,13 +488,13 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
           AxisDirection.left || AxisDirection.right => null,
         };
     if (indicatorAtTopNow != _isIndicatorAtTop) {
-      if (_status == GlassGlassRefreshIndicatorStatus.drag ||
-          _status == GlassGlassRefreshIndicatorStatus.armed) {
-        _dismiss(GlassGlassRefreshIndicatorStatus.canceled);
+      if (_status == GlassRefreshIndicatorStatus.drag ||
+          _status == GlassRefreshIndicatorStatus.armed) {
+        _dismiss(GlassRefreshIndicatorStatus.canceled);
       }
     } else if (notification is ScrollUpdateNotification) {
-      if (_status == GlassGlassRefreshIndicatorStatus.drag ||
-          _status == GlassGlassRefreshIndicatorStatus.armed) {
+      if (_status == GlassRefreshIndicatorStatus.drag ||
+          _status == GlassRefreshIndicatorStatus.armed) {
         if (notification.metrics.axisDirection == AxisDirection.down) {
           _dragOffset = _dragOffset! - notification.scrollDelta!;
         } else if (notification.metrics.axisDirection == AxisDirection.up) {
@@ -524,7 +502,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
         }
         _checkDragOffset(notification.metrics.viewportDimension);
       }
-      if (_status == GlassGlassRefreshIndicatorStatus.armed &&
+      if (_status == GlassRefreshIndicatorStatus.armed &&
           notification.dragDetails == null) {
         // On iOS start the refresh when the Scrollable bounces back from the
         // overscroll (ScrollNotification indicating this don't have dragDetails
@@ -532,8 +510,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
         _show();
       }
     } else if (notification is OverscrollNotification) {
-      if (_status == GlassGlassRefreshIndicatorStatus.drag ||
-          _status == GlassGlassRefreshIndicatorStatus.armed) {
+      if (_status == GlassRefreshIndicatorStatus.drag ||
+          _status == GlassRefreshIndicatorStatus.armed) {
         if (notification.metrics.axisDirection == AxisDirection.down) {
           _dragOffset = _dragOffset! - notification.overscroll;
         } else if (notification.metrics.axisDirection == AxisDirection.up) {
@@ -543,18 +521,18 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
       }
     } else if (notification is ScrollEndNotification) {
       switch (_status) {
-        case GlassGlassRefreshIndicatorStatus.armed:
+        case GlassRefreshIndicatorStatus.armed:
           if (_positionController.value < 1.0 / _kDragSizeFactorLimit) {
-            _dismiss(GlassGlassRefreshIndicatorStatus.canceled);
+            _dismiss(GlassRefreshIndicatorStatus.canceled);
           } else {
             _show();
           }
-        case GlassGlassRefreshIndicatorStatus.drag:
-          _dismiss(GlassGlassRefreshIndicatorStatus.canceled);
-        case GlassGlassRefreshIndicatorStatus.canceled:
-        case GlassGlassRefreshIndicatorStatus.done:
-        case GlassGlassRefreshIndicatorStatus.refresh:
-        case GlassGlassRefreshIndicatorStatus.snap:
+        case GlassRefreshIndicatorStatus.drag:
+          _dismiss(GlassRefreshIndicatorStatus.canceled);
+        case GlassRefreshIndicatorStatus.canceled:
+        case GlassRefreshIndicatorStatus.done:
+        case GlassRefreshIndicatorStatus.refresh:
+        case GlassRefreshIndicatorStatus.snap:
         case null:
           // do nothing
           break;
@@ -569,7 +547,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     if (notification.depth != 0 || !notification.leading) {
       return false;
     }
-    if (_status == GlassGlassRefreshIndicatorStatus.drag) {
+    if (_status == GlassRefreshIndicatorStatus.drag) {
       notification.disallowIndicator();
       return true;
     }
@@ -598,8 +576,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
 
   void _checkDragOffset(double containerExtent) {
     assert(
-      _status == GlassGlassRefreshIndicatorStatus.drag ||
-          _status == GlassGlassRefreshIndicatorStatus.armed,
+      _status == GlassRefreshIndicatorStatus.drag ||
+          _status == GlassRefreshIndicatorStatus.armed,
     );
     final double newValue =
         _dragOffset! / (containerExtent * _kDragContainerExtentPercentage);
@@ -610,22 +588,22 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
       0.0,
       1.0,
     ); // This triggers various rebuilds.
-    if (_status == GlassGlassRefreshIndicatorStatus.drag &&
+    if (_status == GlassRefreshIndicatorStatus.drag &&
         _positionController.value >= armThreshold) {
-      _status = GlassGlassRefreshIndicatorStatus.armed;
+      _status = GlassRefreshIndicatorStatus.armed;
       unawaited(
         AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
       );
       widget.onStatusChange?.call(_status);
-    } else if (_status == GlassGlassRefreshIndicatorStatus.armed &&
+    } else if (_status == GlassRefreshIndicatorStatus.armed &&
         _positionController.value < unarmThreshold) {
-      _status = GlassGlassRefreshIndicatorStatus.drag;
+      _status = GlassRefreshIndicatorStatus.drag;
       widget.onStatusChange?.call(_status);
     }
   }
 
   // Stop showing the refresh indicator.
-  Future<void> _dismiss(GlassGlassRefreshIndicatorStatus newMode) async {
+  Future<void> _dismiss(GlassRefreshIndicatorStatus newMode) async {
     final fadeDuration =
         MediaQuery.disableAnimationsOf(context) ||
             !TickerMode.valuesOf(context).enabled
@@ -637,21 +615,21 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     // _handleScrollNotification in response to a ScrollEndNotification or
     // direction change.
     assert(
-      newMode == GlassGlassRefreshIndicatorStatus.canceled ||
-          newMode == GlassGlassRefreshIndicatorStatus.done,
+      newMode == GlassRefreshIndicatorStatus.canceled ||
+          newMode == GlassRefreshIndicatorStatus.done,
     );
     setState(() {
       _status = newMode;
       widget.onStatusChange?.call(_status);
     });
     switch (_status!) {
-      case GlassGlassRefreshIndicatorStatus.done:
+      case GlassRefreshIndicatorStatus.done:
         await _scaleController.animateTo(
           1.0,
           duration: fadeDuration,
           curve: kAppFadeCurve,
         );
-      case GlassGlassRefreshIndicatorStatus.canceled:
+      case GlassRefreshIndicatorStatus.canceled:
         await _positionController.animateTo(
           0.0,
           duration: fadeDuration == Duration.zero
@@ -659,10 +637,10 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
               : _kIndicatorScaleDuration,
           curve: kAppSpringCurve,
         );
-      case GlassGlassRefreshIndicatorStatus.armed:
-      case GlassGlassRefreshIndicatorStatus.drag:
-      case GlassGlassRefreshIndicatorStatus.refresh:
-      case GlassGlassRefreshIndicatorStatus.snap:
+      case GlassRefreshIndicatorStatus.armed:
+      case GlassRefreshIndicatorStatus.drag:
+      case GlassRefreshIndicatorStatus.refresh:
+      case GlassRefreshIndicatorStatus.snap:
         assert(false);
     }
     if (mounted && _status == newMode) {
@@ -676,8 +654,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
   }
 
   void _show() {
-    assert(_status != GlassGlassRefreshIndicatorStatus.refresh);
-    assert(_status != GlassGlassRefreshIndicatorStatus.snap);
+    assert(_status != GlassRefreshIndicatorStatus.refresh);
+    assert(_status != GlassRefreshIndicatorStatus.snap);
     // Keep prepared catalog updates out of the refresh/fade frames. Scanning
     // continues; the existing deferred streams publish after the indicator.
     final completer = Completer<void>();
@@ -685,7 +663,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     _pendingRefreshCompleter = completer;
     _pendingRefreshFuture = completer.future;
     setState(() {
-      _status = GlassGlassRefreshIndicatorStatus.snap;
+      _status = GlassRefreshIndicatorStatus.snap;
       widget.onStatusChange?.call(_status);
     });
     _syncRefreshInteraction();
@@ -697,7 +675,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
         )
         .then<void>(
           (void value) {
-            if (!mounted || _status != GlassGlassRefreshIndicatorStatus.snap) {
+            if (!mounted || _status != GlassRefreshIndicatorStatus.snap) {
               if (identical(_pendingRefreshCompleter, completer)) {
                 _completePendingRefresh();
               }
@@ -705,7 +683,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
             }
             setState(() {
               // Show the indeterminate progress indicator.
-              _status = GlassGlassRefreshIndicatorStatus.refresh;
+              _status = GlassRefreshIndicatorStatus.refresh;
             });
 
             unawaited(
@@ -718,9 +696,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
               if (identical(_pendingRefreshCompleter, completer)) {
                 _completePendingRefresh();
               }
-              if (mounted &&
-                  _status == GlassGlassRefreshIndicatorStatus.refresh) {
-                _dismiss(GlassGlassRefreshIndicatorStatus.done);
+              if (mounted && _status == GlassRefreshIndicatorStatus.refresh) {
+                _dismiss(GlassRefreshIndicatorStatus.done);
               }
             });
           },
@@ -749,8 +726,8 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
   /// actual scroll view. It defaults to showing the indicator at the top. To
   /// show it at the bottom, set `atTop` to false.
   Future<void> show({bool atTop = true}) {
-    if (_status != GlassGlassRefreshIndicatorStatus.refresh &&
-        _status != GlassGlassRefreshIndicatorStatus.snap) {
+    if (_status != GlassRefreshIndicatorStatus.refresh &&
+        _status != GlassRefreshIndicatorStatus.snap) {
       if (_status == null) {
         _start(atTop ? AxisDirection.down : AxisDirection.up);
       }
@@ -765,9 +742,9 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     assert(debugCheckHasMaterialLocalizations(context));
     final lockChild =
         widget.lockChildWhileRefreshing &&
-        (_status == GlassGlassRefreshIndicatorStatus.snap ||
-            _status == GlassGlassRefreshIndicatorStatus.refresh ||
-            _status == GlassGlassRefreshIndicatorStatus.done);
+        (_status == GlassRefreshIndicatorStatus.snap ||
+            _status == GlassRefreshIndicatorStatus.refresh ||
+            _status == GlassRefreshIndicatorStatus.done);
     final Widget child = NotificationListener<ScrollNotification>(
       onNotification: _handleScrollNotification,
       child: NotificationListener<OverscrollIndicatorNotification>(
@@ -794,13 +771,13 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
     }());
 
     final bool showIndeterminateIndicator =
-        _status == GlassGlassRefreshIndicatorStatus.refresh ||
-        _status == GlassGlassRefreshIndicatorStatus.done;
+        _status == GlassRefreshIndicatorStatus.refresh ||
+        _status == GlassRefreshIndicatorStatus.done;
 
     return Stack(
       children: <Widget>[
         child,
-        if (_status != null)
+        if (_status != null && widget._showSpinner)
           Positioned(
             top: _isIndicatorAtTop! ? widget.edgeOffset : null,
             bottom: !_isIndicatorAtTop! ? widget.edgeOffset : null,
@@ -855,7 +832,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                     tokens,
                     elevated: true,
                   );
-                  final Widget materialIndicator = DecoratedBox(
+                  final Widget indicator = DecoratedBox(
                     position: DecorationPosition.foreground,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
@@ -877,23 +854,6 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                     ),
                   );
 
-                  final Widget cupertinoIndicator = Opacity(
-                    opacity: opacity,
-                    child: CupertinoActivityIndicator(color: widget.color),
-                  );
-
-                  final Widget indicatorWidget =
-                      switch (widget._indicatorType) {
-                        _IndicatorType.material => materialIndicator,
-                        _IndicatorType.adaptive =>
-                          (Theme.of(context).platform == TargetPlatform.iOS ||
-                                  Theme.of(context).platform ==
-                                      TargetPlatform.macOS)
-                              ? cupertinoIndicator
-                              : materialIndicator,
-                        _IndicatorType.noSpinner => const SizedBox.shrink(),
-                      };
-
                   final double translationY =
                       (_isIndicatorAtTop! ? 1.0 : -1.0) *
                       (_positionFactor.value * widget.displacement);
@@ -903,7 +863,7 @@ class GlassRefreshIndicatorState extends State<GlassRefreshIndicator>
                       offset: Offset(0.0, translationY),
                       child: ScaleTransition(
                         scale: _scaleFactor,
-                        child: indicatorWidget,
+                        child: indicator,
                       ),
                     ),
                   );

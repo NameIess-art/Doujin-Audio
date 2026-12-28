@@ -783,10 +783,8 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   void _showSessions() {
     _volumeVisible(false);
     widget.hold(_Hold.menu, true);
-    setState(() {
-      _sessionsOpen = true;
-      _hint = null;
-    });
+    _hint.value = null;
+    setState(() => _sessionsOpen = true);
   }
 
   @override
@@ -816,18 +814,18 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   bool _volumeOpen = false;
   bool _adjusting = false;
   bool _overVolume = false;
-  int? _hint;
+  final _hint = ValueNotifier<int?>(null);
 
   void _volumeVisible(bool show) {
     _volumeDelay?.cancel();
     if (!show) _adjusting = false;
     if (!mounted || _volumeOpen == show) return;
     widget.hold(_Hold.volume, show);
-    if (show) _hintDelay?.cancel();
-    setState(() {
-      _volumeOpen = show;
-      if (show) _hint = null;
-    });
+    if (show) {
+      _hintDelay?.cancel();
+      _hint.value = null;
+    }
+    setState(() => _volumeOpen = show);
   }
 
   void _hoverVolume(bool inside) {
@@ -849,12 +847,9 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       ),
     );
     if (!showHint || _volumeOpen) return;
-    setState(() => _hint = percent);
+    _hint.value = percent;
     _hintDelay?.cancel();
-    _hintDelay = Timer(
-      const Duration(seconds: 1),
-      () => setState(() => _hint = null),
-    );
+    _hintDelay = Timer(const Duration(seconds: 1), () => _hint.value = null);
   }
 
   void _scrollVolume(PointerSignalEvent event) {
@@ -910,10 +905,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
       if (tracks.isEmpty) return;
       _volumeVisible(false);
       widget.hold(_Hold.menu, true);
+      _hint.value = null;
       setState(() {
         _tracks = tracks;
         _trackSession = prepared.session;
-        _hint = null;
       });
     } catch (error, stackTrace) {
       AppLogService.error(
@@ -973,6 +968,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
   @override
   void dispose() {
     _hintDelay?.cancel();
+    _hint.dispose();
     _volumeDelay?.cancel();
     widget.motion.removeListener(_handleMotionChanged);
     final pendingDragPercent = _dragVolumePercent.value;
@@ -1342,54 +1338,61 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                 ],
               ),
             ),
-            if (_hint != null)
-              Positioned(
-                top: 10,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: tokens.pureBlack && isDark
-                            ? colors.surface
-                            : appFloatingSurfaceColor(colors),
-                        borderRadius: BorderRadius.circular(
-                          tokens.radiusCapsule,
-                        ),
-                        border: Border.all(
-                          color: appOverlayBorderColor(
-                            colors,
-                            tokens,
-                            elevated: true,
+            Positioned(
+              top: 10,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: ValueListenableBuilder<int?>(
+                    valueListenable: _hint,
+                    builder: (context, percent, _) {
+                      if (percent == null) return const SizedBox.shrink();
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.pureBlack && isDark
+                              ? colors.surface
+                              : appFloatingSurfaceColor(colors),
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCapsule,
                           ),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors.shadow.withValues(
-                              alpha: isDark ? 0.32 : 0.14,
+                          border: Border.all(
+                            color: appOverlayBorderColor(
+                              colors,
+                              tokens,
+                              elevated: true,
                             ),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
                           ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
+                          boxShadow: [
+                            BoxShadow(
+                              color: colors.shadow.withValues(
+                                alpha: isDark ? 0.32 : 0.14,
+                              ),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        child: Text(
-                          "${i18n.tr('volume')} $_hint%",
-                          style: _floatingTitleStyle(theme).copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            "${i18n.tr('volume')} $percent%",
+                            style: _floatingTitleStyle(theme).copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),

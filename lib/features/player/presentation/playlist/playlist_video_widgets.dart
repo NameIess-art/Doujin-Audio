@@ -1266,7 +1266,7 @@ class _SessionVideoFullscreenPageState
                       // A separate row keeps the track usable beside the mute button.
                       final stackVolumeControls =
                           viewportSize.width - controlBarPadding.horizontal <
-                          320;
+                          420;
                       final controlBarHeight = _controlBarHeight(
                         context,
                         controlBarPadding,
@@ -1681,6 +1681,7 @@ class _SessionVideoFullscreenPageState
     );
     final primaryColor = cs.primary;
     final onPrimaryColor = cs.onPrimary;
+    final subtitles = ref.read(playbackSubtitleServiceProvider);
     final hasPrevious = _playback.hasSessionAdjacentTrack(
       widget.sessionId,
       forward: false,
@@ -1808,6 +1809,65 @@ class _SessionVideoFullscreenPageState
             ),
             const SizedBox(width: 4),
             trackButton(previous: false, enabled: hasNext),
+            const SizedBox(width: 8),
+            Consumer(
+              builder: (context, ref, _) {
+                final speed = ref.watch(
+                  playbackSessionProvider(session.id).select(
+                    (value) => value?.effectiveSpeed ?? session.effectiveSpeed,
+                  ),
+                );
+                final label = formatSpeedValue(speed);
+                return IconButton(
+                  key: const ValueKey('fullscreen_video_speed'),
+                  tooltip: '${i18n.tr('playback_speed')} $label',
+                  onPressed: () {
+                    _showControls();
+                    const options = PlaybackFacade.playbackSpeedOptions;
+                    final current = _playback.sessionById(session.id)?.speed;
+                    final next = options.firstWhere(
+                      (value) => value > (current ?? speed) + 0.001,
+                      orElse: () => options.first,
+                    );
+                    unawaited(_playback.setSessionSpeed(session.id, next));
+                  },
+                  icon: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            ListenableBuilder(
+              listenable: subtitles,
+              builder: (context, _) {
+                if (!subtitles.hasKnownSubtitle(session.currentTrackPath)) {
+                  return const SizedBox.shrink();
+                }
+                return IconButton(
+                  key: const ValueKey('fullscreen_video_subtitle_toggle'),
+                  tooltip: i18n.tr(
+                    _subtitleEnabled ? 'turn_off_subtitle' : 'turn_on_subtitle',
+                  ),
+                  isSelected: _subtitleEnabled,
+                  selectedIcon: const Icon(Icons.closed_caption_rounded),
+                  icon: const Icon(Icons.closed_caption_off_rounded),
+                  onPressed: () {
+                    _showControls();
+                    ref
+                        .read(subtitleSettingsProvider.notifier)
+                        .toggleShowSubtitles(session.id);
+                  },
+                );
+              },
+            ),
           ],
         ),
       ),

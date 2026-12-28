@@ -28,11 +28,13 @@ class AboutPage extends ConsumerWidget {
     required this.versionFuture,
     this.embedded = false,
     this.maxContentWidth,
+    this.scrollController,
   });
 
   final Future<AppVersionInfo> versionFuture;
   final bool embedded;
   final double? maxContentWidth;
+  final ScrollController? scrollController;
 
   static const _repositoryUrl = AppUpdateService.repositoryPage;
   static const _feedbackPageUrl = '$_repositoryUrl/issues';
@@ -118,6 +120,7 @@ class AboutPage extends ConsumerWidget {
         maxContentWidth ?? tokens.compactContentMaxWidth;
 
     final listContent = ListView(
+      controller: scrollController,
       padding: EdgeInsets.fromLTRB(
         tokens.pageHorizontalPadding + (embedded ? 0 : mediaPadding.left),
         contentTopInset,
@@ -169,12 +172,17 @@ class AboutPage extends ConsumerWidget {
                             icon: Icons.person_outline_rounded,
                           ),
                           title: Text(i18n.tr('about_author')),
-                          trailing: Text(
-                            'NameIess-art',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: SettingsTileTheme.titleFontSize,
-                              color: cs.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
+                          trailing: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 160),
+                            child: Text(
+                              'NameIess-art',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontSize: SettingsTileTheme.titleFontSize,
+                                color: cs.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
@@ -324,16 +332,21 @@ class _AboutVersionTile extends StatelessWidget {
     return ListTile(
       leading: const _AboutIconContainer(icon: Icons.new_releases_rounded),
       title: Text(i18n.tr('about_version')),
-      trailing: FutureBuilder<AppVersionInfo>(
-        future: versionFuture,
-        builder: (context, snapshot) => Text(
-          snapshot.data?.versionName ?? '…',
-          softWrap: true,
-          textAlign: TextAlign.end,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontSize: SettingsTileTheme.titleFontSize,
-            color: cs.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 160),
+        child: FutureBuilder<AppVersionInfo>(
+          future: versionFuture,
+          builder: (context, snapshot) => Text(
+            snapshot.data?.versionName ?? '…',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontSize: SettingsTileTheme.titleFontSize,
+              color: cs.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ),

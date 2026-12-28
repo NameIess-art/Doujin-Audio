@@ -685,7 +685,13 @@ void main() {
       final panelSurface = find
           .descendant(
             of: find.byKey(const ValueKey('timer_compact_panel')),
-            matching: find.byType(DecoratedBox),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is DecoratedBox &&
+                  widget.position == DecorationPosition.foreground &&
+                  widget.decoration is BoxDecoration &&
+                  (widget.decoration as BoxDecoration).border != null,
+            ),
           )
           .first;
       final panelContext = tester.element(panelSurface);

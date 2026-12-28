@@ -2477,11 +2477,14 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
       double width,
       double viewportHeight,
     ) {
-      // Constrain full-screen wide layouts to readableContentMaxWidth while
-      // leaving narrow split-view side panes (<= 840px) full-bleed.
-      final wideFullscreen = width > 840.0;
+      // Upgrade wide layouts (>= 640px) to a two-column split (left scrollable
+      // summary rail + right full-height file tree) while keeping default
+      // narrow split panes (<= 620px) and mobile portrait single-column.
+      const twoColumnMinWidth = 640.0;
+      final wideFullscreen = width >= twoColumnMinWidth;
+      final twoColumnBandMaxWidth = tokens.readableContentMaxWidth + 160.0;
       final centeredInset = wideFullscreen
-          ? math.max(0.0, (width - tokens.readableContentMaxWidth) / 2)
+          ? math.max(0.0, (width - twoColumnBandMaxWidth) / 2)
           : 0.0;
       final contentLeftInset = math.max(leftSafeArea, centeredInset);
       final contentRightInset = math.max(rightSafeArea, centeredInset);
@@ -2536,17 +2539,25 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           _remoteLoadError == null;
       _updateDirectoryMotion(isLoading);
       final breadcrumbBarHeight = math.max(
-        40.0,
-        MediaQuery.textScalerOf(context).scale(20) + 18,
+        36.0,
+        MediaQuery.textScalerOf(context).scale(18) + 14,
       );
+      final bandWidth = math.max(
+        0.0,
+        width - contentLeftInset - contentRightInset,
+      );
+      final leftRailWidth = wideFullscreen
+          ? (bandWidth * 0.42).clamp(272.0, 420.0)
+          : bandWidth;
       final metadataRowWidth = math.max(
         0.0,
-        width - contentLeftInset - contentRightInset - 32,
+        (wideFullscreen ? leftRailWidth : bandWidth) - 32,
       );
       final rjMaxWidth = metadataRowWidth * 0.45;
       final useCompactSubtitleStatus =
           hasSubtitle != null &&
-          width < (textScaler.scale(14) > 16.0 ? 440.0 : 400.0) &&
+          (wideFullscreen ? leftRailWidth : width) <
+              (textScaler.scale(14) > 16.0 ? 440.0 : 400.0) &&
           !WorkDetailHeaderDelegate.canFitSubtitleLabel(
             context: context,
             availableWidth: metadataRowWidth,
@@ -2556,6 +2567,322 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             subtitleLabel: subtitleLabel!,
             subtitleStyle: subtitleLabelStyle,
           );
+      final effectiveHeaderDelegate = WorkDetailHeaderDelegate(
+        topSafeArea: topSafeArea,
+        coverMaxHeight: coverMaxHeight,
+        coverMinHeight: coverMinHeight,
+        rjBarHeight: rjBarHeight,
+        title: displayTitle,
+        rjCode: displayRj,
+        rjMaxWidth: rjMaxWidth,
+        topOverlayClearance: topOverlayClearance,
+        contentLeftInset: wideFullscreen ? 0.0 : contentLeftInset,
+        contentRightInset: wideFullscreen ? 0.0 : contentRightInset,
+        coverLeftInset: wideFullscreen ? 0.0 : coverLeftInset,
+        coverRightInset: wideFullscreen ? 0.0 : coverRightInset,
+        circleName: displayCircle,
+        subtitleStatus: useCompactSubtitleStatus
+            ? Tooltip(
+                key: const ValueKey('work_detail_subtitle_status'),
+                message: subtitleLabel,
+                child: Icon(
+                  hasSubtitle
+                      ? Icons.subtitles_rounded
+                      : Icons.subtitles_off_rounded,
+                  size: 16,
+                  color: hasSubtitle ? subtitleAccent : cs.onSurfaceVariant,
+                ),
+              )
+            : _headerSubtitleWidget,
+        coverWidget: _headerCoverWidget!,
+        accentColor: cs.primary,
+        surfaceColor: cs.surface,
+        onCopyMetadata: _copyMetadata,
+        textScaler: textScaler,
+        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      );
+
+      Widget buildSummaryDetails({required bool wrapMetadata}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          WorkDetailMetadata(
+            voiceActors: displayVoiceActors,
+            tags: displayTags,
+            wrapLayout: wrapMetadata,
+            onCopy: (value) => _copyText(context, value),
+          ),
+          if (widget.isLocal ||
+              remote is LibrarySourceWorkDetail ||
+              remote is OnlineCatalogWorkDetail) ...[
+            _buildWorkActions(i18n, remote, displayTitle, coverPath),
+            const SizedBox(height: 6),
+          ],
+          if (remote == null || remote.supportsReview)
+            Consumer(
+              builder: (context, ref, _) {
+                final WorkReviewDraft review = remote != null
+                    ? remote.watchReview(ref)
+                    : (
+                        listenStatus: _localDetail?.listenStatus,
+                        userRating: _localDetail?.userRating,
+                        reviewText: _localDetail?.reviewText ?? '',
+                      );
+                void applyDraft(WorkReviewDraft next) {
+                  if (remote != null) {
+                    unawaited(remote.saveReview(context, ref, next));
+                  } else {
+                    unawaited(_saveLocalUserReview(next));
+                  }
+                }
+
+                return WorkUserReviewSection(
+                  listenStatus: review.listenStatus,
+                  userRating: review.userRating,
+                  reviewText: review.reviewText,
+                  translate: i18n.tr,
+                  onStatusChanged: (status) => applyDraft((
+                    listenStatus: status,
+                    userRating: review.userRating,
+                    reviewText: review.reviewText,
+                  )),
+                  onRatingChanged: (rating) => applyDraft((
+                    listenStatus: review.listenStatus,
+                    userRating: rating,
+                    reviewText: review.reviewText,
+                  )),
+                  onOpenNoteEditor: () => unawaited(
+                    _openUserReviewEditor(
+                      displayTitle: displayTitle,
+                      displayRj: displayRj,
+                      current: review,
+                      activeRemote: remote,
+                    ),
+                  ),
+                  wrapCopyableNote: (context, note, child) => ElementActionMenu(
+                    value: note,
+                    onCopy: () => _copyText(context, note),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+        ],
+      );
+
+      List<Widget> buildDirectorySlivers({
+        required double leftPad,
+        required double rightPad,
+      }) => [
+        if (isLoading)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              10 + leftPad,
+              4,
+              (defaultTargetPlatform == TargetPlatform.windows ? 16.0 : 8.0) +
+                  rightPad,
+              4,
+            ),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) => SliverToBoxAdapter(
+                child: SizedBox(
+                  key: _loadingSkeletonKey,
+                  child: _directorySkeleton(
+                    constraints.remainingPaintExtent - 4 - bottomInset,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          SliverFadeTransition(
+            key: const ValueKey('work_detail_entries_fade'),
+            opacity: MediaQuery.disableAnimationsOf(context)
+                ? const AlwaysStoppedAnimation(1)
+                : _directoryOpacity,
+            sliver: SliverHorizontalSlideSwitcher(
+              progress: _directorySlideProgress,
+              direction: _directorySlideDirection,
+              currentKey: ValueKey<String>(
+                'work_detail_dir:${_currentPathSegments.join('/')}',
+              ),
+              currentSliver: _buildDirectorySliver(
+                entries: currentEntries,
+                findEntryIndex: _findEntryIndex,
+                hasError: _remoteLoadError != null,
+                cs: cs,
+                emptyFolderLabel: i18n.tr('empty_folder'),
+                entryMenus: entryMenus,
+                moreLabel: moreLabel,
+                unknownSizeLabel: unknownSizeLabel,
+                interactive: true,
+                contentLeftInset: leftPad,
+                contentRightInset: rightPad,
+              ),
+              outgoingKey: _outgoingDirectory == null
+                  ? null
+                  : ValueKey<String>(
+                      'work_detail_dir:${_outgoingDirectory!.pathKey}',
+                    ),
+              outgoingSliver: _outgoingDirectory == null
+                  ? null
+                  : _buildDirectorySliver(
+                      entries: _outgoingDirectory!.entries,
+                      findEntryIndex: _outgoingDirectory!.findEntryIndex,
+                      hasError: _outgoingDirectory!.hasError,
+                      cs: cs,
+                      emptyFolderLabel: i18n.tr('empty_folder'),
+                      entryMenus: entryMenus,
+                      moreLabel: moreLabel,
+                      unknownSizeLabel: unknownSizeLabel,
+                      interactive: false,
+                      contentLeftInset: leftPad,
+                      contentRightInset: rightPad,
+                    ),
+              incomingOpacity: _directoryIncomingOpacity,
+              outgoingOpacity: _directoryOutgoingOpacity,
+            ),
+          ),
+        if (bottomInset > 0)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              key: const ValueKey<String>('work_detail_playback_inset'),
+              height: bottomInset,
+            ),
+          ),
+      ];
+
+      if (wideFullscreen) {
+        _coverCollapseExtent = 0.0;
+        final headerClearance = AppPageHeaderMetrics.contentTopInset(context);
+        final rightScrollable = ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: isLoading ? const NeverScrollableScrollPhysics() : null,
+            slivers: [
+              SliverToBoxAdapter(
+                child: SizedBox(height: headerClearance + breadcrumbBarHeight),
+              ),
+              ...buildDirectorySlivers(leftPad: 6, rightPad: 0),
+            ],
+          ),
+        );
+        final rightPane = Stack(
+          key: _pageStackKey,
+          children: [
+            if (defaultTargetPlatform == TargetPlatform.windows)
+              DragOnlyScrollbar(
+                key: const ValueKey('work_detail_scrollbar'),
+                controller: _scrollController,
+                padding: EdgeInsets.only(
+                  top: headerClearance + breadcrumbBarHeight,
+                  bottom: bottomInset,
+                ),
+                child: rightScrollable,
+              )
+            else
+              rightScrollable,
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: headerClearance + breadcrumbBarHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  border: Border(
+                    bottom: BorderSide(color: appOverlayBorderColor(cs, tokens)),
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(16, headerClearance, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: WorkDetailBreadcrumbs(
+                      segments: List.of(_currentPathSegments),
+                      entryCount: currentEntries.length,
+                      i18n: i18n,
+                      onNavigate: _navigateToBreadcrumbIndex,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (!isLoading &&
+                _departingSkeletonRect != null &&
+                !_directoryFade.isCompleted &&
+                !MediaQuery.disableAnimationsOf(context))
+              Positioned.fromRect(
+                rect: _departingSkeletonRect!,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: 0,
+                    maxWidth: _departingSkeletonRect!.width,
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: FadeTransition(
+                          opacity: ReverseAnimation(_directoryOpacity),
+                          child: _directorySkeleton(
+                            _departingSkeletonRect!.height,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+
+        return Padding(
+          key: const ValueKey<String>('work_detail_two_column_layout'),
+          padding: EdgeInsets.only(
+            left: contentLeftInset,
+            right: contentRightInset,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: leftRailWidth,
+                child: SingleChildScrollView(
+                  key: const ValueKey<String>('work_detail_summary_rail'),
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    headerClearance,
+                    0,
+                    bottomInset + 20,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      effectiveHeaderDelegate.buildStaticSummaryHeader(context),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                        child: buildSummaryDetails(wrapMetadata: true),
+                      ),
+                    ],
+                  ),
+                ).withWindowsSmoothScroll(),
+              ),
+              Padding(
+                padding: EdgeInsets.only(top: headerClearance),
+                child: VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: appOverlayBorderColor(cs, tokens),
+                ),
+              ),
+              Expanded(child: rightPane),
+            ],
+          ),
+        );
+      }
+
       final body = Stack(
         key: _pageStackKey,
         children: [
@@ -2570,40 +2897,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                 // 1. Collapsible Sticky Header
                 SliverPersistentHeader(
                   pinned: true,
-                  delegate: WorkDetailHeaderDelegate(
-                    topSafeArea: topSafeArea,
-                    coverMaxHeight: coverMaxHeight,
-                    coverMinHeight: coverMinHeight,
-                    rjBarHeight: rjBarHeight,
-                    title: displayTitle,
-                    rjCode: displayRj,
-                    rjMaxWidth: rjMaxWidth,
-                    topOverlayClearance: topOverlayClearance,
-                    contentLeftInset: contentLeftInset,
-                    contentRightInset: contentRightInset,
-                    coverLeftInset: coverLeftInset,
-                    coverRightInset: coverRightInset,
-                    circleName: displayCircle,
-                    subtitleStatus: useCompactSubtitleStatus
-                        ? Tooltip(
-                            key: const ValueKey('work_detail_subtitle_status'),
-                            message: subtitleLabel,
-                            child: Icon(
-                              hasSubtitle
-                                  ? Icons.subtitles_rounded
-                                  : Icons.subtitles_off_rounded,
-                              size: 16,
-                              color: hasSubtitle
-                                  ? subtitleAccent
-                                  : cs.onSurfaceVariant,
-                            ),
-                          )
-                        : _headerSubtitleWidget,
-                    coverWidget: _headerCoverWidget!,
-                    accentColor: cs.primary,
-                    surfaceColor: cs.surface,
-                    onCopyMetadata: _copyMetadata,
-                  ),
+                  delegate: effectiveHeaderDelegate,
                 ),
 
                 // 2. Collapsible Details: Voice Actors, Tags, and Review
@@ -2619,78 +2913,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        WorkDetailMetadata(
-                          voiceActors: displayVoiceActors,
-                          tags: displayTags,
-                          onCopy: (value) => _copyText(context, value),
-                        ),
-                        if (widget.isLocal ||
-                            remote is LibrarySourceWorkDetail ||
-                            remote is OnlineCatalogWorkDetail) ...[
-                          _buildWorkActions(
-                            i18n,
-                            remote,
-                            displayTitle,
-                            coverPath,
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-
-                        if (remote == null || remote.supportsReview)
-                          Consumer(
-                            builder: (context, ref, _) {
-                              final WorkReviewDraft review = remote != null
-                                  ? remote.watchReview(ref)
-                                  : (
-                                      listenStatus: _localDetail?.listenStatus,
-                                      userRating: _localDetail?.userRating,
-                                      reviewText:
-                                          _localDetail?.reviewText ?? '',
-                                    );
-                              void applyDraft(WorkReviewDraft next) {
-                                if (remote != null) {
-                                  unawaited(
-                                    remote.saveReview(context, ref, next),
-                                  );
-                                } else {
-                                  unawaited(_saveLocalUserReview(next));
-                                }
-                              }
-
-                              return WorkUserReviewSection(
-                                listenStatus: review.listenStatus,
-                                userRating: review.userRating,
-                                reviewText: review.reviewText,
-                                translate: i18n.tr,
-                                onStatusChanged: (status) => applyDraft((
-                                  listenStatus: status,
-                                  userRating: review.userRating,
-                                  reviewText: review.reviewText,
-                                )),
-                                onRatingChanged: (rating) => applyDraft((
-                                  listenStatus: review.listenStatus,
-                                  userRating: rating,
-                                  reviewText: review.reviewText,
-                                )),
-                                onOpenNoteEditor: () => unawaited(
-                                  _openUserReviewEditor(
-                                    displayTitle: displayTitle,
-                                    displayRj: displayRj,
-                                    current: review,
-                                    activeRemote: remote,
-                                  ),
-                                ),
-                                wrapCopyableNote: (context, note, child) =>
-                                    ElementActionMenu(
-                                      value: note,
-                                      onCopy: () => _copyText(context, note),
-                                      child: child,
-                                    ),
-                              );
-                            },
-                          ),
-
-                        const SizedBox(height: 10),
+                        buildSummaryDetails(wrapMetadata: false),
+                        const SizedBox(height: 4),
                         Divider(
                           height: 1,
                           color: appOverlayBorderColor(cs, tokens),
@@ -2731,85 +2955,10 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   ),
 
                 // 4. Directory File Tree List
-                if (isLoading)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      10 + contentLeftInset,
-                      4,
-                      (defaultTargetPlatform == TargetPlatform.windows
-                              ? 16.0
-                              : 8.0) +
-                          contentRightInset,
-                      4,
-                    ),
-                    sliver: SliverLayoutBuilder(
-                      builder: (context, constraints) => SliverToBoxAdapter(
-                        child: SizedBox(
-                          key: _loadingSkeletonKey,
-                          child: _directorySkeleton(
-                            constraints.remainingPaintExtent - 4 - bottomInset,
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  SliverFadeTransition(
-                    key: const ValueKey('work_detail_entries_fade'),
-                    opacity: MediaQuery.disableAnimationsOf(context)
-                        ? const AlwaysStoppedAnimation(1)
-                        : _directoryOpacity,
-                    sliver: SliverHorizontalSlideSwitcher(
-                      progress: _directorySlideProgress,
-                      direction: _directorySlideDirection,
-                      currentKey: ValueKey<String>(
-                        'work_detail_dir:${_currentPathSegments.join('/')}',
-                      ),
-                      currentSliver: _buildDirectorySliver(
-                        entries: currentEntries,
-                        findEntryIndex: _findEntryIndex,
-                        hasError: _remoteLoadError != null,
-                        cs: cs,
-                        emptyFolderLabel: i18n.tr('empty_folder'),
-                        entryMenus: entryMenus,
-                        moreLabel: moreLabel,
-                        unknownSizeLabel: unknownSizeLabel,
-                        interactive: true,
-                        contentLeftInset: contentLeftInset,
-                        contentRightInset: contentRightInset,
-                      ),
-                      outgoingKey: _outgoingDirectory == null
-                          ? null
-                          : ValueKey<String>(
-                              'work_detail_dir:${_outgoingDirectory!.pathKey}',
-                            ),
-                      outgoingSliver: _outgoingDirectory == null
-                          ? null
-                          : _buildDirectorySliver(
-                              entries: _outgoingDirectory!.entries,
-                              findEntryIndex:
-                                  _outgoingDirectory!.findEntryIndex,
-                              hasError: _outgoingDirectory!.hasError,
-                              cs: cs,
-                              emptyFolderLabel: i18n.tr('empty_folder'),
-                              entryMenus: entryMenus,
-                              moreLabel: moreLabel,
-                              unknownSizeLabel: unknownSizeLabel,
-                              interactive: false,
-                              contentLeftInset: contentLeftInset,
-                              contentRightInset: contentRightInset,
-                            ),
-                      incomingOpacity: _directoryIncomingOpacity,
-                      outgoingOpacity: _directoryOutgoingOpacity,
-                    ),
-                  ),
-                if (bottomInset > 0)
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      key: const ValueKey<String>('work_detail_playback_inset'),
-                      height: bottomInset,
-                    ),
-                  ),
+                ...buildDirectorySlivers(
+                  leftPad: contentLeftInset,
+                  rightPad: contentRightInset,
+                ),
               ],
             ),
           ),
@@ -2874,13 +3023,13 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             topInset: AppPageHeaderMetrics.contentTopInset(context),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final wideFullscreen = constraints.maxWidth > 840.0;
+                final wideFullscreen = constraints.maxWidth >= 640.0;
+                final twoColumnBandMaxWidth =
+                    tokens.readableContentMaxWidth + 160.0;
                 final centeredInset = wideFullscreen
                     ? math.max(
                         0.0,
-                        (constraints.maxWidth -
-                                tokens.readableContentMaxWidth) /
-                            2,
+                        (constraints.maxWidth - twoColumnBandMaxWidth) / 2,
                       )
                     : 0.0;
                 final headerLeftInset = math.max(leftSafeArea, centeredInset);
@@ -3055,7 +3204,16 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
 
     final coverResolution = ref.watch(coverImageResolutionProvider);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final headerCacheWidth = coverCacheWidthForResolution(coverResolution);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final logicalCoverWidth = math.min(
+      viewportWidth > 0 ? viewportWidth : 400.0,
+      AppDesignTokens.of(context).readableContentMaxWidth,
+    );
+    final headerCacheWidth = coverThumbnailCacheWidth(
+      logicalWidth: logicalCoverWidth,
+      devicePixelRatio: dpr,
+      resolution: coverResolution,
+    );
 
     if (isRemoteCover) {
       final remoteUrl = trimmedCover;
@@ -3124,7 +3282,6 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             fit: BoxFit.cover,
             alignment: const Alignment(0, -0.25),
             cacheWidth: headerCacheWidth,
-            useDefaultCacheWidth: headerCacheWidth != null,
             loadingBuilder: (context) =>
                 CoverLoadingArtwork(placeholder: coverPlaceholder(context)),
             fallbackBuilder: coverPlaceholder,

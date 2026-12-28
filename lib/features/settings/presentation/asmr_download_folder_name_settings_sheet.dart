@@ -16,6 +16,7 @@ import '../../../core/widgets/app_bottom_sheet.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
+import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../asmr/domain/asmr_download.dart';
 
 class AsmrDownloadFolderNameSettingsSheet extends ConsumerStatefulWidget {
@@ -341,7 +342,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                       ),
                       for (final field in unselected) fieldTile(field),
                     ],
-                  ),
+                  ).withWindowsSmoothScroll(),
                 ),
               ),
               Padding(

@@ -30,7 +30,7 @@ void main() {
   testWidgets('grid card displays all tags completely without truncation', (
     tester,
   ) async {
-    final tags = List<String>.generate(12, (i) => 'Tag$i');
+    final tags = List<String>.generate(20, (i) => 'Tag$i');
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -52,7 +52,7 @@ void main() {
     for (final tag in tags) {
       expect(find.text('#$tag'), findsOneWidget);
     }
-    expect(find.text('+4'), findsNothing);
+    expect(find.text('+8'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

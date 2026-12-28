@@ -571,9 +571,11 @@ class _AppHeaderSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!ownsFadeMask) {
-      return child;
-    }
+    final content = _HeaderGlassContextScope(
+      ownsFadeMask: ownsFadeMask,
+      child: child,
+    );
+    if (!ownsFadeMask) return content;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -582,10 +584,26 @@ class _AppHeaderSurface extends StatelessWidget {
             child: AppEdgeFadeMask(direction: AppEdgeFadeDirection.towardTop),
           ),
         ),
-        child,
+        content,
       ],
     );
   }
+}
+
+class _HeaderGlassContextScope extends InheritedWidget {
+  const _HeaderGlassContextScope({
+    required this.ownsFadeMask,
+    required super.child,
+  });
+
+  final bool ownsFadeMask;
+
+  static _HeaderGlassContextScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HeaderGlassContextScope>();
+
+  @override
+  bool updateShouldNotify(_HeaderGlassContextScope oldWidget) =>
+      ownsFadeMask != oldWidget.ownsFadeMask;
 }
 
 TextStyle? appPageHeaderTitleStyle(BuildContext context) {
@@ -668,13 +686,13 @@ class HeaderFloatingSurface extends StatelessWidget {
     final background = backgroundColorFor(cs);
     final borderRadius = BorderRadius.circular(radius);
     // Content capsules opt in explicitly; full-width glass bars own their filter.
-    final headerSurface = context
-        .findAncestorWidgetOfExactType<_AppHeaderSurface>();
     final glassEnabled = backgroundOpacity > 0 && tokens.barGlassEnabled;
     final inHeader =
-        glassEnabled &&
-        context.findAncestorWidgetOfExactType<AppPageHeaderTransition>() != null;
+        glassEnabled && AppPageHeaderTransition.isInHeaderOf(context);
     final useGlass = glassEnabled && (inHeader || followBarGlass);
+    final headerSurface = useGlass
+        ? _HeaderGlassContextScope.maybeOf(context)
+        : null;
     final glassProgress = inHeader
         ? AppPageHeaderTransition.glassProgressOf(context)
         : null;
@@ -1016,7 +1034,7 @@ class HeaderFloatingButton extends StatelessWidget {
   });
 
   static const double highlightInset = 3;
-  static const OutlinedBorder highlightShape = _InsetCircleBorder(
+  static const OutlinedBorder highlightShape = AppInsetCircleBorder(
     inset: highlightInset,
   );
 
@@ -1614,8 +1632,9 @@ class _InsetStadiumBorder extends OutlinedBorder {
   int get hashCode => Object.hash(inset, side);
 }
 
-class _InsetCircleBorder extends CircleBorder {
-  const _InsetCircleBorder({required this.inset, super.side});
+/// A circular border sized to fit within the vertical [inset].
+class AppInsetCircleBorder extends CircleBorder {
+  const AppInsetCircleBorder({required this.inset, super.side});
 
   final double inset;
 
@@ -1646,14 +1665,14 @@ class _InsetCircleBorder extends CircleBorder {
   }
 
   @override
-  CircleBorder copyWith({BorderSide? side, double? eccentricity}) =>
-      _InsetCircleBorder(inset: inset, side: side ?? this.side);
+  AppInsetCircleBorder copyWith({BorderSide? side, double? eccentricity}) =>
+      AppInsetCircleBorder(inset: inset, side: side ?? this.side);
 
   @override
   ShapeBorder scale(double t) =>
-      _InsetCircleBorder(inset: inset * t, side: side.scale(t));
+      AppInsetCircleBorder(inset: inset * t, side: side.scale(t));
 
-  static _InsetCircleBorder? _lerpWithCircle(
+  static AppInsetCircleBorder? _lerpWithCircle(
     ShapeBorder? other,
     double fromInset,
     double toInset,
@@ -1661,7 +1680,7 @@ class _InsetCircleBorder extends CircleBorder {
     BorderSide toSide,
     double t,
   ) => other is CircleBorder
-      ? _InsetCircleBorder(
+      ? AppInsetCircleBorder(
           inset: dart_ui.lerpDouble(fromInset, toInset, t)!,
           side: BorderSide.lerp(fromSide, toSide, t),
         )
@@ -1671,7 +1690,7 @@ class _InsetCircleBorder extends CircleBorder {
   ShapeBorder? lerpFrom(ShapeBorder? a, double t) =>
       _lerpWithCircle(
         a,
-        a is _InsetCircleBorder ? a.inset : 0,
+        a is AppInsetCircleBorder ? a.inset : 0,
         inset,
         a is CircleBorder ? a.side : side,
         side,
@@ -1684,7 +1703,7 @@ class _InsetCircleBorder extends CircleBorder {
       _lerpWithCircle(
         b,
         inset,
-        b is _InsetCircleBorder ? b.inset : 0,
+        b is AppInsetCircleBorder ? b.inset : 0,
         side,
         b is CircleBorder ? b.side : side,
         t,
@@ -1694,7 +1713,7 @@ class _InsetCircleBorder extends CircleBorder {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is _InsetCircleBorder &&
+      other is AppInsetCircleBorder &&
           other.inset == inset &&
           other.side == side;
 

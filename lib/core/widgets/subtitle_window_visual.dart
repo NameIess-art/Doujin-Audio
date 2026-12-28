@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import '../ui/app_design_tokens.dart';
 import '../ui/color_contrast.dart';
 
 final RegExp _kanaPattern = RegExp(r'[\u3040-\u30FF\u31F0-\u31FF\uFF66-\uFF9F]');
@@ -52,6 +55,9 @@ class SubtitleWindowVisual extends StatelessWidget {
     this.animateChanges = true,
     this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
     this.fallbackBackgroundColor,
+    this.fixedWidth,
+    this.sourceLabel,
+    this.enforceWindowsBaselineHeight = false,
   });
 
   final SubtitleWindowVisualStyle settings;
@@ -60,15 +66,22 @@ class SubtitleWindowVisual extends StatelessWidget {
   final bool animateChanges;
   final EdgeInsetsGeometry padding;
   final Color? fallbackBackgroundColor;
+  Color get effectiveTextColor => settings.fontColor ?? Colors.white;
+  Color get effectiveBackgroundColor =>
+      (settings.backgroundColor ?? fallbackBackgroundColor ?? Colors.black)
+          .withValues(alpha: settings.backgroundOpacity);
+
+  final double? fixedWidth;
+  final String? sourceLabel;
+  final bool enforceWindowsBaselineHeight;
 
   @override
   Widget build(BuildContext context) {
-    final fallbackSurface = fallbackBackgroundColor ?? Colors.black;
-    final backgroundColor =
-        settings.backgroundColor?.withValues(
-          alpha: settings.backgroundOpacity,
-        ) ??
-        fallbackSurface.withValues(alpha: settings.backgroundOpacity);
+    final backgroundColor = effectiveBackgroundColor;
+    final textScaler = Theme.of(context).platform == TargetPlatform.windows
+        ? TextScaler.noScaling
+        : null;
+    final source = sourceLabel?.trim();
 
     final borderWidth = settings.borderDepth > 0
         ? settings.borderDepth * 4
@@ -76,13 +89,21 @@ class SubtitleWindowVisual extends StatelessWidget {
 
     final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final animDuration = animateChanges && !reducedMotion
-        ? const Duration(milliseconds: 180)
+        ? AppDesignTokens.of(context).motionFast
         : Duration.zero;
 
+    final baselineHeight = enforceWindowsBaselineHeight
+        ? math.max(
+            44.0,
+            settings.fontSize * 1.4 + padding.vertical + 2 * borderWidth,
+          )
+        : 0.0;
     return AnimatedContainer(
       key: const ValueKey<String>('subtitle_window_visual_surface'),
       duration: animDuration,
       curve: Curves.easeOutCubic,
+      width: fixedWidth,
+      constraints: BoxConstraints(minHeight: baselineHeight),
       padding: padding,
       decoration: BoxDecoration(
         color: backgroundColor,
@@ -103,7 +124,7 @@ class SubtitleWindowVisual extends StatelessWidget {
           curve: Curves.easeOutCubic,
           style: TextStyle(
             inherit: false,
-            color: settings.fontColor ?? Colors.white,
+            color: effectiveTextColor,
             fontWeight: FontWeight.normal,
             fontFeatures: const [FontFeature.tabularFigures()],
             fontSize: settings.fontSize,
@@ -124,13 +145,42 @@ class SubtitleWindowVisual extends StatelessWidget {
               ),
             ],
           ),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            textScaler: Theme.of(context).platform == TargetPlatform.windows
-                ? TextScaler.noScaling
-                : null,
-          ),
+          child: source == null || source.isEmpty
+              ? Align(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    text,
+                    textAlign: TextAlign.center,
+                    textScaler: textScaler,
+                  ),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        source,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: textScaler,
+                        style: TextStyle(
+                          fontSize: settings.fontSize * 0.72,
+                          color: effectiveTextColor.withValues(
+                            alpha: effectiveTextColor.a * 0.75,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      text,
+                      textAlign: TextAlign.center,
+                      textScaler: textScaler,
+                    ),
+                  ],
+                ),
         ),
       ),
     );

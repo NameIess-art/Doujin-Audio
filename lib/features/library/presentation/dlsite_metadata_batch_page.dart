@@ -294,56 +294,63 @@ class _DlsiteMetadataBatchPageState
             library: ref.read(libraryFacadeProvider),
             language: language,
           );
-    await Navigator.of(context).push<void>(
-      buildAppPageRoute(
-        context: context,
-        child: DlsiteMetadataBatchResultsPage(session: session),
-      ),
-    );
-    if (!mounted) return;
-    if (widget.remoteSourceId != null) {
-      setState(() {
-        _error = null;
-        _setEntries(_buildRemoteEntries());
-      });
-      return;
-    }
-    if (widget.entries == null) {
-      await _load();
-    } else if (session.appliedCount > 0) {
-      final library = ref.read(libraryFacadeProvider);
-      try {
-        final loaded = await library.detailCacheService.loadMany(
-          _entries.map((entry) => entry.target),
-          isActive: () => mounted,
-        );
-        if (!mounted) return;
-        final refreshed = <AudioLibraryCategoryEntry>[
-          for (var index = 0; index < _entries.length; index++)
-            AudioLibraryCategoryEntry(
-              target: _entries[index].target,
-              title: _entries[index].title,
-              path: _entries[index].path,
-              isFolder: _entries[index].isFolder,
-              detail: loaded[index].detail,
-              tracks: _entries[index].tracks,
-            ),
-        ];
+    try {
+      await Navigator.of(context).push<void>(
+        buildAppPageRoute(
+          context: context,
+          child: DlsiteMetadataBatchResultsPage(
+            session: session,
+            ownsSession: false,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (widget.remoteSourceId != null) {
         setState(() {
           _error = null;
-          _setEntries(refreshed);
+          _setEntries(_buildRemoteEntries());
         });
-      } catch (error, stackTrace) {
-        AppLogService.warning(
-          'batch_metadata_refresh_entries_failed',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        if (!mounted) return;
-        setState(() {
-          _error = error;
-        });
+        return;
       }
+      if (widget.entries == null) {
+        await _load();
+      } else if (session.appliedCount > 0) {
+        final library = ref.read(libraryFacadeProvider);
+        try {
+          final loaded = await library.detailCacheService.loadMany(
+            _entries.map((entry) => entry.target),
+            isActive: () => mounted,
+          );
+          if (!mounted) return;
+          final refreshed = <AudioLibraryCategoryEntry>[
+            for (var index = 0; index < _entries.length; index++)
+              AudioLibraryCategoryEntry(
+                target: _entries[index].target,
+                title: _entries[index].title,
+                path: _entries[index].path,
+                isFolder: _entries[index].isFolder,
+                detail: loaded[index].detail,
+                tracks: _entries[index].tracks,
+              ),
+          ];
+          setState(() {
+            _error = null;
+            _setEntries(refreshed);
+          });
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            'batch_metadata_refresh_entries_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          if (!mounted) return;
+          setState(() {
+            _error = error;
+          });
+        }
+      }
+    } finally {
+      session.dispose();
     }
   }
 

@@ -711,7 +711,7 @@ Future<AsmrDownloadTaskRemovalAction?> showAsmrDownloadTaskRemovalMenu(
                       ),
                     ],
                   ),
-                ),
+                ).withWindowsSmoothScroll(),
               ),
             ],
           ),

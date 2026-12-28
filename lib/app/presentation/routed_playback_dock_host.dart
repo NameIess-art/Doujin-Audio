@@ -17,10 +17,12 @@ import 'playback_dock_geometry.dart';
 import 'work_detail_navigation.dart';
 import '../../features/player/presentation/active_session_carousel.dart';
 import '../../features/player/presentation/playlist_tab.dart';
+import '../../features/settings/presentation/settings_providers.dart';
 import '../../features/work_collection/presentation/collection_actions.dart'
     show workCollectionRouteName;
 import '../../core/widgets/app_edge_fade_mask.dart';
 import '../theme/app_styles.dart' show AppShellMetrics, AppSpacing;
+import 'main_destination.dart';
 
 const _playbackDockRouteNames = {
   workDetailRouteName,
@@ -954,10 +956,30 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       return reveal(dock);
     }
 
-    final usableWidth = size.width - padding.horizontal - AppSpacing.sm * 2;
+    var isNarrowFiveTab = false;
+    if (size.width < 360) {
+      final repository = ref.watch(settingsRepositoryProvider);
+      isNarrowFiveTab = ref.watch(
+        settingsStateProvider.select((state) {
+          final settings = state.value ?? repository.slice.state;
+          final destinations = resolveMainDestinations(
+            showLocalLibrary: settings.showLocalLibrary,
+            showAsmrOne: settings.showAsmrOne,
+            showMyPage: settings.showMyPage,
+          );
+          return destinations.length >= 5;
+        }),
+      );
+    }
+    final dockHorizontalPadding = isNarrowFiveTab ? 4.0 : AppSpacing.sm;
+    final dockWidthFactor = isNarrowFiveTab
+        ? 1.0
+        : AppShellMetrics.mobileDockWidthFactor;
+    final usableWidth =
+        size.width - padding.horizontal - dockHorizontalPadding * 2;
     final width =
         usableWidth.clamp(0.0, AppShellMetrics.mobileDockMaxWidth) *
-        AppShellMetrics.mobileDockWidthFactor;
+        dockWidthFactor;
     final target = Rect.fromLTWH(
       padding.left + (size.width - padding.horizontal - width) / 2,
       size.height - bottom - kActiveSessionCarouselDockHeight,

@@ -87,164 +87,208 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
     final rj = missingOnly && existing.hasRjCode
         ? existing.rjCode
         : metadata?.rjCode ?? '';
-    final fields = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (editing && allowRename)
-          KeyedSubtree(
-            key: folderNameFieldKey,
+    final rjField = editing
+        ? KeyedSubtree(
+            key: GlobalObjectKey(rjDigitsController),
             child: _ReviewTextField(
-              key: const ValueKey<String>(
-                'metadata_edit_audio_detail_folder_name',
-              ),
-              controller: folderNameController,
-              label: i18n.tr(
-                isLibraryRootFolder
-                    ? 'audio_detail_folder_name'
-                    : 'audio_detail_file_name',
-              ),
-              errorText: validate && folderNameController.text.trim().isEmpty
-                  ? i18n.tr('metadata_invalid_name')
-                  : null,
+              key: const ValueKey<String>('metadata_edit_audio_detail_rj_code'),
+              controller: rjDigitsController,
+              label: i18n.tr('audio_detail_rj_code'),
+              rjDigitsOnly: true,
             ),
-          ),
-        _ReviewTextField(
-          key: editing
-              ? const ValueKey<String>('metadata_edit_audio_detail_work_title')
-              : null,
-          controller: titleController,
-          previous: editing ? null : existing.workTitle,
-          missingOnly: missingOnly,
-          label: i18n.tr('audio_detail_work_title'),
-        ),
-        if (editing)
-          _ReviewTextField(
-            key: const ValueKey<String>('metadata_edit_audio_detail_rj_code'),
-            controller: rjDigitsController,
-            label: i18n.tr('audio_detail_rj_code'),
-            rjDigitsOnly: true,
           )
-        else ...[
-          _ReviewRjCodeLine(digits: AudioDetail.rjCodeDigits(rj) ?? ''),
-          _FieldStatus(
-            previous: existing.rjCode,
-            current: rj,
-            keep: missingOnly && existing.hasRjCode,
-          ),
-          const SizedBox(height: 12),
-        ],
-        _ReviewTextField(
-          key: editing
-              ? const ValueKey<String>('metadata_edit_audio_detail_circle_name')
-              : null,
-          controller: circleController,
-          previous: editing ? null : existing.circleName,
-          missingOnly: missingOnly,
-          label: i18n.tr('audio_detail_circle_name'),
-        ),
-        _ReviewTextField(
-          key: editing
-              ? const ValueKey<String>(
-                  'metadata_edit_audio_detail_voice_actors',
-                )
-              : null,
-          controller: voiceActorsController,
-          previous: editing
-              ? null
-              : existing.voiceActors.join(
-                  switch (i18n.language) {
-                    AppLanguage.en => ', ',
-                    AppLanguage.ja => '、',
-                    AppLanguage.zh => '，',
-                  },
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _ReviewRjCodeLine(digits: AudioDetail.rjCodeDigits(rj) ?? ''),
+              _FieldStatus(
+                previous: existing.rjCode,
+                current: rj,
+                keep: missingOnly && existing.hasRjCode,
+              ),
+              const SizedBox(height: 12),
+            ],
+          );
+    final circleField = KeyedSubtree(
+      key: GlobalObjectKey(circleController),
+      child: _ReviewTextField(
+        key: editing
+            ? const ValueKey<String>('metadata_edit_audio_detail_circle_name')
+            : null,
+        controller: circleController,
+        previous: editing ? null : existing.circleName,
+        missingOnly: missingOnly,
+        label: i18n.tr('audio_detail_circle_name'),
+      ),
+    );
+    final releaseDateField = KeyedSubtree(
+      key: releaseDateFieldKey ?? GlobalObjectKey(releaseDateController),
+      child: _ReviewTextField(
+        key: editing
+            ? const ValueKey<String>(
+                'metadata_edit_audio_detail_release_date',
+              )
+            : null,
+        controller: releaseDateController,
+        previous: editing
+            ? null
+            : existing.releaseDate == null
+            ? ''
+            : formatDateYmd(existing.releaseDate!),
+        missingOnly: missingOnly,
+        label: i18n.tr('audio_detail_release_date'),
+        hint: 'YYYY-MM-DD',
+        errorText:
+            validate && metadataDateErrorKey(releaseDateController.text) != null
+            ? i18n.tr('metadata_invalid_date')
+            : null,
+      ),
+    );
+    final durationField = KeyedSubtree(
+      key: durationFieldKey ?? GlobalObjectKey(durationController),
+      child: _ReviewTextField(
+        key: editing
+            ? const ValueKey<String>('metadata_edit_card_info_duration')
+            : null,
+        controller: durationController,
+        previous: editing
+            ? null
+            : existing.duration == null
+            ? ''
+            : formatDurationHms(existing.duration!),
+        missingOnly: missingOnly,
+        preserveEmpty: true,
+        label: i18n.tr('card_info_duration'),
+        hint: 'HH:MM:SS',
+        errorText:
+            validate &&
+                metadataDurationErrorKey(durationController.text) != null
+            ? i18n.tr('metadata_invalid_duration')
+            : null,
+      ),
+    );
+    final ratingField = KeyedSubtree(
+      key: ratingFieldKey ?? GlobalObjectKey(ratingController),
+      child: _ReviewTextField(
+        key: editing
+            ? const ValueKey<String>('metadata_edit_audio_detail_rating')
+            : null,
+        controller: ratingController,
+        previous: editing ? null : formatLibraryLikeRating(existing.rating),
+        missingOnly: missingOnly,
+        label: i18n.tr('audio_detail_rating'),
+        errorText:
+            validate && metadataRatingErrorKey(ratingController.text) != null
+            ? i18n.tr('metadata_invalid_rating')
+            : null,
+      ),
+    );
+    final fields = LayoutBuilder(
+      builder: (context, constraints) {
+        final wideRow = constraints.maxWidth >= 600;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (editing && allowRename)
+              KeyedSubtree(
+                key: folderNameFieldKey,
+                child: _ReviewTextField(
+                  key: const ValueKey<String>(
+                    'metadata_edit_audio_detail_folder_name',
+                  ),
+                  controller: folderNameController,
+                  label: i18n.tr(
+                    isLibraryRootFolder
+                        ? 'audio_detail_folder_name'
+                        : 'audio_detail_file_name',
+                  ),
+                  errorText:
+                      validate && folderNameController.text.trim().isEmpty
+                      ? i18n.tr('metadata_invalid_name')
+                      : null,
                 ),
-          missingOnly: missingOnly,
-          label: i18n.tr('audio_detail_voice_actors'),
-          hint: i18n.tr('audio_detail_multi_hint'),
-        ),
-        _ReviewTextField(
-          key: editing
-              ? const ValueKey<String>('metadata_edit_audio_detail_tags')
-              : null,
-          controller: tagsController,
-          previous: editing
-              ? null
-              : existing.tags.join(
-                  switch (i18n.language) {
-                    AppLanguage.en => ', ',
-                    AppLanguage.ja => '、',
-                    AppLanguage.zh => '，',
-                  },
-                ),
-          missingOnly: missingOnly,
-          label: i18n.tr('audio_detail_tags'),
-          hint: i18n.tr('audio_detail_multi_hint'),
-        ),
-        KeyedSubtree(
-          key: releaseDateFieldKey,
-          child: _ReviewTextField(
-            key: editing
-                ? const ValueKey<String>(
-                    'metadata_edit_audio_detail_release_date',
-                  )
-                : null,
-            controller: releaseDateController,
-            previous: editing
-                ? null
-                : existing.releaseDate == null
-                ? ''
-                : formatDateYmd(existing.releaseDate!),
-            missingOnly: missingOnly,
-            label: i18n.tr('audio_detail_release_date'),
-            hint: 'YYYY-MM-DD',
-            errorText:
-                validate &&
-                    metadataDateErrorKey(releaseDateController.text) != null
-                ? i18n.tr('metadata_invalid_date')
-                : null,
-          ),
-        ),
-        KeyedSubtree(
-          key: durationFieldKey,
-          child: _ReviewTextField(
-            key: editing
-                ? const ValueKey<String>('metadata_edit_card_info_duration')
-                : null,
-            controller: durationController,
-            previous: editing
-                ? null
-                : existing.duration == null
-                ? ''
-                : formatDurationHms(existing.duration!),
-            missingOnly: missingOnly,
-            preserveEmpty: true,
-            label: i18n.tr('card_info_duration'),
-            hint: 'HH:MM:SS',
-            errorText:
-                validate &&
-                    metadataDurationErrorKey(durationController.text) != null
-                ? i18n.tr('metadata_invalid_duration')
-                : null,
-          ),
-        ),
-        KeyedSubtree(
-          key: ratingFieldKey,
-          child: _ReviewTextField(
-            key: editing
-                ? const ValueKey<String>('metadata_edit_audio_detail_rating')
-                : null,
-            controller: ratingController,
-            previous: editing ? null : formatLibraryLikeRating(existing.rating),
-            missingOnly: missingOnly,
-            label: i18n.tr('audio_detail_rating'),
-            errorText:
-                validate &&
-                    metadataRatingErrorKey(ratingController.text) != null
-                ? i18n.tr('metadata_invalid_rating')
-                : null,
-          ),
-        ),
-      ],
+              ),
+            _ReviewTextField(
+              key: editing
+                  ? const ValueKey<String>(
+                      'metadata_edit_audio_detail_work_title',
+                    )
+                  : null,
+              controller: titleController,
+              previous: editing ? null : existing.workTitle,
+              missingOnly: missingOnly,
+              label: i18n.tr('audio_detail_work_title'),
+            ),
+            if (wideRow)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: rjField),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(flex: 2, child: circleField),
+                ],
+              )
+            else ...[
+              rjField,
+              circleField,
+            ],
+            _ReviewTextField(
+              key: editing
+                  ? const ValueKey<String>(
+                      'metadata_edit_audio_detail_voice_actors',
+                    )
+                  : null,
+              controller: voiceActorsController,
+              previous: editing
+                  ? null
+                  : existing.voiceActors.join(
+                      switch (i18n.language) {
+                        AppLanguage.en => ', ',
+                        AppLanguage.ja => '、',
+                        AppLanguage.zh => '，',
+                      },
+                    ),
+              missingOnly: missingOnly,
+              label: i18n.tr('audio_detail_voice_actors'),
+              hint: i18n.tr('audio_detail_multi_hint'),
+            ),
+            _ReviewTextField(
+              key: editing
+                  ? const ValueKey<String>('metadata_edit_audio_detail_tags')
+                  : null,
+              controller: tagsController,
+              previous: editing
+                  ? null
+                  : existing.tags.join(
+                      switch (i18n.language) {
+                        AppLanguage.en => ', ',
+                        AppLanguage.ja => '、',
+                        AppLanguage.zh => '，',
+                      },
+                    ),
+              missingOnly: missingOnly,
+              label: i18n.tr('audio_detail_tags'),
+              hint: i18n.tr('audio_detail_multi_hint'),
+            ),
+            if (wideRow)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: releaseDateField),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: durationField),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: ratingField),
+                ],
+              )
+            else ...[
+              releaseDateField,
+              durationField,
+              ratingField,
+            ],
+          ],
+        );
+      },
     );
     return ExcludeFocus(
       excluding: !enabled,

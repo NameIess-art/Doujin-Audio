@@ -190,10 +190,14 @@ ButtonStyle _iconButtonStyle(
           },
         );
 
-bool _hasReadableContrast(Color foreground, Color? background) {
+bool _hasReadableContrast(
+  Color foreground,
+  Color? background, {
+  double minContrast = 3.0,
+}) {
   if (foreground.a == 0) return false;
   if (background == null || background.a <= 0.2) return true;
-  return appColorContrastRatio(foreground, background) >= 3.0;
+  return appColorContrastRatio(foreground, background) >= minContrast;
 }
 
 /// Computes the hover/press accent shift when a button's resting foreground is
@@ -293,7 +297,8 @@ resolveAppTextButtonFeedback({
   final cs = theme.colorScheme;
   final accent = accentColor ?? cs.primary;
   final canHighlight =
-      (isHovered || isPressed) && _hasReadableContrast(accent, backgroundColor);
+      (isHovered || isPressed) &&
+      _hasReadableContrast(accent, backgroundColor, minContrast: 4.5);
   final color = !canHighlight
       ? baseColor
       : baseColor == accent
@@ -378,12 +383,18 @@ Color appLabelledButtonHighlight(
 }) {
   final surface = Color.alphaBlend(background, colors.surface);
   if (foreground != colors.primary &&
-      _hasReadableContrast(colors.primary, surface)) {
+      _hasReadableContrast(colors.primary, surface, minContrast: 4.5)) {
     return colors.primary;
   }
   // Filled actions need a foreground that still reads against their fill.
-  final tinted = Color.lerp(foreground, surface, 0.20)!;
-  return _hasReadableContrast(tinted, surface) ? tinted : foreground;
+  for (final factor in const [0.20, 0.12, 0.08]) {
+    final tinted = Color.lerp(foreground, surface, factor)!;
+    if (_hasReadableContrast(tinted, surface, minContrast: 4.5)) {
+      return tinted;
+    }
+  }
+  final fallback = Color.lerp(foreground, surface, 0.12)!;
+  return _hasReadableContrast(fallback, surface) ? fallback : foreground;
 }
 
 Color _surfaceTint(ColorScheme colors, Color background, bool pressed) {

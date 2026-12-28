@@ -12,24 +12,29 @@ class StorageUsageSnapshot {
     required this.totalBytes,
     required this.audioLibraryBytes,
     required this.applicationCacheBytes,
+    this.cacheOutsideLibraryBytes = 0,
     required this.otherUsedBytes,
     required this.availableBytes,
     this.isAvailable = true,
     this.drives = const [],
   }) : noLocalDrives = false;
 
-  const StorageUsageSnapshot.unavailable({this.noLocalDrives = false})
-    : drives = const [],
-      totalBytes = 0,
-      audioLibraryBytes = 0,
-      applicationCacheBytes = 0,
-      otherUsedBytes = 0,
-      availableBytes = 0,
-      isAvailable = false;
+  const StorageUsageSnapshot.unavailable({
+    this.noLocalDrives = false,
+    this.cacheOutsideLibraryBytes = 0,
+  }) : drives = const [],
+       totalBytes = 0,
+       audioLibraryBytes = 0,
+       applicationCacheBytes = 0,
+       otherUsedBytes = 0,
+       availableBytes = 0,
+       isAvailable = false;
 
   final int totalBytes;
   final int audioLibraryBytes;
   final int applicationCacheBytes;
+  final int cacheOutsideLibraryBytes;
+
   final int otherUsedBytes;
   final int availableBytes;
   final bool isAvailable;
@@ -37,6 +42,7 @@ class StorageUsageSnapshot {
   final List<String> drives;
 
   int get usedBytes => totalBytes - availableBytes;
+  int get totalCacheBytes => applicationCacheBytes + cacheOutsideLibraryBytes;
 }
 
 class StorageUsageService {
@@ -62,18 +68,29 @@ class StorageUsageService {
         platformUsage.availableBytes < 0) {
       return StorageUsageSnapshot.unavailable(
         noLocalDrives: platformUsage?.noLocalDrives ?? false,
+        cacheOutsideLibraryBytes: platformUsage?.noLocalDrives == true
+            ? await (_cacheBytes?.call() ??
+                  AppCacheService.estimateCacheBytes())
+            : 0,
       );
     }
 
     final totalBytes = platformUsage.totalBytes;
     final availableBytes = platformUsage.availableBytes.clamp(0, totalBytes);
     final usedBytes = totalBytes - availableBytes;
-    final (rawAudioBytes, cacheBytes) = await (
+    final drives = [
+      for (final root in platformUsage.storageRoots)
+        if (root.endsWith(r':\')) root.substring(0, 2),
+    ];
+    final (rawAudioBytes, cacheBytes, outsideBytes) = await (
       _sumLocalAudioBytes(tracks, platformUsage.storageRoots),
       _cacheBytes?.call() ??
           AppCacheService.estimateCacheBytes(
             storageRoots: platformUsage.storageRoots,
           ),
+      drives.isNotEmpty && _cacheBytes == null
+          ? AppCacheService.estimateCacheOutside(platformUsage.storageRoots)
+          : Future.value(0),
     ).wait;
     final audioLibraryBytes = rawAudioBytes.clamp(0, usedBytes);
     final remainingAfterAudio = usedBytes - audioLibraryBytes;
@@ -82,10 +99,8 @@ class StorageUsageService {
         usedBytes - audioLibraryBytes - applicationCacheBytes;
 
     return StorageUsageSnapshot(
-      drives: [
-        for (final root in platformUsage.storageRoots)
-          if (root.endsWith(r':\')) root.substring(0, 2),
-      ],
+      drives: drives,
+      cacheOutsideLibraryBytes: outsideBytes,
       totalBytes: totalBytes,
       audioLibraryBytes: audioLibraryBytes,
       applicationCacheBytes: applicationCacheBytes,

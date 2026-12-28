@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../ui/app_styles.dart';
+
 /// Keeps surfaces inside centered dialogs and panels solid.
 class AppSolidSurfaceScope extends InheritedWidget {
   const AppSolidSurfaceScope({super.key, required super.child});
@@ -28,10 +30,12 @@ class AppGlassSurface extends StatelessWidget {
   }) : assert(blurSigma >= 0 && blurSigma < double.infinity),
        assert(blurProgress >= 0 && blurProgress <= 1);
 
-  static const double defaultBlurSigma = 16;
+  static const double defaultBlurSigma = AppGlassBlur.chrome;
   static const double darkGlassOpacity = 0.68;
   static const double lightGlassOpacity = 0.66;
   static const int _fadeSteps = 16;
+  static const int _maxBlurFilters = 16;
+  static const int _maxFadeFilters = 128;
 
   static final Map<double, ui.ImageFilter> _blurFilters =
       <double, ui.ImageFilter>{};
@@ -41,18 +45,23 @@ class AppGlassSurface extends StatelessWidget {
   // Impeller never swaps between ImageFilter.compose(ColorFilter, blur) and
   // plain ImageFilter.blur during open/close animations.
   static ui.ImageFilter blurFilterFor(double sigma, double progress) {
-    final base = _blurFilters.putIfAbsent(
-      sigma,
-      () => ui.ImageFilter.blur(
+    final base = _blurFilters.putIfAbsent(sigma, () {
+      if (_blurFilters.length >= _maxBlurFilters) {
+        _blurFilters.remove(_blurFilters.keys.first);
+      }
+      return ui.ImageFilter.blur(
         sigmaX: sigma,
         sigmaY: sigma,
         tileMode: ui.TileMode.clamp,
-      ),
-    );
+      );
+    });
     if (progress >= 1 || progress <= 0) return base;
     final step = (_fadeSteps * progress).round().clamp(1, _fadeSteps);
     if (step == _fadeSteps) return base;
     return _fadeFilters.putIfAbsent((sigma, step), () {
+      if (_fadeFilters.length >= _maxFadeFilters) {
+        _fadeFilters.remove(_fadeFilters.keys.first);
+      }
       final stepSigma = sigma * (step / _fadeSteps);
       return ui.ImageFilter.blur(
         sigmaX: stepSigma,

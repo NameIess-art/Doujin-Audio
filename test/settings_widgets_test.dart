@@ -54,6 +54,14 @@ const _settingsCardShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.all(Radius.circular(AppRadius.card)),
 );
 
+final _windowsStorage = dataSupportStorageUsageServiceProvider.overrideWithValue(
+  StorageUsageService(
+    fileCacheGateway: FileCachePlatformGateway(isWindows: () => true),
+    libraryTracks: () => const [],
+    cacheBytes: () async => 12 * 1024 * 1024,
+  ),
+);
+
 AppRuntimeWidgetTestFixture _settingsFixture() {
   final harness = AppRuntimeWidgetTestFixture();
   addTearDown(harness.dispose);
@@ -294,27 +302,36 @@ void main() {
   );
 
   testWidgets(
-    'Windows hides Android permissions, cache and mobile settings',
+    'Windows shows cache controls and hides mobile settings',
     (tester) async {
       final harness = _settingsFixture();
-      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pumpWidget(
+        harness.build(const SettingsTab(), overrides: [_windowsStorage]),
+      );
       await tester.pumpAndSettle();
       final i18n = harness.languageProvider;
       for (final entry in {
         'section_common': ['haptic_feedback_enabled'],
         'section_playback': ['audio_focus_strategy', 'transient_audio_focus_loss_behavior'],
-        'settings_group_data': [
-          'settings_group_cache',
-          'max_cache_size',
-          'clear_app_cache',
-        ],
+        'section_data_storage': <String>[],
         'settings_group_updates': ['settings_group_permissions'],
       }.entries) {
         await tester.ensureVisible(find.text(i18n.tr(entry.key)));
         await _tapAndSettle(tester, find.text(i18n.tr(entry.key)));
-        if (entry.key == 'settings_group_data') {
-          expect(find.text(i18n.tr('storage_usage_title')), findsNothing);
-          expect(find.text(i18n.tr('storage_usage_total')), findsNothing);
+        if (entry.key == 'section_data_storage') {
+          expect(_byKey('data-support-storage-usage'), findsOneWidget);
+          expect(
+            find.text(i18n.tr('storage_usage_cache_total', {'size': '12 MB'})),
+            findsOneWidget,
+          );
+          for (final key in [
+            'settings_group_cache',
+            'max_cache_size',
+            'cache_limit_auto',
+            'clear_app_cache',
+          ]) {
+            expect(find.text(i18n.tr(key)), findsWidgets);
+          }
         }
         for (final key in entry.value) {
           expect(find.text(i18n.tr(key)), findsNothing);
@@ -739,13 +756,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final i18n = harness.languageProvider;
-      final category = find.text(
-        i18n.tr(
-          defaultTargetPlatform == TargetPlatform.windows
-              ? 'settings_group_data'
-              : 'section_data_storage',
-        ),
-      );
+      final category = find.text(i18n.tr('section_data_storage'));
       await tester.ensureVisible(category);
       await tester.tap(category);
       await pumpAndSettleWithAsync(tester);
@@ -1140,6 +1151,7 @@ void main() {
         harness.build(
           const SettingsTab(),
           overrides: [
+            if (defaultTargetPlatform == TargetPlatform.windows) _windowsStorage,
             lanMediaServerServiceProvider.overrideWith(
               (ref) => LanMediaServerService(
                 library: harness.library,
@@ -1194,7 +1206,7 @@ void main() {
         'section_playback',
         'section_ai_models',
         'section_asmr_download',
-        isWindows ? 'settings_group_data' : 'section_data_storage',
+        'section_data_storage',
         'section_network',
         isWindows ? 'settings_group_updates' : 'section_updates_permissions',
       ]) {
@@ -1203,9 +1215,7 @@ void main() {
         await tester.tap(entry);
         await pumpAndSettleWithAsync(tester);
         expectMatchingInkCorners();
-        if (category == 'section_data_storage' &&
-            Theme.of(tester.element(find.byType(TopPageHeader))).platform ==
-                TargetPlatform.android) {
+        if (category == 'section_data_storage') {
           final cardFinder = find.descendant(
             of: _byKey('data-support-storage-usage'),
             matching: find.byType(Card),
@@ -1262,7 +1272,14 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final harness = _settingsFixture();
-      await tester.pumpWidget(harness.build(const SettingsTab()));
+      await tester.pumpWidget(
+        harness.build(
+          const SettingsTab(),
+          overrides: [
+            if (defaultTargetPlatform == TargetPlatform.windows) _windowsStorage,
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
       await harness.settingsRepository.setAsmrDownloadDestinationRoot(
         r'E:\音频下载\Favorite audio library\很长的作品目录名称用于验证设置行保持一致高度',
@@ -1314,7 +1331,7 @@ void main() {
         'section_appearance',
         'section_playback',
         'section_asmr_download',
-        isWindows ? 'settings_group_data' : 'section_data_storage',
+        'section_data_storage',
         isWindows ? 'settings_group_updates' : 'section_updates_permissions',
       ]) {
         final entry = find.text(i18n.tr(category));

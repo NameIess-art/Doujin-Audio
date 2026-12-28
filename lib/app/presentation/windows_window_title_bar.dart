@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -74,6 +75,7 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
   int? _activePointer;
   Offset _downPosition = Offset.zero;
   bool _dragStarted = false;
+  int? _pendingDoubleClickPointer;
   Duration? _lastPrimaryDownTime;
   Offset? _lastPrimaryDownPosition;
 
@@ -95,16 +97,10 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
       if (elapsed >= Duration.zero &&
           elapsed <= kDoubleTapTimeout &&
           distance <= kDoubleTapSlop) {
-        _lastPrimaryDownTime = null;
-        _lastPrimaryDownPosition = null;
-        _activePointer = null;
+        _activePointer = event.pointer;
+        _downPosition = event.position;
         _dragStarted = false;
-        unawaited(
-          _runWindowCommand(
-            commandRunner,
-            WindowsWindowCommand.toggleMaximized,
-          ),
-        );
+        _pendingDoubleClickPointer = event.pointer;
         return;
       }
     }
@@ -125,15 +121,34 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
         : _mouseDragSlop;
     if ((event.position - _downPosition).distance < slop) return;
     _dragStarted = true;
+    _pendingDoubleClickPointer = null;
     _lastPrimaryDownTime = null;
     _lastPrimaryDownPosition = null;
     unawaited(_runWindowCommand(commandRunner, WindowsWindowCommand.drag));
   }
 
-  void _handlePointerEnd(int pointer) {
+  void _handlePointerEnd(
+    int pointer,
+    Future<void> Function(WindowsWindowCommand) commandRunner, {
+    bool cancelled = false,
+  }) {
     if (pointer != _activePointer) return;
+    final isDoubleClickRelease =
+        !cancelled && pointer == _pendingDoubleClickPointer;
     _activePointer = null;
+    _pendingDoubleClickPointer = null;
     _dragStarted = false;
+    if (cancelled) {
+      _lastPrimaryDownTime = null;
+      _lastPrimaryDownPosition = null;
+    }
+    if (isDoubleClickRelease) {
+      _lastPrimaryDownTime = null;
+      _lastPrimaryDownPosition = null;
+      unawaited(
+        _runWindowCommand(commandRunner, WindowsWindowCommand.toggleMaximized),
+      );
+    }
   }
 
   @override
@@ -155,8 +170,9 @@ class _WindowsWindowDragAreaState extends State<WindowsWindowDragArea> {
       behavior: HitTestBehavior.opaque,
       onPointerDown: (event) => _handlePointerDown(event, commandRunner),
       onPointerMove: (event) => _handlePointerMove(event, commandRunner),
-      onPointerUp: (event) => _handlePointerEnd(event.pointer),
-      onPointerCancel: (event) => _handlePointerEnd(event.pointer),
+      onPointerUp: (event) => _handlePointerEnd(event.pointer, commandRunner),
+      onPointerCancel: (event) =>
+          _handlePointerEnd(event.pointer, commandRunner, cancelled: true),
       child: widget.child,
     );
     if (!widget.allowSystemMenu) return listener;
@@ -460,12 +476,13 @@ class _CaptionPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     // Stroke on physical pixel centers, including fractional Windows scaling.
     final extent = (10 * dpr).roundToDouble() - 1;
-    final x = ((size.width * dpr - extent - 1) / 2).roundToDouble() + 0.5;
-    final y = ((size.height * dpr - extent - 1) / 2).roundToDouble() + 0.5;
+    final stroke = math.max(1.0, dpr.roundToDouble());
+    final x = ((size.width * dpr - extent) / 2).roundToDouble() + 0.5;
+    final y = ((size.height * dpr - extent) / 2).roundToDouble() + 0.5;
     final bounds = Rect.fromLTWH(x, y, extent, extent);
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 1
+      ..strokeWidth = stroke
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.square;
     canvas.save();

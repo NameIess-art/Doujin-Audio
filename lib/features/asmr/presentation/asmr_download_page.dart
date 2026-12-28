@@ -17,6 +17,7 @@ import '../application/asmr_download_selection.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
@@ -456,7 +457,7 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
     );
-    final listBottomPadding = 88 + bottomInset;
+    final listBottomPadding = selection == null ? 16 + bottomInset : 16.0;
 
     final activeTaskStatus = _work == null
         ? null
@@ -565,97 +566,92 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
               constraints: BoxConstraints(
                 maxWidth: tokens.readableContentMaxWidth,
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: isAndroid ? 48 : 36,
-                          child: Checkbox(
-                            key: const ValueKey<String>(
-                              'asmr_download_select_all_checkbox',
-                            ),
-                            tristate: true,
-                            value: hasLeaves ? allState : false,
-                            activeColor: primaryColor,
-                            materialTapTargetSize: isAndroid
-                                ? MaterialTapTargetSize.padded
-                                : MaterialTapTargetSize.shrinkWrap,
-                            visualDensity: VisualDensity.compact,
-                            onChanged: canModifySelection
-                                ? (_) {
-                                    selection.toggleAll(allState != true);
-                                    _refreshSelection();
-                                  }
-                                : null,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final stacked = constraints.maxWidth < 360 ||
+                      MediaQuery.textScalerOf(context).scale(14) >= 14 * 1.35;
+                  final controls = Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: isAndroid ? 48 : 36,
+                        child: Checkbox(
+                          key: const ValueKey<String>(
+                            'asmr_download_select_all_checkbox',
                           ),
+                          tristate: true,
+                          value: hasLeaves ? allState : false,
+                          activeColor: primaryColor,
+                          materialTapTargetSize: isAndroid
+                              ? MaterialTapTargetSize.padded
+                              : MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: canModifySelection
+                              ? (_) {
+                                  selection.toggleAll(allState != true);
+                                  _refreshSelection();
+                                }
+                              : null,
                         ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(
-                              tokens.radiusSmall,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: AppEntryInkWell(
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusSmall,
+                          ),
+                          onTap: canModifySelection
+                              ? () {
+                                  selection.toggleAll(allState != true);
+                                  _refreshSelection();
+                                }
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
                             ),
-                            onTap: canModifySelection
-                                ? () {
-                                    selection.toggleAll(allState != true);
-                                    _refreshSelection();
-                                  }
-                                : null,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    i18n.tr(
-                                      allState == true
-                                          ? 'deselect_all'
-                                          : 'select_all',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: cs.onSurface,
-                                        ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  i18n.tr(
+                                    allState == true
+                                        ? 'deselect_all'
+                                        : 'select_all',
                                   ),
-                                  Text(
-                                    i18n.tr('asmr_download_summary_selected', {
-                                      'count': summary.leafCount,
-                                      'size': sizeLabel,
-                                    }),
-                                    key: const ValueKey<String>(
-                                      'asmr_download_bottom_summary',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                      fontWeight: FontWeight.w600,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
+                                  style: theme.textTheme.labelMedium
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: cs.onSurface,
+                                      ),
+                                ),
+                                Text(
+                                  i18n.tr('asmr_download_summary_selected', {
+                                    'count': summary.leafCount,
+                                    'size': sizeLabel,
+                                  }),
+                                  key: const ValueKey<String>(
+                                    'asmr_download_bottom_summary',
                                   ),
-                                ],
-                              ),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  AppPrimaryButton(
+                      ),
+                    ],
+                  );
+                  final action = AppPrimaryButton(
                     key: const ValueKey<String>('asmr_download_start_button'),
-                    expanded: false,
+                    expanded: stacked,
                     icon: hasActiveTask
                         ? Icons.downloading_rounded
                         : Icons.download_rounded,
@@ -672,8 +668,20 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                               summary.leafCount == 0)
                         ? null
                         : _startDownload,
-                  ),
-                ],
+                  );
+                  if (stacked) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: AppSpacing.sm,
+                      children: [controls, action],
+                    );
+                  }
+                  return Row(
+                    spacing: 12,
+                    children: [Expanded(child: controls), action],
+                  );
+                },
               ),
             ),
           ),
@@ -688,10 +696,10 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         child: Stack(
           children: [
             AppPageContentTransition(
-              child: Stack(
-                fit: StackFit.expand,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Positioned.fill(
+                  Expanded(
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final minLeft = 16.0 + mediaPadding.left;
@@ -782,16 +790,11 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                       },
                     ),
                   ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: AppDeferredFade(
-                      visible: !_loading && _selection != null && _work != null,
-                      child: ListenableBuilder(
-                        listenable: _selectionRevision,
-                        builder: (context, _) => buildStickyBottomBar(),
-                      ),
+                  AppDeferredFade(
+                    visible: !_loading && _selection != null && _work != null,
+                    child: ListenableBuilder(
+                      listenable: _selectionRevision,
+                      builder: (context, _) => buildStickyBottomBar(),
                     ),
                   ),
                 ],

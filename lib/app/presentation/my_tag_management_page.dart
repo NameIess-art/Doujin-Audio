@@ -111,6 +111,7 @@ class MyTagManagementPage extends ConsumerStatefulWidget {
 
 class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   final _search = TextEditingController();
+  final _scrollController = WindowsSmoothScrollController();
   final _changes = <String, bool>{};
   final _draftRevision = ValueNotifier(0);
   final _catalogRevision = ValueNotifier(0);
@@ -233,6 +234,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     _catalogRevision.dispose();
     _draftRevision.dispose();
     _search.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -439,6 +441,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                     (constraints.maxWidth - tokens.readableContentMaxWidth) / 2,
                   );
                   return CustomScrollView(
+                    controller: _scrollController,
                     slivers: [
                       SliverToBoxAdapter(
                         child: SizedBox(height: headerTopInset),
@@ -635,7 +638,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                     ),
                   ),
                   Positioned(
-                    right: 16,
+                    right: math.max(
+                      16.0,
+                      (MediaQuery.sizeOf(context).width -
+                              tokens.readableContentMaxWidth) /
+                          2,
+                    ),
                     bottom: 16 + safeBottom,
                     child: AppPageContentTransition(
                       child: ListenableBuilder(

@@ -230,9 +230,6 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
           ).select((value) => _DetailStructure(value)),
         )
         .session;
-    ref.watch(
-      libraryStateProvider.select((state) => state.value?.contentRevision),
-    );
     if (structure == null) {
       final i18n = ref.read(appLanguageProviderInstanceProvider);
       return Scaffold(
@@ -267,6 +264,15 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
     final session = playback.sessionSnapshotById(widget.sessionId) ?? structure;
     final trackPath = session.currentTrackPath;
     final library = ref.read(libraryFacadeProvider);
+    // MusicTrack equality omits remote credits, covers and subtitle URLs.
+    ref.watch(
+      libraryStateProvider.select(
+        (state) => (
+          ObjectKey(paths.trackByPath(trackPath)),
+          session.isPlaybackQueue ? null : state.value?.structureRevision,
+        ),
+      ),
+    );
     final detailTrack = paths.trackByPath(trackPath);
     final coverCache = library.coverArtworkCacheService;
     final coverScope =

@@ -108,18 +108,32 @@ class _FeedbackData {
   );
 }
 
-OverlayEntry? _activeFeedbackEntry;
-OverlayState? _activeFeedbackOverlay;
-void Function(AppFeedbackDismissReason reason)? _activeFeedbackRemove;
-void Function(_FeedbackData data)? _activeFeedbackUpdateData;
-void Function(Duration? duration, bool showCountdown)?
-_activeFeedbackResetDuration;
-ValueChanged<AppFeedbackDismissReason>? _activeFeedbackOnDismissed;
-Object? _activeFeedbackReplacementGroup;
-Object? _activeFeedbackReplacementOwner;
-Object? _activeFeedbackDismissKey;
-ValueNotifier<_FeedbackData>? _activeDataNotifier;
-_QueuedFeedback? _queuedFeedback;
+final _feedbackController = _AppFeedbackOverlayController();
+
+class _ActiveFeedback {
+  _ActiveFeedback({
+    required this.entry,
+    required this.overlay,
+    required this.data,
+    required this.animationKey,
+    required this.dismiss,
+    required this.replacementGroup,
+    required this.replacementOwner,
+    required this.onDismissed,
+  });
+
+  final OverlayEntry entry;
+  final OverlayState overlay;
+  final ValueNotifier<_FeedbackData> data;
+  final GlobalKey<_FeedbackAnimationWrapperState> animationKey;
+  final ValueChanged<AppFeedbackDismissReason> dismiss;
+  Object? replacementGroup;
+  Object? replacementOwner;
+  ValueChanged<AppFeedbackDismissReason>? onDismissed;
+
+  void resetDuration(Duration? duration, bool showCountdown) =>
+      animationKey.currentState?.resetDuration(duration, showCountdown);
+}
 
 class _QueuedFeedback {
   const _QueuedFeedback({
@@ -141,12 +155,159 @@ class _QueuedFeedback {
   final bool provideHapticFeedback;
 }
 
-void _dismissOwnerFeedback(Object owner) {
-  if (identical(_queuedFeedback?.replacementOwner, owner)) {
-    _queuedFeedback = null;
+class _AppFeedbackOverlayController {
+  _ActiveFeedback? _active;
+  _QueuedFeedback? _queued;
+
+  void dismissOwner(Object owner) {
+    if (identical(_queued?.replacementOwner, owner)) {
+      _queued = null;
+    }
+    final active = _active;
+    if (active != null && identical(active.replacementOwner, owner)) {
+      active.dismiss(AppFeedbackDismissReason.replaced);
+    }
   }
-  if (identical(_activeFeedbackReplacementOwner, owner)) {
-    _activeFeedbackRemove?.call(AppFeedbackDismissReason.replaced);
+
+  bool updateUndoFeedback({
+    required OverlayState overlay,
+    required UndoableRemovalService owner,
+    required String message,
+    required Duration duration,
+  }) {
+    final active = _active;
+    if (active == null ||
+        !active.entry.mounted ||
+        active.replacementGroup != _undoableRemovalFeedbackGroup ||
+        !identical(active.replacementOwner, owner) ||
+        active.overlay != overlay) {
+      return false;
+    }
+    final data = active.data.value;
+    if (data.message != message) active.data.value = data.withMessage(message);
+    active.resetDuration(duration, true);
+    return true;
+  }
+
+  void show(
+    BuildContext context,
+    _FeedbackPayload payload, {
+    Object? replacementGroup,
+    Object? replacementOwner,
+    ValueChanged<AppFeedbackDismissReason>? onDismissed,
+    required bool provideHapticFeedback,
+    OverlayState? explicitOverlay,
+  }) {
+    final overlay =
+        explicitOverlay ??
+        MobileOverlayInset.menuOverlayOf(context) ??
+        Overlay.of(context);
+    final active = _active;
+    final activeOwner = active?.replacementOwner;
+    final undoBannerActive =
+        active != null &&
+        active.entry.mounted &&
+        active.replacementGroup == _undoableRemovalFeedbackGroup &&
+        (activeOwner is! UndoableRemovalService ||
+            activeOwner.state.pendingCount > 0);
+    if (undoBannerActive && replacementGroup != _undoableRemovalFeedbackGroup) {
+      final previous = _queued;
+      _queued = _QueuedFeedback(
+        overlay: overlay,
+        context: context,
+        payload: payload,
+        replacementGroup: replacementGroup,
+        replacementOwner: replacementOwner,
+        onDismissed: onDismissed,
+        provideHapticFeedback: provideHapticFeedback,
+      );
+      previous?.onDismissed?.call(AppFeedbackDismissReason.replaced);
+      return;
+    }
+
+    final route = readAppRoute(context);
+    if (provideHapticFeedback) {
+      unawaited(
+        AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+      );
+    }
+
+    // Once undo is no longer blocking, the newest ordinary request supersedes
+    // any older ordinary feedback that was waiting for it.
+    final superseded = replacementGroup == _undoableRemovalFeedbackGroup
+        ? null
+        : _queued;
+    if (superseded != null) _queued = null;
+
+    final replacementReason =
+        replacementGroup != null &&
+            replacementGroup == active?.replacementGroup &&
+            identical(replacementOwner, active?.replacementOwner)
+        ? AppFeedbackDismissReason.updated
+        : AppFeedbackDismissReason.replaced;
+
+    if (active != null && active.entry.mounted && active.overlay == overlay) {
+      final previousOnDismissed = active.onDismissed;
+      active
+        ..replacementGroup = replacementGroup
+        ..replacementOwner = replacementOwner
+        ..onDismissed = onDismissed;
+      active.data.value = _FeedbackData(
+        payload: payload,
+        context: context,
+        route: route,
+        dismissKey: active.data.value.dismissKey,
+      );
+      active.resetDuration(payload.duration, payload.showCountdown);
+      previousOnDismissed?.call(replacementReason);
+    } else {
+      // Switch ownership before dismissal invokes application callbacks.
+      _active = _insertFeedback(
+        overlay,
+        _FeedbackData(
+          payload: payload,
+          context: context,
+          route: route,
+          dismissKey: Object(),
+        ),
+        replacementGroup: replacementGroup,
+        replacementOwner: replacementOwner,
+        onDismissed: onDismissed,
+        onFinishDismissal: _finishDismissal,
+      );
+      active?.dismiss(replacementReason);
+    }
+    superseded?.onDismissed?.call(AppFeedbackDismissReason.replaced);
+  }
+
+  void _finishDismissal(
+    _ActiveFeedback feedback,
+    AppFeedbackDismissReason reason,
+  ) {
+    final wasActive = identical(_active, feedback);
+    if (wasActive) _active = null;
+    feedback.onDismissed?.call(reason);
+    if (!wasActive ||
+        feedback.replacementGroup != _undoableRemovalFeedbackGroup ||
+        _active != null) {
+      return;
+    }
+    final queued = _queued;
+    if (queued == null) return;
+    _queued = null;
+    if (queued.overlay.mounted) {
+      show(
+        queued.context.mounted ? queued.context : queued.overlay.context,
+        queued.payload,
+        replacementGroup: queued.replacementGroup,
+        replacementOwner: queued.replacementOwner,
+        onDismissed: queued.onDismissed,
+        provideHapticFeedback: queued.provideHapticFeedback,
+        explicitOverlay: queued.overlay,
+      );
+    } else {
+      queued.onDismissed?.call(AppFeedbackDismissReason.replaced);
+    }
   }
 }
 
@@ -175,7 +336,7 @@ void _showDestructiveFailureFeedback(
     return;
   }
   if (fallbackOverlay != null && fallbackOverlay.mounted) {
-    _showTopFeedback(
+    _feedbackController.show(
       context != null && context.mounted ? context : fallbackOverlay.context,
       _FeedbackPayload(
         message: failureMessage,
@@ -188,18 +349,6 @@ void _showDestructiveFailureFeedback(
       explicitOverlay: fallbackOverlay,
     );
   }
-}
-
-void Function(String message)? get _activeFeedbackUpdateMessage {
-  if (_activeDataNotifier == null) return null;
-  return (String nextMessage) {
-    if (_activeDataNotifier != null &&
-        _activeDataNotifier!.value.message != nextMessage) {
-      _activeDataNotifier!.value = _activeDataNotifier!.value.withMessage(
-        nextMessage,
-      );
-    }
-  };
 }
 
 void showAppSnackBar(
@@ -223,7 +372,7 @@ void showAppSnackBar(
   bool? showCountdown,
   bool isUndoAction = false,
 }) {
-  _showTopFeedback(
+  _feedbackController.show(
     context,
     _FeedbackPayload(
       message: message,
@@ -268,7 +417,7 @@ VoidCallback showAppProgressFeedback(
   IconData? icon,
 }) {
   final owner = Object();
-  _showTopFeedback(
+  _feedbackController.show(
     context,
     _FeedbackPayload(
       message: message,
@@ -281,7 +430,7 @@ VoidCallback showAppProgressFeedback(
     replacementOwner: owner,
     provideHapticFeedback: false,
   );
-  return () => _dismissOwnerFeedback(owner);
+  return () => _feedbackController.dismissOwner(owner);
 }
 
 /// Binds page-owned operation feedback to the shared title-bar overlay.
@@ -319,7 +468,7 @@ class _AppOperationFeedbackState extends State<AppOperationFeedback> {
   bool _scheduled = false;
   bool _active = false;
 
-  void _dismiss() => _dismissOwnerFeedback(_owner);
+  void _dismiss() => _feedbackController.dismissOwner(_owner);
 
   @override
   void dispose() {
@@ -356,7 +505,7 @@ class _AppOperationFeedbackState extends State<AppOperationFeedback> {
             _dismiss();
             return;
           }
-          _showTopFeedback(
+          _feedbackController.show(
             context,
             _FeedbackPayload(
               message: widget.message,
@@ -487,17 +636,15 @@ void _showPendingUndoableRemovalOnOverlay(
       ? kAccessibleUndoableRemovalFeedbackDuration
       : kUndoableRemovalFeedbackDuration;
   final nextMessage = count == 1 ? message : batchMessage(count);
-  if (_activeFeedbackEntry != null &&
-      _activeFeedbackEntry!.mounted &&
-      _activeFeedbackReplacementGroup == _undoableRemovalFeedbackGroup &&
-      identical(_activeFeedbackReplacementOwner, service) &&
-      _activeFeedbackOverlay == targetOverlay &&
-      _activeFeedbackUpdateMessage != null) {
-    _activeFeedbackUpdateMessage!(nextMessage);
-    _activeFeedbackResetDuration?.call(feedbackDuration, true);
+  if (_feedbackController.updateUndoFeedback(
+    overlay: targetOverlay,
+    owner: service,
+    message: nextMessage,
+    duration: feedbackDuration,
+  )) {
     return;
   }
-  _showTopFeedback(
+  _feedbackController.show(
     context,
     _FeedbackPayload(
       message: nextMessage,
@@ -531,144 +678,27 @@ void _showPendingUndoableRemovalOnOverlay(
   );
 }
 
-void _showTopFeedback(
-  BuildContext context,
-  _FeedbackPayload payload, {
-  Object? replacementGroup,
-  Object? replacementOwner,
-  ValueChanged<AppFeedbackDismissReason>? onDismissed,
-  required bool provideHapticFeedback,
-  OverlayState? explicitOverlay,
+_ActiveFeedback _insertFeedback(
+  OverlayState overlay,
+  _FeedbackData data, {
+  required Object? replacementGroup,
+  required Object? replacementOwner,
+  required ValueChanged<AppFeedbackDismissReason>? onDismissed,
+  required void Function(_ActiveFeedback, AppFeedbackDismissReason)
+  onFinishDismissal,
 }) {
-  final overlay =
-      explicitOverlay ??
-      MobileOverlayInset.menuOverlayOf(context) ??
-      Overlay.of(context);
-  final activeUndoService =
-      _activeFeedbackReplacementOwner is UndoableRemovalService
-      ? _activeFeedbackReplacementOwner as UndoableRemovalService
-      : null;
-  final undoBannerActive =
-      _activeFeedbackEntry != null &&
-      _activeFeedbackEntry!.mounted &&
-      _activeFeedbackReplacementGroup == _undoableRemovalFeedbackGroup &&
-      (activeUndoService == null || activeUndoService.state.pendingCount > 0);
-  if (undoBannerActive && replacementGroup != _undoableRemovalFeedbackGroup) {
-    final previousQueued = _queuedFeedback;
-    _queuedFeedback = _QueuedFeedback(
-      overlay: overlay,
-      context: context,
-      payload: payload,
-      replacementGroup: replacementGroup,
-      replacementOwner: replacementOwner,
-      onDismissed: onDismissed,
-      provideHapticFeedback: provideHapticFeedback,
-    );
-    previousQueued?.onDismissed?.call(AppFeedbackDismissReason.replaced);
-    return;
-  }
-  final route = readAppRoute(context);
-  if (provideHapticFeedback) {
-    unawaited(
-      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
-    );
-  }
-
-  final replacementReason =
-      replacementGroup != null &&
-          replacementGroup == _activeFeedbackReplacementGroup &&
-          identical(replacementOwner, _activeFeedbackReplacementOwner)
-      ? AppFeedbackDismissReason.updated
-      : AppFeedbackDismissReason.replaced;
-
-  if (_activeFeedbackEntry != null &&
-      _activeFeedbackEntry!.mounted &&
-      _activeFeedbackOverlay == overlay &&
-      _activeFeedbackUpdateData != null &&
-      _activeFeedbackResetDuration != null) {
-    final previousOnDismissed = _activeFeedbackOnDismissed;
-    _activeFeedbackOnDismissed = onDismissed;
-    _activeFeedbackReplacementGroup = replacementGroup;
-    _activeFeedbackReplacementOwner = replacementOwner;
-    previousOnDismissed?.call(replacementReason);
-
-    _activeFeedbackUpdateData!(
-      _FeedbackData(
-        payload: payload,
-        context: context,
-        route: route,
-        dismissKey: _activeFeedbackDismissKey ?? Object(),
-      ),
-    );
-    _activeFeedbackResetDuration!(payload.duration, payload.showCountdown);
-    return;
-  }
-
-  _activeFeedbackRemove?.call(replacementReason);
-
-  final dismissKey = Object();
-  _activeFeedbackDismissKey = dismissKey;
-  _activeFeedbackReplacementGroup = replacementGroup;
-  _activeFeedbackReplacementOwner = replacementOwner;
-  _activeFeedbackOnDismissed = onDismissed;
-
   final animationKey = GlobalKey<_FeedbackAnimationWrapperState>();
-  final dataNotifier = ValueNotifier<_FeedbackData>(
-    _FeedbackData(
-      payload: payload,
-      context: context,
-      route: route,
-      dismissKey: dismissKey,
-    ),
-  );
-  _activeDataNotifier = dataNotifier;
-  var dismissCallback = onDismissed;
+  final dataNotifier = ValueNotifier(data);
 
   late final OverlayEntry entry;
+  late final _ActiveFeedback feedback;
   late final VoidCallback removeWhenUnmounted;
   var removed = false;
   var dismissed = false;
   void finishDismissal(AppFeedbackDismissReason reason) {
     if (dismissed) return;
     dismissed = true;
-    final wasUndoBanner =
-        _activeFeedbackEntry == entry &&
-        _activeFeedbackReplacementGroup == _undoableRemovalFeedbackGroup;
-    if (_activeFeedbackEntry == entry) {
-      _activeFeedbackEntry = null;
-      _activeFeedbackOverlay = null;
-      _activeFeedbackRemove = null;
-      _activeFeedbackUpdateData = null;
-      _activeFeedbackResetDuration = null;
-      _activeFeedbackOnDismissed = null;
-      _activeFeedbackReplacementGroup = null;
-      _activeFeedbackReplacementOwner = null;
-      _activeFeedbackDismissKey = null;
-      _activeDataNotifier = null;
-    }
-    dismissCallback?.call(reason);
-    if (wasUndoBanner &&
-        _activeFeedbackEntry == null &&
-        _queuedFeedback != null) {
-      final queued = _queuedFeedback!;
-      _queuedFeedback = null;
-      if (queued.overlay.mounted) {
-        final nextContext = queued.context.mounted
-            ? queued.context
-            : queued.overlay.context;
-        _showTopFeedback(
-          nextContext,
-          queued.payload,
-          replacementGroup: queued.replacementGroup,
-          replacementOwner: queued.replacementOwner,
-          onDismissed: queued.onDismissed,
-          provideHapticFeedback: queued.provideHapticFeedback,
-          explicitOverlay: queued.overlay,
-        );
-      } else {
-        queued.onDismissed?.call(AppFeedbackDismissReason.replaced);
-      }
-    }
+    onFinishDismissal(feedback, reason);
   }
 
   void removeEntry(AppFeedbackDismissReason reason) {
@@ -705,14 +735,14 @@ void _showTopFeedback(
       return ValueListenableBuilder<_FeedbackData>(
         valueListenable: dataNotifier,
         builder: (context, currentData, _) {
-          final mediaQuery = MediaQuery.of(overlayContext);
+          final topPadding = MediaQuery.paddingOf(overlayContext).top;
           const headerPadding = AppPageHeaderMetrics.mainTabPadding;
-          var headerTop = mediaQuery.padding.top;
+          var headerTop = topPadding;
           var leftInset = headerPadding.left;
           var rightInset = headerPadding.right;
           if (currentData.context.mounted || currentData.route != null) {
             RenderBox? targetBox;
-            var canvasTopPadding = mediaQuery.padding.top;
+            var canvasTopPadding = topPadding;
             bool findCanvas(Element element) {
               final key = element.widget.key;
               if (key is ValueKey<String> && key.value == 'main_page_canvas') {
@@ -983,19 +1013,19 @@ void _showTopFeedback(
     },
   );
 
+  feedback = _ActiveFeedback(
+    entry: entry,
+    overlay: overlay,
+    data: dataNotifier,
+    animationKey: animationKey,
+    dismiss: dismissEntry,
+    replacementGroup: replacementGroup,
+    replacementOwner: replacementOwner,
+    onDismissed: onDismissed,
+  );
   overlay.insert(entry);
-  _activeFeedbackEntry = entry;
-  _activeFeedbackOverlay = overlay;
-  _activeFeedbackRemove = dismissEntry;
-  _activeFeedbackUpdateData = (nextData) {
-    if (!removed && dataNotifier.value != nextData) {
-      dismissCallback = _activeFeedbackOnDismissed;
-      dataNotifier.value = nextData;
-    }
-  };
-  _activeFeedbackResetDuration = (duration, showCountdown) =>
-      animationKey.currentState?.resetDuration(duration, showCountdown);
   entry.addListener(removeWhenUnmounted);
+  return feedback;
 }
 
 class _FeedbackAnimationWrapper extends StatefulWidget {

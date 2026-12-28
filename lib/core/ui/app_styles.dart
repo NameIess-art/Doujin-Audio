@@ -53,19 +53,74 @@ Color appOverlayBorderColor(
   return colors.outlineVariant.withValues(alpha: alpha);
 }
 
+/// Canonical blur sigma tiers shared across glass surfaces and modal backdrops.
+abstract final class AppGlassBlur {
+  static const double subtle = 4.0;
+  static const double modal = 8.0;
+  static const double menu = 10.0;
+  static const double chrome = 16.0;
+}
+
+/// Canonical Windows keyboard focus ring border side for buttons and entries.
+BorderSide appFocusBorderSide(
+  ColorScheme colors,
+  TargetPlatform platform, {
+  Color? accent,
+}) => platform == TargetPlatform.windows
+    ? BorderSide(color: accent ?? colors.primary, width: 2.0)
+    : BorderSide.none;
+
+/// Focused outline for text/search inputs across both Android and Windows.
+BorderSide appInputFocusBorderSide(
+  ColorScheme colors,
+  TargetPlatform platform, {
+  Color? accent,
+}) => BorderSide(
+  color: accent ?? colors.primary,
+  width: platform == TargetPlatform.windows ? 2.0 : 1.5,
+);
+
+/// Unified shadow recipes across elevated surfaces so overlays, menus,
+/// tooltips, and cards share one elevation hierarchy.
+abstract final class AppElevationShadows {
+  static List<BoxShadow> tooltip(ColorScheme colors) => [
+    BoxShadow(
+      color: colors.shadow.withValues(alpha: 0.14),
+      blurRadius: 12,
+      offset: const Offset(0, 4),
+    ),
+  ];
+
+  static List<BoxShadow> menu(ColorScheme colors) => [
+    BoxShadow(
+      color: colors.shadow.withValues(alpha: 0.22),
+      blurRadius: 24,
+      offset: const Offset(0, 12),
+    ),
+    BoxShadow(
+      color: colors.shadow.withValues(alpha: 0.08),
+      blurRadius: 6,
+      offset: const Offset(0, 2),
+    ),
+  ];
+
+  static List<BoxShadow> overlay(ColorScheme colors) => [
+    BoxShadow(
+      color: colors.shadow.withValues(alpha: 0.24),
+      blurRadius: 38,
+      offset: const Offset(0, 22),
+    ),
+    BoxShadow(
+      color: colors.shadow.withValues(alpha: 0.08),
+      blurRadius: 14,
+      offset: const Offset(0, 6),
+    ),
+  ];
+}
+
 /// Shared two-layer shadow for centered dialogs, edit panels, and modal overlays.
-List<BoxShadow> appOverlayBoxShadows(ColorScheme colors) => [
-  BoxShadow(
-    color: colors.shadow.withValues(alpha: 0.24),
-    blurRadius: 38,
-    offset: const Offset(0, 22),
-  ),
-  BoxShadow(
-    color: colors.shadow.withValues(alpha: 0.08),
-    blurRadius: 14,
-    offset: const Offset(0, 6),
-  ),
-];
+List<BoxShadow> appOverlayBoxShadows(ColorScheme colors) =>
+    AppElevationShadows.overlay(colors);
 
 TooltipThemeData appTooltipTheme({
   required TooltipThemeData base,
@@ -82,13 +137,7 @@ TooltipThemeData appTooltipTheme({
       border: Border.all(
         color: appOverlayBorderColor(colorScheme, tokens, elevated: true),
       ),
-      boxShadow: [
-        BoxShadow(
-          color: colorScheme.shadow.withValues(alpha: 0.14),
-          blurRadius: 12,
-          offset: const Offset(0, 4),
-        ),
-      ],
+      boxShadow: AppElevationShadows.tooltip(colorScheme),
     ),
     textStyle: (base.textStyle ?? textTheme.labelMedium)?.copyWith(
       color: colorScheme.onSurface,

@@ -9,6 +9,7 @@ import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/ui_operation_service.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_settings_action_tile.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -281,7 +282,7 @@ class _PermissionActionTile extends StatelessWidget {
                   : BorderSide.none,
             ),
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
+            child: AppEntryInkWell(
               onTap: onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(

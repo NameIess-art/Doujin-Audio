@@ -443,12 +443,13 @@ void main() {
       final coverRect = tester.getRect(cover);
       final filename = tester.getRect(find.byKey(ValueKey('title_marquee_${session.id}')));
       if (defaultTargetPlatform == TargetPlatform.android) {
-        expect(filename.top, greaterThan(coverRect.center.dy));
-        expect(coverRect.contains(filename.topLeft), isTrue);
+        // Portrait inline video places title & credits outside the video frame
+        // so the dark heading gradient never obscures video playback.
+        expect(coverRect.contains(filename.topLeft), isFalse);
         for (final credit in ['Video Circle', 'Video Voice']) {
           final creditRect = tester.getRect(find.text(credit));
           expect(creditRect.top, greaterThan(filename.bottom));
-          expect(coverRect.contains(creditRect.bottomRight), isTrue);
+          expect(coverRect.contains(creditRect.bottomRight), isFalse);
         }
       } else {
         expect(filename.left, greaterThan(coverRect.right));

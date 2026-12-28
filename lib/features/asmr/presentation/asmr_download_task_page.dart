@@ -35,13 +35,43 @@ class AsmrDownloadTaskPage extends ConsumerStatefulWidget {
 }
 
 class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
+  final ScrollController _scrollController = WindowsSmoothScrollController();
   Future<void>? _initialization;
   bool _exitScheduled = false;
+  bool? _lastWide;
 
   @override
   void initState() {
     super.initState();
     _initialize();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _syncScrollForColumnChange(bool wide) {
+    final previous = _lastWide;
+    _lastWide = wide;
+    if (previous == null || previous == wide || !_scrollController.hasClients) {
+      return;
+    }
+    final previousOffset = _scrollController.offset;
+    if (previousOffset <= 0) return;
+    final scaledOffset = previousOffset * (wide ? 0.5 : 2.0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final target = scaledOffset.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if ((position.pixels - target).abs() > 0.5) {
+        _scrollController.jumpTo(target);
+      }
+    });
   }
 
   void _initialize() {
@@ -155,28 +185,18 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
                             )
                           : ScrollActivityGate(
                               deferVisualUpdates: true,
-                              child: ListView.builder(
-                                padding: listPadding,
-                                addAutomaticKeepAlives: false,
-                                physics: const ClampingScrollPhysics(),
-                                itemCount: taskIds.length,
-                                itemBuilder: (context, index) {
-                                  final maxWidth = AppDesignTokens.of(
+                              child: LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final wide = constraints.maxWidth >= 900;
+                                  _syncScrollForColumnChange(wide);
+                                  return _buildTaskList(
                                     context,
-                                  ).compactContentMaxWidth;
-                                  return Center(
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth: maxWidth,
-                                      ),
-                                      child: _DownloadTaskItem(
-                                        key: ValueKey(taskIds[index]),
-                                        workId: taskIds[index],
-                                      ),
-                                    ),
+                                    wide ? visibleTaskIds : taskIds,
+                                    listPadding,
+                                    wide: wide,
                                   );
                                 },
-                              ).withWindowsSmoothScroll(),
+                              ),
                             );
                     },
                   ),
@@ -199,6 +219,51 @@ class _AsmrDownloadTaskPageState extends ConsumerState<AsmrDownloadTaskPage> {
         ),
       ),
     );
+  }
+
+  Widget _buildTaskList(
+    BuildContext context,
+    List<String> taskIds,
+    EdgeInsets padding, {
+    required bool wide,
+  }) {
+    final tokens = AppDesignTokens.of(context);
+    final maxWidth = wide
+        ? tokens.readableContentMaxWidth
+        : tokens.compactContentMaxWidth;
+    Widget item(int index) => _DownloadTaskItem(
+      key: ValueKey(taskIds[index]),
+      workId: taskIds[index],
+    );
+
+    return ListView.builder(
+      controller: _scrollController,
+      padding: padding,
+      addAutomaticKeepAlives: false,
+      physics: const ClampingScrollPhysics(),
+      itemCount: wide ? (taskIds.length + 1) ~/ 2 : taskIds.length,
+      itemBuilder: (context, index) {
+        final first = wide ? index * 2 : index;
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: wide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: AppSpacing.sm,
+                    children: [
+                      Expanded(child: item(first)),
+                      if (first + 1 < taskIds.length)
+                        Expanded(child: item(first + 1))
+                      else
+                        const Spacer(),
+                    ],
+                  )
+                : item(first),
+          ),
+        );
+      },
+    ).withWindowsSmoothScroll();
   }
 }
 

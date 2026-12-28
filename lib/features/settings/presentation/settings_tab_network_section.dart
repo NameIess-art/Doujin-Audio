@@ -146,7 +146,6 @@ class _NetworkSettingsControlsState
     _dns = TextEditingController(text: draft?.dns ?? route.customDnsServer);
     _validateProxy = draft?.validateProxy ?? false;
     _validateDns = draft?.validateDns ?? false;
-    _probe.addListener(_refresh);
     widget.onRegisterLeaveGuard?.call(this, _confirmLeaveIfNeeded);
   }
 
@@ -159,10 +158,6 @@ class _NetworkSettingsControlsState
     }
   }
 
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
     widget.onRegisterLeaveGuard?.call(this, null);
@@ -171,7 +166,6 @@ class _NetworkSettingsControlsState
     } else {
       widget.onPreserveDraft?.call(null);
     }
-    _probe.removeListener(_refresh);
     _probe.dispose();
     for (final controller in [_host, _port, _username, _password, _dns]) {
       controller.dispose();
@@ -330,46 +324,54 @@ class _NetworkSettingsControlsState
     final sections = widget.buildSections([
       _SettingsSectionCard(
         title: i18n.tr('network_site_tests'),
+        childrenUseOwnCards: true,
         children: [
-          _probeRow(
-            i18n,
-            'dlsite',
-            'DLsite',
-            Uri.parse('https://www.dlsite.com/'),
-          ),
-          _probeTile(
-            title: UnifiedDropdownButton<String>(
-              value: asmrApiDomain,
-              key: ValueKey(asmrApiDomain),
-              insetTrigger: false,
-              blurBackground: false,
-              multilineItems: true,
-              items: [
-                for (final domain in asmrApiDomains)
-                  DropdownMenuItem(
-                    value: domain,
-                    child: Text(Uri.parse(domain).host, softWrap: true),
+          ListenableBuilder(
+            listenable: _probe,
+            builder: (context, _) => AppSettingsGroupCard(
+              children: [
+                _probeRow(
+                  i18n,
+                  'dlsite',
+                  'DLsite',
+                  Uri.parse('https://www.dlsite.com/'),
+                ),
+                _probeTile(
+                  title: UnifiedDropdownButton<String>(
+                    value: asmrApiDomain,
+                    key: ValueKey(asmrApiDomain),
+                    insetTrigger: false,
+                    blurBackground: false,
+                    multilineItems: true,
+                    items: [
+                      for (final domain in asmrApiDomains)
+                        DropdownMenuItem(
+                          value: domain,
+                          child: Text(Uri.parse(domain).host, softWrap: true),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              unawaited(
+                                _save(() => _settings.setAsmrApiDomain(value)),
+                              );
+                            }
+                          },
                   ),
+                  i18n: i18n,
+                  key: 'asmr',
+                  uri: Uri.parse('$asmrApiDomain/api/works?page=1&pageSize=1'),
+                ),
+                _probeRow(
+                  i18n,
+                  'japanese',
+                  'Japanese ASMR',
+                  japaneseAsmrSearchUri(keyword: '', pageSize: 1),
+                ),
               ],
-              onChanged: _saving
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        unawaited(
-                          _save(() => _settings.setAsmrApiDomain(value)),
-                        );
-                      }
-                    },
             ),
-            i18n: i18n,
-            key: 'asmr',
-            uri: Uri.parse('$asmrApiDomain/api/works?page=1&pageSize=1'),
-          ),
-          _probeRow(
-            i18n,
-            'japanese',
-            'Japanese ASMR',
-            Uri.parse('https://earaasmr.com/'),
           ),
         ],
       ),
@@ -568,29 +570,39 @@ class _NetworkSettingsControlsState
                   isInvalid: isDnsInvalid,
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  spacing: AppSpacing.xs,
-                  children: [
-                    Expanded(
-                      child: AppPillButton.outlined(
-                        onPressed: _saving
-                            ? null
-                            : () => _applyDns(reset: true),
-                        style: ButtonStyle(
-                          minimumSize: FilledButtonTheme.of(
-                            context,
-                          ).style?.minimumSize,
-                        ),
-                        child: Text(i18n.tr('network_reset_dns')),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final reset = AppPillButton.outlined(
+                      onPressed: _saving
+                          ? null
+                          : () => _applyDns(reset: true),
+                      style: ButtonStyle(
+                        minimumSize: FilledButtonTheme.of(
+                          context,
+                        ).style?.minimumSize,
                       ),
-                    ),
-                    Expanded(
-                      child: AppPillButton(
-                        onPressed: _saving ? null : _applyDns,
-                        child: Text(i18n.tr('network_apply_dns')),
-                      ),
-                    ),
-                  ],
+                      child: Text(i18n.tr('network_reset_dns')),
+                    );
+                    final apply = AppPillButton(
+                      onPressed: _saving ? null : _applyDns,
+                      child: Text(i18n.tr('network_apply_dns')),
+                    );
+                    if (constraints.maxWidth < 320 ||
+                        MediaQuery.textScalerOf(context).scale(14) >= 14 * 1.3) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: AppSpacing.xs,
+                        children: [reset, apply],
+                      );
+                    }
+                    return Row(
+                      spacing: AppSpacing.xs,
+                      children: [
+                        Expanded(child: reset),
+                        Expanded(child: apply),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
@@ -810,8 +822,17 @@ class _LanServerSettingsCardState
   @override
   Widget build(BuildContext context) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final server = ref.watch(lanMediaServerServiceProvider);
-    final cfg = server.settings;
+    final server = ref.watch(lanMediaServerServiceProvider.notifier);
+    final (cfg, activePort, accessCode, addresses) = ref.watch(
+      lanMediaServerServiceProvider.select(
+        (service) => (
+          service.settings,
+          service.boundPort ?? service.settings.port,
+          service.accessCode,
+          service.isRunning ? service.localAddresses : const <String>[],
+        ),
+      ),
+    );
     final cs = Theme.of(context).colorScheme;
     final platform = Theme.of(context).platform;
     Widget serverSwitch(
@@ -843,8 +864,6 @@ class _LanServerSettingsCardState
               );
             },
     );
-
-    final activePort = server.boundPort ?? cfg.port;
 
     return Material(
       type: MaterialType.transparency,
@@ -939,7 +958,7 @@ class _LanServerSettingsCardState
                       cfg.copyWith(requireAccessCode: v),
                     ),
                   ),
-                  if (server.accessCode.isNotEmpty)
+                  if (accessCode.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(
@@ -947,7 +966,7 @@ class _LanServerSettingsCardState
                           Expanded(
                             child: Text(
                               '${i18n.tr('remote_source_access_code')}: '
-                              '${_showPin ? server.accessCode : '••••••'}',
+                              '${_showPin ? accessCode : '••••••'}',
                               maxLines: 2,
                               softWrap: true,
                               overflow: TextOverflow.ellipsis,
@@ -979,7 +998,7 @@ class _LanServerSettingsCardState
                             tooltip: i18n.tr('element_copy'),
                             icon: const Icon(Icons.content_copy_rounded),
                             onPressed: () =>
-                                _copy(server.accessCode, i18n.tr('copied')),
+                                _copy(accessCode, i18n.tr('copied')),
                           ),
                           IconButton(
                             style: appCompactIconButtonStyle(
@@ -1020,7 +1039,7 @@ class _LanServerSettingsCardState
                         'lan-server-allow-metadata-edit-switch',
                       ),
                     ),
-                  if (server.isRunning && server.localAddresses.isNotEmpty) ...[
+                  if (addresses.isNotEmpty) ...[
                     const Divider(height: 20),
                     Text(
                       i18n.tr('lan_server_addresses'),
@@ -1033,7 +1052,7 @@ class _LanServerSettingsCardState
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final ip in server.localAddresses)
+                        for (final ip in addresses)
                           appNoPointerInkTheme(
                             context: context,
                             androidPressHighlight: true,

@@ -4888,7 +4888,7 @@ void main() {
     await tester.tap(saveEqualizerPresetButton);
     await tester.pumpAndSettle();
     final presetForm = find.byType(AppEditPanelForm);
-    expect(tester.getSize(presetForm).height, 192);
+    expect(tester.getSize(presetForm).height, 228);
     await tester.enterText(
       find.descendant(of: presetForm, matching: find.byType(TextField)),
       '  My saved preset  ',
@@ -5211,7 +5211,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final timeForm = find.byType(AppEditPanelForm);
-      expect(tester.getSize(timeForm).height, 192);
+      expect(tester.getSize(timeForm).height, 228);
       final timeInput = find.descendant(
         of: timeForm,
         matching: find.byType(TextField),

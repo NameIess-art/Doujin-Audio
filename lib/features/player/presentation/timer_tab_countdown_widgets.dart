@@ -161,7 +161,7 @@ class _CountdownCard extends ConsumerWidget {
                         );
                       }),
                     );
-                    final radius = BorderRadius.circular(999);
+                    const radius = AppRadius.borderCapsule;
                     const adjustments = [-15, -5, 5, 15];
                     final chipSpacing = compact ? 6.0 : 8.0;
                     return Row(
@@ -326,7 +326,9 @@ class _DurationPicker extends ConsumerWidget {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final wheelHeight = (140.0 * textScale.clamp(1.0, 1.35)).roundToDouble();
+    final wheelHeight = showLabels
+        ? (140.0 * textScale.clamp(1.0, 1.35)).roundToDouble()
+        : 108.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final separatorWidth = constraints.maxWidth < 330 ? 18.0 : 24.0;

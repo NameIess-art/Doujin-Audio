@@ -344,19 +344,25 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       );
     } else if (!authState.isLoggedIn || _reloginMode) {
       contentKey = 'asmr_account_login';
-      final canLogin =
-          _accountController.text.trim().isNotEmpty &&
-          _passwordController.text.isNotEmpty &&
-          !_submitting;
-      content = AppEditPanelForm(
-        header: header,
-        cancelLabel: i18n.tr('close'),
-        submitLabel: i18n.tr(
-          _submitting ? 'asmr_logging_in' : 'asmr_login_action',
-        ),
-        onCancel: _submitting ? null : () => Navigator.of(context).pop(),
-        onSubmit: canLogin ? _login : null,
-        fields: AutofillGroup(
+      content = ListenableBuilder(
+        listenable: Listenable.merge([_accountController, _passwordController]),
+        builder: (context, fields) {
+          final canLogin =
+              _accountController.text.trim().isNotEmpty &&
+              _passwordController.text.isNotEmpty &&
+              !_submitting;
+          return AppEditPanelForm(
+            header: header,
+            cancelLabel: i18n.tr('close'),
+            submitLabel: i18n.tr(
+              _submitting ? 'asmr_logging_in' : 'asmr_login_action',
+            ),
+            onCancel: _submitting ? null : () => Navigator.of(context).pop(),
+            onSubmit: canLogin ? _login : null,
+            fields: fields!,
+          );
+        },
+        child: AutofillGroup(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -376,7 +382,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                     ),
                   ),
                 ),
-                onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -386,11 +391,7 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                 autofillHints: const [AutofillHints.password],
                 obscureText: _obscurePassword,
                 textInputAction: TextInputAction.done,
-                onSubmitted: (_) {
-                  if (canLogin) {
-                    unawaited(_login());
-                  }
-                },
+                onSubmitted: (_) => unawaited(_login()),
                 decoration: InputDecoration(
                   labelText: i18n.tr('asmr_login_password'),
                   prefixIcon: const Icon(Icons.lock_outline_rounded),
@@ -411,7 +412,6 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                     ),
                   ),
                 ),
-                onChanged: (_) => setState(() {}),
               ),
             ],
           ),

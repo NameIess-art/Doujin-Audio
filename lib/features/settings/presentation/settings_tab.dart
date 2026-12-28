@@ -103,6 +103,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   bool _observingLifecycle = false;
 
   final ScrollController _scrollController = WindowsSmoothScrollController();
+  final ScrollController _aboutDetailScrollController =
+      WindowsSmoothScrollController();
+  Object? _detailScrollOwner;
+  ScrollController? _activeDetailScrollController;
   _SettingsCategory _selectedCategory = _SettingsCategory.common;
   Object? _detailLeaveGuardOwner;
   _SettingsLeaveGuard? _detailLeaveGuard;
@@ -151,8 +155,28 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   bool get handlesScrollToTop =>
       TickerMode.getValuesNotifier(context).value.enabled;
 
+  void _registerDetailScrollController(
+    Object owner,
+    ScrollController? controller,
+  ) {
+    if (controller != null) {
+      _detailScrollOwner = owner;
+      _activeDetailScrollController = controller;
+    } else if (identical(_detailScrollOwner, owner)) {
+      _detailScrollOwner = null;
+      _activeDetailScrollController = null;
+    }
+  }
+
   @override
-  ScrollController get mainScrollController => _scrollController;
+  ScrollController get mainScrollController {
+    final active = _activeDetailScrollController;
+    if (active != null && active.hasClients) return active;
+    if (_aboutDetailScrollController.hasClients) {
+      return _aboutDetailScrollController;
+    }
+    return _scrollController;
+  }
 
   Future<T> _runSettingsOperation<T>({
     required UiOperationScope scope,
@@ -185,6 +209,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   void dispose() {
     disposeTabState();
     _scrollController.dispose();
+    _aboutDetailScrollController.dispose();
+    _activeDetailScrollController = null;
+    _detailScrollOwner = null;
     _updateInfoNotifier.dispose();
     _permissionActionController?.dispose();
     if (_observingLifecycle) {
@@ -350,12 +377,16 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                                         embedded: true,
                                         maxContentWidth:
                                             _masterDetailContentMaxWidth,
+                                        scrollController:
+                                            _aboutDetailScrollController,
                                       )
                                     : _SettingsCategoryBody(
                                         category: _selectedCategory,
                                         maxContentWidth:
                                             _masterDetailContentMaxWidth,
                                         useLeftMediaPadding: false,
+                                        onRegisterScrollController:
+                                            _registerDetailScrollController,
                                         updateInfoListenable:
                                             _updateInfoNotifier,
                                         currentVersion:
@@ -534,7 +565,6 @@ enum _SettingsCategory {
   String labelKeyFor(TargetPlatform platform) {
     if (platform == TargetPlatform.windows) {
       return switch (this) {
-        _SettingsCategory.dataStorage => 'settings_group_data',
         _SettingsCategory.updatesPermissions => 'settings_group_updates',
         _ => labelKey,
       };
@@ -598,7 +628,7 @@ class _SettingsCategoryTile extends StatelessWidget {
             ),
             Text(
               i18n.tr(category.subtitleKeyFor(theme.platform)),
-              maxLines: 1,
+              maxLines: 2,
               softWrap: true,
               overflow: TextOverflow.ellipsis,
               style:
@@ -786,6 +816,7 @@ class _SettingsCategoryBody extends ConsumerStatefulWidget {
     required this.onClearApplicationCache,
     required this.onCheckForUpdates,
     this.onRegisterLeaveGuard,
+    this.onRegisterScrollController,
     this.aiDraft,
     this.onPreserveAiDraft,
     this.networkDraft,
@@ -802,6 +833,8 @@ class _SettingsCategoryBody extends ConsumerStatefulWidget {
   final VoidCallback onClearApplicationCache;
   final VoidCallback onCheckForUpdates;
   final _RegisterLeaveGuard? onRegisterLeaveGuard;
+  final void Function(Object owner, ScrollController? controller)?
+  onRegisterScrollController;
   final _AiSettingsDraft? aiDraft;
   final ValueChanged<_AiSettingsDraft?>? onPreserveAiDraft;
   final _NetworkSettingsDraft? networkDraft;
@@ -820,7 +853,24 @@ class _SettingsCategoryBodyState extends ConsumerState<_SettingsCategoryBody> {
   final ValueNotifier<int> _sectionLayoutRevision = ValueNotifier<int>(0);
 
   @override
+  void initState() {
+    super.initState();
+    widget.onRegisterScrollController?.call(this, _scrollController);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SettingsCategoryBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterScrollController !=
+        widget.onRegisterScrollController) {
+      oldWidget.onRegisterScrollController?.call(this, null);
+      widget.onRegisterScrollController?.call(this, _scrollController);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.onRegisterScrollController?.call(this, null);
     _scrollController.dispose();
     _sectionLayoutRevision.dispose();
     super.dispose();

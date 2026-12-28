@@ -132,7 +132,10 @@ class AppUpdateFlow {
           children: [
             Text(
               '${version(info.currentVersion.versionName)} → ${version(info.latestVersionName)}',
-              style: theme.textTheme.titleLarge?.copyWith(color: cs.primary),
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: cs.primary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
             if (published != null)
               Text(
@@ -152,7 +155,7 @@ class AppUpdateFlow {
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(
-                    AppDesignTokens.of(context).radiusCapsule,
+                    AppDesignTokens.of(dialogContext).radiusCapsule,
                   ),
                 ),
                 child: Padding(
@@ -276,7 +279,7 @@ class AppUpdateFlow {
                     value: progress,
                     minHeight: 4,
                     borderRadius: BorderRadius.circular(
-                      AppDesignTokens.of(context).radiusCapsule,
+                      AppDesignTokens.of(dialogContext).radiusCapsule,
                     ),
                   ),
                 ],

@@ -4,6 +4,7 @@ import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_edit_panel.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
+import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
 import 'support/asmr_controller_test_fixture.dart';
 import 'package:flutter/gestures.dart';
@@ -128,18 +129,31 @@ void main() {
     await tester.tap(accountButton);
     await pumpUntilFound(tester, find.text(i18n.tr('asmr_logout_action')));
     final panelSurface = find.byKey(const ValueKey('asmr_panel_surface'));
-    final panelMaterial = find
-        .descendant(of: panelSurface, matching: find.byType(Material))
+    final panelGlass = find
+        .descendant(of: panelSurface, matching: find.byType(AppGlassSurface))
         .first;
-    final material = tester.widget<Material>(panelMaterial);
-    final materialContext = tester.element(panelMaterial);
-    expect(material.color!.a, 1);
+    final glass = tester.widget<AppGlassSurface>(panelGlass);
+    final surfaceContext = tester.element(panelGlass);
+    expect(glass.enabled, isFalse);
+    expect(glass.backgroundColor.a, 1);
+    final panelBorderBox = find
+        .descendant(
+          of: panelSurface,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.position == DecorationPosition.foreground,
+          ),
+        )
+        .first;
+    final borderDecoration =
+        tester.widget<DecoratedBox>(panelBorderBox).decoration as BoxDecoration;
     expect(
-      (material.shape! as RoundedRectangleBorder).side,
-      BorderSide(
+      borderDecoration.border,
+      Border.all(
         color: appOverlayBorderColor(
-          Theme.of(materialContext).colorScheme,
-          AppDesignTokens.of(materialContext),
+          Theme.of(surfaceContext).colorScheme,
+          AppDesignTokens.of(surfaceContext),
           elevated: true,
         ),
       ),
@@ -181,7 +195,7 @@ void main() {
       tester.getSize(syncFinder).height,
     );
     final statusCard = find.descendant(
-      of: panelMaterial,
+      of: panelGlass,
       matching: find.ancestor(
         of: find.text(i18n.tr('asmr_account_sync_done')),
         matching: find.byType(DecoratedBox),
@@ -197,7 +211,7 @@ void main() {
           .widget<Text>(find.text(i18n.tr('asmr_account_sync_done')))
           .style
           ?.color,
-      AppDesignTokens.of(materialContext).success,
+      AppDesignTokens.of(surfaceContext).success,
     );
     for (final label in [
       i18n.tr('asmr_logged_in_as', {'name': 'alice'}),

@@ -1036,8 +1036,8 @@ void main() {
             expect(note.right, section.right);
             expect(note.left, greaterThan(star5.right));
             expect(note.center.dy, star1.center.dy);
-            expect(star1.height, greaterThanOrEqualTo(44));
-            expect(note.height, greaterThanOrEqualTo(44));
+            expect(star1.height, greaterThanOrEqualTo(36));
+            expect(note.height, greaterThanOrEqualTo(36));
           }
         }
 

@@ -59,7 +59,11 @@ class _WindowsFloatingPlayerHostState extends State<WindowsFloatingPlayerHost> {
           final incoming = constraints.biggest;
           final isDesktopSized =
               incoming.width >= 600 && incoming.height >= 400;
-          final mediaQuery = MediaQuery.of(context);
+          // Read the inherited data without subscribing to unrelated inset and
+          // accessibility changes. LayoutBuilder already rebuilds for size changes.
+          final mediaQuery =
+              context.getInheritedWidgetOfExactType<MediaQuery>()?.data ??
+              const MediaQueryData();
           if (!floating && isDesktopSized) {
             _desktopSize = incoming;
             _desktopMediaQuery = mediaQuery.copyWith(size: incoming);

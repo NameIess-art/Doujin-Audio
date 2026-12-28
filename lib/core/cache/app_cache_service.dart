@@ -107,6 +107,7 @@ class AppCacheService {
 
   static String formatBytes(int bytes) {
     final mb = bytes / (1024 * 1024);
+    if (bytes > 0 && mb < 0.5) return '<1 MB';
     if (mb >= 1024) {
       final gb = mb / 1024;
       return '${gb.toStringAsFixed(gb.truncateToDouble() == gb ? 0 : 1)} GB';
@@ -153,15 +154,24 @@ class AppCacheService {
     }).whenComplete(() => _clearFuture = null);
   }
 
-  static Future<int> estimateCacheBytes({List<String>? storageRoots}) {
+  static Future<int> estimateCacheBytes({List<String>? storageRoots}) =>
+      _estimateForVolumes(storageRoots, outside: false);
+
+  static Future<int> estimateCacheOutside(List<String> storageRoots) =>
+      _estimateForVolumes(storageRoots, outside: true);
+
+  static Future<int> _estimateForVolumes(
+    List<String>? storageRoots, {
+    required bool outside,
+  }) {
     final roots = storageRoots?.map(PathMatcher.normalize).toSet().toList()
       ?..sort();
-    final key = roots == null ? null : jsonEncode(roots);
+    final key = roots == null ? null : jsonEncode([outside, roots]);
     final pending = _estimateFutures[key];
     if (pending != null) return pending;
     late final Future<int> result;
     result = _operations
-        .then((_) => _estimateCacheBytes(storageRoots: roots))
+        .then((_) => _estimateCacheBytes(roots, outside))
         .whenComplete(() {
           if (identical(_estimateFutures[key], result)) {
             _estimateFutures.remove(key);
@@ -170,14 +180,17 @@ class AppCacheService {
     return _estimateFutures[key] = result;
   }
 
-  static Future<int> _estimateCacheBytes({List<String>? storageRoots}) async {
+  static Future<int> _estimateCacheBytes(
+    List<String>? storageRoots,
+    bool outside,
+  ) async {
     final roots = await _cacheRoots(includePersistent: true);
     final rootPaths = [
       for (final root in roots)
         if (storageRoots == null ||
             storageRoots.any(
               (volumeRoot) => PathMatcher.isWithinOrEqual(root.path, volumeRoot),
-            ))
+            ) != outside)
           root.path,
     ];
     if (rootPaths.isEmpty) return 0;

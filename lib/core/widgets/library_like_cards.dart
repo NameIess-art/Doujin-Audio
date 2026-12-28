@@ -26,11 +26,11 @@ import 'page_translation_scope.dart';
 
 const _libraryLikeInfoLineHeight = LibraryLikeCardMetrics.contentHeight / 5;
 
-const double kResponsiveLibraryCardMinWidth = 420;
-const double kResponsiveLibraryGridMinWidth = 188;
+const double kResponsiveLibraryCardMinWidth = 350;
+const double kResponsiveLibraryGridMinWidth = 192;
 const double kResponsiveLibraryCardSpacing = 8;
 const int kMaxResponsiveLibraryCardColumns = 4;
-const int kMaxResponsiveLibraryGridColumns = 10;
+const int kMaxResponsiveLibraryGridColumns = 7;
 const String kLibraryLikeTagSeparator = '   ';
 
 int responsiveLibraryCardColumnCount(double availableWidth) {

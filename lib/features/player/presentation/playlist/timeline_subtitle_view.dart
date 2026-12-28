@@ -860,7 +860,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       ];
       final pillDecoration = BoxDecoration(
         color: pillBackgroundColor,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.borderCapsule,
         border: Border.fromBorderSide(pillBorderSide),
         boxShadow: pillShadows,
       );
@@ -1395,45 +1395,55 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
     final isFocused = _isFocused;
     final canTapToSeek = isFocused && widget.isBrowsing;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final style = isFocused
-        ? widget.focusedTextStyle
-        : _isHovered
-        ? widget.unfocusedTextStyle.copyWith(
-            color: widget.focusedTextStyle.color,
-          )
-        : widget.unfocusedTextStyle;
-    final align = widget.isLandscape ? TextAlign.left : TextAlign.center;
+    // Measure and lay out at the largest size so focus never changes wrapping.
+    final layoutStyle = widget.focusedTextStyle.copyWith(
+      color: isFocused || _isHovered
+          ? widget.focusedTextStyle.color
+          : widget.unfocusedTextStyle.color,
+    );
+    final align = widget.isLandscape ? TextAlign.start : TextAlign.center;
+    final alignment = widget.isLandscape
+        ? AlignmentDirectional.centerStart.resolve(Directionality.of(context))
+        : Alignment.center;
     final styleDuration = reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 150);
-    final textColumn = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: widget.isLandscape
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
-      children: [
-        AnimatedDefaultTextStyle(
-          duration: styleDuration,
-          curve: Curves.easeOutCubic,
-          style: style,
-          textAlign: align,
-          child: Text(
-            widget.text,
-            key: ValueKey('subtitle_timeline_text_${widget.index}'),
-            textAlign: align,
-          ),
-        ),
-        if (widget.original case final original?) ...[
-          const SizedBox(height: 4),
+    final textColumn = AnimatedScale(
+      scale: isFocused
+          ? 1.0
+          : widget.unfocusedTextStyle.fontSize! / layoutStyle.fontSize!,
+      alignment: alignment,
+      duration: styleDuration,
+      curve: Curves.easeOutCubic,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: widget.isLandscape
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        children: [
           AnimatedDefaultTextStyle(
             duration: styleDuration,
             curve: Curves.easeOutCubic,
-            style: _secondaryStyle(style),
+            style: layoutStyle,
             textAlign: align,
-            child: Text(original, textAlign: align),
+            child: Text(
+              widget.text,
+              key: ValueKey('subtitle_timeline_text_${widget.index}'),
+              textAlign: align,
+            ),
           ),
+          if (widget.original case final original?) ...[
+            const SizedBox(height: 4),
+            AnimatedDefaultTextStyle(
+              duration: styleDuration,
+              curve: Curves.easeOutCubic,
+              style: _secondaryStyle(layoutStyle),
+              textAlign: align,
+              child: Text(original, textAlign: align),
+            ),
+          ],
         ],
-      ],
+      ),
     );
     return Semantics(
       selected: isFocused,
@@ -1462,9 +1472,7 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                 widget.textVerticalPadding,
               ),
               child: Align(
-                alignment: widget.isLandscape
-                    ? Alignment.centerLeft
-                    : Alignment.center,
+                alignment: alignment,
                 child: textColumn,
               ),
             ),
